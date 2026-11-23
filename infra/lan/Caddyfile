@@ -8,7 +8,9 @@
   # The local CA root is deployed to clients by the administrator, not here.
   skip_install_trust
 }
-https://{$PANDA_LAN_IP}:8443 {
+# Both names stay available during the origin migration, with one persistent CA.
+# The fallback SNI above keeps non-SNI requests to the old IP working.
+https://{$PANDA_LAN_IP}:8443, https://mpvm.gctitan.net:8443 {
   tls internal
   @supabase path /auth/v1 /auth/v1/* /rest/v1 /rest/v1/* /storage/v1 /storage/v1/* /realtime/v1 /realtime/v1/* /functions/v1 /functions/v1/*
   handle @supabase {

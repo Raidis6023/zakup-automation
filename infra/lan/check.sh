@@ -41,13 +41,19 @@ if [[ "$mode" == "--ready" ]]; then
     grep -Fxq -- "$name=$value" "$file" ||
       die "$name does not match LAN HTTPS origin"
   }
-  expect "$app" NEXT_PUBLIC_SUPABASE_URL "https://$address"
+  hostname=mpvm.gctitan.net
+  command -v getent >/dev/null || die "Missing getent for internal DNS check"
+  if ! getent ahostsv4 "$hostname" |
+    awk '{ print $1 }' | grep -Fxq -- "$address"; then
+    die "Internal DNS for $hostname must resolve to this LAN IPv4"
+  fi
+  expect "$app" NEXT_PUBLIC_SUPABASE_URL "https://$hostname"
   expect "$app" SCHEDULER_ENABLED false
-  expect "$supabase" SUPABASE_PUBLIC_URL "https://$address"
-  expect "$supabase" API_EXTERNAL_URL "https://$address/auth/v1"
-  expect "$supabase" SITE_URL "https://$address"
+  expect "$supabase" SUPABASE_PUBLIC_URL "https://$hostname"
+  expect "$supabase" API_EXTERNAL_URL "https://$hostname/auth/v1"
+  expect "$supabase" SITE_URL "https://$hostname"
   expect "$supabase" DISABLE_SIGNUP true
-  echo "PASS: host, app URL, Auth URL and disabled scheduler match LAN HTTPS"
+  echo "PASS: internal DNS, app URL, Auth URL and disabled scheduler match LAN HTTPS"
 else
   echo "PASS: private LAN IPv4 is assigned to the server; no changes made"
 fi

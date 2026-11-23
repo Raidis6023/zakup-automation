@@ -22,7 +22,16 @@ assert.match(compose, /panda_lan_certs:\/data/);
 assert.match(compose, /panda_lan_config:\/config/);
 assert.doesNotMatch(compose, /0\.0\.0\.0|published:\s*"(80|8080|3000|5432|8000)"/);
 assert.doesNotMatch(compose, /network_mode:\s*host|docker\.sock|scheduler/);
-assert.match(lan, /https:\/\/\{\$PANDA_LAN_IP\}:8443/);
+assert.match(lan, /https:\/\/\{\$PANDA_LAN_IP\}:8443, https:\/\/mpvm\.gctitan\.net:8443 \{/,
+  "Both old IP and the internal FQDN must stay available through the same Caddy route");
+assert.equal((lan.match(/^https:\/\//gm)||[]).length, 1,
+  "The IP and FQDN must share a single TLS route and backend");
+assert.match(read("infra/lan/check.sh"), /getent ahostsv4 "\$hostname"/,
+  "Readiness must verify internal DNS before switching client origin");
+assert.match(read("infra/lan/check.sh"), /NEXT_PUBLIC_SUPABASE_URL "https:\/\/\$hostname"/,
+  "Browser URL must point to the internal FQDN");
+assert.match(read("infra/lan/check.sh"), /API_EXTERNAL_URL "https:\/\/\$hostname\/auth\/v1"/,
+  "Auth callback URL must use the internal FQDN");
 assert.match(lan, /^\s*tls internal\s*$/m);
 assert.match(lan, /^\s*default_sni \{\$PANDA_LAN_IP\}\s*$/m,
   "Clients connecting directly to the office IP omit TLS SNI; Caddy must select the IP certificate");

@@ -53,60 +53,74 @@ docker compose -f compose.local.yaml --env-file .env.docker down
 
 ## HTTPS внутри локальной сети офиса
 
-Для всех сотрудников в одной сети с `mpvm` предусмотрен отдельный конфигурационный файл `compose.lan.yaml`. Он запускает **только Caddy**, не создаёт новую базу или вторую Panda, не включает фоновые задания и публикует только TCP 443 **на частном IPv4 сервера**. `compose.public.yaml` для офиса использовать не нужно. Локальный адрес `127.0.0.1:8080` остаётся закрытым от сети и доступным для диагностики.
+Офисный адрес Panda: **`https://mpvm.gctitan.net/login`**, внутренний DNS `mpvm.gctitan.net` должен возвращать **`10.24.13.231`** (сетевой интерфейс `ens18` сервера `mpvm`). Сервис `compose.lan.yaml` публикует только TCP 443 на этом частном IP, подключается к существующему Docker-сегменту Panda и **не** создаёт другую базу, не запускает scheduler и не открывает приложение в интернет. `compose.public.yaml` не использовать.
 
-1. Определить адрес сетевого интерфейса сервера, например командой `ip -4 -brief addr show scope global`, и закрепить его за сервером в DHCP. Не выбирать IP Docker-моста, VPN или другого компьютера. Сисадмин должен убедиться в отсутствии проброса 443 из интернета и настроить firewall **только для офисных подсетей**; привязка порта к частному IP сама по себе не заменяет правила маршрутизатора.
-2. Проверить сеть, подставив **реальный** IPv4 вместо примера:
+Домен `gctitan.net` рассматривается как **внутренний**: Certbot/Let's Encrypt не сможет выпустить общедоверенный сертификат, если компания не управляет публично проверяемой DNS-зоной. Поэтому применяется `tls internal` от Caddy. Уже работающий корневой CA в постоянном volume `panda_lan_certs` продолжает выпускать сертификаты и для имени `mpvm.gctitan.net`, и для старого адреса `10.24.13.231`. IP оставлен как временный резервный адрес на период переключения; `default_sni {$PANDA_LAN_IP}` сохраняет совместимость с запросами по IP без SNI.
+
+### Предварительные проверки без изменений
+
+1. Зафиксировать DHCP-резервацию `10.24.13.231` за сервером. Сисадмин должен подтвердить отсутствие внешнего NAT/проброса 443 и настроить firewall на доступ только из **нужных офисных подсетей**. Рабочие станции могут находиться в `10.24.12.0/24`, поэтому нельзя ограничиваться только `10.24.13.0/24`.
+2. Убедиться, что на внутреннем DNS есть A-запись `mpvm.gctitan.net → 10.24.13.231`, а на Windows-компьютере сотрудника команда `Resolve-DnsName mpvm.gctitan.net -Type A` возвращает этот адрес. Не распространять обходные `hosts`-файлы на все компьютеры.
+3. На сервере проверить DNS и конфигурацию, **не трогая данные**:
 
    ```bash
    cd /mpvmproj
-   export PANDA_LAN_IP=192.168.1.50
+   export PANDA_LAN_IP=10.24.13.231
    bash infra/lan/check.sh --network
-   ```
-
-   Проверка ничего не меняет и принимает только RFC1918 IPv4, назначенный серверу. Адрес `0.0.0.0` и публичные IP не допускаются.
-
-3. Для уже работающей установки **сначала создать защищённые резервные копии** файлов `.env.docker` и `.panda-local/supabase/.env` (вне Git; не выкладывать ключи и дампы). Затем заменить **только URL-поля**:
-
-   | Файл | Ключ | Значение-пример |
-   | --- | --- | --- |
-   | `.env.docker` | `NEXT_PUBLIC_SUPABASE_URL` | `https://192.168.1.50` |
-   | `.panda-local/supabase/.env` | `SUPABASE_PUBLIC_URL` | `https://192.168.1.50` |
-   | `.panda-local/supabase/.env` | `API_EXTERNAL_URL` | `https://192.168.1.50/auth/v1` |
-   | `.panda-local/supabase/.env` | `SITE_URL` | `https://192.168.1.50` |
-
-   Проверить также разрешённые URL возврата Auth, сохранить права `0600`. Не запускать повторно `init.sh` и генератор ключей. `SCHEDULER_ENABLED=false`, `DISABLE_SIGNUP=true` сохраняются. **Адрес должен совпадать в обоих конфигурационных файлах.** Next.js встраивает публичный Supabase URL в сборку, поэтому без пересборки браузеры сотрудников будут пытаться обращаться к `localhost:8080` на своих компьютерах.
-
-4. Убедиться в готовности настроек без запуска HTTP-задач:
-
-   ```bash
-   sudo -u mymyka -H env PANDA_LAN_IP="$PANDA_LAN_IP" bash infra/lan/check.sh --ready
+   getent ahostsv4 mpvm.gctitan.net
    node scripts/lan-https-regression.test.cjs
    sudo env PANDA_LAN_IP="$PANDA_LAN_IP" docker compose -f compose.lan.yaml --profile lan config --quiet
    ```
 
-   После этого пересобрать существующий `panda-web` и применить URL к контейнерам Supabase, которые его используют, **не удаляя тома и секреты**:
+### Сначала включить HTTPS на имени
 
-   ```bash
-   sudo docker compose -f compose.local.yaml --env-file .env.docker up -d --build --wait
-   curl -I http://127.0.0.1:8080/login
-   sudo env PANDA_LAN_IP="$PANDA_LAN_IP" docker compose -f compose.lan.yaml --profile lan up -d panda-lan
-   ```
+Изменённый `infra/lan/Caddyfile` обслуживает **оба адреса в одном маршруте**. Применить только LAN-прокси, не перезапуская PostgreSQL и Next.js:
 
-   **HTTPS по IP:** обычные браузеры и `curl` часто не указывают SNI при подключении по числовому IPv4, а Caddy в Docker видит внутренний адрес контейнера. Поэтому глобальная опция `default_sni {$PANDA_LAN_IP}` выбирает сертификат для IP сервера. `skip_install_trust` отключает бессмысленную попытку установить локальный CA в read-only контейнер. Эти параметры не открывают новых портов и не меняют сертификат.
+```bash
+sudo env PANDA_LAN_IP="$PANDA_LAN_IP" docker compose -f compose.lan.yaml --profile lan up -d --force-recreate --no-deps panda-lan
+sudo env PANDA_LAN_IP="$PANDA_LAN_IP" docker compose -f compose.lan.yaml --profile lan logs --tail=30 panda-lan
+curl --noproxy '*' --cacert /tmp/panda-lan-root.crt -I https://mpvm.gctitan.net/login
+curl --noproxy '*' --cacert /tmp/panda-lan-root.crt -I https://10.24.13.231/login
+```
 
-5. Caddy использует `tls internal`: HTTPS-сертификат выдаёт локальный удостоверяющий центр, не Let's Encrypt. Приватный ключ CA хранится в постоянном Docker volume `panda_lan_certs`; **не копировать его на рабочие станции** и не удалять volume. Получить лишь публичный корневой сертификат и проверить его отпечаток:
+Ожидать HTTP 200 на обоих адресах. Если имя не разрешается или Caddy не выдаёт сертификат, **не менять URL приложения**. Для диагностики: `sudo env PANDA_LAN_IP="$PANDA_LAN_IP" docker compose -f compose.lan.yaml --profile lan logs --tail=100 panda-lan`.
 
-   ```bash
-   sudo env PANDA_LAN_IP="$PANDA_LAN_IP" docker compose -f compose.lan.yaml --profile lan cp \
-     panda-lan:/data/caddy/pki/authorities/local/root.crt /tmp/panda-lan-root.crt
-   openssl x509 -in /tmp/panda-lan-root.crt -noout -fingerprint -sha256
-   curl --cacert /tmp/panda-lan-root.crt -I "https://$PANDA_LAN_IP/login"
-   ```
+### Перевести существующую Panda на hostname
 
-6. Сисадмин должен доверенно установить **проверенный по отпечатку** корневой сертификат на компьютеры сотрудников (предпочтительно централизованно через политику Windows). Это делается один раз; SSH-туннель и приложение-клиент не нужны. Установка корневого CA даёт ему высокие полномочия для проверки TLS, поэтому сертификат нельзя брать из непроверенного источника. После настройки сотрудники открывают `https://192.168.1.50/login` со своим **фактическим** IP сервера и проходят обычную авторизацию.
+Поскольку исходная установка уже используется, **не запускать `init.sh`, не перегенерировать ключи, не удалять volumes**. Перед правкой сохранить защищённые резервные копии двух env-файлов вне Git. Изменить **только**:
 
-Для остановки только LAN-прокси: `sudo env PANDA_LAN_IP="$PANDA_LAN_IP" docker compose -f compose.lan.yaml --profile lan stop panda-lan`. Не применять `down -v`. Старые облачные задания, интеграционные ключи и финальное переключение не входят в эту процедуру. При смене IP необходимо согласованно обновить оба URL, сертификат и пересобрать web; для постоянного удобного имени можно впоследствии настроить внутренний DNS.
+| Файл | Ключ | Новое значение |
+| --- | --- | --- |
+| `.env.docker` | `NEXT_PUBLIC_SUPABASE_URL` | `https://mpvm.gctitan.net` |
+| `.panda-local/supabase/.env` | `SUPABASE_PUBLIC_URL` | `https://mpvm.gctitan.net` |
+| `.panda-local/supabase/.env` | `API_EXTERNAL_URL` | `https://mpvm.gctitan.net/auth/v1` |
+| `.panda-local/supabase/.env` | `SITE_URL` | `https://mpvm.gctitan.net` |
+
+Все остальные секреты и `SCHEDULER_ENABLED=false`, `DISABLE_SIGNUP=true` сохранять без изменений. У обоих файлов должны остаться права `0600`. Также проверить разрешённые URL возврата Supabase Auth. Переключение origin может потребовать повторного входа пользователей.
+
+Перед применением:
+
+```bash
+sudo -u mymyka -H env PANDA_LAN_IP="$PANDA_LAN_IP" bash infra/lan/check.sh --ready
+sudo docker compose -f compose.local.yaml --env-file .env.docker config --quiet
+```
+
+Обновление собранного client-side URL и контейнеров, читающих URL Supabase:
+
+```bash
+sudo docker compose -f compose.local.yaml --env-file .env.docker up -d --build --wait
+curl --noproxy '*' --cacert /tmp/panda-lan-root.crt -I https://mpvm.gctitan.net/login
+```
+
+При ошибке использовать созданные заранее резервные копии двух env-файлов, затем пересоздать контейнеры с прежним URL (`https://10.24.13.231`) через тот же Compose. IP остаётся доступным в Caddy как fallback. Не применять `down -v`.
+
+### Сертификаты и сотрудники
+
+Корневой сертификат Caddy находится по пути `/data/caddy/pki/authorities/local/root.crt` внутри `panda-lan`; только **публичный** `root.crt` разрешено раздавать сотрудникам. Приватный ключ CA в `panda_lan_certs` защищать и резервировать; не экспортировать на рабочие станции. Проверять SHA-256 отпечаток по доверенному каналу до установки. Уже импортированный в Windows сертификат этого же CA остаётся действительным для нового домена. На остальных компьютерах предпочтительно централизованное развёртывание доверия через Group Policy / доменную PKI, если доступна. Корневой сертификат не должен заменяться при обычных обновлениях Caddy.
+
+После запуска проверить `https://mpvm.gctitan.net/login` с клиентской Windows-машины без SSH: отсутствие TLS-ошибок, вход, загрузку данных и Storage. Разрешение DNS и маршрутизация должны работать из всех офисных VLAN. Порт 8080 оставлять на loopback, публичные compose и фоновые задания не запускать.
+
+Для остановки только LAN-прокси: `sudo env PANDA_LAN_IP="$PANDA_LAN_IP" docker compose -f compose.lan.yaml --profile lan stop panda-lan`.
 
 ## Публичный HTTPS-приёмник (подготовлен, по умолчанию выключен)
 
