@@ -1,5 +1,6 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { getIntegrationSecret } from "@/lib/integrations/secrets";
 
 /**
  * Procurement-only, confirmed WB Order Feed statuses.
@@ -84,7 +85,7 @@ export type ChinaWbFeedSyncResult = {
 /**
  * Performs at most ONE WB HTTP request, from a scheduled server-only call.
  * Basic WB tokens can be limited to one request per THREE HOURS. Pagination
- * in a single Vercel invocation is not safe under that limit.
+ * in a single scheduled invocation is not safe under that limit.
  *
  * Fetch the newest unverified day first; confirmed finance covers older dates.
  * Historical finance rows cover older dates. Never mark a day verified unless
@@ -114,7 +115,7 @@ export async function syncChinaWbOrderFeed(): Promise<ChinaWbFeedSyncResult> {
   }
 
   const from = target, to = target;
-  const token = process.env.WB_READ_TOKEN?.trim();
+  const token = (await getIntegrationSecret("wb_read_token"))?.trim();
   if (!token) throw new Error("Закуп: токен WB_READ_TOKEN не настроен");
 
   const { data: listings, error: listingsError } = await db

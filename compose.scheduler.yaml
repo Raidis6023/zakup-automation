@@ -1,6 +1,6 @@
 # Separate overlay. Never starts without --profile cutover AND explicit gate.
-# Example (only after old cron is disabled and the data cutover is verified):
-# docker compose -f compose.yaml -f compose.server.yaml -f compose.scheduler.yaml --profile cutover up -d
+# For the existing panda-local installation, only after verified cutover:
+# SCHEDULER_ENABLED=CUTOVER_CONFIRMED docker compose -f compose.local.yaml -f compose.scheduler.yaml --env-file .env.docker --profile cutover up -d panda-scheduler
 services:
   panda-scheduler:
     container_name: panda-scheduler
@@ -18,6 +18,8 @@ services:
       CRON_SECRET_FILE: /run/secrets/cron_secret
     secrets:
       - cron_secret
+    networks:
+      - panda_shared
     volumes:
       - panda_scheduler_state:/state
     # Once explicitly enabled at cutover, survive physical server restarts.
@@ -33,6 +35,11 @@ services:
 secrets:
   cron_secret:
     file: ${PANDA_SECRETS_DIR:?Set PANDA_SECRETS_DIR}/cron-secret
+
+networks:
+  panda_shared:
+    external: true
+    name: panda_shared
 
 volumes:
   panda_scheduler_state:

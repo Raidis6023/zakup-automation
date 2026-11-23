@@ -38,4 +38,21 @@ assert.doesNotMatch(example, /^SUPABASE_SECRET_KEY=/m);
 assert.doesNotMatch(example, /^CRON_SECRET=/m);
 assert.match(read("lib/integrations/secrets.ts"), /workspace_get_integration_secrets/);
 assert.match(read("app/api/admin/integrations/route.ts"), /workspace_upsert_integration_secrets/);
-console.log("PASS: Ozon credentials consistently read from admin-managed vault, no runtime secrets in env template");
+
+// Procurement and WB finance helpers must use the same admin-managed Vault
+// as the rest of Panda. Test-only WB_TEST_TOKEN remains a fallback.
+const chinaOrderFeed = read("lib/china/wb-order-feed.ts");
+const wbFinanceAux = read("app/api/agents/wb-finance-aux-sync/route.ts");
+for (const [file, code] of [
+  ["lib/china/wb-order-feed.ts", chinaOrderFeed],
+  ["app/api/agents/wb-finance-aux-sync/route.ts", wbFinanceAux],
+]) {
+  assert.match(code, /getIntegrationSecret\s*\(\s*["']wb_read_token["']\s*\)/,
+    file + ": WB token does not come from the admin-managed Vault");
+  assert.doesNotMatch(code, /process\s*\.\s*env\s*(?:\.\s*WB_READ_TOKEN\b|\[\s*["']WB_READ_TOKEN["']\s*\])/,
+    file + ": direct WB_READ_TOKEN environment access bypasses admin keys");
+}
+assert.match(chinaOrderFeed, /await\s+getIntegrationSecret\(/);
+assert.match(wbFinanceAux, /async function syncStorage[\s\S]*?await getIntegrationSecret\(\s*["']wb_read_token["']\s*\)/);
+
+console.log("PASS: Ozon and WB credentials use admin-managed Vault; no direct WB_READ_TOKEN in critical helpers");

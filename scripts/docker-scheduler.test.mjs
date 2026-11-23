@@ -27,4 +27,39 @@ assert.deepEqual(dueJobs(jobs, new Date("2026-11-19T00:00:00Z")).map(x => x.path
   ["/api/yandex/daily-sync", "/api/agents/ozon-finance-ads", "/api/agents/yandex-finance-cron"]);
 assert.deepEqual(dueJobs(jobs, new Date("2026-11-19T00:05:00Z")).map(x => x.path),
   ["/api/agents/ozon-finance-ads", "/api/agents/yandex-finance-campaigns-cron"]);
-console.log("PASS: 20 daily + 3 recovery UTC schedules, deduplication and safeguards");
+
+const rootDir = new URL("../", import.meta.url);
+const routePath = path => "app" + path + "/route.ts";
+const allScheduledPaths = [...new Set([...migrated, ...recovery].map(job => job.path))];
+assert.ok(allScheduledPaths.length >= 20);
+for (const scheduledPath of allScheduledPaths) {
+  const file = routePath(scheduledPath);
+  const source = readFileSync(new URL(file, rootDir), "utf8");
+  assert.match(source, /export\s+async\s+function\s+GET\s*\(/,
+    file + ": missing GET handler expected by scheduler");
+
+  // Wrappers forward the original request to a sibling GET route that
+  // performs the CRON_SECRET check; do not accept unguarded wrapper changes.
+  if (!/process\s*\.\s*env\s*\.\s*CRON_SECRET\b/.test(source)) {
+    const delegate = source.match(/import\s*\{\s*GET\s+as\s+\w+\s*\}\s*from\s*["'](\.\.[^"']+)["']/);
+    assert.ok(delegate, file + ": no CRON_SECRET check or protected GET delegate");
+    const target = new URL(delegate[1] + ".ts", new URL(file, rootDir));
+    const protectedSource = readFileSync(target, "utf8");
+    assert.match(protectedSource, /process\s*\.\s*env\s*\.\s*CRON_SECRET\b/,
+      file + ": delegated GET route is missing its CRON_SECRET check");
+  } else {
+    assert.match(source, /authorization/i,
+      file + ": CRON_SECRET is present but Authorization is not inspected");
+  }
+}
+
+
+// Scheduler must join the existing panda-local network, not start another web.
+const schedulerOverlay = readFileSync(new URL("../compose.scheduler.yaml", import.meta.url), "utf8");
+assert.match(schedulerOverlay, /networks:\s*\n\s*- panda_shared/);
+assert.match(schedulerOverlay, /panda_shared:\s*\n\s*external: true/);
+assert.match(schedulerOverlay, /compose\.local\.yaml -f compose\.scheduler\.yaml/);
+assert.match(schedulerOverlay, /up -d panda-scheduler/);
+assert.doesNotMatch(schedulerOverlay, /^\s*ports:/m);
+
+console.log("PASS: 20 daily + 3 recovery UTC schedules, protected GET routes and shared local network");

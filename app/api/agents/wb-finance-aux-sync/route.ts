@@ -131,7 +131,7 @@ async function saveStorage(localId:string,from:string,to:string,remoteId:string,
 }
 
 async function syncStorage(from:string,to:string,deadline:number){
- const token=(process.env.WB_READ_TOKEN||process.env.WB_TEST_TOKEN||'').trim();if(!token)throw Error('Не найден WB_READ_TOKEN');const db=createAdminClient();
+ const token=((await getIntegrationSecret("wb_read_token"))||process.env.WB_TEST_TOKEN||'').trim();if(!token)throw Error('Не найден WB_READ_TOKEN');const db=createAdminClient();
  let {data:task,error}=await db.from('wb_finance_storage_tasks').select('*').in('status',['pending','generating']).order('created_at').limit(1).maybeSingle();if(error)throw error;
  if(!task){
   const covered=await db.from('wb_finance_storage_snapshots').select('snapshot_day').gte('snapshot_day',from).lte('snapshot_day',to);if(covered.error)throw covered.error;const set=new Set((covered.data??[]).map(x=>x.snapshot_day)),missing=days(from,to).filter(d=>!set.has(d));
