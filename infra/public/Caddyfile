@@ -2,5 +2,13 @@
 # Caddy manages a public certificate for the configured DNS hostname and
 # redirects HTTP to HTTPS. Do not put credentials or an IP-placeholder here.
 {$PANDA_DOMAIN} {
-  reverse_proxy panda-proxy:8080
+  # Keep the HTTPS scheme and original client headers on the first hop.
+  # A second reverse proxy would reset X-Forwarded-Proto to plain HTTP.
+  @supabase path /auth/v1 /auth/v1/* /rest/v1 /rest/v1/* /storage/v1 /storage/v1/* /realtime/v1 /realtime/v1/* /functions/v1 /functions/v1/*
+  handle @supabase {
+    reverse_proxy supabase-gateway:8000
+  }
+  handle {
+    reverse_proxy panda-web:3000
+  }
 }
