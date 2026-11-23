@@ -1,0 +1,33 @@
+# Optional office LAN HTTPS listener, never part of the default local start.
+# Only expose port 443 on a private IPv4 that belongs to the host.
+name: panda-lan
+services:
+  panda-lan:
+    profiles: ["lan"]
+    image: caddy:2.10-alpine
+    environment:
+      PANDA_LAN_IP: ${PANDA_LAN_IP:?Specify office LAN IPv4}
+    ports:
+      - target: 8443
+        published: "443"
+        host_ip: ${PANDA_LAN_IP:?Specify office LAN IPv4}
+        protocol: tcp
+    volumes:
+      - ./infra/lan/Caddyfile:/etc/caddy/Caddyfile:ro
+      - panda_lan_certs:/data
+      - panda_lan_config:/config
+    networks:
+      - panda_shared
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777
+    security_opt:
+      - no-new-privileges:true
+networks:
+  panda_shared:
+    external: true
+    name: panda_shared
+volumes:
+  panda_lan_certs:
+  panda_lan_config:
