@@ -93,6 +93,8 @@ docker compose -f compose.local.yaml --env-file .env.docker down
    sudo env PANDA_LAN_IP="$PANDA_LAN_IP" docker compose -f compose.lan.yaml --profile lan up -d panda-lan
    ```
 
+   **HTTPS по IP:** обычные браузеры и `curl` часто не указывают SNI при подключении по числовому IPv4, а Caddy в Docker видит внутренний адрес контейнера. Поэтому глобальная опция `default_sni {$PANDA_LAN_IP}` выбирает сертификат для IP сервера. `skip_install_trust` отключает бессмысленную попытку установить локальный CA в read-only контейнер. Эти параметры не открывают новых портов и не меняют сертификат.
+
 5. Caddy использует `tls internal`: HTTPS-сертификат выдаёт локальный удостоверяющий центр, не Let's Encrypt. Приватный ключ CA хранится в постоянном Docker volume `panda_lan_certs`; **не копировать его на рабочие станции** и не удалять volume. Получить лишь публичный корневой сертификат и проверить его отпечаток:
 
    ```bash

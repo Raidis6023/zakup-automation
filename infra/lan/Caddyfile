@@ -2,6 +2,11 @@
 # The /data volume contains private CA keys. Never expose it or delete it.
 {
   auto_https disable_redirects
+  # Clients connecting to a literal IP (curl/browsers) normally omit SNI.
+  # The Docker reverse proxy cannot infer the original host interface IP.
+  default_sni {$PANDA_LAN_IP}
+  # The local CA root is deployed to clients by the administrator, not here.
+  skip_install_trust
 }
 https://{$PANDA_LAN_IP}:8443 {
   tls internal

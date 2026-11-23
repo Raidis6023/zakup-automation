@@ -24,6 +24,12 @@ assert.doesNotMatch(compose, /0\.0\.0\.0|published:\s*"(80|8080|3000|5432|8000)"
 assert.doesNotMatch(compose, /network_mode:\s*host|docker\.sock|scheduler/);
 assert.match(lan, /https:\/\/\{\$PANDA_LAN_IP\}:8443/);
 assert.match(lan, /^\s*tls internal\s*$/m);
+assert.match(lan, /^\s*default_sni \{\$PANDA_LAN_IP\}\s*$/m,
+  "Clients connecting directly to the office IP omit TLS SNI; Caddy must select the IP certificate");
+assert.match(lan, /^\s*skip_install_trust\s*$/m,
+  "The LAN CA trust is configured on employees' computers, not inside the read-only proxy");
+assert.equal((lan.match(/^\s*default_sni\s+/gm) || []).length, 1);
+
 assert.match(lan, /reverse_proxy supabase-gateway:8000/);
 assert.match(lan, /reverse_proxy panda-web:3000/);
 assert.doesNotMatch(lan, /panda-proxy:8080|tls_insecure_skip_verify|handle_path/);
