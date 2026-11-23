@@ -1,0 +1,6 @@
+# This frontend is deliberately separate from the private loopback proxy.
+# Caddy manages a public certificate for the configured DNS hostname and
+# redirects HTTP to HTTPS. Do not put credentials or an IP-placeholder here.
+{$PANDA_DOMAIN} {
+  reverse_proxy panda-proxy:8080
+}

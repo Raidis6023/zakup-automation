@@ -1,0 +1,38 @@
+# Optional separate public entrypoint. It is NOT part of the local 'up'.
+# Only start after DNS, external backup, HTTPS URL configuration and approval.
+name: panda-public
+
+services:
+  panda-https:
+    profiles: ["public"]
+    image: caddy:2.10-alpine
+    environment:
+      PANDA_DOMAIN: ${PANDA_DOMAIN:?Set a real public DNS hostname before enabling HTTPS}
+    ports:
+      - "0.0.0.0:80:80"
+      - "0.0.0.0:443:443"
+    volumes:
+      - ./infra/public/Caddyfile:/etc/caddy/Caddyfile:ro
+      - panda_https_data:/data
+      - panda_https_config:/config
+    networks:
+      - panda_shared
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  panda_shared:
+    external: true
+    name: panda_shared
+
+volumes:
+  panda_https_data:
+  panda_https_config:
