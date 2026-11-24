@@ -49,3 +49,5 @@ next-env.d.ts
 
 # Local-start concurrency lock (never commit runtime state).
 /.panda-local.lock
+
+/.idea
