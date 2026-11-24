@@ -102,7 +102,7 @@ export async function POST(request: NextRequest) {
         const apiKey = optional(body.values.apiKey, 20, 512, "Проверьте основной ключ Яндекс Маркета");
         const apiKeyFull = optional(body.values.apiKeyFull, 20, 512, "Проверьте ключ полного доступа Яндекс Маркета");
         const campaignId = optional(body.values.campaignId, 1, 32, "Проверьте ID кампании Яндекс Маркета");
-        if (campaignId && !/^\\d+$/.test(campaignId)) throw new Error("ID кампании Яндекс Маркета должен состоять из цифр");
+        if (campaignId && !/^\d+$/.test(campaignId)) throw new Error("ID кампании Яндекс Маркета должен состоять из цифр");
         if (apiKey) secrets.yandex_api_key = apiKey;
         if (apiKeyFull) secrets.yandex_api_key_full = apiKeyFull;
         if (campaignId) secrets.yandex_campaign_id = campaignId;
