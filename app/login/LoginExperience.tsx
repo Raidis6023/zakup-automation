@@ -42,7 +42,7 @@ export default function LoginExperience({ children, blocked = false }: { childre
             <img src="/logos/babushkina-marketplace.png" alt="ИП Бабушкина Маркетплейсы" />
           </div>
           <div className="login-heading">
-            <h1>Вход в WorkSpace</h1>
+            <h1>Вход в WorkSpace — TEST UPDATE 001</h1>
             <p>Введите данные вашей учётной записи</p>
           </div>
           {children}
