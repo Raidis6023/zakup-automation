@@ -26,6 +26,17 @@ const CRON_API_ROUTES =
     "/api/yandex/sales",
     "/api/yandex/sales/daily-sync",
     "/api/yandex/sales/daily-preview",
+    // Scheduled routes still require the exact CRON_SECRET bearer token.
+    "/api/agents/wb-finance-history-cron",
+    "/api/agents/wb-finance-ads-cron",
+    "/api/agents/ozon-finance-ads-retry-morning",
+    "/api/agents/ozon-finance-ads-retry-afternoon",
+    "/api/agents/ozon-finance-ads-retry-evening",
+    "/api/agents/ozon-finance-retry",
+    "/api/agents/yandex-finance-campaigns-retry-morning",
+    "/api/agents/yandex-finance-campaigns-retry-evening",
+    "/api/agents/yandex-finance-retry",
+    "/api/china/wb-operational-sales-sync",
   ]);
 
 
