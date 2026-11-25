@@ -1,3 +1,4 @@
+import { getSupabaseServerUrl, getSupabaseServerSecretKey } from "@/lib/supabase/server-credentials";
 import { getOzonCredentials } from "@/lib/integrations/secrets";
 export const runtime =
   "nodejs";
@@ -685,12 +686,9 @@ string | null {
 // ============================================================
 
 function getConfig() {
-  const supabaseUrl = process.env.SUPABASE_INTERNAL_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const supabaseSecretKey = process.env.SUPABASE_SECRET_KEY;
+  const supabaseUrl = getSupabaseServerUrl();
+  const supabaseSecretKey = getSupabaseServerSecretKey();
   const cronSecret = process.env.CRON_SECRET;
-
-  if (!supabaseUrl) throw new Error("Не настроен адрес Supabase");
-  if (!supabaseSecretKey) throw new Error("Не настроен служебный ключ Supabase");
   if (!cronSecret) throw new Error("Не настроен CRON_SECRET");
   return { supabaseUrl, supabaseSecretKey, cronSecret };
 }
