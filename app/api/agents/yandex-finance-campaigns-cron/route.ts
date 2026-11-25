@@ -39,7 +39,7 @@ export async function GET(req:NextRequest){
   if(checked.error)throw checked.error;
   const complete=new Set((checked.data??[]).filter(x=>x.status==='complete').map(x=>x.day+'|'+x.kind));
   const coverageComplete=tasks.every(x=>complete.has(x.day+'|'+x.kind));
-  return NextResponse.json({...result,steps,finished,window_from:from,window_to:to,coverage_complete:coverageComplete},{headers:{'Cache-Control':'no-store'}});
+  return NextResponse.json({...result,steps,finished,window_from:from,window_to:to,coverage_complete:coverageComplete,failed_reports:(checked.data??[]).filter(x=>x.status==='failed').length},{headers:{'Cache-Control':'no-store'}});
  }catch(e){return NextResponse.json({ok:false,error:e instanceof Error?e.message:'Ошибка выгрузки рекламы ЯМ'},{status:503});}
 }
 
