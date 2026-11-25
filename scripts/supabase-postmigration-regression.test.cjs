@@ -84,4 +84,16 @@ for (const file of ["app/zakup/page.tsx", "app/ved/page.tsx", "app/actions.ts", 
   assert.match(content, /getSupabaseServerUrl\(\)/, file);
 }
 assert.match(read("lib/supabase/admin.ts"), /getSupabaseServerSecretKey\(\)/);
+// Each route entry needs a literal config, including the /orders re-export.
+for (const file of [
+  "app/orders/page.tsx",
+  "app/ved/page.tsx",
+  "app/zakup/page.tsx",
+  "app/sku-list/page.tsx",
+]) {
+  const content = read(file);
+  assert.match(content, /^export const dynamic = "force-dynamic";$/m,
+    file + ": must render at request time, without exposing secrets at build time");
+}
+assert.match(read("app/orders/page.tsx"), /export \{ default \} from "\.\.\/ved\/page";/);
 console.log("PASS: secure Supabase key file fallback, Docker gateway priority, visible SKU mapping failures");
