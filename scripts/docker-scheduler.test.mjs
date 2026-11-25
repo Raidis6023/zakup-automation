@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { parseDailySchedule, parseSchedule, validateJobs, minuteKey, dueJobs, workerKey, validateMorningJobs, eligibleJobs, localMinute, marketWindow } from "../infra/scheduler/schedule.mjs";
+import { parseDailySchedule, parseSchedule, validateJobs, minuteKey, dueJobs, workerKey, validateMorningJobs, eligibleJobs, localMinute, marketWindow, UNCONFIRMED_ATTEMPT, hasUnconfirmedAttempt } from "../infra/scheduler/schedule.mjs";
 
 const original = JSON.parse(readFileSync(new URL("../vercel.json", import.meta.url), "utf8")).crons;
 const migrated = JSON.parse(readFileSync(new URL("../infra/scheduler/jobs.json", import.meta.url), "utf8"));
@@ -28,7 +28,10 @@ assert.equal(eligible("2026-11-19T21:05:00Z")[0].job.path, "/api/ozon/daily-sync
 assert.equal(eligible("2026-11-19T21:06:00Z")[0].key, "2026-11-19T21:05");
 assert.equal(eligible("2026-11-19T23:00:00Z")[0].job.path, "/api/wb/daily-sync");
 assert.equal(eligible("2026-11-19T23:50:00Z")[0].job.path, "/api/yandex/daily-sync");
+assert.deepEqual(eligible("2026-11-20T00:54:00Z"), []);
 assert.deepEqual(eligible("2026-11-20T00:55:00Z"), []);
+assert.ok(hasUnconfirmedAttempt({"2026-11-19T21:05":[UNCONFIRMED_ATTEMPT]},new Date("2026-11-20T00:30:00Z")));
+assert.ok(!hasUnconfirmedAttempt({"2026-11-19T21:05":[UNCONFIRMED_ATTEMPT]},new Date("2026-11-20T21:05:00Z")));
 assert.deepEqual(eligible("2026-11-20T01:00:00Z"), []);
 assert.deepEqual(eligible("2026-11-20T14:00:00Z"), []);
 for(let minute=0;minute<1440;minute++){
@@ -36,7 +39,7 @@ for(let minute=0;minute<1440;minute++){
   const m=localMinute(date), matches=eligibleJobs(jobs,date);
   for(const {job} of matches){
     const w=marketWindow(job.path);
-    assert.ok(m>=w.start&&m<=w.end-6);
+    assert.ok(m>=w.start&&m<w.end-6);
   }
   assert.ok(new Set(matches.map(x=>marketWindow(x.job.path))).size<=1);
 }
@@ -94,6 +97,7 @@ assert.equal(workerKey("/api/agents/yandex-finance-retry"), "/api/agents/yandex-
 const runner = readFileSync(new URL("infra/scheduler/runner.mjs", rootDir), "utf8");
 assert.match(runner, /running\.has\(worker\)/);
 assert.match(runner, /if \(running\.size > 0\) return;/);
+assert.match(runner, /hasUnconfirmedAttempt\(ledger, new Date\(\)\)/);
 assert.match(runner, /ledger\[key\]\?\.some\(path => workerKey\(path\) === worker\)/);
 assert.match(runner, /running\.delete\(workerKey\(job\.path\)\)/);
 console.log("PASS: 20 daily + 3 recovery UTC schedules, protected GET routes and shared local network");
