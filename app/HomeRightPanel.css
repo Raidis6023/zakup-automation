@@ -1422,3 +1422,15 @@ html[data-theme="dark"] .home-sync-notification-icon--alert {
   transform: translateY(-1px);
 }
 
+
+/* Unified marketplace synchronization state */
+.home-sync-notification-icon--progress,
+html[data-theme="dark"] .home-sync-notification-icon--progress {background:#eab83c;color:#332600;}
+.home-sync-notification--marketplace {max-height:none;overflow:visible;align-items:start;}
+.home-sync-notification--marketplace .home-sync-notification-copy strong,
+.home-sync-notification--marketplace .home-sync-notification-copy span {white-space:normal;overflow-wrap:anywhere;text-overflow:clip;}
+.home-sync-notification--marketplace.home-sync-notification--progress .home-sync-notification-copy strong {color:#b98413;}
+html[data-theme="dark"] .home-sync-notification--marketplace.home-sync-notification--progress .home-sync-notification-copy strong {color:#f1c45d;}
+.home-sync-notification--marketplace.home-sync-notification--alert .home-sync-notification-copy strong {color:#d74449;}
+html[data-theme="dark"] .home-sync-notification--marketplace.home-sync-notification--alert .home-sync-notification-copy strong {color:#ff8187;}
+.home-sync-notification--marketplace:not(.home-sync-notification--alert):not(.home-sync-notification--progress) .home-sync-notification-copy strong {color:#15965f;}
