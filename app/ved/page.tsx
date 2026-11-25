@@ -1,4 +1,5 @@
 import PageHeader from "../ui/PageHeader";
+import { getSupabaseServerSecretKey, getSupabaseServerUrl } from "@/lib/supabase/server-credentials";
 import Button from "../ui/Button";
 import ButtonLink from "../ui/ButtonLink";
 import ExternalVedStatus from "./ExternalVedStatus";
@@ -325,40 +326,10 @@ function VedReferenceIcon({
 // ============================================================
 
 function getSupabaseConfig() {
-
-  const supabaseUrl =
-    process.env
-      .NEXT_PUBLIC_SUPABASE_URL;
-
-
-  const supabaseSecretKey =
-    process.env
-      .SUPABASE_SECRET_KEY;
-
-
-  if (!supabaseUrl) {
-
-    throw new Error(
-      "Не найдена переменная NEXT_PUBLIC_SUPABASE_URL"
-    );
-
-  }
-
-
-  if (!supabaseSecretKey) {
-
-    throw new Error(
-      "Не найдена переменная SUPABASE_SECRET_KEY"
-    );
-
-  }
-
-
   return {
-    supabaseUrl,
-    supabaseSecretKey,
+    supabaseUrl: getSupabaseServerUrl(),
+    supabaseSecretKey: getSupabaseServerSecretKey(),
   };
-
 }
 
 

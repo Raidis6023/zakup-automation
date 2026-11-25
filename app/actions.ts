@@ -1,5 +1,7 @@
 "use server";
 
+import { getSupabaseServerSecretKey, getSupabaseServerUrl } from "@/lib/supabase/server-credentials";
+
 import {
   revalidatePath,
 } from "next/cache";
@@ -87,39 +89,10 @@ async function requireChinaEditor() {
 // ============================================
 
 function getSupabaseConfig() {
-
-  const supabaseUrl =
-    (process.env.SUPABASE_INTERNAL_URL || process.env.NEXT_PUBLIC_SUPABASE_URL);
-
-
-  const supabaseSecretKey =
-    process.env
-      .SUPABASE_SECRET_KEY;
-
-
-  if (!supabaseUrl) {
-
-    throw new Error(
-      "Не найдена переменная NEXT_PUBLIC_SUPABASE_URL"
-    );
-
-  }
-
-
-  if (!supabaseSecretKey) {
-
-    throw new Error(
-      "Не найдена переменная SUPABASE_SECRET_KEY"
-    );
-
-  }
-
-
   return {
-    supabaseUrl,
-    supabaseSecretKey,
+    supabaseUrl: getSupabaseServerUrl(),
+    supabaseSecretKey: getSupabaseServerSecretKey(),
   };
-
 }
 
 

@@ -2,6 +2,7 @@ import {
   NextRequest,
   NextResponse,
 } from "next/server";
+import { getSupabaseServerSecretKey, getSupabaseServerUrl } from "@/lib/supabase/server-credentials";
 
 
 type ProductArticleStatus =
@@ -25,29 +26,9 @@ const ALLOWED_STATUSES =
 
 
 function getSupabaseConfig() {
-  const supabaseUrl =
-    process.env.SUPABASE_URL
-    ??
-    process.env.NEXT_PUBLIC_SUPABASE_URL;
-
-  const supabaseKey =
-    process.env.SUPABASE_SERVICE_ROLE_KEY
-    ??
-    process.env.SUPABASE_SECRET_KEY;
-
-  if (
-    !supabaseUrl
-    ||
-    !supabaseKey
-  ) {
-    throw new Error(
-      "Не настроено подключение к Supabase"
-    );
-  }
-
   return {
-    supabaseUrl,
-    supabaseKey,
+    supabaseUrl: getSupabaseServerUrl(),
+    supabaseKey: getSupabaseServerSecretKey(),
   };
 }
 

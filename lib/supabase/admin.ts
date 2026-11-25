@@ -1,4 +1,5 @@
 import { getServerSupabaseFetch } from "./server-fetch";
+import { getSupabaseServerSecretKey } from "./server-credentials";
 import {
   createClient as createSupabaseClient,
 } from "@supabase/supabase-js";
@@ -11,7 +12,7 @@ function getAdminSupabaseConfig() {
 
 
   const supabaseSecretKey =
-    process.env.SUPABASE_SECRET_KEY;
+    getSupabaseServerSecretKey();
 
 
   if (!supabaseUrl) {
@@ -23,16 +24,7 @@ function getAdminSupabaseConfig() {
   }
 
 
-  if (!supabaseSecretKey) {
-
-    throw new Error(
-      "Не найдена переменная SUPABASE_SECRET_KEY"
-    );
-
-  }
-
-
-  return {
+   return {
     supabaseUrl,
     supabaseSecretKey,
   };

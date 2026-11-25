@@ -1,4 +1,5 @@
 import PageHeader from "../ui/PageHeader";
+import { getSupabaseServerSecretKey, getSupabaseServerUrl } from "@/lib/supabase/server-credentials";
 import VedNewProductsClient from "./VedNewProductsClient";
 
 import {
@@ -66,75 +67,37 @@ type YandexProductRow = {
 
 
 function getSupabaseConfig() {
-  const supabaseUrl =
-    process.env.SUPABASE_URL
-    ??
-    (process.env.SUPABASE_INTERNAL_URL || process.env.NEXT_PUBLIC_SUPABASE_URL);
-
-  const supabaseKey =
-    process.env.SUPABASE_SERVICE_ROLE_KEY
-    ??
-    process.env.SUPABASE_SECRET_KEY;
-
-  if (
-    !supabaseUrl
-    ||
-    !supabaseKey
-  ) {
-    return null;
-  }
-
   return {
-    supabaseUrl,
-    supabaseKey,
+    supabaseUrl: getSupabaseServerUrl(),
+    supabaseKey: getSupabaseServerSecretKey(),
   };
 }
 
 
-async function supabaseGet<T>(
-  path: string
-):
-Promise<T> {
-  const config =
-    getSupabaseConfig();
-
-  if (!config) {
-    return [] as T;
-  }
-
-  const response =
-    await fetch(
-      config.supabaseUrl
-      +
-      "/rest/v1/"
-      +
-      path,
-      {
-        headers: {
-          apikey:
-            config.supabaseKey,
-
-          Authorization:
-            "Bearer "
-            +
-            config.supabaseKey,
-
-          Accept:
-            "application/json",
-        },
-
-        cache:
-          "no-store",
-      }
-    );
+async function supabaseGet<T>(path: string): Promise<T> {
+  const config = getSupabaseConfig();
+  const tableName = path.split("?")[0];
+  const response = await fetch(
+    config.supabaseUrl + "/rest/v1/" + path,
+    {
+      headers: {
+        apikey: config.supabaseKey,
+        Authorization: "Bearer " + config.supabaseKey,
+        Accept: "application/json",
+      },
+      cache: "no-store",
+    }
+  );
 
   if (!response.ok) {
-    return [] as T;
+    throw new Error(`Не удалось загрузить ${tableName} из Supabase: HTTP ${response.status}`);
   }
 
-  return (
-    await response.json()
-  ) as T;
+  const result: unknown = await response.json();
+  if (!Array.isArray(result)) {
+    throw new Error(`Supabase вернул некорректные данные для ${tableName}`);
+  }
+  return result as T;
 }
 
 
@@ -823,20 +786,40 @@ SkuListFinancialRow[] {
 // ============================================================
 
 export default async function SkuListPage() {
-  const [
-    mappings,
-    wbMappings,
-    yandexMappings,
-    yandexProducts,
-    statuses,
-  ] =
-    await Promise.all([
+  let mappingData: [
+    ProductMappingRow[],
+    MarketplaceListingRow[],
+    MarketplaceListingRow[],
+    YandexProductRow[],
+    ProductStatusRow[],
+  ];
+
+  try {
+    mappingData = await Promise.all([
       getProductMappings(),
       getWbMappings(),
       getYandexMappings(),
       getYandexProducts(),
       getProductStatuses(),
     ]);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Неизвестная ошибка Supabase";
+    console.error("SKU list mapping loading failed:", message);
+    return (
+      <main className="page sku-list-page">
+        <div className="container sku-list-container">
+          <PageHeader variant="sku-list" title="Список артикулов" />
+          <section className="error-box" role="alert">
+            <h2>Ошибка загрузки ЕНОТ и SKU</h2>
+            <p>Справочник товаров недоступен. Проверьте серверный ключ и данные Supabase.</p>
+            <p>{message}</p>
+          </section>
+        </div>
+      </main>
+    );
+  }
+
+  const [mappings, wbMappings, yandexMappings, yandexProducts, statuses] = mappingData;
 
   const ozonRows =
     buildOzonRows(
