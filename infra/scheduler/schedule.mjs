@@ -53,3 +53,17 @@ export function dueJobs(jobs, date) {
     return true;
   });
 }
+
+// Retry aliases execute the same underlying worker. Serialize by worker, not URL.
+const WORKER_ALIASES = new Map(Object.entries({
+  "/api/agents/ozon-finance-ads-retry-morning": "/api/agents/ozon-finance-ads",
+  "/api/agents/ozon-finance-ads-retry-afternoon": "/api/agents/ozon-finance-ads",
+  "/api/agents/ozon-finance-ads-retry-evening": "/api/agents/ozon-finance-ads",
+  "/api/agents/ozon-finance-retry": "/api/agents/ozon-finance-cron",
+  "/api/agents/yandex-finance-campaigns-retry-morning": "/api/agents/yandex-finance-campaigns-cron",
+  "/api/agents/yandex-finance-campaigns-retry-evening": "/api/agents/yandex-finance-campaigns-cron",
+  "/api/agents/yandex-finance-retry": "/api/agents/yandex-finance-cron"
+}));
+export function workerKey(path) {
+  return WORKER_ALIASES.get(path) || path;
+}
