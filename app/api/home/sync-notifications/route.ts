@@ -1,629 +1,73 @@
-import {
-  NextResponse,
-} from "next/server";
-
-import {
-  createClient as createSessionClient,
-} from "@/lib/supabase/server";
-
-import {
-  createAdminClient,
-} from "@/lib/supabase/admin";
-
-
-export const dynamic =
-  "force-dynamic";
-
-
-type SyncNotificationKind =
-  | "sync_success"
-  | "stock_zero";
-
-
-type SyncNotification = {
-  id:
-    string;
-
-  kind:
-    SyncNotificationKind;
-
-  marketplace:
-    "ozon"
-    | "wildberries"
-    | "yandex_market";
-
-  marketplaceLabel:
-    string;
-
-  title:
-    string;
-
-  completedAt:
-    string;
-
-  notificationAt:
-    string;
-
-  dataDate:
-    string;
-
-  updateTime:
-    string;
-
-  notificationTime:
-    string;
-
-  notificationDisplay:
-    string;
-
-  description:
-    string;
-
-  href:
-    string;
-};
-
-
-const KRASNOYARSK_TIME_ZONE =
-  "Asia/Krasnoyarsk";
-
-
-function formatKrasnoyarskDate(
-  iso:
-    string
-) {
-
-  return new Intl.DateTimeFormat(
-    "ru-RU",
-    {
-      timeZone:
-        KRASNOYARSK_TIME_ZONE,
-
-      day:
-        "2-digit",
-
-      month:
-        "2-digit",
-    }
-  ).format(
-    new Date(
-      iso
-    )
-  );
-
-}
-
-
-function formatKrasnoyarskTime(
-  iso:
-    string
-) {
-
-  return new Intl.DateTimeFormat(
-    "ru-RU",
-    {
-      timeZone:
-        KRASNOYARSK_TIME_ZONE,
-
-      hour:
-        "2-digit",
-
-      minute:
-        "2-digit",
-
-      hour12:
-        false,
-    }
-  ).format(
-    new Date(
-      iso
-    )
-  );
-
-}
-
-
-function getKrasnoyarskDateParts(
-  value:
-    string
-    |
-    Date
-) {
-
-  const date =
-    value instanceof
-      Date
-
-      ? value
-
-      : new Date(
-          value
-        );
-
-
-  const parts =
-    new Intl.DateTimeFormat(
-      "en-GB",
-      {
-        timeZone:
-          KRASNOYARSK_TIME_ZONE,
-
-        year:
-          "numeric",
-
-        month:
-          "2-digit",
-
-        day:
-          "2-digit",
-      }
-    ).formatToParts(
-      date
-    );
-
-
-  const year =
-    Number(
-      parts.find(
-        part =>
-          part.type ===
-          "year"
-      )
-        ?.value
-      ??
-      "0"
-    );
-
-
-  const month =
-    Number(
-      parts.find(
-        part =>
-          part.type ===
-          "month"
-      )
-        ?.value
-      ??
-      "0"
-    );
-
-
-  const day =
-    Number(
-      parts.find(
-        part =>
-          part.type ===
-          "day"
-      )
-        ?.value
-      ??
-      "0"
-    );
-
-
-  return {
-    year,
-    month,
-    day,
-  };
-
-}
-
-
-function getKrasnoyarskDayIndex(
-  value:
-    string
-    |
-    Date
-) {
-
-  const {
-    year,
-    month,
-    day,
-  } =
-    getKrasnoyarskDateParts(
-      value
-    );
-
-
-  return Math.floor(
-    Date.UTC(
-      year,
-      month - 1,
-      day
-    )
-    /
-    86_400_000
-  );
-
-}
-
-
-function getNotificationDisplay(
-  notificationAt:
-    string
-) {
-
-  const notificationDay =
-    getKrasnoyarskDayIndex(
-      notificationAt
-    );
-
-
-  const todayDay =
-    getKrasnoyarskDayIndex(
-      new Date()
-    );
-
-
-  const dayDifference =
-    todayDay
-    -
-    notificationDay;
-
-
-  if (
-    dayDifference <=
-      0
-  ) {
-
-    return formatKrasnoyarskTime(
-      notificationAt
-    );
-
+import { NextResponse } from "next/server";
+import { readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { createClient as createSessionClient } from "@/lib/supabase/server";
+import { MARKETPLACES, STAGES, reportDay } from "@/infra/scheduler/status.mjs";
+
+export const dynamic = "force-dynamic";
+export const runtime = "nodejs";
+type Stage = {state:"pending"|"running"|"waiting"|"failed"|"complete";detail?:string;updatedAt?:string|null};
+type Report = {day:string;checkedAt?:string|null;blocked?:boolean;stages:Record<string,Stage>};
+const zone="Asia/Krasnoyarsk";
+const formatDate=(iso:string)=>new Intl.DateTimeFormat("ru-RU",{timeZone:zone,day:"2-digit",month:"2-digit"}).format(new Date(iso));
+const formatTime=(iso:string)=>new Intl.DateTimeFormat("ru-RU",{timeZone:zone,hour:"2-digit",minute:"2-digit",hour12:false}).format(new Date(iso));
+const safeTime=(value:unknown):value is string=>typeof value==="string"&&Number.isFinite(Date.parse(value));
+const isStage=(v:Stage|undefined):v is Stage=>!!v&&["pending","running","waiting","failed","complete"].includes(v.state);
+
+export async function GET(){
+ const session=await createSessionClient();
+ const {data:verified,error:authError}=await session.auth.getClaims();
+ if(authError||!verified?.claims?.sub)return NextResponse.json({ok:false,error:"Требуется авторизация"},{status:401});
+ const now=new Date(),day=reportDay(now);
+ const localMinute=(now.getUTCHours()*60+now.getUTCMinutes()+420)%1440;
+ const currentDay=new Date(now.getTime()+420*60000).toISOString().slice(0,10);
+ const overdue=day!==currentDay||localMinute>=480;
+ const target=new Date(Date.parse(day+"T00:00:00Z")-86400000).toISOString().slice(0,10);
+ let report:Report|null=null;
+ const path=process.env.PANDA_SCHEDULER_STATUS_FILE;
+ if(path){
+  try{
+   const parsed=JSON.parse(await readFile(path,"utf8")) as Report;
+   if(parsed.day===day&&parsed.stages&&typeof parsed.stages==="object")report=parsed;
+  }catch{/* Missing journal is not successful synchronization. */}
+ }
+ const online=!!report&&safeTime(report.checkedAt)&&now.getTime()-Date.parse(report.checkedAt)<7*60000;
+ const notifications=MARKETPLACES.map(mp=>{
+  const stages=STAGES.filter(([marketplace])=>marketplace===mp.id).map(([,path,label])=>{
+   const r=report?.stages[path];
+   return {label,stage:isStage(r)?r:{state:"pending" as const,detail:"",updatedAt:null}};
+  });
+  const completed=stages.filter(x=>x.stage.state==="complete"),incomplete=stages.filter(x=>x.stage.state!=="complete");
+  const errors=incomplete.filter(x=>x.stage.state==="failed");
+  const active=incomplete.filter(x=>x.stage.state==="running"&&safeTime(x.stage.updatedAt)&&now.getTime()-Date.parse(x.stage.updatedAt)<7*60000);
+  const waiting=incomplete.filter(x=>x.stage.state==="waiting");
+  const green=incomplete.length===0;
+  const blocked=!online||!!report?.blocked;
+  const red=!green&&(errors.length>0||(overdue&&(blocked||active.length+waiting.length===0)));
+  const kind=green?"sync_success":red?"sync_failure":"sync_progress";
+  const title=mp.label+(green?" — данные обновлены":red?" — обновление не завершено":" — обновление продолжается");
+  const labels=(items:typeof stages)=>items.map(x=>x.label+(x.stage.detail?" ("+x.stage.detail+")":"")).join("; ");
+  const parts=[`Данные за ${formatDate(target+"T12:00:00Z")}.`];
+  if(green)parts.push("Все этапы успешно завершены.");
+  else {
+   if(active.length)parts.push("В процессе: "+labels(active)+".");
+   if(errors.length)parts.push("Ошибки: "+labels(errors)+".");
+   if(waiting.length)parts.push("Ожидание: "+labels(waiting)+".");
+   const pending=incomplete.filter(x=>!active.includes(x)&&!errors.includes(x)&&!waiting.includes(x));
+   if(pending.length)parts.push("Не завершено: "+labels(pending)+".");
+   if(blocked)parts.push(report?.blocked?"Очередь остановлена до проверки предыдущего запроса.":"Нет актуальной связи с планировщиком.");
+   else if(!red&&active.length===0)parts.push("Ожидает очереди или повторной попытки.");
   }
-
-
-  if (
-    dayDifference ===
-      1
-  ) {
-
-    return "вчера";
-
-  }
-
-
-  if (
-    dayDifference ===
-      2
-  ) {
-
-    return "позавчера";
-
-  }
-
-
-  return "давно";
-
-}
-
-
-function buildNotification({
-  marketplace,
-  marketplaceLabel,
-  completedAt,
-  notificationAt,
-}: {
-  marketplace:
-    SyncNotification["marketplace"];
-
-  marketplaceLabel:
-    string;
-
-  completedAt:
-    string;
-
-  notificationAt?:
-    string;
-}):
-SyncNotification {
-
-  const resolvedNotificationAt =
-    notificationAt
-    ??
-    completedAt;
-
-
-  return {
-    id:
-      `${marketplace}:${completedAt}`,
-
-    kind:
-      "sync_success",
-
-    marketplace,
-
-    marketplaceLabel,
-
-    title:
-      "Данные загружены",
-
-    completedAt,
-
-    notificationAt:
-      resolvedNotificationAt,
-
-    dataDate:
-      formatKrasnoyarskDate(
-        completedAt
-      ),
-
-    updateTime:
-      formatKrasnoyarskTime(
-        completedAt
-      ),
-
-    notificationTime:
-      formatKrasnoyarskTime(
-        resolvedNotificationAt
-      ),
-
-    notificationDisplay:
-      getNotificationDisplay(
-        resolvedNotificationAt
-      ),
-
-    description:
-      `${marketplaceLabel}, данные за ${formatKrasnoyarskDate(
-        completedAt
-      )}, ${formatKrasnoyarskTime(
-        completedAt
-      )}`,
-
-    href:
-      marketplace ===
-        "ozon"
-
-        ? "/ozon"
-
-        : marketplace ===
-            "wildberries"
-
-          ? "/wildberries"
-
-          : "/yandex-market",
-  };
-
-}
-
-
-export async function GET() {
-
-  const session =
-    await createSessionClient();
-
-
-  const { data: verified, error: authError } =
-    await session.auth.getClaims();
-  const claims = verified?.claims;
-  const user = !authError && claims?.sub ? { id: claims.sub } : null;
-
-
-  if (
-    !user
-  ) {
-
-    return NextResponse.json(
-      {
-        ok: false,
-        error:
-          "Требуется авторизация",
-      },
-      {
-        status:
-          401,
-      }
-    );
-
-  }
-
-
-  const admin =
-    createAdminClient();
-
-
-  const [
-    ozonResult,
-    wbResult,
-    yandexResult,
-  ] =
-    await Promise.all([
-      admin
-        .from(
-          "ozon_sales_sync_runs"
-        )
-        .select(
-          "created_at"
-        )
-        .eq(
-          "status",
-          "success"
-        )
-        .order(
-          "created_at",
-          {
-            ascending:
-              false,
-          }
-        )
-        .limit(
-          1
-        )
-        .maybeSingle(),
-
-      admin
-        .from(
-          "wb_sync_state"
-        )
-        .select(
-          "last_success_at,updated_at"
-        )
-        .eq(
-          "sync_key",
-          "stocks"
-        )
-        .limit(
-          1
-        )
-        .maybeSingle(),
-
-      admin
-        .from(
-          "marketplace_daily_sync_runs"
-        )
-        .select(
-          "finished_at"
-        )
-        .eq(
-          "marketplace",
-          "yandex_market"
-        )
-        .eq(
-          "status",
-          "success"
-        )
-        .order(
-          "finished_at",
-          {
-            ascending:
-              false,
-          }
-        )
-        .limit(
-          1
-        )
-        .maybeSingle(),
-    ]);
-
-
-  const notifications:
-    SyncNotification[] =
-    [];
-
-
-  const ozonCompletedAt =
-    ozonResult
-      .data
-      ?.created_at;
-
-
-  if (
-    typeof ozonCompletedAt ===
-      "string"
-  ) {
-
-    notifications.push(
-      buildNotification({
-        marketplace:
-          "ozon",
-
-        marketplaceLabel:
-          "Ozon",
-
-        completedAt:
-          ozonCompletedAt,
-      })
-    );
-
-  }
-
-
-  const wbCompletedAt =
-    wbResult
-      .data
-      ?.last_success_at;
-
-
-  if (
-    typeof wbCompletedAt ===
-      "string"
-  ) {
-
-    const wbNotificationAt =
-      wbResult
-        .data
-        ?.updated_at;
-
-
-    notifications.push(
-      buildNotification({
-        marketplace:
-          "wildberries",
-
-        marketplaceLabel:
-          "WB",
-
-        completedAt:
-          wbCompletedAt,
-
-        notificationAt:
-          typeof wbNotificationAt ===
-            "string"
-
-            ? wbNotificationAt
-
-            : wbCompletedAt,
-      })
-    );
-
-  }
-
-
-  const yandexCompletedAt =
-    yandexResult
-      .data
-      ?.finished_at;
-
-
-  if (
-    typeof yandexCompletedAt ===
-      "string"
-  ) {
-
-    notifications.push(
-      buildNotification({
-        marketplace:
-          "yandex_market",
-
-        marketplaceLabel:
-          "Яндекс Маркет",
-
-        completedAt:
-          yandexCompletedAt,
-      })
-    );
-
-  }
-
-
-  notifications.sort(
-    (
-      left,
-      right
-    ) =>
-      new Date(
-        left.notificationAt
-      ).getTime()
-      -
-      new Date(
-        right.notificationAt
-      ).getTime()
-  );
-
-
-  return NextResponse.json(
-    {
-      ok: true,
-      notifications,
-    },
-    {
-      headers: {
-        "Cache-Control":
-          "no-store",
-      },
-    }
-  );
-
+  const description=parts.join(" ");
+  const times=stages.map(x=>x.stage.updatedAt).filter(safeTime).sort();
+  const at=times.at(-1)??new Date(Date.parse(day+"T00:00:00Z")-175*60000).toISOString();
+  // Same card per marketplace/day; a changed result reappears if dismissed.
+  // No heartbeat/attempt count in revision: polling does not spam the inbox.
+  const revision=createHash("sha256").update(kind+description).digest("hex").slice(0,16);
+  return {id:`marketplace-status:${mp.id}:${day}:${revision}`,kind,marketplace:mp.id,marketplaceLabel:mp.label,title,
+   completedAt:at,notificationAt:at,dataDate:formatDate(target+"T12:00:00Z"),updateTime:formatTime(at),
+   notificationTime:formatTime(at),notificationDisplay:formatTime(at),description,href:mp.href,
+   severity:green?"info":red?"critical":"warning"};
+ });
+ return NextResponse.json({ok:true,notifications},{headers:{"Cache-Control":"no-store"}});
 }
