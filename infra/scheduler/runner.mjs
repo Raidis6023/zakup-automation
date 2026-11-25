@@ -1,6 +1,6 @@
 import { readFile, writeFile, rename, mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { validateJobs, minuteKey, dueJobs, workerKey } from "./schedule.mjs";
+import { validateJobs, validateMorningJobs, eligibleJobs, workerKey, UNCONFIRMED_ATTEMPT, hasUnconfirmedAttempt } from "./schedule.mjs";
 
 const ENABLE_VALUE = "CUTOVER_CONFIRMED";
 if (process.env.SCHEDULER_ENABLED !== ENABLE_VALUE) {
@@ -22,7 +22,7 @@ if (secret.length < 32) throw new Error("Missing or unsafe CRON_SECRET");
 
 const dailyJobs = JSON.parse(await readFile(new URL("./jobs.json", import.meta.url), "utf8"));
 const recoveryJobs = JSON.parse(await readFile(new URL("./recovery-jobs.json", import.meta.url), "utf8"));
-const jobs = validateJobs([...dailyJobs, ...recoveryJobs]);
+const jobs = validateMorningJobs(validateJobs([...dailyJobs, ...recoveryJobs]));
 const stateDir = process.env.SCHEDULER_STATE_DIR || "/state";
 const statePath = join(stateDir, "ledger.json");
 await mkdir(stateDir, { recursive: true });
@@ -34,7 +34,6 @@ try {
   if (error.code !== "ENOENT") throw error;
 }
 
-let lastTick = "";
 let ticking = false;
 const running = new Set();
 
@@ -48,7 +47,7 @@ async function persist() {
   await rename(temp, statePath);
 }
 
-async function callJob(job, key) {
+async function callJob(job, key, attemptKey) {
   const start = Date.now();
   try {
     const response = await fetch(origin.origin + job.path, {
@@ -59,11 +58,26 @@ async function callJob(job, key) {
     });
     let logicalSuccess = response.ok;
     // Do not log response bodies, because integrations can contain sensitive data.
+    // Read the entire body; an aborted body must leave the uncertainty marker.
+    const raw = await response.text();
     if (response.headers.get("content-type")?.includes("application/json")) {
-      const json = await response.json().catch(() => null);
-      if (json && json.ok === false) logicalSuccess = false;
+      try {
+        const json = JSON.parse(raw);
+        if (json && json.ok === false) logicalSuccess = false;
+      } catch {
+        logicalSuccess = false;
+      }
     } else {
-      await response.body?.cancel();
+      logicalSuccess = false;
+    }
+    // Only a completed HTTP exchange confirms the handler returned.
+    const recorded = ledger[attemptKey];
+    ledger[attemptKey] = recorded.filter(path => path !== UNCONFIRMED_ATTEMPT);
+    try {
+      await persist();
+    } catch (error) {
+      ledger[attemptKey] = recorded;
+      throw error;
     }
     console.log(JSON.stringify({
       event: "job_finished", minute: key, path: job.path,
@@ -74,6 +88,7 @@ async function callJob(job, key) {
     console.error(JSON.stringify({
       event: "job_error", minute: key, path: job.path,
       type: error instanceof Error ? error.name : "UnknownError",
+      requiresReview: true,
     }));
   } finally {
     running.delete(workerKey(job.path));
@@ -84,22 +99,27 @@ async function tick() {
   if (ticking) return;
   ticking = true;
   try {
-    const now = new Date();
-    const key = minuteKey(now);
-    if (key === lastTick) return;
-    const matches = dueJobs(jobs, now);
-    for (const job of matches) {
+    // One HTTP request in flight across ALL marketplaces. Daily tasks
+    // delayed by a preceding task remain eligible within their own window.
+    if (running.size > 0) return;
+    if (hasUnconfirmedAttempt(ledger, new Date())) return;
+    const matches = eligibleJobs(jobs, new Date());
+    for (const {job, key} of matches) {
       const worker = workerKey(job.path);
       if (running.has(worker) || ledger[key]?.some(path => workerKey(path) === worker)) continue;
+      // A recovery invocation of this worker in the same current minute
+      // must not repeat an already executed daily slot (and vice versa).
+      const currentKey = new Date().toISOString().slice(0, 16);
+      if (key !== currentKey && ledger[currentKey]?.some(path => workerKey(path) === worker)) continue;
       ledger[key] = [...(ledger[key] ?? []), job.path];
+      if (currentKey !== key) ledger[currentKey] = [...(ledger[currentKey] ?? []), job.path];
+      ledger[currentKey] = [...(ledger[currentKey] ?? []), UNCONFIRMED_ATTEMPT];
       // Persist BEFORE a request to avoid duplicate executions after restart.
-      // If the process dies after recording but before sending, manual
-      // recovery is necessary; never replay jobs silently.
       await persist();
       running.add(worker);
-      void callJob(job, key);
+      void callJob(job, key, currentKey);
+      break;
     }
-    lastTick = key;
   } catch (error) {
     console.error("Scheduler tick failed", error instanceof Error ? error.message : "Unknown");
   } finally {

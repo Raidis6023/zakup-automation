@@ -35,15 +35,15 @@ export type OzonManualSyncResult = {
   period?: string;
 };
 
-// Daily Vercel cron runs at 22:00 UTC. Avoid an overlapping manual run.
+// Reserve the entire Ozon scheduler window (04:00–06:00 Krasnoyarsk).
 function cronIsReserved(now: Date) {
   const minute = now.getUTCHours() * 60 + now.getUTCMinutes();
-  return minute >= 21 * 60 + 55 && minute < 22 * 60 + 10;
+  return minute >= 21 * 60 && minute < 23 * 60;
 }
 
 export async function refreshAllOzonData(): Promise<OzonManualSyncResult> {
   if (cronIsReserved(new Date())) {
-    return { ok: false, message: "Сейчас работает окно ежедневного обновления Ozon. Повторите попытку после 05:10 по Красноярску." };
+    return { ok: false, message: "Сейчас работает окно ежедневного обновления Ozon. Повторите попытку после 06:00 по Красноярску." };
   }
 
   const secret = process.env.CRON_SECRET;
@@ -79,7 +79,7 @@ export async function refreshAllOzonData(): Promise<OzonManualSyncResult> {
   }
 
   try {
-    // Reuse the same atomic sync as the unchanged Vercel cron. CRON_SECRET
+    // Reuse the same atomic sync as the scheduled daily sync. CRON_SECRET
     // is created only on the server and never sent to the browser.
     const request = new Request("http://internal/api/ozon/daily-sync", {
       method: "POST",

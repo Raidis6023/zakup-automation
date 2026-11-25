@@ -10,7 +10,7 @@ type SyncStateResponse = { ok?: boolean; stocks?: RateLimit; sales?: RateLimit }
 function dailyWindow(now: number) {
   const d = new Date(now);
   const minute = d.getUTCHours() * 60 + d.getUTCMinutes();
-  return minute >= 21 * 60 + 55 && minute < 22 * 60 + 10;
+  return minute >= 21 * 60 && minute < 23 * 60;
 }
 
 export default function OzonUnifiedSyncClient() {
@@ -57,7 +57,7 @@ export default function OzonUnifiedSyncClient() {
   const disabled = running || loadingStates || !states || Boolean(nextAllowed) || unknownLimit || cronWindow;
 
   const blockedReason = cronWindow
-    ? "Ежедневная синхронизация Ozon: дождитесь окончания окна после 05:10 (Красноярск)."
+    ? "Ежедневная синхронизация Ozon: дождитесь окончания окна после 06:00 (Красноярск)."
     : nextAllowed
       ? `Лимит ${nextAllowed.key === "stocks" ? "остатков" : "продаж"}: доступно через ${Math.max(1, Math.ceil((nextAllowed.until - now) / 60000))} мин.`
       : unknownLimit

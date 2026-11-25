@@ -14,7 +14,7 @@ export async function GET(request: NextRequest) {
     return json({ ok: false, error: "Unauthorized" }, 401);
   try {
     // Krasnoyarsk has a stable UTC+07:00 offset; include only COMPLETED
-    // calendar days. At 05:00 on October 22: September 21–October 21.
+    // calendar days. At 04:15 on October 22: September 21–October 21.
     const krasnoyarskToday = new Date(Date.now() + 7 * 3_600_000)
       .toISOString().slice(0, 10);
     const db = createAdminClient();
@@ -52,7 +52,7 @@ export async function GET(request: NextRequest) {
       newDays.push(day);
     }
     const newAdvertisingJob=newDays.length>0;
-    return json({ok:true,timezone:"Asia/Krasnoyarsk",scheduled_local_time:"05:00",
+    return json({ok:true,timezone:"Asia/Krasnoyarsk",scheduled_local_time:"04:15",
       cache:"supabase",period_days:28,
       seller:data,advertising_job_created:newAdvertisingJob,advertising_new_days:newDays,
       advertising_progress:"independent; no double deduction of Seller PPC"});
