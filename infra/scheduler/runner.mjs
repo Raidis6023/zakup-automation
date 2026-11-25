@@ -1,6 +1,6 @@
 import { readFile, writeFile, rename, mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { validateJobs, validateMorningJobs, eligibleJobs, workerKey } from "./schedule.mjs";
+import { validateJobs, validateMorningJobs, eligibleJobs, workerKey, UNCONFIRMED_ATTEMPT, hasUnconfirmedAttempt } from "./schedule.mjs";
 
 const ENABLE_VALUE = "CUTOVER_CONFIRMED";
 if (process.env.SCHEDULER_ENABLED !== ENABLE_VALUE) {
@@ -47,7 +47,7 @@ async function persist() {
   await rename(temp, statePath);
 }
 
-async function callJob(job, key) {
+async function callJob(job, key, attemptKey) {
   const start = Date.now();
   try {
     const response = await fetch(origin.origin + job.path, {
@@ -64,6 +64,15 @@ async function callJob(job, key) {
     } else {
       await response.body?.cancel();
     }
+    // Only a completed HTTP exchange confirms the handler returned.
+    const recorded = ledger[attemptKey];
+    ledger[attemptKey] = recorded.filter(path => path !== UNCONFIRMED_ATTEMPT);
+    try {
+      await persist();
+    } catch (error) {
+      ledger[attemptKey] = recorded;
+      throw error;
+    }
     console.log(JSON.stringify({
       event: "job_finished", minute: key, path: job.path,
       httpStatus: response.status, ok: logicalSuccess,
@@ -73,6 +82,7 @@ async function callJob(job, key) {
     console.error(JSON.stringify({
       event: "job_error", minute: key, path: job.path,
       type: error instanceof Error ? error.name : "UnknownError",
+      requiresReview: true,
     }));
   } finally {
     running.delete(workerKey(job.path));
@@ -86,6 +96,7 @@ async function tick() {
     // One HTTP request in flight across ALL marketplaces. Daily tasks
     // delayed by a preceding task remain eligible within their own window.
     if (running.size > 0) return;
+    if (hasUnconfirmedAttempt(ledger, new Date())) return;
     const matches = eligibleJobs(jobs, new Date());
     for (const {job, key} of matches) {
       const worker = workerKey(job.path);
@@ -96,10 +107,11 @@ async function tick() {
       if (key !== currentKey && ledger[currentKey]?.some(path => workerKey(path) === worker)) continue;
       ledger[key] = [...(ledger[key] ?? []), job.path];
       if (currentKey !== key) ledger[currentKey] = [...(ledger[currentKey] ?? []), job.path];
+      ledger[currentKey] = [...(ledger[currentKey] ?? []), UNCONFIRMED_ATTEMPT];
       // Persist BEFORE a request to avoid duplicate executions after restart.
       await persist();
       running.add(worker);
-      void callJob(job, key);
+      void callJob(job, key, currentKey);
       break;
     }
   } catch (error) {
