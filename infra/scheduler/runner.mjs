@@ -58,11 +58,17 @@ async function callJob(job, key, attemptKey) {
     });
     let logicalSuccess = response.ok;
     // Do not log response bodies, because integrations can contain sensitive data.
+    // Read the entire body; an aborted body must leave the uncertainty marker.
+    const raw = await response.text();
     if (response.headers.get("content-type")?.includes("application/json")) {
-      const json = await response.json().catch(() => null);
-      if (json && json.ok === false) logicalSuccess = false;
+      try {
+        const json = JSON.parse(raw);
+        if (json && json.ok === false) logicalSuccess = false;
+      } catch {
+        logicalSuccess = false;
+      }
     } else {
-      await response.body?.cancel();
+      logicalSuccess = false;
     }
     // Only a completed HTTP exchange confirms the handler returned.
     const recorded = ledger[attemptKey];
