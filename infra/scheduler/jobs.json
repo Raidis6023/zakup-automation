@@ -1,23 +1,23 @@
 [
   {
     "path": "/api/ozon/daily-sync",
-    "schedule": "0 22 * * *"
+    "schedule": "5 21 * * *"
   },
   {
     "path": "/api/agents/ozon-finance-cron",
-    "schedule": "10 22 * * *"
+    "schedule": "20 21 * * *"
   },
   {
     "path": "/api/agents/ozon-finance-plan",
-    "schedule": "5 22 * * *"
+    "schedule": "15 21 * * *"
   },
   {
     "path": "/api/agents/ozon-finance-support-cron",
-    "schedule": "30 22 * * *"
+    "schedule": "30 21 * * *"
   },
   {
     "path": "/api/agents/ozon-finance-ads",
-    "schedule": "40 22 * * *"
+    "schedule": "40 21 * * *"
   },
   {
     "path": "/api/wb/daily-sync",
@@ -25,11 +25,11 @@
   },
   {
     "path": "/api/agents/wb-finance-cron",
-    "schedule": "10 23 * * *"
+    "schedule": "8 23 * * *"
   },
   {
     "path": "/api/yandex/daily-sync",
-    "schedule": "0 0 * * *"
+    "schedule": "50 23 * * *"
   },
   {
     "path": "/api/agents/yandex-finance-campaigns-cron",
@@ -37,46 +37,46 @@
   },
   {
     "path": "/api/agents/yandex-finance-cron",
-    "schedule": "25 23 * * *"
+    "schedule": "0 0 * * *"
   },
   {
     "path": "/api/agents/wb-finance-history-cron",
-    "schedule": "30 2 * * *"
+    "schedule": "28 23 * * *"
   },
   {
     "path": "/api/agents/wb-finance-ads-cron",
-    "schedule": "10 4 * * *"
+    "schedule": "36 23 * * *"
   },
   {
     "path": "/api/agents/ozon-finance-ads-retry-morning",
-    "schedule": "45 1 * * *"
+    "schedule": "50 21 * * *"
   },
   {
     "path": "/api/agents/ozon-finance-ads-retry-afternoon",
-    "schedule": "20 10 * * *"
+    "schedule": "10 22 * * *"
   },
   {
     "path": "/api/agents/ozon-finance-ads-retry-evening",
-    "schedule": "20 16 * * *"
+    "schedule": "30 22 * * *"
   },
   {
     "path": "/api/agents/ozon-finance-retry",
-    "schedule": "20 11 * * *"
+    "schedule": "45 22 * * *"
   },
   {
     "path": "/api/agents/yandex-finance-campaigns-retry-morning",
-    "schedule": "20 7 * * *"
+    "schedule": "25 0 * * *"
   },
   {
     "path": "/api/agents/yandex-finance-campaigns-retry-evening",
-    "schedule": "20 17 * * *"
+    "schedule": "40 0 * * *"
   },
   {
     "path": "/api/agents/yandex-finance-retry",
-    "schedule": "20 13 * * *"
+    "schedule": "45 0 * * *"
   },
   {
     "path": "/api/china/wb-operational-sales-sync",
-    "schedule": "35 1 * * *"
+    "schedule": "20 23 * * *"
   }
 ]
