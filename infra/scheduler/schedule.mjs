@@ -67,3 +67,60 @@ const WORKER_ALIASES = new Map(Object.entries({
 export function workerKey(path) {
   return WORKER_ALIASES.get(path) || path;
 }
+
+// Krasnoyarsk UTC+7; Moscow midnight is 04:00 Krasnoyarsk.
+// Leave six minutes at each handoff for the 330-second HTTP timeout.
+export const WINDOWS = Object.freeze({
+  ozon: { start: 245, end: 360 },
+  wb: { start: 360, end: 410 },
+  yandex: { start: 410, end: 480 },
+});
+export const HANDOFF_BUFFER_MINUTES = 6;
+export function marketWindow(path) {
+  if (/^\/api\/(?:agents\/)?ozon(?:[-/])/.test(path)) return WINDOWS.ozon;
+  if (/^\/api\/(?:agents\/|china\/)?wb(?:[-/])/.test(path)) return WINDOWS.wb;
+  if (/^\/api\/(?:agents\/)?yandex(?:[-/])/.test(path)) return WINDOWS.yandex;
+  throw new Error("No marketplace window for " + path);
+}
+export function localMinute(date) {
+  return (date.getUTCHours()*60 + date.getUTCMinutes() + 420) % 1440;
+}
+function localDailyMinute(cron) {
+  return (cron.hour*60 + cron.minute + 420) % 1440;
+}
+export function validateMorningJobs(jobs) {
+  for (const job of jobs) {
+    const w = marketWindow(job.path);
+    if (job.cron.kind === "daily") {
+      const m = localDailyMinute(job.cron);
+      if (m < w.start || m > w.end-HANDOFF_BUFFER_MINUTES)
+        throw new Error("Daily slot outside marketplace window: " + job.path);
+    }
+  }
+  return jobs;
+}
+const RECOVERY_NOT_BEFORE = new Map([
+  ["/api/agents/ozon-finance-ads", 280],
+  ["/api/agents/yandex-finance-cron", 420],
+  ["/api/agents/yandex-finance-campaigns-cron", 430],
+]);
+// Daily jobs remain eligible after their nominal minute until their own
+// marketplace cutoff. Recovery jobs never queue outside the current minute.
+export function eligibleJobs(jobs, date) {
+  const m = localMinute(date), key = minuteKey(date);
+  const daily = [], recovery = [];
+  for (const job of jobs) {
+    const w = marketWindow(job.path);
+    if (m < w.start || m > w.end-HANDOFF_BUFFER_MINUTES) continue;
+    if (job.cron.kind === "daily") {
+      const slot = localDailyMinute(job.cron);
+      if (slot > m) continue;
+      const scheduled = new Date(date.getTime() - (m-slot)*60000);
+      daily.push({job, key: minuteKey(scheduled), slot});
+    } else if (m >= (RECOVERY_NOT_BEFORE.get(job.path) ?? w.start)
+      && dueJobs([job], date).length) {
+      recovery.push({job, key, slot: m});
+    }
+  }
+  return [...daily.sort((a,b)=>a.slot-b.slot), ...recovery];
+}
