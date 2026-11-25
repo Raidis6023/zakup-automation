@@ -93,7 +93,7 @@ export function validateMorningJobs(jobs) {
     const w = marketWindow(job.path);
     if (job.cron.kind === "daily") {
       const m = localDailyMinute(job.cron);
-      if (m < w.start || m > w.end-HANDOFF_BUFFER_MINUTES)
+      if (m < w.start || m >= w.end-HANDOFF_BUFFER_MINUTES)
         throw new Error("Daily slot outside marketplace window: " + job.path);
     }
   }
@@ -111,7 +111,7 @@ export function eligibleJobs(jobs, date) {
   const daily = [], recovery = [];
   for (const job of jobs) {
     const w = marketWindow(job.path);
-    if (m < w.start || m > w.end-HANDOFF_BUFFER_MINUTES) continue;
+    if (m < w.start || m >= w.end-HANDOFF_BUFFER_MINUTES) continue;
     if (job.cron.kind === "daily") {
       const slot = localDailyMinute(job.cron);
       if (slot > m) continue;
@@ -123,4 +123,17 @@ export function eligibleJobs(jobs, date) {
     }
   }
   return [...daily.sort((a,b)=>a.slot-b.slot), ...recovery];
+}
+
+export const UNCONFIRMED_ATTEMPT = "__panda_unconfirmed_attempt__";
+function localDay(date) {
+  return new Date(date.getTime() + 420*60000).toISOString().slice(0,10);
+}
+// A timeout/disconnect or restart does not prove the previous server handler
+// has stopped. Refuse another automatic launch in the same morning.
+export function hasUnconfirmedAttempt(ledger, now) {
+  const day = localDay(now);
+  return Object.entries(ledger).some(([key, paths]) =>
+    paths.includes(UNCONFIRMED_ATTEMPT) &&
+    localDay(new Date(key + ":00Z")) === day);
 }
