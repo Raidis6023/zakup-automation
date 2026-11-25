@@ -2,6 +2,8 @@ import { readFile, writeFile, rename, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { validateJobs, validateMorningJobs, eligibleJobs, workerKey, UNCONFIRMED_ATTEMPT, hasUnconfirmedAttempt } from "./schedule.mjs";
 
+import { reportDay, createStatus, classifyResult, recoveryCandidates } from "./status.mjs";
+
 const ENABLE_VALUE = "CUTOVER_CONFIRMED";
 if (process.env.SCHEDULER_ENABLED !== ENABLE_VALUE) {
   console.error("Panda scheduler disabled: migration cutover was not confirmed");
@@ -34,6 +36,31 @@ try {
   if (error.code !== "ENOENT") throw error;
 }
 
+const reportPath = join(stateDir, "marketplace-status.json");
+let report = createStatus(reportDay(new Date()));
+try {
+  const saved = JSON.parse(await readFile(reportPath,"utf8"));
+  if(saved.day===report.day && saved.stages) {
+    for(const path of Object.keys(report.stages)) {
+      const old=saved.stages[path];
+      if(old && ["pending","running","waiting","failed","complete"].includes(old.state)) {
+        Object.assign(report.stages[path],old);
+        if(old.state==="running") Object.assign(report.stages[path],{state:"failed",detail:"Прерванный запуск требует проверки"});
+      }
+    }
+  }
+} catch(e) { if(e.code!=="ENOENT") throw e; }
+async function saveReport() {
+  const temp=reportPath+".tmp";
+  await writeFile(temp,JSON.stringify(report),{mode:0o600});
+  await rename(temp,reportPath);
+}
+function updateStage(job,state,detail="") {
+  const row=report.stages[workerKey(job.path)];
+  if(!row)throw Error("Unknown marketplace stage");
+  Object.assign(row,{state,detail,updatedAt:new Date().toISOString()});
+  if(state==="running")row.attempts++;
+}
 let ticking = false;
 const running = new Set();
 
@@ -57,12 +84,14 @@ async function callJob(job, key, attemptKey) {
       signal: AbortSignal.timeout(330_000),
     });
     let logicalSuccess = response.ok;
+    let body=null;
     // Do not log response bodies, because integrations can contain sensitive data.
     // Read the entire body; an aborted body must leave the uncertainty marker.
     const raw = await response.text();
     if (response.headers.get("content-type")?.includes("application/json")) {
       try {
         const json = JSON.parse(raw);
+        body=json;
         if (json && json.ok === false) logicalSuccess = false;
       } catch {
         logicalSuccess = false;
@@ -70,6 +99,10 @@ async function callJob(job, key, attemptKey) {
     } else {
       logicalSuccess = false;
     }
+    const targetDay=new Date(Date.parse(report.day+"T00:00:00Z")-86400000).toISOString().slice(0,10);
+    const outcome=classifyResult(job.path,logicalSuccess,body,targetDay,response.status);
+    updateStage(job,outcome.state,outcome.detail);
+    await saveReport();
     // Only a completed HTTP exchange confirms the handler returned.
     const recorded = ledger[attemptKey];
     ledger[attemptKey] = recorded.filter(path => path !== UNCONFIRMED_ATTEMPT);
@@ -85,6 +118,8 @@ async function callJob(job, key, attemptKey) {
       durationMs: Date.now() - start,
     }));
   } catch (error) {
+    updateStage(job,"failed","Ответ не подтверждён; требуется проверка");
+    await saveReport().catch(()=>{});
     console.error(JSON.stringify({
       event: "job_error", minute: key, path: job.path,
       type: error instanceof Error ? error.name : "UnknownError",
@@ -102,10 +137,15 @@ async function tick() {
     // One HTTP request in flight across ALL marketplaces. Daily tasks
     // delayed by a preceding task remain eligible within their own window.
     if (running.size > 0) return;
-    if (hasUnconfirmedAttempt(ledger, new Date())) return;
-    const matches = eligibleJobs(jobs, new Date());
+    const now=new Date();
+    if(report.day!==reportDay(now)) {report=createStatus(reportDay(now));await saveReport();}
+    if (hasUnconfirmedAttempt(ledger, now)) return;
+    const matches = [...eligibleJobs(jobs, now),...recoveryCandidates(jobs,report,now)];
     for (const {job, key} of matches) {
       const worker = workerKey(job.path);
+      if(report.stages[worker]?.state==="complete")continue;
+      // Do not run ledger import ahead of its required planning step.
+      if(worker==="/api/agents/ozon-finance-cron" && report.stages["/api/agents/ozon-finance-plan"].state!=="complete")continue;
       if (running.has(worker) || ledger[key]?.some(path => workerKey(path) === worker)) continue;
       // A recovery invocation of this worker in the same current minute
       // must not repeat an already executed daily slot (and vice versa).
@@ -116,6 +156,8 @@ async function tick() {
       ledger[currentKey] = [...(ledger[currentKey] ?? []), UNCONFIRMED_ATTEMPT];
       // Persist BEFORE a request to avoid duplicate executions after restart.
       await persist();
+      updateStage(job,"running");
+      await saveReport();
       running.add(worker);
       void callJob(job, key, currentKey);
       break;
@@ -131,5 +173,6 @@ console.log(JSON.stringify({
   event: "scheduler_started", jobs: jobs.length, timezone: "UTC",
   privateOrigin: origin.origin,
 }));
+await saveReport();
 await tick();
 setInterval(() => { void tick(); }, 10_000);
