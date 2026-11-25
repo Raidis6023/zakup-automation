@@ -2793,3 +2793,15 @@ html[data-theme="dark"] .home-header-sync-notification-icon--alert {
     height: 19px;
   }
 }
+
+/* Unified marketplace synchronization state */
+.home-header-sync-notification-icon--progress,
+html[data-theme="dark"] .home-header-sync-notification-icon--progress {background:#eab83c;color:#332600;}
+.home-header-sync-notification--marketplace {max-height:none;overflow:visible;align-items:start;}
+.home-header-sync-notification--marketplace .home-header-sync-notification-copy strong,
+.home-header-sync-notification--marketplace .home-header-sync-notification-copy span {white-space:normal;overflow-wrap:anywhere;text-overflow:clip;}
+.home-header-sync-notification--marketplace.home-header-sync-notification--progress .home-header-sync-notification-copy strong {color:#b98413;}
+html[data-theme="dark"] .home-header-sync-notification--marketplace.home-header-sync-notification--progress .home-header-sync-notification-copy strong {color:#f1c45d;}
+.home-header-sync-notification--marketplace.home-header-sync-notification--alert .home-header-sync-notification-copy strong {color:#d74449;}
+html[data-theme="dark"] .home-header-sync-notification--marketplace.home-header-sync-notification--alert .home-header-sync-notification-copy strong {color:#ff8187;}
+.home-header-sync-notification--marketplace:not(.home-header-sync-notification--alert):not(.home-header-sync-notification--progress) .home-header-sync-notification-copy strong {color:#15965f;}
