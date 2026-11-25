@@ -51,6 +51,7 @@ try {
   }
 } catch(e) { if(e.code!=="ENOENT") throw e; }
 async function saveReport() {
+  report.checkedAt=new Date().toISOString();
   const temp=reportPath+".tmp";
   await writeFile(temp,JSON.stringify(report),{mode:0o600});
   await rename(temp,reportPath);
@@ -118,6 +119,7 @@ async function callJob(job, key, attemptKey) {
       durationMs: Date.now() - start,
     }));
   } catch (error) {
+    report.blocked=true;
     updateStage(job,"failed","Ответ не подтверждён; требуется проверка");
     await saveReport().catch(()=>{});
     console.error(JSON.stringify({
@@ -139,7 +141,9 @@ async function tick() {
     if (running.size > 0) return;
     const now=new Date();
     if(report.day!==reportDay(now)) {report=createStatus(reportDay(now));await saveReport();}
-    if (hasUnconfirmedAttempt(ledger, now)) return;
+    const blocked=hasUnconfirmedAttempt(ledger, now);
+    if(report.blocked!==blocked || !report.checkedAt || now.getTime()-Date.parse(report.checkedAt)>60000){report.blocked=blocked;await saveReport();}
+    if (blocked) return;
     const matches = [...eligibleJobs(jobs, now),...recoveryCandidates(jobs,report,now)];
     for (const {job, key} of matches) {
       const worker = workerKey(job.path);
