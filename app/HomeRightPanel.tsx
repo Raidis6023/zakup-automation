@@ -290,7 +290,9 @@ export default function HomeRightPanel() {
             .subscribe()
         : null;
 
+      let syncNotificationRequest = 0;
       async function loadSyncNotifications() {
+        const requestId = ++syncNotificationRequest;
         setNotificationsLoading(
           true
         );
@@ -305,9 +307,9 @@ export default function HomeRightPanel() {
               controller.signal
             );
 
-          setSyncNotifications(
-            nextNotifications
-          );
+          if (!controller.signal.aborted && requestId === syncNotificationRequest) {
+            setSyncNotifications(nextNotifications);
+          }
         } catch (
           error
         ) {
@@ -326,7 +328,7 @@ export default function HomeRightPanel() {
           );
         } finally {
           if (
-            !controller.signal.aborted
+            !controller.signal.aborted && requestId === syncNotificationRequest
           ) {
             setNotificationsLoading(
               false
