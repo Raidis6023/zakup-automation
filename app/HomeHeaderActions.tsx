@@ -1100,9 +1100,11 @@ export default function HomeHeaderActions() {
   // NOTIFICATIONS
   // ==========================================================
 
+  const syncNotificationRequest = useRef(0);
   const loadSyncNotifications =
     useCallback(
       async () => {
+        const requestId = ++syncNotificationRequest.current;
 
         try {
 
@@ -1115,9 +1117,9 @@ export default function HomeHeaderActions() {
             );
 
 
-          setSyncNotifications(
-            nextNotifications
-          );
+          if (requestId === syncNotificationRequest.current) {
+            setSyncNotifications(nextNotifications);
+          }
 
         } catch (
           error
