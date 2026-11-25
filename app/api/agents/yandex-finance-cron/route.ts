@@ -41,7 +41,7 @@ export async function GET(req:NextRequest){
    if(ready.data){
     const snapshot=await db.from('yandex_finance_daily_snapshots').select('source_report_id').eq('snapshot_day',to).maybeSingle();
     if(snapshot.error)throw snapshot.error;
-    if(snapshot.data?.source_report_id!==ready.data.id){
+    if(snapshot.data?.source_report_id!==ready.data.id||!(await coverageComplete())){
      const published=await db.rpc('finance_publish_yandex_daily',{p_report_id:ready.data.id});
      if(published.error)throw published.error;
     }
