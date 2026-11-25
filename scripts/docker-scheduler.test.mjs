@@ -126,3 +126,14 @@ assert.ok(!recoveryCandidates(jobs,state,new Date("2026-11-20T01:00:00Z")).some(
 assert.match(schedulerOverlay,/panda_scheduler_state:\/var\/lib\/panda-scheduler:ro/);
 assert.match(runner,/report\.stages\[worker\]\?\.state==="complete"/);
 console.log("PASS: unified marketplace status, partial financial results and delayed recovery");
+
+import { pruneMarketplaceDismissals, isLegacyMarketplaceFailure } from "../lib/notifications/marketplace-lifecycle.mjs";
+const todayCards=["marketplace-status:ozon:2026-11-20:aa","marketplace-status:wildberries:2026-11-20:bb","marketplace-status:yandex_market:2026-11-20:cc"];
+const oldIds=["marketplace-status:ozon:2026-11-19:dd","marketplace-status:ozon:2026-11-20:ee","ozon:2026-11-19T05:00:00Z",todayCards[0],"server:00000000-0000-0000-0000-000000000001","task:123"];
+assert.deepEqual(pruneMarketplaceDismissals(oldIds,todayCards),[todayCards[0],oldIds[4],oldIds[5]]);
+assert.deepEqual(pruneMarketplaceDismissals(oldIds,todayCards.slice(0,2)),oldIds);
+assert.deepEqual(pruneMarketplaceDismissals(oldIds,[todayCards[0],todayCards[1],"marketplace-status:yandex_market:2026-11-19:cc"]),oldIds);
+assert.ok(isLegacyMarketplaceFailure({kind:"sync_failure",category:"sync",title:"Ошибка загрузки yandex_market"}));
+assert.ok(!isLegacyMarketplaceFailure({kind:"sync_failure",category:"sync",title:"Ошибка загрузки 1С"}));
+assert.ok(!isLegacyMarketplaceFailure({kind:"task_created",category:"tasks",title:"Ошибка загрузки ozon"}));
+console.log("PASS: obsolete marketplace notification revisions expire without deleting personal notices");
