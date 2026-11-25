@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { parseDailySchedule, parseSchedule, validateJobs, minuteKey, dueJobs } from "../infra/scheduler/schedule.mjs";
+import { parseDailySchedule, parseSchedule, validateJobs, minuteKey, dueJobs, workerKey } from "../infra/scheduler/schedule.mjs";
 
 const original = JSON.parse(readFileSync(new URL("../vercel.json", import.meta.url), "utf8")).crons;
 const migrated = JSON.parse(readFileSync(new URL("../infra/scheduler/jobs.json", import.meta.url), "utf8"));
@@ -62,4 +62,24 @@ assert.match(schedulerOverlay, /compose\.local\.yaml -f compose\.scheduler\.yaml
 assert.match(schedulerOverlay, /up -d panda-scheduler/);
 assert.doesNotMatch(schedulerOverlay, /^\s*ports:/m);
 
+// Every scheduled path must reach its handler without a browser session.
+const rootProxy = readFileSync(new URL("proxy.ts", rootDir), "utf8");
+const sessionProxy = readFileSync(new URL("lib/supabase/proxy.ts", rootDir), "utf8");
+for (const scheduledPath of allScheduledPaths) {
+  assert.ok(rootProxy.includes('"' + scheduledPath + '"') || sessionProxy.includes('"' + scheduledPath + '"'),
+    scheduledPath + ": missing cron authorization exception");
+}
+assert.match(sessionProxy, /CRON_API_ROUTES\.has\([\s\S]*?&&\s*hasValidCronAuthorization\(/);
+assert.match(sessionProxy, /authorization ===\s*`Bearer \$\{cronSecret\}`/);
+assert.equal(workerKey("/api/agents/ozon-finance-ads-retry-morning"), "/api/agents/ozon-finance-ads");
+assert.equal(workerKey("/api/agents/ozon-finance-ads-retry-afternoon"), "/api/agents/ozon-finance-ads");
+assert.equal(workerKey("/api/agents/ozon-finance-ads-retry-evening"), "/api/agents/ozon-finance-ads");
+assert.equal(workerKey("/api/agents/ozon-finance-retry"), "/api/agents/ozon-finance-cron");
+assert.equal(workerKey("/api/agents/yandex-finance-campaigns-retry-morning"), "/api/agents/yandex-finance-campaigns-cron");
+assert.equal(workerKey("/api/agents/yandex-finance-campaigns-retry-evening"), "/api/agents/yandex-finance-campaigns-cron");
+assert.equal(workerKey("/api/agents/yandex-finance-retry"), "/api/agents/yandex-finance-cron");
+const runner = readFileSync(new URL("infra/scheduler/runner.mjs", rootDir), "utf8");
+assert.match(runner, /running\.has\(worker\)/);
+assert.match(runner, /ledger\[key\]\?\.some\(path => workerKey\(path\) === worker\)/);
+assert.match(runner, /running\.delete\(workerKey\(job\.path\)\)/);
 console.log("PASS: 20 daily + 3 recovery UTC schedules, protected GET routes and shared local network");
