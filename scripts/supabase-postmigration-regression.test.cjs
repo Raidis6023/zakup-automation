@@ -107,4 +107,20 @@ for (const file of ["app/api/ozon-sync-state/route.ts", "app/api/ozon/daily-sync
 }
 assert.match(read("app/ozon/OzonUnifiedSyncClient.tsx"), /const disabled = [^;]*!states/);
 assert.match(read("app/ozon/actions.ts"), /await getOzonSyncStates\(\)/);
+for (const file of [
+  "app/api/yandex/daily-sync/route.ts",
+  "app/api/yandex/sales/daily-preview/route.ts",
+  "app/api/yandex/sales/daily-sync/route.ts",
+]) {
+  const content = read(file);
+  assert.match(content, /getSupabaseServerUrl\(\)/, file);
+  assert.match(content, /getSupabaseServerSecretKey\(\)/, file);
+  assert.doesNotMatch(content, /process\.env\s*\.\s*NEXT_PUBLIC_SUPABASE_URL/, file);
+}
+const ymSync = read("app/api/yandex/sales/daily-sync/route.ts");
+assert.match(ymSync, /getInternalAppOrigin\(\)/);
+assert.match(ymSync, /preview\.preview_ok\s*!==\s*true/);
+assert.match(ymSync, /replace_yandex_sales_daily/);
+assert.match(read("app/api/yandex/daily-sync/route.ts"), /describeSalesPreviewFailure\(body\)/);
+assert.match(read("app/api/agents/ozon-finance-plan/route.ts"), /yesterday\.getTime\(\)-27\*86400000/);
 console.log("PASS: secure Supabase key file fallback, Docker gateway priority, visible SKU mapping failures");

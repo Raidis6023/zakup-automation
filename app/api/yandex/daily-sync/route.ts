@@ -1,3 +1,4 @@
+import { getSupabaseServerUrl, getSupabaseServerSecretKey } from "@/lib/supabase/server-credentials";
 import { getInternalAppOrigin } from "@/lib/server/internal-origin";
 export const runtime =
   "nodejs";
@@ -75,6 +76,33 @@ type TriggerAuth = {
 };
 
 
+// Only expose allowlisted validation counts, never order rows or raw upstream bodies.
+function describeSalesPreviewFailure(body: unknown): string {
+  if (!isJsonObject(body) || !isJsonObject(body.preview)) return "предварительная проверка не пройдена";
+  const preview = body.preview;
+  if (preview.ok !== true) {
+    const code = body.preview_http_status;
+    return "не удалось загрузить предварительный расчёт" + (typeof code === "number" ? " (HTTP " + code + ")" : "");
+  }
+  const checks = isJsonObject(preview.checks) ? preview.checks : {};
+  const labels: Record<string, string> = {
+    ambiguous_warehouse_groups: "неоднозначные склады",
+    missing_product_groups: "нет привязки товара",
+    mixed_negative_groups: "смешанные отрицательные группы",
+    unmatched_negative_groups: "несопоставленные отрицательные группы",
+    return_items_without_return: "позиции без возврата",
+    return_items_without_order: "возвраты без заказа",
+    math_violations: "нарушения расчёта",
+  };
+  const issues = Object.entries(labels).flatMap(([key, label]) => {
+    const count = checks[key];
+    return typeof count === "number" && count > 0 ? [label + ": " + count] : [];
+  });
+  if (Array.isArray(checks.unknown_return_types) && checks.unknown_return_types.length)
+    issues.push("неизвестные типы возврата: " + checks.unknown_return_types.length);
+  return issues.length ? issues.join(", ") : "предварительная проверка не пройдена";
+}
+
 class YandexDailySyncStepError
   extends Error {
 
@@ -122,6 +150,8 @@ class YandexDailySyncStepError
         "Ошибка ежедневной синхронизации Яндекса",
         `step=${step}`,
         `HTTP ${status}`,
+        ...(step === "sales_daily" && status === 409
+          ? [describeSalesPreviewFailure(body)] : []),
       ].join(
         ": "
       )
@@ -224,50 +254,9 @@ Config {
       ?.trim();
 
 
-  const supabaseUrl =
-    (process.env.SUPABASE_INTERNAL_URL || process.env.NEXT_PUBLIC_SUPABASE_URL)
-      ?.trim()
-    ||
-    process.env
-      .SUPABASE_URL
-      ?.trim();
-
-
-  const supabaseSecretKey =
-    process.env
-      .SUPABASE_SECRET_KEY
-      ?.trim()
-    ||
-    process.env
-      .SUPABASE_SERVICE_ROLE_KEY
-      ?.trim();
-
-
-  if (!cronSecret) {
-
-    throw new Error(
-      "Не найдена переменная CRON_SECRET"
-    );
-
-  }
-
-
-  if (!supabaseUrl) {
-
-    throw new Error(
-      "Не найдена NEXT_PUBLIC_SUPABASE_URL или SUPABASE_URL"
-    );
-
-  }
-
-
-  if (!supabaseSecretKey) {
-
-    throw new Error(
-      "Не найдена SUPABASE_SECRET_KEY или SUPABASE_SERVICE_ROLE_KEY"
-    );
-
-  }
+  if (!cronSecret) throw new Error("Не найдена переменная CRON_SECRET");
+  const supabaseUrl = getSupabaseServerUrl();
+  const supabaseSecretKey = getSupabaseServerSecretKey();
 
 
   return {

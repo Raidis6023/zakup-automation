@@ -1,3 +1,5 @@
+import { getInternalAppOrigin } from "@/lib/server/internal-origin";
+import { getSupabaseServerUrl, getSupabaseServerSecretKey } from "@/lib/supabase/server-credentials";
 import {
   NextRequest,
   NextResponse,
@@ -16,52 +18,11 @@ export const runtime =
 // ============================================================
 
 function getConfig() {
-
-  const supabaseUrl =
-    process.env
-      .NEXT_PUBLIC_SUPABASE_URL
-      ?.trim()
-    ||
-    process.env
-      .SUPABASE_URL
-      ?.trim();
-
-
-  const supabaseSecretKey =
-    process.env
-      .SUPABASE_SECRET_KEY
-      ?.trim()
-    ||
-    process.env
-      .SUPABASE_SERVICE_ROLE_KEY
-      ?.trim();
-
-
-  if (!supabaseUrl) {
-
-    throw new Error(
-      "Не найдена NEXT_PUBLIC_SUPABASE_URL или SUPABASE_URL"
-    );
-
-  }
-
-
-  if (!supabaseSecretKey) {
-
-    throw new Error(
-      "Не найдена SUPABASE_SECRET_KEY или SUPABASE_SERVICE_ROLE_KEY"
-    );
-
-  }
-
-
   return {
-    supabaseUrl,
-    supabaseSecretKey,
+    supabaseUrl: getSupabaseServerUrl(),
+    supabaseSecretKey: getSupabaseServerSecretKey(),
   };
-
 }
-
 
 // ============================================================
 // TYPES
@@ -132,7 +93,7 @@ export async function POST(
     const previewUrl =
       new URL(
         "/api/yandex/sales/daily-preview",
-        request.nextUrl.origin
+        getInternalAppOrigin()
       );
 
 
