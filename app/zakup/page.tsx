@@ -1,3 +1,6 @@
+// Docker server credentials are only available at request time.
+export const dynamic = "force-dynamic";
+
 export const maxDuration = 300;
 import PageHeader from "../ui/PageHeader";
 import { getSupabaseServerSecretKey, getSupabaseServerUrl } from "@/lib/supabase/server-credentials";
