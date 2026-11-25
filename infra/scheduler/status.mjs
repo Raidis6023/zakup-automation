@@ -25,7 +25,7 @@ export function reportDay(now) {
   return new Date(now.getTime() + 175*60000).toISOString().slice(0,10);
 }
 export function createStatus(day) {
-  return { day, stages: Object.fromEntries(STAGES.map(([marketplace,path,label]) =>
+  return { day, checkedAt: null, blocked: false, stages: Object.fromEntries(STAGES.map(([marketplace,path,label]) =>
     [path,{marketplace,label,state:"pending",detail:"",updatedAt:null,attempts:0}])) };
 }
 export function classifyResult(path, httpOk, body, targetDay, status) {
@@ -34,12 +34,17 @@ export function classifyResult(path, httpOk, body, targetDay, status) {
   const waiting=(detail="Отчёт ещё не завершён")=>out("waiting",detail);
   const failed=(detail="Запрос не завершён успешно")=>out("failed",detail);
   if (!body || typeof body!=="object") return failed("Ответ не подтверждён");
-  if (body.ok===false || !httpOk) return failed("HTTP "+status);
-  if (body.ok!==true) return failed("Успех не подтверждён");
   const key=workerKey(path);
+  if (key==="/api/yandex/daily-sync" && (body.ok!==true||!httpOk)) {
+    const labels={products:"товары",stocks:"остатки",sales:"продажи",sales_daily:"суточные продажи"};
+    return failed((labels[body.failed_step]??"синхронизация")+" (HTTP "+status+")");
+  }
+  const grouped=(key==="/api/agents/wb-finance-cron" && body.finance && body.auxiliary);
+  if (!grouped && (body.ok===false || !httpOk)) return failed("HTTP "+status);
+  if (!grouped && body.ok!==true) return failed("Успех не подтверждён");
   switch(key) {
     case "/api/ozon/daily-sync":
-      return body.write_succeeded===true && body.replenishment?.succeeded===true && !body.attention_required
+      return body.writes_to_database===true && body.replenishment?.succeeded===true && !body.attention_required
         ? complete() : failed("Запись данных или расчёт FBO не подтверждены");
     case "/api/agents/ozon-finance-plan": return complete();
     case "/api/agents/ozon-finance-cron":
@@ -71,7 +76,7 @@ export function classifyResult(path, httpOk, body, targetDay, status) {
       else if(body.storage_coverage_complete!==true)pending.push("хранение");
       return bad.length?failed([...bad,...pending].join(", ")):pending.length?waiting(pending.join(", ")):complete();
     }
-    case "/api/china/wb-operational-sales-sync": return body.complete===true?complete():waiting("Оперативные продажи");
+    case "/api/china/wb-operational-sales-sync": return body.complete===true&&body.dateTo===targetDay?complete():waiting("Оперативные продажи");
     case "/api/agents/wb-finance-history-cron": return body.status==="complete"?complete():waiting("Исторический отчёт");
     case "/api/agents/wb-finance-ads-cron":
       return body.advertising?.status==="complete"&&body.coverage_complete===true?complete():waiting("Реклама");
