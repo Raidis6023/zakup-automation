@@ -30,7 +30,8 @@ export async function GET(request: NextRequest) {
     // unfinished: that was the cause of the October 28–November gaps.
     const yesterday=new Date(Date.parse(krasnoyarskToday+'T00:00:00Z')-86400000);
     const currentTo=yesterday.toISOString().slice(0,10);
-    const recentFrom=new Date(yesterday.getTime()-6*86400000).toISOString().slice(0,10);
+    // Recover missing advertising coverage throughout the rolling finance window.
+    const recentFrom=new Date(yesterday.getTime()-27*86400000).toISOString().slice(0,10);
     const {data:alreadyCovered,error:coverageError}=await db.from('ozon_finance_ad_coverage')
       .select('day').eq('account_key','main').gte('day',recentFrom).lte('day',currentTo);
     if(coverageError)throw coverageError;
