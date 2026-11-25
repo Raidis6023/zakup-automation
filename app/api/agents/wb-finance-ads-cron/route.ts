@@ -1,10 +1,17 @@
 import {NextRequest,NextResponse} from 'next/server';
+import {createAdminClient} from '../../../../lib/supabase/admin';
 import {runAuxiliarySync} from '../wb-finance-aux-sync/route';
 export const runtime='nodejs';export const dynamic='force-dynamic';export const maxDuration=300;
 export async function GET(request:NextRequest){
  const secret=process.env.CRON_SECRET;
  if(!secret||request.headers.get('authorization')!=='Bearer '+secret)
   return NextResponse.json({error:'Unauthorized'},{status:401});
- try{const result=await runAuxiliarySync('ads');return NextResponse.json(result,{status:result.ok?200:503});}
+ try{const result=await runAuxiliarySync('ads');
+ const today=new Date(Date.now()+7*3600000).toISOString().slice(0,10);
+ const to=new Date(Date.parse(today+'T00:00:00Z')-86400000).toISOString().slice(0,10);
+ const from=new Date(Date.parse(to+'T00:00:00Z')-27*86400000).toISOString().slice(0,10);
+ const {data,error}=await createAdminClient().from('wb_finance_ad_snapshots').select('snapshot_day').gte('snapshot_day',from).lte('snapshot_day',to);
+ if(error)throw error;
+ return NextResponse.json({...result,coverage_complete:new Set((data??[]).map(x=>x.snapshot_day)).size===28},{status:result.ok?200:503});}
  catch(e){return NextResponse.json({error:e instanceof Error?e.message:'WB ads sync failed'},{status:503});}
 }
