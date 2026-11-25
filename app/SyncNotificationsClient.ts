@@ -2,7 +2,7 @@ import { createClient } from "../lib/supabase/client";
 
 export type SyncNotificationKind =
   | "sync_success" | "stock_zero" | "task_cancelled"
-  | "system_notice" | "sync_failure" | "note_reminder"
+  | "system_notice" | "sync_failure" | "sync_progress" | "note_reminder"
   | "task_created" | "task_taken" | "task_completed" | "access_changed";
 
 export type SyncNotification = {
@@ -123,6 +123,10 @@ export async function loadVisibleSyncNotifications(
       // The interactive access-request card still comes from the existing
       // approval flow. Do not show the same pending request twice.
       if (row.kind === "access_request") continue;
+      // The unified current marketplace card replaces individual legacy sync failures
+      // in the inbox; audit entries remain intact.
+      if (row.kind === "sync_failure" && items.some(item=>item.id.startsWith("marketplace-status:")) &&
+          /^Ошибка загрузки (ozon|wildberries|yandex_market)$/i.test(row.title)) continue;
       const at = row.created_at;
       const time = formatTime(at);
       const kind: SyncNotificationKind =
