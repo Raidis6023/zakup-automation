@@ -1,3 +1,4 @@
+import { getSupabaseServerUrl, getSupabaseServerSecretKey } from "@/lib/supabase/server-credentials";
 import {
   NextResponse,
 } from "next/server";
@@ -77,40 +78,10 @@ type ClientSyncState = {
 // ============================================================
 
 function getSupabaseConfig() {
-
-  const supabaseUrl =
-    process.env
-      .NEXT_PUBLIC_SUPABASE_URL;
-
-
-  const supabaseSecretKey =
-    process.env
-      .SUPABASE_SECRET_KEY;
-
-
-  if (!supabaseUrl) {
-
-    throw new Error(
-      "Не найдена NEXT_PUBLIC_SUPABASE_URL"
-    );
-
-  }
-
-
-  if (!supabaseSecretKey) {
-
-    throw new Error(
-      "Не найдена SUPABASE_SECRET_KEY"
-    );
-
-  }
-
-
   return {
-    supabaseUrl,
-    supabaseSecretKey,
+    supabaseUrl: getSupabaseServerUrl(),
+    supabaseSecretKey: getSupabaseServerSecretKey(),
   };
-
 }
 
 

@@ -96,4 +96,15 @@ for (const file of [
     file + ": must render at request time, without exposing secrets at build time");
 }
 assert.match(read("app/orders/page.tsx"), /export \{ default \} from "\.\.\/ved\/page";/);
+// Ozon rate-limit preflight and actual daily sync must use the same runtime
+// credentials as the other migrated routes. Never bypass the preflight.
+for (const file of ["app/api/ozon-sync-state/route.ts", "app/api/ozon/daily-sync/route.ts"]) {
+  const content = read(file);
+  assert.match(content, /getSupabaseServerUrl\(\)/, file);
+  assert.match(content, /getSupabaseServerSecretKey\(\)/, file);
+  assert.doesNotMatch(content, /process\.env\s*\.\s*NEXT_PUBLIC_SUPABASE_URL/, file);
+  assert.doesNotMatch(content, /process\.env\s*\.\s*SUPABASE_SECRET_KEY\b/, file);
+}
+assert.match(read("app/ozon/OzonUnifiedSyncClient.tsx"), /const disabled = [^;]*!states/);
+assert.match(read("app/ozon/actions.ts"), /await getOzonSyncStates\(\)/);
 console.log("PASS: secure Supabase key file fallback, Docker gateway priority, visible SKU mapping failures");
