@@ -1,6 +1,6 @@
 import { readFile, writeFile, rename, mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { validateJobs, minuteKey, dueJobs } from "./schedule.mjs";
+import { validateJobs, minuteKey, dueJobs, workerKey } from "./schedule.mjs";
 
 const ENABLE_VALUE = "CUTOVER_CONFIRMED";
 if (process.env.SCHEDULER_ENABLED !== ENABLE_VALUE) {
@@ -76,7 +76,7 @@ async function callJob(job, key) {
       type: error instanceof Error ? error.name : "UnknownError",
     }));
   } finally {
-    running.delete(job.path);
+    running.delete(workerKey(job.path));
   }
 }
 
@@ -89,13 +89,14 @@ async function tick() {
     if (key === lastTick) return;
     const matches = dueJobs(jobs, now);
     for (const job of matches) {
-      if (running.has(job.path) || ledger[key]?.includes(job.path)) continue;
+      const worker = workerKey(job.path);
+      if (running.has(worker) || ledger[key]?.some(path => workerKey(path) === worker)) continue;
       ledger[key] = [...(ledger[key] ?? []), job.path];
       // Persist BEFORE a request to avoid duplicate executions after restart.
       // If the process dies after recording but before sending, manual
       // recovery is necessary; never replay jobs silently.
       await persist();
-      running.add(job.path);
+      running.add(worker);
       void callJob(job, key);
     }
     lastTick = key;
