@@ -46,7 +46,15 @@ async function work(req:NextRequest,attempt:number,started:number,history?:{run_
  const {data:current,error:jobError}=await db.from("wb_finance_cache_jobs").select("*").eq("run_day",day).single();
  if(jobError)return reply({ok:false,error:jobError.message},503);
  const job=current as Job;
- if(job.status==="complete")return reply({ok:true,status:"complete",from:job.date_from,to:job.date_to,rowsSaved:job.rows_saved});
+ if(job.status==="complete"){
+  const published=await db.from('wb_finance_daily_snapshots').select('snapshot_day').eq('source_run_day',job.run_day).gte('snapshot_day',job.date_from).lte('snapshot_day',job.date_to);
+  if(published.error)return reply({ok:false,error:published.error.message},503);
+  if(new Set((published.data??[]).map(x=>x.snapshot_day)).size<Math.round((Date.parse(job.date_to)-Date.parse(job.date_from))/86400000)+1){
+   const result=await db.rpc('finance_publish_wb_daily',{p_run_day:job.run_day});
+   if(result.error)return reply({ok:false,error:result.error.message},503);
+  }
+  return reply({ok:true,status:"complete",from:job.date_from,to:job.date_to,rowsSaved:job.rows_saved});
+ }
  const now=Date.now();
  if(job.retry_at&&Date.parse(job.retry_at)>now)return reply({ok:true,status:"waiting",from:job.date_from,to:job.date_to,rowsSaved:job.rows_saved,retryAt:job.retry_at});
  if(job.status==="running"&&Date.parse(job.updated_at)>now-240000)return reply({ok:true,status:"busy",from:job.date_from,to:job.date_to,rowsSaved:job.rows_saved});
@@ -111,7 +119,14 @@ async function runAll(req:NextRequest){
  const [financeResponse,auxiliary]=await Promise.all([work(req,0,Date.now()),runAuxiliarySync()]);
  const finance=await financeResponse.json();
  const ok=financeResponse.ok&&auxiliary.ok;
- return reply({ok,finance,auxiliary,backfill:{status:'separate_daily_job',period:'2026-10-01 – 2026-10-02'}},ok?200:503);
+ const db=createAdminClient(),to=shift(todayKras(),-1);
+ async function covered(table:string,count:number){
+  const {data,error}=await db.from(table).select('snapshot_day').gte('snapshot_day',shift(to,1-count)).lte('snapshot_day',to);
+  if(error)throw error;
+  return new Set((data??[]).map(x=>x.snapshot_day)).size===count;
+ }
+ const [financeCoverage,adsCoverage,storageCoverage]=await Promise.all([covered('wb_finance_daily_snapshots',31),covered('wb_finance_ad_snapshots',28),covered('wb_finance_storage_snapshots',28)]);
+ return reply({ok,finance,auxiliary,finance_coverage_complete:financeCoverage,ads_coverage_complete:adsCoverage,storage_coverage_complete:storageCoverage,backfill:{status:'separate_daily_job',period:'2026-10-01 – 2026-10-02'}},ok?200:503);
 }
 async function runHistoricalWbFinance(req:NextRequest){
  const db=createAdminClient(),target=['2026-10-01','2026-10-02'];
