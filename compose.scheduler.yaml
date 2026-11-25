@@ -2,6 +2,11 @@
 # For the existing panda-local installation, only after verified cutover:
 # SCHEDULER_ENABLED=CUTOVER_CONFIRMED docker compose -f compose.local.yaml -f compose.scheduler.yaml --env-file .env.docker --profile cutover up -d panda-scheduler
 services:
+  panda-web:
+    environment:
+      PANDA_SCHEDULER_STATUS_FILE: /var/lib/panda-scheduler/marketplace-status.json
+    volumes:
+      - panda_scheduler_state:/var/lib/panda-scheduler:ro
   panda-scheduler:
     container_name: panda-scheduler
     profiles: ["cutover"]
