@@ -1100,9 +1100,11 @@ export default function HomeHeaderActions() {
   // NOTIFICATIONS
   // ==========================================================
 
+  const syncNotificationRequest = useRef(0);
   const loadSyncNotifications =
     useCallback(
       async () => {
+        const requestId = ++syncNotificationRequest.current;
 
         try {
 
@@ -1115,9 +1117,9 @@ export default function HomeHeaderActions() {
             );
 
 
-          setSyncNotifications(
-            nextNotifications
-          );
+          if (requestId === syncNotificationRequest.current) {
+            setSyncNotifications(nextNotifications);
+          }
 
         } catch (
           error
@@ -3763,8 +3765,10 @@ export default function HomeHeaderActions() {
                                     }
 
                                     className={
-                                      `home-header-sync-notification ${
-                                        notification.kind === "stock_zero"
+                                      `home-header-sync-notification ${notification.id.startsWith("marketplace-status:") ? "home-header-sync-notification--marketplace" : ""} ${
+                                        notification.kind === "sync_progress"
+                                        ? "home-header-sync-notification--progress"
+                                        : notification.kind === "stock_zero"
                                         || notification.kind === "task_cancelled"
                                         || notification.severity === "warning"
                                         || notification.severity === "critical"
@@ -3833,6 +3837,8 @@ export default function HomeHeaderActions() {
                                       className={
                                         notification.kind === "task_cancelled"
                                           ? "home-header-sync-notification-icon home-header-sync-notification-icon--task-cancelled"
+                                          : notification.kind === "sync_progress"
+                                            ? "home-header-sync-notification-icon home-header-sync-notification-icon--progress"
                                           : notification.kind === "stock_zero" || notification.severity === "warning" || notification.severity === "critical"
                                             ? "home-header-sync-notification-icon home-header-sync-notification-icon--alert"
                                             : "home-header-sync-notification-icon"
@@ -3841,6 +3847,8 @@ export default function HomeHeaderActions() {
                                       {
                                         notification.kind === "task_cancelled"
                                           ? <TaskCancelledIcon />
+                                          : notification.kind === "sync_progress"
+                                            ? <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
                                           : notification.kind === "stock_zero" || notification.severity === "warning" || notification.severity === "critical"
                                             ? <StockAlertIcon />
                                             : <SyncSuccessIcon />

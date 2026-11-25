@@ -38,7 +38,14 @@ async function advance(request:NextRequest,manual=false){
   // UUID on the next scheduled invocation after provider cooldown instead.
   if(result.phase==='report_requested')break;
  }
- return NextResponse.json({...last,reports_processed:processed,
+ let coverageComplete=false;
+ if(!manual){
+  const from=new Date(Date.parse(yesterday+'T00:00:00Z')-27*86400000).toISOString().slice(0,10);
+  const {data,error}=await createAdminClient().from('ozon_finance_ad_coverage').select('day').eq('account_key','main').gte('day',from).lte('day',yesterday);
+  if(error)throw error;
+  coverageComplete=new Set((data??[]).map(x=>x.day)).size===28;
+ }
+ return NextResponse.json({...last,reports_processed:processed,coverage_complete:coverageComplete,
   ...(daily?{daily_sku:daily}:{}),
   ...(manual?{historical_period:request.nextUrl.searchParams.get('from')+' — '+request.nextUrl.searchParams.get('to')}:{})},
   {status,headers:{'Cache-Control':'no-store'}});

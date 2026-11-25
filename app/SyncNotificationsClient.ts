@@ -1,8 +1,9 @@
 import { createClient } from "../lib/supabase/client";
+import { isMarketplaceStatusId, isLegacyMarketplaceFailure, pruneMarketplaceDismissals } from "../lib/notifications/marketplace-lifecycle.mjs";
 
 export type SyncNotificationKind =
   | "sync_success" | "stock_zero" | "task_cancelled"
-  | "system_notice" | "sync_failure" | "note_reminder"
+  | "system_notice" | "sync_failure" | "sync_progress" | "note_reminder"
   | "task_created" | "task_taken" | "task_completed" | "access_changed";
 
 export type SyncNotification = {
@@ -99,16 +100,20 @@ export async function loadVisibleSyncNotifications(
   userId?: string | null, signal?: AbortSignal
 ): Promise<SyncNotification[]> {
   const items: SyncNotification[] = [];
+  let currentMarketplaceIds: string[] = [];
   const client = createClient();
 
-  // Existing successful marketplace snapshots continue to work during migration.
+  // The authoritative snapshot replaces the previous marketplace cards as a set.
   try {
     const response = await fetch("/api/home/sync-notifications", {
       cache: "no-store", method: "GET", signal,
     });
     if (response.ok) {
       const data: { ok?: boolean; notifications?: SyncNotification[] } = await response.json();
-      if (data.ok && Array.isArray(data.notifications)) items.push(...data.notifications);
+      if (data.ok && Array.isArray(data.notifications)) {
+        items.push(...data.notifications);
+        currentMarketplaceIds = data.notifications.map(item=>item.id).filter(isMarketplaceStatusId);
+      }
     }
   } catch (error) {
     if (signal?.aborted) throw error;
@@ -123,6 +128,9 @@ export async function loadVisibleSyncNotifications(
       // The interactive access-request card still comes from the existing
       // approval flow. Do not show the same pending request twice.
       if (row.kind === "access_request") continue;
+      // The unified current marketplace card replaces individual legacy sync failures
+      // in the inbox; audit entries remain intact.
+      if (currentMarketplaceIds.length === 3 && isLegacyMarketplaceFailure(row)) continue;
       const at = row.created_at;
       const time = formatTime(at);
       const kind: SyncNotificationKind =
@@ -152,6 +160,13 @@ export async function loadVisibleSyncNotifications(
     console.error("Не удалось загрузить персональные уведомления:", error);
   }
   const dismissed = getDismissedSyncNotificationIds(userId);
-  return items.filter(item => !dismissed.has(item.id))
+  const retained = pruneMarketplaceDismissals([...dismissed],currentMarketplaceIds);
+  if (retained.length !== dismissed.size && typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(getStorageKey(userId),JSON.stringify(retained));
+    } catch { /* Storage may be blocked. */ }
+  }
+  const visibleDismissed = new Set(retained);
+  return items.filter(item => !visibleDismissed.has(item.id))
     .sort((a,b) => Date.parse(b.notificationAt) - Date.parse(a.notificationAt));
 }

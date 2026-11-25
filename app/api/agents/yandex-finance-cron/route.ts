@@ -24,6 +24,11 @@ export async function GET(req:NextRequest){
  try{
   const today=new Date(Date.now()+7*3600000).toISOString().slice(0,10);
   const from=shift(today,-28),to=shift(today,-1);
+  async function coverageComplete(){
+   const {data,error}=await db.from('yandex_finance_daily_snapshots').select('snapshot_day').gte('snapshot_day',from).lte('snapshot_day',to);
+   if(error)throw error;
+   return new Set((data??[]).map(x=>x.snapshot_day)).size===28;
+  }
   const active=await db.from('yandex_finance_reports').select('id,status,phase,date_from,date_to,next_request_at')
    .eq('status','loading').order('created_at',{ascending:false}).limit(1).maybeSingle();
   if(active.error)throw active.error;
@@ -36,11 +41,11 @@ export async function GET(req:NextRequest){
    if(ready.data){
     const snapshot=await db.from('yandex_finance_daily_snapshots').select('source_report_id').eq('snapshot_day',to).maybeSingle();
     if(snapshot.error)throw snapshot.error;
-    if(snapshot.data?.source_report_id!==ready.data.id){
+    if(snapshot.data?.source_report_id!==ready.data.id||!(await coverageComplete())){
      const published=await db.rpc('finance_publish_yandex_daily',{p_report_id:ready.data.id});
      if(published.error)throw published.error;
     }
-    return reply({ok:true,phase:'cached',from,to,report_id:ready.data.id});
+    return reply({ok:true,phase:'cached',from,to,report_id:ready.data.id,coverage_complete:await coverageComplete()});
    }
    job=await step(req,{action:'start',from,to});
   }
@@ -90,6 +95,6 @@ export async function GET(req:NextRequest){
    const published=await db.rpc('finance_publish_yandex_daily',{p_report_id:job.id});
    if(published.error)throw published.error;
   }
-  return reply({ok:job.status!=='failed',phase:job.phase,status:job.status,report_id:job.id,steps,from:job.date_from,to:job.date_to});
+  return reply({ok:job.status!=='failed',phase:job.phase,status:job.status,report_id:job.id,steps,from:job.date_from,to:job.date_to,coverage_complete:await coverageComplete()});
  }catch(error){return reply({ok:false,error:error instanceof Error?error.message:'Ошибка автозагрузки ЯМ'},503)}
 }

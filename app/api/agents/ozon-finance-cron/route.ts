@@ -71,7 +71,12 @@ export async function GET(request: NextRequest) {
     .order("day",{ascending:true}).limit(28);
   if(error)return reply({ok:false,error:error.message},503);
   const pending=data??[];
-  if(!pending.length)return reply({ok:true,phase:"ledger_cache_idle",
+  async function coverageComplete(){
+    const {data,error}=await db.from("ozon_finance_sync_days").select("day").eq("account_key","main").gte("day",windowFrom).lt("day",localToday);
+    if(error)throw error;
+    return new Set((data??[]).map(x=>x.day)).size===28;
+  }
+  if(!pending.length)return reply({ok:true,phase:"ledger_cache_idle",coverage_complete:await coverageComplete(),
     note:"28-day window is planned at 05:00 KRAS; supporting APIs run independently."});
   const {data:published,error:publishedError}=await db.from("ozon_finance_sync_days")
     .select("day").eq("account_key","main").lt("day",localToday);
@@ -132,7 +137,7 @@ export async function GET(request: NextRequest) {
    }
     return reply({ok:true,phase:"import",
       remaining_days:Math.max(0,pending.length-completedDays),
-      completed_days:completedDays,pages,last});
+      completed_days:completedDays,pages,last,coverage_complete:await coverageComplete()});
   }catch(error) {
     const diagnostic = error instanceof Error?error.message:"Unexpected exception";
     console.error("Ozon finance scheduler exception", {diagnostic});

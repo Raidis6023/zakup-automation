@@ -290,7 +290,9 @@ export default function HomeRightPanel() {
             .subscribe()
         : null;
 
+      let syncNotificationRequest = 0;
       async function loadSyncNotifications() {
+        const requestId = ++syncNotificationRequest;
         setNotificationsLoading(
           true
         );
@@ -305,9 +307,9 @@ export default function HomeRightPanel() {
               controller.signal
             );
 
-          setSyncNotifications(
-            nextNotifications
-          );
+          if (!controller.signal.aborted && requestId === syncNotificationRequest) {
+            setSyncNotifications(nextNotifications);
+          }
         } catch (
           error
         ) {
@@ -326,7 +328,7 @@ export default function HomeRightPanel() {
           );
         } finally {
           if (
-            !controller.signal.aborted
+            !controller.signal.aborted && requestId === syncNotificationRequest
           ) {
             setNotificationsLoading(
               false
@@ -807,8 +809,10 @@ export default function HomeRightPanel() {
                           notification.id
                         }
                         className={
-                          `home-sync-notification ${
-                            notification.kind === "stock_zero"
+                          `home-sync-notification ${notification.id.startsWith("marketplace-status:") ? "home-sync-notification--marketplace" : ""} ${
+                            notification.kind === "sync_progress"
+                                        ? "home-sync-notification--progress"
+                                        : notification.kind === "stock_zero"
                               || notification.kind === "task_cancelled"
                               || notification.severity === "warning"
                               || notification.severity === "critical"
@@ -862,6 +866,8 @@ export default function HomeRightPanel() {
                           className={
                             notification.kind === "task_cancelled"
                               ? "home-sync-notification-icon home-sync-notification-icon--task-cancelled"
+                                          : notification.kind === "sync_progress"
+                                            ? "home-sync-notification-icon home-sync-notification-icon--progress"
                               : notification.kind === "stock_zero" || notification.severity === "warning" || notification.severity === "critical"
                                 ? "home-sync-notification-icon home-sync-notification-icon--alert"
                                 : "home-sync-notification-icon"
@@ -870,6 +876,8 @@ export default function HomeRightPanel() {
                           {
                             notification.kind === "task_cancelled"
                               ? <TaskCancelledIcon />
+                                          : notification.kind === "sync_progress"
+                                            ? <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
                               : notification.kind === "stock_zero" || notification.severity === "warning" || notification.severity === "critical"
                                 ? <StockAlertIcon />
                                 : <SyncSuccessIcon />
