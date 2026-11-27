@@ -20,6 +20,7 @@ const clock = join(state, "clock");
 const path = "/api/ozon/daily-sync";
 const requests = [];
 let child, closed, logs = "", held;
+let coverPolls = 0;
 const server = createServer((req, res) => {
   if(req.url==="/api/internal/scheduler-diagnostics"){
     if(req.method==="GET"){assert.equal(req.headers.authorization,"Bearer "+secret);res.writeHead(200,{"Content-Type":"application/json"});res.end('{"ok":true,"requests":[]}');return;}
@@ -30,6 +31,14 @@ const server = createServer((req, res) => {
       assert.equal(JSON.parse(body).route,path);
       res.writeHead(200,{"Content-Type":"application/json"});res.end('{"ok":true}');
     });return;
+  }
+  if (req.url === "/api/internal/marketplace-cover-cron") {
+    assert.equal(req.method, "GET");
+    assert.equal(req.headers.authorization, "Bearer " + secret);
+    coverPolls += 1;
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end('{"ok":true}');
+    return;
   }
   requests.push(req.url);
   assert.equal(req.url, path);
@@ -89,7 +98,7 @@ try {
   report.stages[path].state="pending";
   await writeFile(reportFile,JSON.stringify(report));
   await start();
-  await until(()=>requests.length===1);
+  await until(()=>requests.length===1 && coverPolls > 0);
   await sleep(120);
   assert.equal(requests.length,1);
   assert.ok(Object.values(JSON.parse(await readFile(ledgerFile))).flat().includes(UNCONFIRMED_ATTEMPT));

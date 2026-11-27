@@ -1,3 +1,4 @@
+import CoverTabs from "../marketplace-cover/CoverTabs";
 import PageHeader from "../ui/PageHeader";
 import type {
   ReactNode,
@@ -1004,6 +1005,7 @@ export default async function WildberriesPage() {
           title="Wildberries"
           description="Продажи, аналитические отмены и доступные FBW-остатки Wildberries."
         />
+        <CoverTabs market="wildberries" />
 
 
         {/* =====================================================
