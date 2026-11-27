@@ -39,8 +39,28 @@ async function ozon() {
 
 let wbAccount: { token: string; sid: string; until: number } | undefined;
 
-async function wb() {
+async function wbContentToken() {
   const token = process.env.WB_CONTENT_TOKEN?.trim() || await secret("wb_read_token");
+  let scopes: number;
+  try {
+    const payload = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString("utf8"));
+    scopes = payload.s;
+    if (!Number.isSafeInteger(scopes) || scopes < 0) throw new Error();
+  } catch {
+    throw new Error("Не удалось прочитать права сохранённого токена Wildberries.");
+  }
+  if (!(scopes & 2)) throw new Error("У сохранённого токена WB отсутствует категория «Контент».");
+  if (scopes & (1 << 30)) throw new Error("Токен WB работает в режиме «Только чтение». Для смены фото нужно право записи.");
+  return token;
+}
+
+export async function checkWbCoverAccess() {
+  const token = await wbContentToken();
+  await request("https://content-api.wildberries.ru/ping", { Authorization: token });
+}
+
+async function wb() {
+  const token = await wbContentToken();
   const headers = { Authorization: token };
   if (wbAccount?.token === token && wbAccount.until > Date.now()) {
     return { account: wbAccount.sid, headers };

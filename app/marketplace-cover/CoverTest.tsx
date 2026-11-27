@@ -121,6 +121,12 @@ export default function CoverTest({ market }: { market: string }) {
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
       {allowed && <>
+        {market === "wildberries" && <div>
+          <button className={button} type="button" disabled={busy} onClick={() => void run(async () => {
+            await call("&check=content");
+            setNotice("WB принял токен для категории «Контент». В токене разрешена запись.");
+          })}>Проверить доступ к смене фото</button>
+        </div>}
         <form className="grid gap-4" onSubmit={save}>
           <fieldset className="grid gap-4" disabled={busy}>
             <div className="flex flex-wrap items-end gap-2">

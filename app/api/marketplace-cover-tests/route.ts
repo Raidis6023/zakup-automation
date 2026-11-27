@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { markets, readGallery, type Market } from "@/lib/marketplace-cover/gallery";
+import { markets, checkWbCoverAccess, readGallery, type Market } from "@/lib/marketplace-cover/gallery";
 import { parseWindows } from "@/lib/marketplace-cover/timing";
 
 export const dynamic = "force-dynamic";
@@ -38,6 +38,15 @@ export async function GET(request: NextRequest) {
   if (!context) return fail("Доступ к управлению фото есть у администратора.", 403);
   const market = marketFrom(request);
   if (!market) return fail("Укажите площадку.");
+
+  if (market === "wildberries" && request.nextUrl.searchParams.get("check") === "content") {
+    try {
+      await checkWbCoverAccess();
+      return NextResponse.json({ ok: true });
+    } catch (error) {
+      return fail(error instanceof Error ? error.message : "Не удалось проверить доступ к контенту WB.", 502);
+    }
+  }
 
   const article = request.nextUrl.searchParams.get("article")?.trim();
   if (article !== undefined) {
