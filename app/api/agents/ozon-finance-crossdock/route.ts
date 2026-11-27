@@ -1,3 +1,5 @@
+import { reserveSellerSlot,noteSellerLimit,OzonRateLimited } from "@/lib/server/ozon-seller-limits";
+import { exclusiveOperation } from "@/lib/server/operation-guard";
 import { getOzonCredentials } from "../../../../lib/integrations/secrets";
 import {NextRequest,NextResponse} from "next/server";
 import {createAdminClient} from "../../../../lib/supabase/admin";
@@ -8,15 +10,17 @@ type Supply={supply_id?:string|number;state?:string;is_crossdock?:boolean;
  bundle_id?:string;storage_warehouse?:{name?:string;warehouse_id?:string|number}};
 type Order={order_id?:string|number;state?:string;supplies?:Supply[]};
 async function ozon<T>(path:string,body:unknown,client:string,key:string):Promise<T>{
+ await reserveSellerSlot(path);
  const response=await fetch("https://api-seller.ozon.ru"+path,{
   method:"POST",cache:"no-store",
   headers:{"Client-Id":client,"Api-Key":key,"Content-Type":"application/json"},
   body:JSON.stringify(body),signal:AbortSignal.timeout(24000)
  });
+ if(response.status===429)throw noteSellerLimit(path,response);
  if(!response.ok)throw new Error(path+" HTTP "+response.status+": "+(await response.text()).slice(0,220));
  return await response.json() as T;
 }
-export async function GET(request:NextRequest){
+async function execute(request:NextRequest){
  const secret=process.env.CRON_SECRET;
  if(!secret||request.headers.get("authorization")!=="Bearer "+secret)
   return result({ok:false,error:"Unauthorized"},401);
@@ -122,6 +126,12 @@ export async function GET(request:NextRequest){
   await db.from("ozon_finance_crossdock_runs").update({
     status:"failed",last_error:msg,updated_at:new Date().toISOString()
   }).eq("run_id",run.run_id);
+  if(error instanceof OzonRateLimited)return result({ok:false,status:"waiting",error:msg,retryAt:error.retryAt},429);
   return result({ok:false,status:"failed",error:msg},502);
  }
+}
+
+export async function GET(request:NextRequest){
+ if(!process.env.CRON_SECRET||request.headers.get("authorization")!=="Bearer "+process.env.CRON_SECRET)return result({ok:false,error:"Unauthorized"},401);
+ return exclusiveOperation("ozon-crossdock",()=>execute(request),()=>result({ok:true,status:"running",code:"SYNC_BUSY"}));
 }

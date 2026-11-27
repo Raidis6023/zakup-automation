@@ -131,10 +131,10 @@ const WB_COOLDOWN_SECONDS =
 // ============================================================
 
 const DAILY_SYNC_UTC_HOUR =
-  22;
+  23;
 
 const DAILY_SYNC_WINDOW_SECONDS =
-  60 * 60;
+  50 * 60;
 
 const DAILY_SYNC_GRACE_SECONDS =
   5 * 60;

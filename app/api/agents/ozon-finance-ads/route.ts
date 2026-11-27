@@ -1,3 +1,6 @@
+import {getIntegrationStatuses} from "@/lib/integrations/secrets";
+import {exclusiveOperation,busyResponse} from "@/lib/server/operation-guard";
+import {observeRoute} from "@/lib/server/system-diagnostics";
 import {NextRequest,NextResponse} from 'next/server';
 import {runHistoricalAdvertising} from './worker';
 import {runDailySkuAdvertising} from '../ozon-finance-ads-daily/worker';
@@ -5,7 +8,7 @@ import {financeAccess} from '../../../../lib/yandex/finance-access';
 import {createAdminClient} from '../../../../lib/supabase/admin';
 export const runtime='nodejs';export const dynamic='force-dynamic';export const maxDuration=300;
 const valid=(d:string)=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d+'T00:00:00Z').toISOString().slice(0,10)===d;
-async function advance(request:NextRequest,manual=false){
+async function executeAdvance(request:NextRequest,manual=false){
  const started=Date.now();
  // Current CPC SKU endpoint only supports today and yesterday.
  // Historical campaign reports are handled separately below.
@@ -23,7 +26,7 @@ async function advance(request:NextRequest,manual=false){
   const checked=state?.checked_at?Date.parse(state.checked_at):0;
   if(state&&['complete','empty'].includes(state.status))
    daily={ok:true,day:yesterday,rows_saved:state.rows_saved??0,state:'cached'};
-  else if(state?.status==='failed'&&Date.now()-checked<2*3600000)
+  else if(state?.status==='failed'&&Date.now()-checked<2*3600000&&(Date.parse((await getIntegrationStatuses()).ozonPerformance.updatedAt??'')||0)<=checked)
    daily={ok:false,day:yesterday,rows_saved:state.rows_saved??0,state:'retry_cooldown'};
   else daily=await runDailySkuAdvertising();
  }
@@ -49,6 +52,9 @@ async function advance(request:NextRequest,manual=false){
   ...(daily?{daily_sku:daily}:{}),
   ...(manual?{historical_period:request.nextUrl.searchParams.get('from')+' — '+request.nextUrl.searchParams.get('to')}:{})},
   {status,headers:{'Cache-Control':'no-store'}});
+}
+async function advance(request:NextRequest,manual=false){
+ return exclusiveOperation("ozon-performance",()=>observeRoute("/api/agents/ozon-finance-ads",request,()=>executeAdvance(request,manual)),busyResponse);
 }
 /** Automatic daily CPC and serialized historical campaign report processing. */
 export async function GET(request:NextRequest){

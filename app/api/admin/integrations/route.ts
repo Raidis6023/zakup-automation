@@ -1,3 +1,5 @@
+import {SERVICES,verifyIntegration} from "@/lib/integrations/probe";
+import {exclusiveOperation} from "@/lib/server/operation-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "../../../../lib/supabase/server";
 import { createAdminClient } from "../../../../lib/supabase/admin";
@@ -40,10 +42,15 @@ export async function GET() {
   }
 
   const services = await getIntegrationStatuses();
-  return NextResponse.json({ ok: true, services }, { headers });
+  const verification:Record<string,unknown>={};
+  for(const service of SERVICES){
+    const {data}=await access.admin.from("app_audit_events").select("details,created_at").eq("action","integration_checked").eq("object_id",service).order("created_at",{ascending:false}).limit(1).maybeSingle();
+    if(data?.details)verification[service]=data.details;
+  }
+  return NextResponse.json({ ok: true, services, verification }, { headers });
 }
 
-export async function POST(request: NextRequest) {
+async function execute(request: NextRequest) {
   const access = await requireAdmin();
   if ("error" in access) {
     return NextResponse.json({ ok: false, error: access.error }, { status: access.status, headers });
@@ -51,8 +58,20 @@ export async function POST(request: NextRequest) {
 
   const body = await request.json().catch(() => null) as {
     service?: Service;
+    action?: string;
     values?: Record<string, unknown>;
   } | null;
+  if(body?.action==="check"){
+    const selected=body.service?SERVICES.filter(s=>s===body.service):SERVICES;
+    if(!selected.length)return NextResponse.json({ok:false,error:"Неизвестный сервис"},{status:400,headers});
+    const results:Record<string,unknown>={};
+    for(const service of selected){
+      const checked=await verifyIntegration(service,{},true);
+      results[service]=checked;
+      await access.admin.from("app_audit_events").insert({module:"admin",action:"integration_checked",actor_id:access.actorId,object_type:"integration",object_id:service,result:checked.ok?"success":"error",title:"Проверка подключения",details:checked});
+    }
+    return NextResponse.json({ok:true,verification:results},{headers});
+  }
   if (!body?.service || !body.values || typeof body.values !== "object") {
     return NextResponse.json({ ok: false, error: "Некорректные данные подключения" }, { status: 400, headers });
   }
@@ -128,6 +147,11 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: false, error: "Не указаны значения для сохранения" }, { status: 400, headers });
   }
 
+  const checked=await verifyIntegration(body.service,secrets);
+  if(!checked.ok){
+    await access.admin.from("app_audit_events").insert({module:"admin",action:"integration_candidate_rejected",actor_id:access.actorId,object_type:"integration",object_id:body.service,result:"error",title:"Новые реквизиты отклонены; прежние сохранены",details:checked});
+    return NextResponse.json({ok:false,error:checked.checks.filter(x=>!x.ok).map(x=>x.label+": "+x.message).join("; "),verification:checked},{status:422,headers});
+  }
   const { error } = await access.admin.rpc("workspace_upsert_integration_secrets", {
     p_secrets: secrets,
   });
@@ -153,5 +177,15 @@ export async function POST(request: NextRequest) {
     console.error("Failed to record integration audit event:", auditError.message);
   }
   invalidateIntegrationSecretsCache();
-  return NextResponse.json({ ok: true, service: body.service }, { headers });
+  // A candidate check may cover only changed fields. Do not mark the entire
+  // multi-key service as healthy on the strength of a single token.
+  await access.admin.from("app_audit_events").insert({module:"admin",action:"integration_checked",actor_id:access.actorId,object_type:"integration",object_id:body.service,result:"success",title:"Новые реквизиты проверены и сохранены",details:{...checked,partial:body.service==="wildberries"||body.service==="yandex-market"}});
+  if(body.service==="ozon-performance"){
+    await access.admin.from("ozon_finance_ad_worker_control").update({retry_after:new Date().toISOString(),last_phase:"credentials_verified",last_error:null}).lte("lease_until",new Date().toISOString()).eq("last_phase","auth_failed");
+  }
+  return NextResponse.json({ ok: true, service: body.service, verification:checked }, { headers });
+}
+
+export async function POST(request:NextRequest){
+ return exclusiveOperation("integration-settings",()=>execute(request),()=>NextResponse.json({ok:false,error:"Уже выполняется проверка подключения"},{status:409,headers}));
 }

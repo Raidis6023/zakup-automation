@@ -1,3 +1,4 @@
+import { diagnosticFacts } from "./diagnostics.mjs";
 import { readFile, writeFile, rename, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { validateJobs, validateMorningJobs, eligibleJobs, workerKey, UNCONFIRMED_ATTEMPT, hasUnconfirmedAttempt } from "./schedule.mjs";
@@ -93,7 +94,7 @@ async function persist() {
 function retryDeadline(response, body) {
   const header = response.headers.get("retry-after");
   const headerTime = header && /^\d+$/.test(header) ? Date.now() + Number(header) * 1000 : Date.parse(header);
-  const until = Math.max(0, ...[headerTime, Date.parse(body?.retryAt)].filter(Number.isFinite));
+  const until = Math.max(0, ...[headerTime, Date.parse(body?.retryAt), Date.parse(body?.advertising?.retryAt)].filter(Number.isFinite));
   return until > Date.now() && until <= 8.64e15 ? new Date(until).toISOString() : null;
 }
 
@@ -136,6 +137,14 @@ async function callJob(job, key, attemptKey) {
     } catch (error) {
       ledger[attemptKey] = recorded;
       throw error;
+    }
+    // Send normalized metadata only; telemetry cannot block a completed job.
+    if(outcome.state==="failed"||outcome.state==="complete"||diagnosticFacts(body).category!=="UNCONFIRMED"){
+      try { await fetch(origin.origin+"/api/internal/scheduler-diagnostics",{
+        method:"POST",redirect:"error",headers:{Authorization:"Bearer "+secret,"Content-Type":"application/json"},
+        body:JSON.stringify({route:workerKey(job.path),state:outcome.state,httpStatus:response.status,targetDay,retryAt,...diagnosticFacts(body)}),
+        signal:AbortSignal.timeout(6000),
+      }); } catch { /* Scheduler status remains on disk. */ }
     }
     console.log(JSON.stringify({
       event: "job_finished", minute: key, path: job.path,

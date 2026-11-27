@@ -1,3 +1,4 @@
+import { reserveSellerSlot,noteSellerLimit } from "@/lib/server/ozon-seller-limits";
 import { getOzonCredentials } from "../../../../lib/integrations/secrets";
 import { NextRequest,NextResponse } from "next/server";
 import { createAdminClient } from "../../../../lib/supabase/admin";
@@ -42,6 +43,7 @@ export async function GET(request:NextRequest) {
   const started=Date.now();
   let pages=0,complete=false,total=0,cursor=run.cursor??"";
   while(pages<12 && Date.now()-started<100000) {
+   await reserveSellerSlot("/v3/posting/fbo/list");
    const resp=await fetch("https://api-seller.ozon.ru/v3/posting/fbo/list",{
      method:"POST",cache:"no-store",
      headers:{"Client-Id":sellerId,"Api-Key":key,"Content-Type":"application/json"},
@@ -51,6 +53,7 @@ export async function GET(request:NextRequest) {
        with:{analytics_data:true,financial_data:true,legal_info:false}}),
      signal:AbortSignal.timeout(22000)
    });
+   if(resp.status===429)throw noteSellerLimit("/v3/posting/fbo/list",resp);
    if(!resp.ok) {
      const body=(await resp.text()).slice(0,360);
      throw new Error("FBO postings HTTP "+resp.status+": "+body);

@@ -1,3 +1,4 @@
+import { reserveSellerSlot,noteSellerLimit,OzonRateLimited } from "@/lib/server/ozon-seller-limits";
 import { getOzonCredentials } from "../../../../lib/integrations/secrets";
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
@@ -73,6 +74,7 @@ async function fetchPage(day: string, cursor: string): Promise<Page> {
   for (let attempt = 0; attempt < 2; attempt++) {
     let response: Response;
     try {
+      await reserveSellerSlot("/v1/finance/accrual/by-day");
       response = await fetch(API_BASE + "/v1/finance/accrual/by-day", {
         method: "POST",
         headers: { "Client-Id": clientId, "Api-Key": apiKey,
@@ -82,10 +84,12 @@ async function fetchPage(day: string, cursor: string): Promise<Page> {
         signal: AbortSignal.timeout(22000),
       });
     } catch (error) {
+      if(error instanceof OzonRateLimited)throw error;
       if (attempt === 0) continue;
       throw new Error("Ozon API не ответил за 22 секунды: " + safeError(error));
     }
-    if ((response.status === 429 || response.status >= 500) && attempt === 0) {
+    if(response.status===429)throw noteSellerLimit("/v1/finance/accrual/by-day",response);
+    if (response.status >= 500 && attempt === 0) {
       await new Promise(r => setTimeout(r, 1600));
       continue;
     }
@@ -265,7 +269,20 @@ async function syncPage(db: AdminDB, day: string, restart: boolean) {
     });
   } catch (error) {
     const message = safeError(error);
+    // The expired pagination credential is not the Seller key. Start a fresh
+    // unpublished generation under the current lease. Keep prior publication.
+    if(job.last_id && /daily accruals token is expired/i.test(message)){
+      const reset=await db.from("ozon_finance_page_jobs").update({
+        run_id:randomUUID(),last_id:"",pages_completed:0,rows_saved:0,status:"running",
+        lease_token:null,lease_until:null,last_error:null,started_at:new Date().toISOString(),
+        updated_at:new Date().toISOString(),completed_at:null,
+      }).eq("account_key",ACCOUNT).eq("day",day).eq("run_id",job.run_id)
+        .eq("lease_token",leaseToken).select("*").maybeSingle();
+      if(!reset.error&&reset.data)return result({ok:true,...publicProgress(reset.data as Job),
+        done:false,reset_cursor:true,resume_next:true});
+    }
     await releaseError(db, job, leaseToken, message);
+    if(error instanceof OzonRateLimited)return result({ok:false,error:message,day,retryAt:error.retryAt},429);
     return result({ ok: false, error: message, day,
       saved_before_failure: job.rows_saved,
       resume_supported: true }, 502);

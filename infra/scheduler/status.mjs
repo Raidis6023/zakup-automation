@@ -1,3 +1,4 @@
+import { diagnosticFacts, diagnosticLabel } from "./diagnostics.mjs";
 import { workerKey, localMinute, minuteKey } from "./schedule.mjs";
 
 export const MARKETPLACES = [
@@ -47,7 +48,11 @@ export function classifyResult(path, httpOk, body, targetDay, status) {
     return failed((labels[body.failed_step]??"синхронизация")+" (HTTP "+status+")");
   }
   const grouped=(key==="/api/agents/wb-finance-cron" && body.finance && body.auxiliary);
-  if (!grouped && (body.ok===false || !httpOk)) return failed("HTTP "+status);
+  const facts=diagnosticFacts(body);
+  if (!grouped && (body.ok===false || !httpOk)) {
+    if(["RATE_LIMIT","EMPTY_RESPONSE","BUSY"].includes(facts.category))return waiting(diagnosticLabel(facts));
+    return failed(facts.category==="UNCONFIRMED"?"HTTP "+status:diagnosticLabel(facts));
+  }
   if (!grouped && body.ok!==true) return failed("Успех не подтверждён");
   switch(key) {
     case "/api/ozon/daily-sync":
@@ -61,14 +66,14 @@ export function classifyResult(path, httpOk, body, targetDay, status) {
       const errors=[], pending=[];
       for (const [key,label] of [["mapping","сопоставление SKU"],["transit","товары в пути"],["crossdock","кросс-докинг"]]) {
         const x=r[key];
-        if(x?.ok!==true) errors.push(label);
+        if(x?.ok!==true) {const f=diagnosticFacts(x);if(["RATE_LIMIT","BUSY"].includes(f.category))pending.push(label+": "+diagnosticLabel(f));else errors.push(label+": "+diagnosticLabel(f));}
         else if(key==="mapping" ? (x.more===true || Number(x.unresolved??0)>0)
           : !["complete","fresh"].includes(x.status??x.state)) pending.push(label);
       }
       return errors.length?failed(errors.join(", ")):pending.length?waiting(pending.join(", ")):complete();
     }
     case "/api/agents/ozon-finance-ads":
-      return body.coverage_complete===true && body.daily_sku?.ok===true ? complete() : waiting("Рекламные отчёты или CPC по SKU");
+      return body.coverage_complete===true && body.daily_sku?.ok===true ? complete() : facts.category==="AUTH"?failed(diagnosticLabel(facts)):waiting(facts.category==="UNCONFIRMED"?"Рекламные отчёты или CPC по SKU":diagnosticLabel(facts));
     case "/api/wb/daily-sync":
       return body.dataSync?.ok===true ? complete():failed("Продажи и остатки");
     case "/api/agents/wb-finance-cron": {
@@ -77,18 +82,18 @@ export function classifyResult(path, httpOk, body, targetDay, status) {
       else if(f.status!=="complete"||f.to!==targetDay||body.finance_coverage_complete!==true)pending.push("финансовый отчёт");
       if(a.orders?.ok!==true)bad.push("заказы");
       else if(a.orders.complete!==true)pending.push("заказы");
-      if(a.advertising?.ok!==true)bad.push("реклама");
+      if(a.advertising?.ok!==true){const f=diagnosticFacts(a.advertising);if(["RATE_LIMIT","EMPTY_RESPONSE","BUSY"].includes(f.category))pending.push("реклама: "+diagnosticLabel(f));else bad.push("реклама: "+diagnosticLabel(f));}
       else if(a.advertising.status!=="complete"||body.ads_coverage_complete!==true)pending.push("реклама");
       if(a.storage?.ok!==true)bad.push("хранение");
       else if(body.storage_coverage_complete!==true)pending.push("хранение");
-      if (bad.length) return failed([...bad,...pending].join(", "));
-      if (!httpOk || body.ok !== true) return failed("HTTP " + status);
+      if (bad.length) return failed(bad.join(", ")+(pending.length?"; ожидают: "+pending.join(", "):""));
+      if ((!httpOk || body.ok !== true)&&!pending.length) return failed("HTTP " + status);
       return pending.length ? waiting(pending.join(", ")) : complete();
     }
     case "/api/china/wb-operational-sales-sync": return body.complete===true&&body.dateTo===targetDay?complete():waiting("Оперативные продажи");
     case "/api/agents/wb-finance-history-cron": return body.status==="complete"?complete():waiting("Исторический отчёт");
     case "/api/agents/wb-finance-ads-cron":
-      return body.advertising?.status==="complete"&&body.coverage_complete===true?complete():waiting("Реклама");
+      return body.advertising?.status==="complete"&&body.coverage_complete===true?complete():waiting(facts.category==="UNCONFIRMED"?"Реклама":diagnosticLabel(facts));
     case "/api/yandex/daily-sync": return body.steps?.sales_daily?.body?.ok===true?complete():failed("Суточные продажи");
     case "/api/agents/yandex-finance-cron":
       return (body.status==="ready"||body.phase==="cached")&&body.to===targetDay&&body.coverage_complete===true?complete():waiting("Финансовый отчёт ещё не опубликован");
