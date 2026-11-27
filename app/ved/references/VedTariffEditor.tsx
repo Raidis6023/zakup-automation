@@ -1,4 +1,5 @@
 "use client";
+import Button from "@/app/ui/Button";
 import { DateField } from "@/app/ui/WorkspaceDateFields";
 import {useCallback,useEffect,useMemo,useState} from "react";
 import {VED_TARIFFS,type VedTariffKey,type TariffRow} from "@/lib/ved-calculation/tariffs";
@@ -66,8 +67,8 @@ export default function VedTariffEditor(){
        <span>{item.title}</span>
        <div className="ved-tariffs-value">
         <strong>{row?fmt(Number(row.amount),item.section==="Курсы"?2:6):"Не установлено"} <small>{row?item.unit:""}</small></strong>
-        {data?.canEdit&&!item.automatic&&<button type="button" className="ved-tariffs-edit-button"
-         onClick={()=>edit(item.key,row)} title="Редактировать" aria-label={"Редактировать: "+item.title}>✎</button>}
+        {data?.canEdit&&!item.automatic&&<Button variant="secondary" className="ved-tariffs-edit-button"
+         onClick={()=>edit(item.key,row)} title="Редактировать" aria-label={"Редактировать: "+item.title}>✎</Button>}
        </div>
        <span className="ved-tariffs-valid">{row?"с "+row.effective_from+(item.automatic?" · ЦБ":""):item.automatic?"Нет данных ЦБ":"Значение не задано"}</span>
       </div>;
@@ -79,9 +80,9 @@ export default function VedTariffEditor(){
   {data?.canEdit&&<section className="ved-tariffs-editor">
    <div className="ved-tariffs-editor-title">
     <strong>{editorOpen?"Новая редакция параметра":"Редактирование параметров"}</strong>
-    <button type="button" onClick={()=>{setEditorOpen(v=>!v);setKey("usableVolumeM3");setAmount("");}}>
+    <Button variant="secondary" onClick={()=>{setEditorOpen(v=>!v);setKey("usableVolumeM3");setAmount("");}}>
      {editorOpen?"Закрыть":"Редактировать"}
-    </button>
+    </Button>
    </div>
    {editorOpen&&<div className="ved-tariffs-form">
     <label className="ved-tariffs-control"><span>Параметр</span>
@@ -94,7 +95,7 @@ export default function VedTariffEditor(){
      <DateField  value={effectiveFrom} onChange={e=>setEffectiveFrom(e.target.value)}/></label>
     <label className="ved-tariffs-control"><span>Причина изменения / источник</span>
      <input type="text" maxLength={1000} value={reason} onChange={e=>setReason(e.target.value)} placeholder="Договор перевозчика, решение ВЭД…"/></label>
-    <button type="button" disabled={saving||!effectiveFrom} onClick={()=>void save()}>{saving?"Сохранение…":"Сохранить новую редакцию"}</button>
+    <Button disabled={saving||!effectiveFrom} onClick={()=>void save()}>{saving?"Сохранение…":"Сохранить новую редакцию"}</Button>
    </div>}
   </section>}
   {data?.canEdit&&<details className="ved-tariffs-editor">

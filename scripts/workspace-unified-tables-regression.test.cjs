@@ -42,3 +42,21 @@ assert.match(ym,/ym-products-grid ym-product-summary/);
 const count = (source,char) => Array.from(source).filter(x=>x===char).length;
 assert.equal(count(css,"{"),count(css,"}"),"CSS block braces");
 console.log("PASS PANDA tables: all workspace table geometry, compact SKU reference, procurement, finance, YM grid, independent light/dark palette and status preservation");
+
+// Grouped header rows must retain the last inner column divider.
+assert.match(css,/\.zakup-sortable-table--breakdown thead > tr\.zakup-products-subheader-row > th:last-child\s*\{\s*border-right: 1px solid var\(--panda-table-border\) !important/);
+assert.match(css,/\.zakup-sortable-table thead > tr > th:is\(:hover, :focus-within\)\s*\{\s*background: var\(--panda-table-hover\) !important/);
+assert.match(css,/\.zakup-sortable-table thead > tr > th > \.zakup-sort-button:hover\s*\{\s*background: transparent !important/);
+const financePanel = read("app/MarketplaceFinancePanel.tsx");
+const disclosure = read("app/WorkspaceCollapsiblePanel.tsx");
+assert.match(financePanel,/collapsible=\{false\}/);
+assert.doesNotMatch(financePanel,/ws-panel-message|Пока без себестоимости|Подробная аналитика доступна/);
+assert.match(disclosure,/role=\{collapsible \? "button" : undefined\}/);
+assert.match(disclosure,/collapsible && expanded/);
+for (const file of ["app/ved/commercial-offers/VedOfferUploadDialog.tsx", "app/ved/registry/calculator/VedWholeOfferCalculator.tsx", "app/ved/references/VedTariffEditor.tsx"]) {
+  assert.match(read(file), /import Button from "@\/app\/ui\/Button"/);
+}
+assert.doesNotMatch(read("app/ved/commercial-offers/ved-offer-upload.css"),/\.ved-offer-upload-launch\s*\{|\.ved-offer-upload-launch:hover/);
+assert.doesNotMatch(read("app/ved/registry/calculator/ved-whole-offer.css"),/\.ved-offer-actions button/);
+assert.doesNotMatch(read("app/ved/references/ved-tariffs.css"),/\.ved-tariffs-edit-button:hover/);
+console.log("PASS PANDA grouped headers, VED shared buttons and static finance panels");

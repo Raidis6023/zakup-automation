@@ -1302,7 +1302,7 @@ td {
 .zakup-reference-page
 .zakup-products-table-content
 .table
-th:last-child,
+thead tr:not(.zakup-products-subheader-row) th:last-child,
 .zakup-reference-page
 .zakup-products-table-content
 .table
@@ -1432,7 +1432,7 @@ td:nth-child(2) {
     var(--ws-text);
 
   background:
-    var(--ws-surface-hover);
+    transparent;
 }
 
 

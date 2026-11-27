@@ -1,4 +1,5 @@
 "use client";
+import Button from "@/app/ui/Button";
 import { DateField } from "@/app/ui/WorkspaceDateFields";
 import {useCallback,useEffect,useMemo,useRef,useState} from "react";
 import {calculateVed,VedInputError,type VedCalculationInput,type VedCalculationResult} from "@/lib/ved-calculation/engine";
@@ -255,10 +256,10 @@ export default function VedWholeOfferCalculator({offerId,initialItemId,initialVe
   <p className="ved-offer-help">Выберите артикул непосредственно в калькуляторе. Все его исходные параметры, сценарии 40HQ / MOQ / 1 м³ и правки сохраняются в одном общем расчёте КП.</p>
   <div className="ved-offer-bulk">
    <label>Применить одну ставку пошлины ко всем товарам, % <input id="ved-bulk-duty" type="number" min="0" step="any" placeholder="Например, 10"/></label>
-   <button type="button" onClick={()=>{
+   <Button variant="secondary" onClick={()=>{
     const element=document.getElementById("ved-bulk-duty") as HTMLInputElement|null;
     bulkDuty(element?.value||"");
-   }}>Применить ко всем</button>
+   }}>Применить ко всем</Button>
   </div>
   {message&&<p role="status" className="ved-offer-help">{message}</p>}
   {error&&<p role="alert" className="ved-offer-error">{error}</p>}
@@ -289,12 +290,12 @@ export default function VedWholeOfferCalculator({offerId,initialItemId,initialVe
    />
   </section>}
   <div className="ved-offer-actions">
-   <button type="button" disabled={!canEdit||busy||!rows.length} onClick={()=>void save()}>
-    {busy?"Обрабатываем…":"Сохранить новую версию всего КП"}</button>
-   <button type="button" disabled={busy||!rows.length||(!canEdit&&!latestId)}
+   <Button disabled={!canEdit||busy||!rows.length} onClick={()=>void save()}>
+    {busy?"Обрабатываем…":"Сохранить новую версию всего КП"}</Button>
+   <Button variant="secondary" disabled={busy||!rows.length||(!canEdit&&!latestId)}
     onClick={()=>void exportExcel()} title="Сохраняет текущий расчёт и сразу скачивает Excel">
     {busy?"Готовим файл…":"Скачать всё КП в Excel"}
-   </button>
+   </Button>
   </div>
   {progress&&<p role="status" className="ved-offer-progress">{progress}</p>}
   {error&&<p role="alert" className="ved-offer-error">{error}</p>}
@@ -303,8 +304,8 @@ export default function VedWholeOfferCalculator({offerId,initialItemId,initialVe
    <summary>История общего расчёта КП ({versions.length} версий)</summary>
    {versions.map(v=><div className="ved-offer-version" key={v.id}>
     <span>Версия {v.version_no} · {v.calculation_date} · {v.items_data.length} товаров</span>
-    <button type="button" onClick={()=>restore(v)} disabled={busy}>Открыть</button>
-    <button type="button" onClick={()=>void exportExcel(v.id)} disabled={busy}>Excel</button>
+    <Button variant="secondary" onClick={()=>restore(v)} disabled={busy}>Открыть</Button>
+    <Button variant="secondary" onClick={()=>void exportExcel(v.id)} disabled={busy}>Excel</Button>
    </div>)}
   </details>}
   {!canEdit&&<p className="ved-offer-help">Для сохранения расчётов требуется роль ВЭД или администратора.</p>}

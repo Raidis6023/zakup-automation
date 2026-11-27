@@ -1,5 +1,6 @@
 "use client";
 
+import Button from "@/app/ui/Button";
 import { DateField } from "@/app/ui/WorkspaceDateFields";
 import {useEffect,useRef,useState} from "react";
 import {createPortal} from "react-dom";
@@ -85,12 +86,12 @@ export default function VedOfferUploadDialog(){
   setBusy(false);
  };
  return <>
-  <button type="button" className="ved-offer-upload-launch" onClick={()=>{
+  <Button className="ved-offer-upload-launch" onClick={()=>{
    setRows([]);setCompleted([]);setError("");setOpen(true);
   }}>
    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0-4 4m4-4 4 4M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
    Загрузить КП
-  </button>
+  </Button>
   {mounted&&open&&createPortal(<div className="ved-upload-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget&&!busy)setOpen(false);}}>
    <div className="ved-upload-dialog" role="dialog" aria-modal="true" aria-labelledby="ved-upload-title">
     <div className="ved-upload-head">
