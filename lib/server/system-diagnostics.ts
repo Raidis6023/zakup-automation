@@ -70,12 +70,21 @@ export async function recordTechnicalError(route:string,method:string,body:unkno
   const f=diagnosticFacts(body);await recordFacts(route,method,f,status,source,undefined,undefined,error);
 }
 export async function recordFacts(route:string,method:string,f:Facts,status:number,source:string,targetDay?:string,retryAt?:string,error?:unknown,schedulerVersion?:unknown){
-  const path=safeRoute(route),context=safeDiagnosticContext(f.context),key=createHash("sha256").update(JSON.stringify([path,f.category,f.providerStatus,f.providerPath,context.report_day,context.report_kind,context.report_from,context.report_to,source])).digest("hex").slice(0,24);
-  await append(event(path,"system_error",["RATE_LIMIT","EMPTY_RESPONSE","WB_EMPTY_RESPONSE","BUSY"].includes(f.category)?"warning":"error",diagnosticLabel(f)+" · "+path,{
-    request_id:randomUUID(),diagnostic_key:key,route:path,source_file:path.startsWith("/api/")?"app"+path+"/route.ts":null,worker_file:path==="/api/agents/wb-finance-ads-cron"?"app/api/agents/wb-finance-aux-sync/route.ts":path==="/api/agents/yandex-finance-campaigns-cron"?"app/api/agents/yandex-finance-campaigns/worker.ts":null,method:safeMethod(method),
+  const path=safeRoute(route),context=safeDiagnosticContext(f.context);
+  let parseReason:Record<string,unknown>|null=null;
+  if(path==="/api/agents/yandex-finance-campaigns-cron"&&context.report_day&&context.report_kind&&["REPORT_PARSE_FAILED","REPORT_QUEUE_FAILED"].includes(f.category)){
+    try{const r=await createAdminClient().from("yandex_promotion_jobs").select("error").eq("day",context.report_day).eq("kind",context.report_kind).abortSignal(AbortSignal.timeout(2000)).maybeSingle();
+      const m=String(r.data?.error??"").match(/^REPORT_PARSE_FAILED (MISSING_COLUMNS|INVALID_NUMBER|MISSING_EXPENSE|NONINTEGER_COUNT|INVALID_ARCHIVE|INVALID_JSON|INVALID_WORKBOOK)(?: FIELD=(expense|views|clicks|carts|orders|revenue))?(?: ROW=(\d{1,8}))?(?: FORMAT=(JSON|XLSX))?$/);
+      if(m)parseReason={code:m[1],field:m[2]??null,row:m[3]?Number(m[3]):null,format:m[4]??null,source_file:"lib/yandex/campaign-metrics.ts",source_function:"parsePromotionFile"};
+    }catch{}
+  }
+  const description=path==="/api/agents/ozon-finance-ads"&&f.category==="AUTH"&&context.phase==="cooldown"&&f.providerStatus===null?"Сохранённый отказ авторизации Performance; новый запрос не выполнялся":diagnosticLabel(f);
+  const key=createHash("sha256").update(JSON.stringify([path,f.category,f.providerStatus,f.providerPath,context.report_day,context.report_kind,context.report_from,context.report_to,source])).digest("hex").slice(0,24);
+  await append(event(path,"system_error",["RATE_LIMIT","EMPTY_RESPONSE","WB_EMPTY_RESPONSE","BUSY"].includes(f.category)?"warning":"error",description+" · "+path,{
+    request_id:randomUUID(),diagnostic_key:key,route:path,source_file:path.startsWith("/api/")?"app"+path+"/route.ts":null,worker_file:path==="/api/agents/ozon-finance-ads"?"app/api/agents/ozon-finance-ads/worker.ts":path==="/api/agents/wb-finance-ads-cron"||path==="/api/agents/wb-finance-cron"?"app/api/agents/wb-finance-aux-sync/route.ts":path==="/api/agents/yandex-finance-campaigns-cron"?"app/api/agents/yandex-finance-campaigns/worker.ts":null,method:safeMethod(method),
     source:["manual","scheduler","server","validation"].includes(source)?source:"server",internal_http:status,provider_http:f.providerStatus,provider_path:f.providerPath,category:f.category,
     target_day:targetDay&&dayPattern.test(targetDay)?targetDay:null,retry_at:retryAt&&Number.isFinite(Date.parse(retryAt))?new Date(retryAt).toISOString():null,retry_at_type:retryAt?"not_before_estimate":null,
-    ...context,description:diagnosticLabel(f),stack:context.stack.length?context.stack:safeStackFrames(error),version:process.env.PANDA_RELEASE_SHA?.match(/^[0-9a-f]{7,40}$/)?.[0]??null,scheduler_version:typeof schedulerVersion==="string"&&/^[0-9a-f]{7,40}$/.test(schedulerVersion)?schedulerVersion:null
+    ...context,description,parse_reason:parseReason,stack:context.stack.length?context.stack:safeStackFrames(error),version:process.env.PANDA_RELEASE_SHA?.match(/^[0-9a-f]{7,40}$/)?.[0]??null,scheduler_version:typeof schedulerVersion==="string"&&/^[0-9a-f]{7,40}$/.test(schedulerVersion)?schedulerVersion:null
   }));
 }
 export async function verifiedSync(route:string,targetDay:string):Promise<boolean>{

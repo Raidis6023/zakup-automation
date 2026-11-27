@@ -247,7 +247,7 @@ export async function runHistoricalAdvertising(request:NextRequest){
  if(claim.error)return json({ok:false,error:claim.error.message},503);
  if(!claim.data){
     const {data:control}=await db.from("ozon_finance_ad_worker_control").select("last_phase,last_error,retry_after").eq("account_key","main").maybeSingle();
-    if(control?.last_phase==="auth_failed")return json({ok:false,phase:"auth_failed",provider_http_status:control.last_error?.includes("403")?403:401,error:"Ошибка авторизации Performance"},502);
+    if(control?.last_phase==="auth_failed")return json({ok:false,phase:"cooldown",diagnostic_code:"AUTH",provider_http_status:null,report_retry_at:control.retry_after,error:"Сохранённый отказ авторизации Performance; новый запрос не выполнялся"},502);
     return json({ok:true,phase:"lease_or_cooldown",retryAt:control?.retry_after,message:"Account-level Performance report is already running or rate-limited"});
   }
  let phase="starting",failure:string|null=null,delay=0;
@@ -471,7 +471,7 @@ export async function runHistoricalAdvertising(request:NextRequest){
   else phase="sync_error";
   console.warn("Ozon Performance finance worker",phase,failure);
   // Preserve pending tasks and UUID across failures. No parallel resend.
-  return json({ok:false,phase,retry_minutes:delay/60000,retryAt:auth?null:new Date(Date.now()+delay).toISOString(),provider_http_status:auth?(failure.includes("403")?403:401):phase==="ozon_global_quota"?429:null,error:failure},phase==="ozon_global_quota"?429:502);
+  return json({ok:false,phase,retry_minutes:delay/60000,retryAt:auth?null:new Date(Date.now()+delay).toISOString(),report_retry_at:auth?new Date(Date.now()+delay).toISOString():null,...(auth?{diagnostic_code:"AUTH",provider_path:failure.startsWith("Performance token:")?"/api/client/token":null}:{}),provider_http_status:auth?Number(failure.match(/HTTP (401|403)\b/)?.[1]??401):phase==="ozon_global_quota"?429:null,error:failure},phase==="ozon_global_quota"?429:502);
  }finally{
   await db.from("ozon_finance_ad_worker_control").update({
     lease_until:new Date().toISOString(),
