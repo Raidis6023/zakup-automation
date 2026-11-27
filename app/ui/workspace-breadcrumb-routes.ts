@@ -30,16 +30,23 @@ const routes: Record<string, RouteSpec> = {
   "/unit-economics": { label: "Юнит-экономика" },
   "/unit-economics/commissions": { label: "Комиссии", parent: "/unit-economics" },
   "/unit-economics/logistics": { label: "Логистика и тарифы", parent: "/unit-economics" },
+  "/ozon/repricer": { label: "Репрайсер", parent: "/ozon" },
+  "/ozon/ab-test": { label: "А/Б тест", parent: "/ozon" },
+  "/ozon/heatmap": { label: "Тепловая карта", parent: "/ozon" },
   "/ozon": { label: "Ozon" },
   "/ozon/financier": { label: "ИИ-финансист", parent: "/ozon" },
   "/ozon/financier/settings": {
     label: "Настройки финансиста", parent: "/ozon/financier",
   },
+  "/wildberries/ab-test": { label: "А/Б тест", parent: "/wildberries" },
+  "/wildberries/heatmap": { label: "Тепловая карта", parent: "/wildberries" },
   "/wildberries": { label: "Wildberries", shortLabel: "WB" },
   "/wildberries/fbw-supplies": {
     label: "Формирование поставок", parent: "/wildberries",
   },
   "/wildberries/financier": { label: "ИИ-финансист", parent: "/wildberries" },
+  "/yandex-market/ab-test": { label: "А/Б тест", parent: "/yandex-market" },
+  "/yandex-market/heatmap": { label: "Тепловая карта", parent: "/yandex-market" },
   "/yandex-market": { label: "Яндекс Маркет", shortLabel: "ЯМ" },
   "/yandex-market/financier": {
     label: "ИИ-финансист", parent: "/yandex-market",
