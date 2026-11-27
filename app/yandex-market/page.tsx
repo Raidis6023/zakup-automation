@@ -1,3 +1,4 @@
+import { HeatmapTabs } from "../order-heatmap/HeatmapPage";
 import PageHeader from "../ui/PageHeader";
 import {
   type ReactNode,
@@ -1408,6 +1409,7 @@ export default async function YandexMarketPage() {
           title="Яндекс Маркет"
           description="Продажи, возвраты и доступные FBY-остатки Яндекс Маркета."
         />
+        <HeatmapTabs market="yandex-market" />
 
 
         {/* ===================================
