@@ -1,3 +1,4 @@
+import Link from "next/link";
 import PageHeader from "../ui/PageHeader";
 import type {
   ReactNode,
@@ -1334,6 +1335,7 @@ export default async function OzonPage() {
           variant="ozon"
           title="Ozon"
           description="FBO-продажи, отмены и доступные остатки Ozon."
+          actions={<Link href="/ozon/repricer">Репрайсер</Link>}
         />
 
 
