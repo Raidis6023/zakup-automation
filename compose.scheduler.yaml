@@ -1,6 +1,4 @@
-# Separate overlay. Never starts without --profile cutover AND explicit gate.
-# For the existing panda-local installation, only after verified cutover:
-# SCHEDULER_ENABLED=CUTOVER_CONFIRMED docker compose -f compose.local.yaml -f compose.scheduler.yaml --env-file .env.docker --profile cutover up -d panda-scheduler
+# Overlay for the existing web project. See docs/migration/operations-handoff.md.
 services:
   panda-web:
     environment:
@@ -11,8 +9,7 @@ services:
     container_name: panda-scheduler
     profiles: ["cutover"]
     build:
-      context: .
-      dockerfile: infra/scheduler/Dockerfile
+      context: ./infra/scheduler
     image: panda-scheduler:local
     depends_on:
       panda-web:
@@ -28,6 +25,8 @@ services:
     volumes:
       - panda_scheduler_state:/state
     # Once explicitly enabled at cutover, survive physical server restarts.
+    init: true
+    stop_grace_period: 6m
     restart: unless-stopped
     read_only: true
     tmpfs:

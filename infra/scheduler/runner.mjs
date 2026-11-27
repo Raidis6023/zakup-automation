@@ -13,7 +13,7 @@ if (process.env.SCHEDULER_ENABLED !== ENABLE_VALUE) {
 const internalUrl = process.env.INTERNAL_APP_URL?.trim();
 if (!internalUrl) throw new Error("INTERNAL_APP_URL is required");
 const origin = new URL(internalUrl);
-if (origin.protocol !== "http:" || origin.pathname !== "/" ||
+if (origin.origin !== "http://panda-web:3000" || origin.pathname !== "/" ||
     origin.search || origin.hash || origin.username || origin.password) {
   throw new Error("Cron can only access the private internal HTTP service");
 }
@@ -31,15 +31,30 @@ await mkdir(stateDir, { recursive: true });
 let ledger = {};
 try {
   const saved = JSON.parse(await readFile(statePath, "utf8"));
-  if (saved && typeof saved === "object" && !Array.isArray(saved)) ledger = saved;
+  if (!saved || typeof saved !== "object" || Array.isArray(saved) ||
+      !Object.entries(saved).every(([slot, paths]) =>
+        /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(slot) && Number.isFinite(Date.parse(slot + ":00Z")) &&
+        Array.isArray(paths) && paths.every(path => path === UNCONFIRMED_ATTEMPT || jobs.some(job => job.path === path)))) {
+    throw new Error("Invalid scheduler ledger");
+  }
+  ledger = saved;
 } catch (error) {
-  if (error.code !== "ENOENT") throw error;
+  if (error.code !== "ENOENT") throw new Error("Cannot load scheduler ledger");
 }
 
 const reportPath = join(stateDir, "marketplace-status.json");
-let report = createStatus(reportDay(new Date()));
+function newCycle(now, previous) {
+  const next = createStatus(reportDay(now));
+  for (const [route, row] of Object.entries(next.stages)) {
+    const until = previous?.stages?.[route]?.retryAt;
+    if (Date.parse(until) > now.getTime()) row.retryAt = until;
+  }
+  return next;
+}
+let report = newCycle(new Date());
 try {
   const saved = JSON.parse(await readFile(reportPath,"utf8"));
+  report = newCycle(new Date(), saved);
   if(saved.day===report.day && saved.stages) {
     for(const path of Object.keys(report.stages)) {
       const old=saved.stages[path];
@@ -49,7 +64,7 @@ try {
       }
     }
   }
-} catch(e) { if(e.code!=="ENOENT") throw e; }
+} catch(e) { if(e.code!=="ENOENT") throw new Error("Cannot load scheduler status"); }
 async function saveReport() {
   report.checkedAt=new Date().toISOString();
   const temp=reportPath+".tmp";
@@ -73,6 +88,13 @@ async function persist() {
   const temp = statePath + ".tmp";
   await writeFile(temp, JSON.stringify(ledger), { mode: 0o600 });
   await rename(temp, statePath);
+}
+
+function retryDeadline(response, body) {
+  const header = response.headers.get("retry-after");
+  const headerTime = header && /^\d+$/.test(header) ? Date.now() + Number(header) * 1000 : Date.parse(header);
+  const until = Math.max(0, ...[headerTime, Date.parse(body?.retryAt)].filter(Number.isFinite));
+  return until > Date.now() && until <= 8.64e15 ? new Date(until).toISOString() : null;
 }
 
 async function callJob(job, key, attemptKey) {
@@ -103,6 +125,8 @@ async function callJob(job, key, attemptKey) {
     const targetDay=new Date(Date.parse(report.day+"T00:00:00Z")-86400000).toISOString().slice(0,10);
     const outcome=classifyResult(job.path,logicalSuccess,body,targetDay,response.status);
     updateStage(job,outcome.state,outcome.detail);
+    const retryAt = retryDeadline(response, body);
+    report.stages[workerKey(job.path)].retryAt = retryAt;
     await saveReport();
     // Only a completed HTTP exchange confirms the handler returned.
     const recorded = ledger[attemptKey];
@@ -133,14 +157,14 @@ async function callJob(job, key, attemptKey) {
 }
 
 async function tick() {
-  if (ticking) return;
+  if (stopping || ticking) return;
   ticking = true;
   try {
     // One HTTP request in flight across ALL marketplaces. Daily tasks
     // delayed by a preceding task remain eligible within their own window.
     if (running.size > 0) return;
     const now=new Date();
-    if(report.day!==reportDay(now)) {report=createStatus(reportDay(now));await saveReport();}
+    if(report.day!==reportDay(now)) {report=newCycle(now, report);await saveReport();}
     const blocked=hasUnconfirmedAttempt(ledger, now);
     if(report.blocked!==blocked || !report.checkedAt || now.getTime()-Date.parse(report.checkedAt)>60000){report.blocked=blocked;await saveReport();}
     if (blocked) return;
@@ -148,6 +172,7 @@ async function tick() {
     for (const {job, key} of matches) {
       const worker = workerKey(job.path);
       if(report.stages[worker]?.state==="complete")continue;
+      if (Date.parse(report.stages[worker]?.retryAt) > now.getTime()) continue;
       // Do not run ledger import ahead of its required planning step.
       if(worker==="/api/agents/ozon-finance-cron" && report.stages["/api/agents/ozon-finance-plan"].state!=="complete")continue;
       if (running.has(worker) || ledger[key]?.some(path => workerKey(path) === worker)) continue;
@@ -163,11 +188,11 @@ async function tick() {
       updateStage(job,"running");
       await saveReport();
       running.add(worker);
-      void callJob(job, key, currentKey);
+      await callJob(job, key, currentKey);
       break;
     }
   } catch (error) {
-    console.error("Scheduler tick failed", error instanceof Error ? error.message : "Unknown");
+    console.error("Scheduler tick failed", error instanceof Error ? error.name : "Unknown");
   } finally {
     ticking = false;
   }
@@ -177,6 +202,13 @@ console.log(JSON.stringify({
   event: "scheduler_started", jobs: jobs.length, timezone: "UTC",
   privateOrigin: origin.origin,
 }));
+let stopping = false;
+const timer = setInterval(() => { void tick(); }, 10_000);
+function drain() {
+  stopping = true;
+  clearInterval(timer);
+}
+process.on("SIGTERM", drain);
+process.on("SIGINT", drain);
 await saveReport();
 await tick();
-setInterval(() => { void tick(); }, 10_000);

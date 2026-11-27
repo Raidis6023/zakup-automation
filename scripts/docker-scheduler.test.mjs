@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { parseDailySchedule, parseSchedule, validateJobs, minuteKey, dueJobs, workerKey, validateMorningJobs, eligibleJobs, localMinute, marketWindow, UNCONFIRMED_ATTEMPT, hasUnconfirmedAttempt } from "../infra/scheduler/schedule.mjs";
 
-import { STAGES, reportDay, createStatus, classifyResult, recoveryCandidates } from "../infra/scheduler/status.mjs";
+import { STAGES, reportDay, needsAttention, createStatus, classifyResult, recoveryCandidates } from "../infra/scheduler/status.mjs";
 const original = JSON.parse(readFileSync(new URL("../vercel.json", import.meta.url), "utf8")).crons;
 const migrated = JSON.parse(readFileSync(new URL("../infra/scheduler/jobs.json", import.meta.url), "utf8"));
 assert.equal(original.length, 20);
@@ -75,8 +75,8 @@ for (const scheduledPath of allScheduledPaths) {
 const schedulerOverlay = readFileSync(new URL("../compose.scheduler.yaml", import.meta.url), "utf8");
 assert.match(schedulerOverlay, /networks:\s*\n\s*- panda_shared/);
 assert.match(schedulerOverlay, /panda_shared:\s*\n\s*external: true/);
-assert.match(schedulerOverlay, /compose\.local\.yaml -f compose\.scheduler\.yaml/);
-assert.match(schedulerOverlay, /up -d panda-scheduler/);
+assert.match(schedulerOverlay, /context: \.\/infra\/scheduler/);
+assert.match(schedulerOverlay, /stop_grace_period: 6m/);
 assert.doesNotMatch(schedulerOverlay, /^\s*ports:/m);
 
 // Every scheduled path must reach its handler without a browser session.
@@ -137,3 +137,22 @@ assert.ok(isLegacyMarketplaceFailure({kind:"sync_failure",category:"sync",title:
 assert.ok(!isLegacyMarketplaceFailure({kind:"sync_failure",category:"sync",title:"Ошибка загрузки 1С"}));
 assert.ok(!isLegacyMarketplaceFailure({kind:"task_created",category:"tasks",title:"Ошибка загрузки ozon"}));
 console.log("PASS: obsolete marketplace notification revisions expire without deleting personal notices");
+
+const recovering = {errors: 0, blocked: false, online: true, overdue: true, recoveryClosed: false};
+assert.equal(needsAttention(recovering), false, "live pending stages stay yellow after 08:00");
+for (const stop of [{errors:1}, {blocked:true}, {online:false}, {recoveryClosed:true}]) {
+  assert.equal(needsAttention({...recovering, ...stop}), true);
+}
+assert.equal(classifyResult("/api/china/wb-operational-sales-sync", true,
+  {ok:true, complete:true, reused:true, dateTo:"2026-11-12"}, "2026-11-12", 200).state, "complete");
+assert.equal(classifyResult("/api/china/wb-operational-sales-sync", true,
+  {ok:true, complete:true, reused:true, dateTo:"2026-11-11"}, "2026-11-12", 200).state, "waiting");
+
+await import("./docker-scheduler-runtime.test.mjs");
+// The existing PR build runs this suite on a disposable Docker-capable host.
+// Web image builds and developer workstations only run the process-level tests.
+if (process.env.GITHUB_WORKFLOW === "Main TypeScript Check" &&
+    process.env.GITHUB_ACTIONS === "true" && process.env.RUNNER_ENVIRONMENT === "github-hosted") {
+  const { execFileSync } = await import("node:child_process");
+  execFileSync("bash", ["scripts/docker-scheduler-smoke.sh"], {stdio:"inherit"});
+}
