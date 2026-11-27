@@ -1,3 +1,4 @@
+import MarketplaceTabs from "../ui/MarketplaceTabs";
 import PageHeader from "../ui/PageHeader";
 import {
   type ReactNode,
@@ -1408,6 +1409,7 @@ export default async function YandexMarketPage() {
           title="Яндекс Маркет"
           description="Продажи, возвраты и доступные FBY-остатки Яндекс Маркета."
         />
+        <MarketplaceTabs market="yandex-market" />
 
 
         {/* ===================================

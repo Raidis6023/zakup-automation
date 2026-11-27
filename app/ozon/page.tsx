@@ -1,3 +1,4 @@
+import MarketplaceTabs from "../ui/MarketplaceTabs";
 import PageHeader from "../ui/PageHeader";
 import type {
   ReactNode,
@@ -1335,6 +1336,7 @@ export default async function OzonPage() {
           title="Ozon"
           description="FBO-продажи, отмены и доступные остатки Ozon."
         />
+        <MarketplaceTabs market="ozon" />
 
 
         {/* ===================================
