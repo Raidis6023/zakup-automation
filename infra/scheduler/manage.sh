@@ -105,6 +105,7 @@ if [[ -n $sched ]]; then
   old_sched=$(keep_image "$sched" panda-scheduler)
   was_running=$(docker inspect -f '{{.State.Running}}' "$sched")
 fi
+export PANDA_RELEASE_SHA=$(git rev-parse HEAD 2>/dev/null || printf unknown)
 "${pair[@]}" build panda-web panda-scheduler
 # Initialize an empty named volume as uid 1000 before web mounts it read-only.
 # This one-off does not execute the runner or contact any service.

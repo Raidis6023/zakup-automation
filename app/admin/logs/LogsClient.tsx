@@ -82,6 +82,12 @@ export default function LogsClient() {
   const [error,setError] = useState<string | null>(null);
   const [revision,setRevision] = useState(0);
   const [opened,setOpened] = useState<AuditEvent | null>(null);
+  const [retrying,setRetrying]=useState(false);
+  const [retryMessage,setRetryMessage]=useState("");
+  async function retry(event:AuditEvent){
+    if(retrying)return;setRetrying(true);setRetryMessage("");
+    try{const r=await fetch("/api/admin/system-diagnostics",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:event.id})});const body=await r.json();if(!r.ok||!body.ok)throw Error(body.error??"Не удалось поставить повтор");setRetryMessage(body.message);refresh();}catch(e){setRetryMessage(e instanceof Error?e.message:"Не удалось поставить повтор");}finally{setRetrying(false)}
+  }
 
   useEffect(() => {
     if (!opened) return;
@@ -177,6 +183,7 @@ export default function LogsClient() {
       </div>
     </div>
     {error && <p className="logs-error" role="alert">{error}</p>}
+    {retryMessage&&<p role="status">{retryMessage}</p>}
     <div className="logs-table-viewport">
       <table className="logs-table">
         <colgroup>
@@ -205,7 +212,7 @@ export default function LogsClient() {
                 <td>{MODULES[event.module]||event.module}</td>
                 <td className="logs-title">
                   <strong>{caption.title}</strong>
-                  <span>{caption.subtitle}</span>
+                  <span>{caption.subtitle}{Number(event.details?.occurrences??1)>1?" · повторов: "+String(event.details?.occurrences):""}</span>
                 </td>
                 <td>{event.actor_name||"Система"}</td>
                 <td><span className={"logs-status logs-status--"+event.result}>
@@ -253,6 +260,7 @@ export default function LogsClient() {
                     </div>
                     <footer className="logs-dialog-footer">
                       {event.module==="system"&&<button type="button" onClick={()=>void navigator.clipboard.writeText(JSON.stringify(event,null,2)).catch(()=>setError("Не удалось скопировать диагностику"))}>Копировать диагностику</button>}
+                      {event.module==="system"&&event.action==="system_error"&&event.details?.source==="scheduler"&&<button type="button" disabled={retrying} onClick={()=>void retry(event)}>{retrying?"Ставим в очередь…":"Повторить этап"}</button>}
                       <button type="button" onClick={()=>setOpened(null)}>Скрыть подробности</button>
                     </footer>
                   </section>

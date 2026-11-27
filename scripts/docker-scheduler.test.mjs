@@ -184,3 +184,26 @@ const probeSource=readFileSync(new URL("lib/integrations/probe.ts",rootDir),"utf
 assert.match(probeSource, /INVENTORY_AND_ORDER_PROCESSING/);
 assert.match(probeSource, /OFFERS_AND_CARDS_MANAGEMENT/);
 assert.match(probeSource, /ALL_METHODS_READ_ONLY/);
+
+assert.equal(diagnosticFacts({advertising:{diagnostic_code:"WB_EMPTY_RESPONSE",provider_http_status:200,provider_path:"/adv/v3/fullstats",campaign_ids:[1,2],report_from:"2026-11-12",report_to:"2026-11-26"}}).providerStatus,200);
+assert.equal(diagnosticFacts({advertising:{diagnostic_code:"WB_EMPTY_RESPONSE",provider_http_status:204}}).providerStatus,204);
+assert.equal(classifyResult("/api/agents/wb-finance-ads-cron",false,{ok:false,diagnostic_code:"WB_EMPTY_RESPONSE",provider_http_status:200},"2026-11-26",503).state,"waiting");
+assert.equal(diagnosticFacts({diagnostic_code:"REPORT_GENERATION_FAILED",provider_http_status:200,provider_path:"/v2/reports/info/{reportId}",report_id:sensitive,provider_sub_status:"NO_DATA",error:sensitive}).context.report_id,null);
+assert.equal(diagnosticFacts({diagnostic_code:"REPORT_GENERATION_FAILED",provider_http_status:200}).category,"REPORT_GENERATION_FAILED");
+assert.ok(!JSON.stringify(diagnosticFacts({error:sensitive,stack:[sensitive],report_id:sensitive})).includes(sensitive));
+assert.equal(classifyResult("/api/agents/yandex-finance-campaigns-cron",true,{ok:true,coverage_complete:false,failed_reports:1,diagnostic_code:"REPORT_QUEUE_FAILED"},"2026-11-26",200).state,"failed");
+const promotionWorker=readFileSync(new URL("app/api/agents/yandex-finance-campaigns/worker.ts",rootDir),"utf8");
+assert.match(promotionWorker,/eq\('status','failed'\)\.lte\('updated_at'/);
+assert.match(promotionWorker,/keep\?'requested':'pending'/);
+assert.match(runner,/claimRetry\(requested,worker,targetDay\)/);
+assert.match(runner,/if \(Date\.parse\(report\.stages\[worker\]\?\.retryAt\) > now\.getTime\(\)\) continue/);
+console.log("PASS: true empty HTTP status, safe report metadata, failed promotion recovery and guarded retry queue");
+
+import {decodeWbStatsResponse} from "../infra/scheduler/diagnostics.mjs";
+for(const [status,body] of [[204,""],[200,""],[200,"  "],[200,"null"]]){
+ const r=decodeWbStatsResponse(status,body);assert.equal(r.httpStatus,status);assert.equal(r.empty,true);assert.equal(r.invalid,false);
+}
+assert.equal(decodeWbStatsResponse(200,"{").invalid,true);
+assert.deepEqual(decodeWbStatsResponse(200,"[]").body,[]);
+assert.equal(decodeWbStatsResponse(200,"[]").empty,false);
+assert.equal(diagnosticFacts({diagnostic_code:"WB_EMPTY_RESPONSE",provider_http_status:null}).providerStatus,null);

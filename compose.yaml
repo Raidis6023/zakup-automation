@@ -9,6 +9,7 @@ services:
       context: .
       dockerfile: Dockerfile
       args:
+        PANDA_RELEASE_SHA: ${PANDA_RELEASE_SHA:-unknown}
         NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:?Set NEXT_PUBLIC_SUPABASE_URL in .env.docker}
         NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:?Set NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY in .env.docker}
     env_file:

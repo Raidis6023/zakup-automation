@@ -50,7 +50,7 @@ export function classifyResult(path, httpOk, body, targetDay, status) {
   const grouped=(key==="/api/agents/wb-finance-cron" && body.finance && body.auxiliary);
   const facts=diagnosticFacts(body);
   if (!grouped && (body.ok===false || !httpOk)) {
-    if(["RATE_LIMIT","EMPTY_RESPONSE","BUSY"].includes(facts.category))return waiting(diagnosticLabel(facts));
+    if(["RATE_LIMIT","EMPTY_RESPONSE","WB_EMPTY_RESPONSE","BUSY"].includes(facts.category))return waiting(diagnosticLabel(facts));
     return failed(facts.category==="UNCONFIRMED"?"HTTP "+status:diagnosticLabel(facts));
   }
   if (!grouped && body.ok!==true) return failed("Успех не подтверждён");
@@ -98,7 +98,7 @@ export function classifyResult(path, httpOk, body, targetDay, status) {
     case "/api/agents/yandex-finance-cron":
       return (body.status==="ready"||body.phase==="cached")&&body.to===targetDay&&body.coverage_complete===true?complete():waiting("Финансовый отчёт ещё не опубликован");
     case "/api/agents/yandex-finance-campaigns-cron":
-      return body.coverage_complete===true?complete():Number(body.failed_reports??0)>0?failed("Не сформированы рекламные отчёты: "+body.failed_reports):waiting("Рекламные отчёты");
+      return body.coverage_complete===true?complete():Number(body.failed_reports??0)>0?failed("Не сформированы рекламные отчёты: "+body.failed_reports+"; "+diagnosticLabel(facts)):waiting("Рекламные отчёты");
     default: return failed("Неизвестный этап");
   }
 }

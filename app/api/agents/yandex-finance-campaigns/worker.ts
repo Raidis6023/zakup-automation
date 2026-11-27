@@ -1,12 +1,19 @@
 import { getIntegrationSecret } from "@/lib/integrations/secrets";
 import * as XLSX from 'xlsx';
+import {safeStackFrames} from '@/infra/scheduler/diagnostics.mjs';
 import {createAdminClient} from '../../../../lib/supabase/admin';
 import {parsePromotionWorkbook,type PromotionKind} from '../../../../lib/yandex/campaign-metrics';
-async function yandex(path:string,body?:unknown){const keys=[...new Set(((await getIntegrationSecret("yandex_api_key_full"))??'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean))];if(keys.length!==1)throw Error('Проверьте YANDEX_API_KEY_FULL: нужен один ключ');const r=await fetch('https://api.partner.market.yandex.ru'+path,{method:body?'POST':'GET',headers:{'Api-Key':keys[0],'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined,cache:'no-store',signal:AbortSignal.timeout(45000)});if(!r.ok)throw Error('ЯМ: HTTP '+r.status);const d=await r.json();if(d.status==='ERROR')throw Error('ЯМ отклонил запрос рекламного отчёта');return d;}
+class PromotionFailure extends Error {
+ constructor(message:string,readonly code:string,readonly providerPath:string|null=null,readonly httpStatus:number|null=null,readonly retryAt:string|null=null,readonly regenerate=false,readonly subStatus:string|null=null){super(message)}
+}
+const retryTime=(minutes:number)=>new Date(Date.now()+minutes*60000).toISOString();
+function providerPath(path:string){return path.startsWith('/v2/reports/info/')?'/v2/reports/info/{reportId}':path.startsWith('/v2/campaigns/')?'/v2/campaigns/{campaignId}':path.split('?')[0];}
+async function yandex(path:string,body?:unknown){const keys=[...new Set(((await getIntegrationSecret("yandex_api_key_full"))??'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean))];if(keys.length!==1)throw new PromotionFailure('Проверьте YANDEX_API_KEY_FULL: нужен один ключ','AUTH');const r=await fetch('https://api.partner.market.yandex.ru'+path,{method:body?'POST':'GET',headers:{'Api-Key':keys[0],'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined,cache:'no-store',signal:AbortSignal.timeout(45000)});if(!r.ok){const raw=r.headers.get('retry-after'),at=raw&&/^\d+$/.test(raw)?Date.now()+Number(raw)*1000:Date.parse(raw??'');const retry=Number.isFinite(at)&&at>Date.now()&&at<Date.now()+7*86400000?new Date(at).toISOString():retryTime(r.status===401||r.status===403?360:15);throw new PromotionFailure('ЯМ: HTTP '+r.status,r.status===420||r.status===429?'RATE_LIMIT':r.status===401||r.status===403?'AUTH':'PROVIDER_HTTP',providerPath(path),r.status,retry,r.status===404&&path.startsWith('/v2/reports/info/'));}const d=await r.json();if(d.status==='ERROR')throw new PromotionFailure('ЯМ отклонил запрос рекламного отчёта','REPORT_REJECTED',providerPath(path),r.status);return d;}
 export async function advancePromotion(scope?:{from?:string;to?:string;priority?:'oldest'|'newest'}){
- const db=createAdminClient(),now=new Date().toISOString();let locked=false;type Task={day:string;kind:PromotionKind;status:string;report_id:string|null};let task:Task|null=null;
+ const db=createAdminClient(),now=new Date().toISOString();let locked=false;type Task={day:string;kind:PromotionKind;status:string;report_id:string|null};let task:Task|null=null;let phase='queue';
  try{
- const c=await db.from('yandex_promotion_control').update({locked_until:new Date(Date.now()+240000).toISOString()}).eq('id',1).or('locked_until.is.null,locked_until.lt.'+now).select('next_request_at').maybeSingle();if(c.error)throw c.error;if(!c.data)return {ok:true,phase:'busy'};locked=true;
+ const c=await db.from('yandex_promotion_control').update({locked_until:new Date(Date.now()+240000).toISOString()}).eq('id',1).or('locked_until.is.null,locked_until.lt.'+now).select('next_request_at,error').maybeSingle();if(c.error)throw c.error;if(!c.data)return {ok:true,phase:'busy'};locked=true;
+ if(c.data.error&&c.data.next_request_at&&Date.parse(c.data.next_request_at)>Date.now())return {ok:true,phase:'cooldown',retryAt:c.data.next_request_at};
  // Always poll an existing provider report before generating anything new.
  // This is account-wide, even for manually selected date windows.
  const inflight=await db.from('yandex_promotion_jobs')
@@ -14,6 +21,19 @@ export async function advancePromotion(scope?:{from?:string;to?:string;priority?
   .order('updated_at',{ascending:true}).limit(1).maybeSingle();
  if(inflight.error)throw inflight.error;
  let candidate:Task|null=(inflight.data as Task|null)??null;
+ if(!candidate){
+  // Recover at most one cooled-down failure per worker invocation. Oldest
+  // failure first; its timestamp changes if it fails again, preventing starvation.
+  let retry=db.from('yandex_promotion_jobs').select('day,kind,status,report_id,error')
+   .eq('status','failed').lte('updated_at',new Date(Date.now()-60*60000).toISOString()).order('updated_at',{ascending:true});
+  if(scope?.from&&scope?.to)retry=retry.gte('day',scope.from).lte('day',scope.to);
+  const old=await retry.limit(1).maybeSingle();if(old.error)throw old.error;
+  if(old.data){
+   const keep=!!old.data.report_id&&!/REPORT_GENERATION_FAILED|REPORT_NOT_FOUND|не смог сформировать рекламный отчёт/i.test(old.data.error??'');
+   const reset=await db.from('yandex_promotion_jobs').update({status:keep?'requested':'pending',report_id:keep?old.data.report_id:null,updated_at:now}).eq('day',old.data.day).eq('kind',old.data.kind).eq('status','failed').select('day,kind,status,report_id').maybeSingle();
+   if(reset.error)throw reset.error;candidate=(reset.data as Task|null)??null;
+  }
+ }
  if(!candidate){
   const oldest=scope?.priority==='oldest'||!!(scope?.from&&scope?.to);
   let pending=db.from('yandex_promotion_jobs')
@@ -46,21 +66,44 @@ export async function advancePromotion(scope?:{from?:string;to?:string;priority?
     &&age<90*60000;
   });
   if(financeBusy)return {ok:true,phase:'finance_loading'};
-  if(c.data.next_request_at&&Date.parse(c.data.next_request_at)>Date.now())return {ok:true,phase:'cooldown'};
+  if(c.data.next_request_at&&Date.parse(c.data.next_request_at)>Date.now())return {ok:true,phase:'cooldown',retryAt:c.data.next_request_at};
+ phase='generate';
  const campaign=await yandex('/v2/campaigns/'+await getIntegrationSecret("yandex_campaign_id"));const businessId=campaign.campaign?.business?.id;if(!businessId)throw Error('Не найден businessId ЯМ');
  const generated=await yandex('/v2/reports/'+(task.kind==='sales'?'boost-consolidated':'shows-boost')+'/generate?format=FILE',{businessId,dateFrom:task.day,dateTo:task.day,...(task.kind==='shows'?{attributionType:'CLICKS'}:{})});
- if(!generated.result?.reportId)throw Error('ЯМ не вернул reportId');
+ if(!generated.result?.reportId)throw new PromotionFailure('ЯМ не вернул reportId','REPORT_ID_MISSING',task.kind==='sales'?'/v2/reports/boost-consolidated/generate':'/v2/reports/shows-boost/generate',200);
  const save=await db.from('yandex_promotion_jobs').update({status:'requested',report_id:generated.result.reportId,error:null,updated_at:now}).eq('day',task.day).eq('kind',task.kind);if(save.error)throw save.error;
  const ctl=await db.from('yandex_promotion_control').update({next_request_at:new Date(Date.now()+125000).toISOString(),error:null}).eq('id',1);if(ctl.error)throw ctl.error;
- return {ok:true,phase:'requested'};
+ return {ok:true,phase:'requested',report_day:task.day,report_kind:task.kind,report_id:generated.result.reportId,retryAt:retryTime(3)};
  }
- const report=await yandex('/v2/reports/info/'+encodeURIComponent(task.report_id??'')),info=report.result;if(info?.status==='FAILED')throw Error('ЯМ не смог сформировать рекламный отчёт');if(info?.status!=='DONE')return {ok:true,phase:'waiting'};
+ phase='poll';
+ const report=await yandex('/v2/reports/info/'+encodeURIComponent(task.report_id??'')),info=report.result;if(info?.status==='FAILED')throw new PromotionFailure('ЯМ не смог сформировать рекламный отчёт','REPORT_GENERATION_FAILED','/v2/reports/info/{reportId}',200,retryTime(60),true,['NO_DATA','TOO_LARGE','RESOURCE_NOT_FOUND'].includes(info.subStatus)?info.subStatus:null);if(info?.status!=='DONE')return {ok:true,phase:'waiting',report_day:task.day,report_kind:task.kind,report_id:task.report_id,retryAt:retryTime(3)};
+ phase='download';
  const url=new URL(info.file);if(url.protocol!=='https:'||!['yandex.ru','yandex.net'].some(d=>url.hostname===d||url.hostname.endsWith('.'+d)))throw Error('Неподдерживаемый адрес рекламного отчёта ЯМ');
- const r=await fetch(url,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(60000)});if(!r.ok)throw Error('Не удалось скачать рекламный отчёт ЯМ');const b=Buffer.from(await r.arrayBuffer());if(b.length>40*1024*1024)throw Error('Рекламный отчёт ЯМ превышает 40 МБ');
+ const r=await fetch(url,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(60000)});if(!r.ok)throw new PromotionFailure('Не удалось скачать рекламный отчёт ЯМ','REPORT_DOWNLOAD_FAILED',null,r.status);const b=Buffer.from(await r.arrayBuffer());if(b.length>40*1024*1024)throw Error('Рекламный отчёт ЯМ превышает 40 МБ');
+ phase='parse';
  const rows=parsePromotionWorkbook(XLSX.read(b,{type:'buffer'}),task.kind);
+ phase='publish';
  for(let i=0;i<rows.length;i+=500){const s=await db.from('yandex_promotion_daily').upsert(rows.slice(i,i+500).map(x=>({...x,day:task!.day,kind:task!.kind})),{onConflict:'offer_id,day,kind'});if(s.error)throw s.error;}
  const saved=await db.from('yandex_promotion_jobs').update({status:'complete',error:null,updated_at:now}).eq('day',task.day).eq('kind',task.kind);if(saved.error)throw saved.error;
- await db.from('yandex_promotion_control').update({error:null}).eq('id',1);return {ok:true,phase:'saved',rows:rows.length};
- }catch(e){const error=e instanceof Error?e.message:'Ошибка рекламного отчёта ЯМ';if(locked){await db.from('yandex_promotion_control').update({error,next_request_at:new Date(Date.now()+180000).toISOString()}).eq('id',1);if(task&&!(error.includes('HTTP 420')||error.includes('HTTP 429')||error.includes('HTTP 5')))await db.from('yandex_promotion_jobs').update({status:'failed',error,updated_at:now}).eq('day',task.day).eq('kind',task.kind);}return {ok:false,error};
+ await db.from('yandex_promotion_control').update({error:null}).eq('id',1);return {ok:true,phase:'saved',rows:rows.length,report_day:task.day,report_kind:task.kind,report_id:task.report_id};
+ }catch(e){
+  const fault=e instanceof PromotionFailure?e:null;
+  const code=fault?.regenerate&&fault.httpStatus===404?'REPORT_NOT_FOUND':fault?.code??(phase==='publish'||phase==='queue'?'DATABASE':phase==='parse'?'REPORT_PARSE_FAILED':phase==='download'?'REPORT_DOWNLOAD_FAILED':'NETWORK');
+  const transient=code==='RATE_LIMIT'||code==='AUTH'||code==='NETWORK'||code==='PROVIDER_HTTP'&&!fault?.regenerate;
+  // Per-report cooldown must not postpone other dates. Retain the global
+  // 125-second generation interval and longer provider/account restrictions.
+  const reportRetryAt=transient?(fault?.retryAt??retryTime(60)):retryTime(60);
+  const retryAt=transient?reportRetryAt:retryTime(3);
+  // Persist controlled diagnostics, not raw payloads or signed report links.
+  const error=code+(fault?.subStatus?' '+fault.subStatus:'')+(fault?.httpStatus?' HTTP '+fault.httpStatus:'');
+  if(locked){
+   await db.from('yandex_promotion_control').update({error,next_request_at:retryAt}).eq('id',1);
+   if(task){
+    // Transient provider limits keep the in-flight task; terminal generation
+    // errors release it. Non-generation failures retain the report for re-poll.
+    await db.from('yandex_promotion_jobs').update({status:transient?task.status:'failed',error,updated_at:new Date().toISOString(),...(fault?.regenerate?{report_id:null}:{})}).eq('day',task.day).eq('kind',task.kind);
+   }
+  }
+  return {ok:false,phase,diagnostic_code:code,error,provider_http_status:fault?.httpStatus??null,provider_path:fault?.providerPath??null,report_day:task?.day??null,report_kind:task?.kind??null,report_id:task?.report_id??null,provider_sub_status:fault?.subStatus??null,report_retry_at:reportRetryAt,retryAt,stack:safeStackFrames(e)};
  }finally{if(locked)await db.from('yandex_promotion_control').update({locked_until:null}).eq('id',1);}
 }

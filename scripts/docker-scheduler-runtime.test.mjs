@@ -22,6 +22,7 @@ const requests = [];
 let child, closed, logs = "", held;
 const server = createServer((req, res) => {
   if(req.url==="/api/internal/scheduler-diagnostics"){
+    if(req.method==="GET"){assert.equal(req.headers.authorization,"Bearer "+secret);res.writeHead(200,{"Content-Type":"application/json"});res.end('{"ok":true,"requests":[]}');return;}
     assert.equal(req.method,"POST");
     assert.equal(req.headers.authorization,"Bearer "+secret);
     let body="";req.on("data",chunk=>body+=chunk);req.on("end",()=>{

@@ -1,15 +1,31 @@
 import {NextRequest,NextResponse} from "next/server";
-import {STAGES} from "@/infra/scheduler/status.mjs";
+import {STAGES,reportDay} from "@/infra/scheduler/status.mjs";
+import {diagnosticCodes,providerPaths,safeDiagnosticContext} from "@/infra/scheduler/diagnostics.mjs";
 import {recordFacts,recover} from "@/lib/server/system-diagnostics";
+import {createAdminClient} from "@/lib/supabase/admin";
 export const runtime="nodejs";
-const categories=["CURSOR_EXPIRED","AUTH","RATE_LIMIT","EMPTY_RESPONSE","BUSY","TLS","NETWORK","DATABASE","UNCONFIRMED"];
-const providerPaths=["/v1/analytics/stocks","/v1/finance/accrual/by-day","/v3/supply-order/get","/v1/supply-order/bundle","/api/client/token","/adv/v3/fullstats","/v3/product/info/list"];
+const authorized=(r:NextRequest)=>!!process.env.CRON_SECRET?.trim()&&r.headers.get("authorization")==="Bearer "+process.env.CRON_SECRET.trim();
+const currentTarget=()=>new Date(Date.parse(reportDay(new Date())+"T00:00:00Z")-86400000).toISOString().slice(0,10);
+export async function GET(request:NextRequest){
+  if(!authorized(request))return NextResponse.json({ok:false},{status:401});
+  const db=createAdminClient(),target=currentTarget();
+  const r=await db.from("app_audit_events").select("id,object_id,details").eq("module","system").eq("action","sync_retry_requested").eq("result","pending").eq("details->>target_day",target).order("created_at",{ascending:true}).limit(50);
+  if(r.error)return NextResponse.json({ok:false},{status:503});
+  return NextResponse.json({ok:true,requests:(r.data??[]).filter(x=>STAGES.some(row=>row[1]===x.object_id)).map(x=>({id:String(x.id),route:x.object_id,targetDay:target}))},{headers:{"Cache-Control":"no-store"}});
+}
 export async function POST(request:NextRequest){
-  const secret=process.env.CRON_SECRET?.trim();
-  if(!secret||request.headers.get("authorization")!=="Bearer "+secret)return NextResponse.json({ok:false},{status:401});
+  if(!authorized(request))return NextResponse.json({ok:false},{status:401});
   const body=await request.json().catch(()=>null);
-  if(!body||!STAGES.some(row=>row[1]===body.route)||!["failed","waiting","complete"].includes(body.state)||!categories.includes(body.category)||!Number.isInteger(body.httpStatus)||body.httpStatus<100||body.httpStatus>599)return NextResponse.json({ok:false},{status:400});
-  if(body.state==="complete")await recover(body.route);
-  else await recordFacts(body.route,"GET",{category:body.category,providerStatus:Number.isInteger(body.providerStatus)&&body.providerStatus>=100&&body.providerStatus<=599?body.providerStatus:null,providerPath:providerPaths.includes(body.providerPath)?body.providerPath:null},body.httpStatus,"scheduler",typeof body.targetDay==="string"?body.targetDay:undefined,typeof body.retryAt==="string"?body.retryAt:undefined);
+  if(body?.action==="claim_retry"){
+    if(!/^\d{1,20}$/.test(String(body.id))||body.targetDay!==currentTarget()||!STAGES.some(row=>row[1]===body.route))return NextResponse.json({ok:false},{status:400});
+    const r=await createAdminClient().from("app_audit_events").update({result:"success",title:"Запрос повторного запуска принят планировщиком"}).eq("id",body.id).eq("module","system").eq("action","sync_retry_requested").eq("result","pending").eq("object_id",body.route).eq("details->>target_day",body.targetDay).select("id").maybeSingle();
+    return NextResponse.json({ok:!!r.data&&!r.error},{status:r.error?503:r.data?200:409});
+  }
+  if(!body||!STAGES.some(row=>row[1]===body.route)||!["failed","waiting","complete"].includes(body.state)||!diagnosticCodes.includes(body.category)||!Number.isInteger(body.httpStatus)||body.httpStatus<100||body.httpStatus>599)return NextResponse.json({ok:false},{status:400});
+  if(body.state==="complete"){
+    await recover(body.route);
+    if(body.targetDay===currentTarget())await createAdminClient().from("app_audit_events").update({result:"success",title:"Этап завершён, дополнительный повтор не нужен"}).eq("module","system").eq("action","sync_retry_requested").eq("result","pending").eq("object_id",body.route).eq("details->>target_day",body.targetDay);
+  }
+  else await recordFacts(body.route,"GET",{category:body.category,providerStatus:Number.isInteger(body.providerStatus)&&body.providerStatus>=100&&body.providerStatus<=599?body.providerStatus:null,providerPath:providerPaths.includes(body.providerPath)?body.providerPath:null,context:safeDiagnosticContext(body.context)},body.httpStatus,"scheduler",typeof body.targetDay==="string"?body.targetDay:undefined,typeof body.retryAt==="string"?body.retryAt:undefined,undefined,body.schedulerVersion);
   return NextResponse.json({ok:true});
 }
