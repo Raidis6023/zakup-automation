@@ -28,6 +28,7 @@ const TABS = [
   { id: "procurement", label: "Закуп" },
   { id: "sync", label: "Синхронизации" },
   { id: "error", label: "Ошибки" },
+  { id: "system", label: "Ошибки системы" },
   { id: "security", label: "Безопасность" },
 ] as const;
 const MODULES: Record<string,string> = {
@@ -39,6 +40,7 @@ const MODULES: Record<string,string> = {
   sync: "Синхронизация",
   tasks: "Задачи",
   security: "Безопасность",
+  system: "Система",
 };
 const STATUSES: Record<string,string> = {
   success: "Успешно",
@@ -99,6 +101,7 @@ export default function LogsClient() {
     async function fetchFeed() {
       setLoading(true);
       setError(null);
+      if(tab==="system")await fetch("/api/admin/system-diagnostics",{cache:"no-store"}).catch(()=>{});
       const { data, error: requestError } = await supabase.rpc("app_audit_feed", {
         p_module: tab === "all" || tab === "error" ? null : tab,
         p_result: tab === "error" ? "error" : result === "all" ? null : result,
@@ -167,6 +170,10 @@ export default function LogsClient() {
           Сбросить
         </button>
         <button type="button" className="logs-reload" onClick={refresh}>Обновить</button>
+        {tab==="system"&&<button type="button" className="logs-reload" disabled={loading||!feed.items.length} onClick={()=>{
+          const url=URL.createObjectURL(new Blob([JSON.stringify(feed.items,null,2)],{type:"application/json"}));
+          const link=document.createElement("a");link.href=url;link.download="panda-diagnostics-page-"+(page+1)+".json";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+        }}>Экспорт страницы JSON</button>}
       </div>
     </div>
     {error && <p className="logs-error" role="alert">{error}</p>}
@@ -245,6 +252,7 @@ export default function LogsClient() {
                         </div>}
                     </div>
                     <footer className="logs-dialog-footer">
+                      {event.module==="system"&&<button type="button" onClick={()=>void navigator.clipboard.writeText(JSON.stringify(event,null,2)).catch(()=>setError("Не удалось скопировать диагностику"))}>Копировать диагностику</button>}
                       <button type="button" onClick={()=>setOpened(null)}>Скрыть подробности</button>
                     </footer>
                   </section>

@@ -245,8 +245,11 @@ export async function runHistoricalAdvertising(request:NextRequest){
   .eq("account_key","main").lte("lease_until",now.toISOString())
   .lte("retry_after",now.toISOString()).select("account_key").maybeSingle();
  if(claim.error)return json({ok:false,error:claim.error.message},503);
- if(!claim.data)return json({ok:true,phase:"lease_or_cooldown",message:
-   "Account-level Performance report is already running or rate-limited"});
+ if(!claim.data){
+    const {data:control}=await db.from("ozon_finance_ad_worker_control").select("last_phase,last_error,retry_after").eq("account_key","main").maybeSingle();
+    if(control?.last_phase==="auth_failed")return json({ok:false,phase:"auth_failed",provider_http_status:control.last_error?.includes("403")?403:401,error:"Ошибка авторизации Performance"},502);
+    return json({ok:true,phase:"lease_or_cooldown",retryAt:control?.retry_after,message:"Account-level Performance report is already running or rate-limited"});
+  }
  let phase="starting",failure:string|null=null,delay=0;
  try{
   // A live UUID report must be polled and finalized BEFORE requesting a
@@ -461,12 +464,14 @@ export async function runHistoricalAdvertising(request:NextRequest){
     spend_rub:Math.round(allLines.reduce((sum,row)=>sum+row.expense_rub,0)*100)/100});
  }catch(error){
   failure=message(error).slice(0,350);
-  delay=/HTTP 429/.test(failure)?60*60*1000:15*60*1000;
-  if(/HTTP 429/.test(failure))phase="ozon_global_quota";
+  const auth=/HTTP (401|403)\b/.test(failure);
+  delay=auth?6*60*60*1000:/HTTP 429/.test(failure)?60*60*1000:15*60*1000;
+  if(auth)phase="auth_failed";
+  else if(/HTTP 429/.test(failure))phase="ozon_global_quota";
   else phase="sync_error";
   console.warn("Ozon Performance finance worker",phase,failure);
   // Preserve pending tasks and UUID across failures. No parallel resend.
-  return json({ok:false,phase,retry_minutes:delay/60000,error:failure},502);
+  return json({ok:false,phase,retry_minutes:delay/60000,retryAt:auth?null:new Date(Date.now()+delay).toISOString(),provider_http_status:auth?(failure.includes("403")?403:401):phase==="ozon_global_quota"?429:null,error:failure},phase==="ozon_global_quota"?429:502);
  }finally{
   await db.from("ozon_finance_ad_worker_control").update({
     lease_until:new Date().toISOString(),

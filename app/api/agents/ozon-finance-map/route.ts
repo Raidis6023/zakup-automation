@@ -1,3 +1,4 @@
+import { reserveSellerSlot,noteSellerLimit } from "@/lib/server/ozon-seller-limits";
 import { getOzonCredentials } from "../../../../lib/integrations/secrets";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "../../../../lib/supabase/server";
@@ -30,12 +31,14 @@ async function getAdmin(request?: NextRequest): Promise<Supabase | null> {
 async function ozonInfo(skus: string[]): Promise<Info[]> {
   const { sellerClientId: clientId, sellerApiKey: key } = await getOzonCredentials();
   if (!clientId || !key) throw new Error("Seller API не настроен");
+  await reserveSellerSlot("/v3/product/info/list");
   const http = await fetch("https://api-seller.ozon.ru/v3/product/info/list", {
     method: "POST", headers: {
       "Client-Id": clientId, "Api-Key": key, "Content-Type": "application/json",
     }, body: JSON.stringify({ sku: skus }),
     cache: "no-store", signal: AbortSignal.timeout(25000),
   });
+  if(http.status===429)throw noteSellerLimit("/v3/product/info/list",http);
   if (!http.ok) throw new Error("Ozon не вернул сопоставление SKU (HTTP " + http.status + ")");
   const data = await http.json() as { items?: Info[] };
   if (!Array.isArray(data.items)) throw new Error("Некорректный ответ каталога Ozon");

@@ -1,0 +1,28 @@
+import "server-only";
+const sleep=(ms:number)=>new Promise<void>(resolve=>setTimeout(resolve,ms));
+type Gate={tail:Promise<void>;last:number;paths:Map<string,number>;until:number};
+const root=globalThis as typeof globalThis & {__pandaSellerGate?:Gate};
+const gate=root.__pandaSellerGate??={tail:Promise.resolve(),last:0,paths:new Map(),until:0};
+export class OzonRateLimited extends Error{
+ readonly retryAt:string;
+ constructor(path:string,until:number){super("Ozon Seller "+path+" HTTP 429: превышен лимит запросов");this.name="OzonRateLimited";this.retryAt=new Date(until).toISOString();}
+}
+export async function reserveSellerSlot(path:string){
+ let release!:()=>void;
+ const preceding=gate.tail;gate.tail=new Promise<void>(resolve=>{release=resolve;});
+ await preceding;
+ try{
+  const spacing=path==="/v1/analytics/stocks"?4000:path.includes("supply-order")?1500:1100;
+  if(gate.until-Date.now()>5000)throw new OzonRateLimited(path,gate.until);
+  const wait=Math.max(0,gate.until-Date.now(),gate.last+1100-Date.now(),(gate.paths.get(path)??0)+spacing-Date.now());
+  if(wait)await sleep(wait);
+  gate.last=Date.now();gate.paths.set(path,gate.last);
+ }finally{release();}
+}
+export function noteSellerLimit(path:string,response:Response,fallbackMs=30000){
+ const now=Date.now(),raw=response.headers.get("retry-after")??response.headers.get("x-ratelimit-retry");
+ const remote=raw&&/^\d+(?:\.\d+)?$/.test(raw)?now+Math.ceil(Number(raw)*1000):raw?Date.parse(raw):NaN;
+ const until=Math.max(now+fallbackMs,Number.isFinite(remote)&&remote<=now+7*86400000?remote:0);
+ gate.until=Math.max(gate.until,until);
+ return new OzonRateLimited(path,gate.until);
+}

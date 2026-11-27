@@ -1,0 +1,90 @@
+import "server-only";
+import {randomUUID,createHash} from "node:crypto";
+import {readFile,mkdir,writeFile,rename,unlink} from "node:fs/promises";
+import {dirname,join} from "node:path";
+import {createAdminClient} from "@/lib/supabase/admin";
+import {diagnosticFacts,diagnosticLabel} from "@/infra/scheduler/diagnostics.mjs";
+
+type Row={created_at:string;module:string;action:string;result:string;object_type:string;object_id:string;title:string;details:Record<string,unknown>};
+type Facts={category:string;providerStatus:number|null;providerPath:string|null};
+const root=globalThis as typeof globalThis & {__pandaDiagnosticQueue?:{tail:Promise<void>;lastPrune:number}};
+const q=root.__pandaDiagnosticQueue??={tail:Promise.resolve(),lastPrune:0};
+const spool=join(process.cwd(),".next/cache/panda-diagnostics.ndjson");
+const dayPattern=/^\d{4}-\d{2}-\d{2}$/;
+const safeRoute=(s:string)=>/^\/[a-zA-Z0-9_./[\]-]{1,180}$/.test(s)?s:"/unknown";
+const safeMethod=(s:string)=>["GET","POST","PUT","PATCH","DELETE","HEAD","OPTIONS"].includes(s)?s:"UNKNOWN";
+function stackFrames(error:unknown){
+  if(!(error instanceof Error)||!error.stack)return [];
+  return error.stack.split("\n").slice(1,20).flatMap(line=>{
+    const m=line.match(/(?:\.next\/server\/|app\/|lib\/)[a-zA-Z0-9_./[\]-]+:\d+:\d+/);
+    return m?[m[0].slice(0,200)]:[];
+  });
+}
+async function serial<T>(work:()=>Promise<T>){
+  const before=q.tail;let done!:()=>void;q.tail=new Promise<void>(r=>{done=r});
+  await before;try{return await work()}finally{done()}
+}
+async function pending():Promise<Row[]>{
+  try{const raw=await readFile(spool,"utf8");if(raw.length>1024*1024)return [];
+    return raw.split("\n").filter(Boolean).slice(-300).map(line=>JSON.parse(line) as Row);
+  }catch{return []}
+}
+async function flush(row?:Row){
+  const old=await pending(),all=row?[...old,row]:old;if(!all.length)return;
+  try{
+    const r=await createAdminClient().from("app_audit_events").insert(all).abortSignal(AbortSignal.timeout(3500));
+    if(r.error)throw r.error;
+    await unlink(spool).catch(()=>{});
+  }catch{
+    try{await mkdir(dirname(spool),{recursive:true});const tmp=spool+".tmp";await writeFile(tmp,all.slice(-300).map(x=>JSON.stringify(x)).join("\n")+"\n",{mode:0o600});await rename(tmp,spool)}catch{/* disk unavailable */}
+  }
+}
+export async function flushSystemDiagnostics(){await serial(()=>flush())}
+async function append(row:Row){
+  await serial(async()=>{
+    await flush(row);
+    if(Date.now()-q.lastPrune>86400000){
+      q.lastPrune=Date.now();
+      try{await createAdminClient().from("app_audit_events").delete().eq("module","system").lt("created_at",new Date(Date.now()-90*86400000).toISOString()).abortSignal(AbortSignal.timeout(2000))}catch{}
+    }
+  });
+}
+function event(route:string,action:string,result:string,title:string,details:Record<string,unknown>):Row{
+  return {created_at:new Date().toISOString(),module:"system",action,result,object_type:"system_route",object_id:safeRoute(route),title,details};
+}
+export async function recordTechnicalError(route:string,method:string,body:unknown,status:number,source="server",error?:unknown){
+  const f=diagnosticFacts(body);await recordFacts(route,method,f,status,source,undefined,undefined,error);
+}
+export async function recordFacts(route:string,method:string,f:Facts,status:number,source:string,targetDay?:string,retryAt?:string,error?:unknown){
+  const path=safeRoute(route),key=createHash("sha256").update(path+"|"+f.category+"|"+f.providerStatus+"|"+f.providerPath).digest("hex").slice(0,24);
+  await append(event(path,"system_error",["RATE_LIMIT","EMPTY_RESPONSE","BUSY"].includes(f.category)?"warning":"error",diagnosticLabel(f)+" · "+path,{
+    request_id:randomUUID(),diagnostic_key:key,route:path,source_file:path.startsWith("/api/")?"app"+path+"/route.ts":null,method:safeMethod(method),
+    source:["manual","scheduler","server","validation"].includes(source)?source:"server",internal_http:status,provider_http:f.providerStatus,provider_path:f.providerPath,category:f.category,
+    target_day:targetDay&&dayPattern.test(targetDay)?targetDay:null,retry_at:retryAt&&Number.isFinite(Date.parse(retryAt))?new Date(retryAt).toISOString():null,
+    stack:stackFrames(error),version:process.env.PANDA_RELEASE_SHA?.match(/^[0-9a-f]{7,40}$/)?.[0]??null
+  }));
+}
+export async function verifiedSync(route:string,targetDay:string):Promise<boolean>{
+  try{const r=await createAdminClient().from("app_audit_events").select("id").eq("module","system").eq("action","sync_verified").eq("object_id",route).eq("details->>target_day",targetDay).eq("details->>source","manual").limit(1).abortSignal(AbortSignal.timeout(2500));return !r.error&&Boolean(r.data?.length)}catch{return false}
+}
+export async function markVerifiedSync(route:string,targetDay:string,source:string){
+  if(!dayPattern.test(targetDay))return;
+  await append(event(route,"sync_verified","success","Подтверждена синхронизация · "+route,{target_day:targetDay,source:source==="manual"?"manual":"scheduler",request_id:randomUUID()}));
+}
+export async function recover(route:string){
+  try{const r=await createAdminClient().from("app_audit_events").select("action").eq("module","system").eq("object_id",route).in("action",["system_error","system_recovered"]).order("created_at",{ascending:false}).limit(1).abortSignal(AbortSignal.timeout(2500)).maybeSingle();
+    if(!r.error&&r.data?.action==="system_error")await append(event(route,"system_recovered","success","Работа восстановлена · "+route,{request_id:randomUUID()}));
+  }catch{}
+}
+export async function observeRoute<T extends Response>(route:string,request:Request|undefined,work:()=>Promise<T>):Promise<T>{
+  const method=request?.method??"POST";
+  const source=method==="GET"&&request?.headers.get("authorization")==="Bearer "+process.env.CRON_SECRET?"scheduler":"manual";
+  try{
+    const response=await work();let body:Record<string,unknown>|null=null;
+    if(response.headers.get("content-type")?.includes("application/json"))try{body=await response.clone().json()}catch{}
+    if(response.status>=500||response.status===429||response.status===409||body?.ok===false||body?.attention_required===true)
+      await recordTechnicalError(route,method,body,response.status,source).catch(()=>{});
+    else if(response.ok&&body?.ok===true&&body?.skipped!==true)await recover(route);
+    return response;
+  }catch(error){await recordTechnicalError(route,method,{error:error instanceof Error?error.message:"Unexpected error"},500,source,error).catch(()=>{});throw error}
+}

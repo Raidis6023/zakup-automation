@@ -1,3 +1,5 @@
+import { exclusiveOperation } from "@/lib/server/operation-guard";
+import { observeRoute,verifiedSync,markVerifiedSync } from "@/lib/server/system-diagnostics";
 import { getIntegrationSecret } from "@/lib/integrations/secrets";
 import {
   NextRequest,
@@ -778,108 +780,11 @@ async function deleteSnapshot(
 // ПЕРИОД = ТОТ ЖЕ, ЧТО У OZON И DASHBOARD
 // ============================================================
 
-async function getReportPeriod():
-Promise<Period> {
-
-  const {
-    supabaseUrl,
-    supabaseKey,
-  } =
-    getSupabaseConfig();
-
-
-  const response =
-    await fetch(
-      `${supabaseUrl}/rest/v1/ozon_sales_sync_runs`
-      +
-      `?select=date_from,date_to`
-      +
-      `&status=eq.success`
-      +
-      `&completed_days=eq.28`
-      +
-      `&order=date_to.desc,created_at.desc`
-      +
-      `&limit=1`,
-      {
-        method:
-          "GET",
-
-        headers: {
-          apikey:
-            supabaseKey,
-
-          Authorization:
-            `Bearer ${supabaseKey}`,
-
-          Accept:
-            "application/json",
-        },
-
-        cache:
-          "no-store",
-      }
-    );
-
-
-  const text =
-    await response.text();
-
-
-  if (!response.ok) {
-
-    throw new Error(
-      `Не удалось определить 28-дневный период Ozon. HTTP ${response.status}: ${text}`
-    );
-
-  }
-
-
-  const rows =
-    parseJson(
-      text
-    );
-
-
-  const dateFrom =
-    Array.isArray(
-      rows
-    )
-      ? rows[0]?.date_from
-      : null;
-
-
-  const dateTo =
-    Array.isArray(
-      rows
-    )
-      ? rows[0]?.date_to
-      : null;
-
-
-  if (
-    typeof dateFrom !== "string"
-    ||
-    typeof dateTo !== "string"
-  ) {
-
-    throw new Error(
-      "Не найден успешный 28-дневный период Ozon"
-    );
-
-  }
-
-
-  return {
-    start:
-      dateFrom,
-
-    end:
-      dateTo,
-  };
-
+async function getReportPeriod():Promise<Period>{
+ const end=new Date(Date.now()+3*3600000-86400000).toISOString().slice(0,10);
+ const start=new Date(Date.parse(end+"T00:00:00Z")-27*86400000).toISOString().slice(0,10);
+ return {start,end};
 }
-
 
 // ============================================================
 // RATE LIMIT
@@ -1305,7 +1210,7 @@ async function loadCancellations(
 // GET
 // ============================================================
 
-export async function GET(
+async function executeSyncStocks(
   request:
     NextRequest
 ) {
@@ -2594,4 +2499,20 @@ export async function GET(
 
   }
 
+}
+
+export async function GET(request:NextRequest){
+ const route="/api/wb/sync-stocks";
+ const scheduled=!!process.env.CRON_SECRET&&request.headers.get("x-wb-internal-secret")===process.env.CRON_SECRET&&request.headers.get("x-internal-wb-daily-sync")==="1";
+ return exclusiveOperation(route,()=>observeRoute(route,request,async()=>{
+  const period=await getReportPeriod();
+  if(scheduled&&await verifiedSync(route,period.end))return NextResponse.json({ok:true,reused_verified_run:true,skipped:true,blockedByRateLimit:false,wildberriesRequestSent:false,period:{dateFrom:period.start,dateTo:period.end,days:28}});
+  const response=await executeSyncStocks(request);
+  if(response.ok){
+   const body=await response.clone().json() as {ok?:boolean;skipped?:boolean;wildberriesRequestSent?:boolean;period?:{dateTo?:string};newSnapshot?:{snapshotId?:string}};
+   if(body.ok===true&&!body.skipped&&body.wildberriesRequestSent===true&&body.newSnapshot?.snapshotId&&body.period?.dateTo===period.end)
+    await markVerifiedSync(route,period.end,scheduled?"scheduler":"manual").catch(()=>{});
+  }
+  return response;
+ }),()=>NextResponse.json({ok:false,code:"SYNC_BUSY",retryAt:new Date(Date.now()+60000).toISOString(),error:"Обновление уже выполняется"},{status:409}));
 }

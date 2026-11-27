@@ -368,16 +368,16 @@ async function runDailySync(
     schedule: {
 
       utc:
-        "22:00",
+        "23:00",
 
       krasnoyarsk:
-        "05:00–06:00",
+        "06:00–06:50",
 
       timezone:
         "Asia/Krasnoyarsk",
 
       note:
-        "Один утренний sync обновляет остатки, продажи и cancelCount. На Vercel Hobby cron имеет гибкое окно до 1 часа, поэтому запуск запланирован заранее, чтобы к 07:00 данные были свежими.",
+        "Ежедневное обновление остатков, продаж и отмен по расписанию PANDA Scheduler.",
 
     },
 
@@ -424,15 +424,12 @@ async function runDailySync(
   );
 
 
-  return NextResponse.json(
-    result,
-    {
-      status:
-        syncResult.ok
-          ? 200
-          : 502,
-    }
-  );
+  if(syncResult.data?.blockedByRateLimit===true||syncResult.httpStatus===429||syncResult.httpStatus===409&&syncResult.data?.code==="SYNC_BUSY"){
+    return NextResponse.json({...result,ok:false,provider_http_status:syncResult.httpStatus===409?null:429,
+      retryAt:syncResult.data?.nextAllowedAt??syncResult.data?.retryAt??new Date(Date.now()+60000).toISOString()},
+      {status:syncResult.httpStatus===409?409:429});
+  }
+  return NextResponse.json(result,{status:syncResult.ok?200:502});
 
 }
 

@@ -1,3 +1,7 @@
+import { reserveSellerSlot,noteSellerLimit,OzonRateLimited } from "@/lib/server/ozon-seller-limits";
+import { exclusiveOperation,busyResponse } from "@/lib/server/operation-guard";
+import { observeRoute,verifiedSync,markVerifiedSync } from "@/lib/server/system-diagnostics";
+import { GET as getOzonSyncStates } from "../../ozon-sync-state/route";
 import { getSupabaseServerUrl, getSupabaseServerSecretKey } from "@/lib/supabase/server-credentials";
 import { getOzonCredentials } from "@/lib/integrations/secrets";
 export const runtime =
@@ -926,7 +930,7 @@ Promise<T> {
     attempt += 1
   ) {
 
-    await waitForOzonRequestSlot();
+    await reserveSellerSlot(path);
 
 
     const controller =
@@ -1011,90 +1015,13 @@ Promise<T> {
       }
 
 
-      if (
-        response.status ===
-        429
-      ) {
-
-        if (
-          attempt ===
-          OZON_MAX_RETRIES
-        ) {
-
-          throw new Error(
-            [
-              `Ozon API ${path}`,
-              "HTTP 429",
-              `после ${attempt} попыток`,
-              JSON.stringify(
-                parsed
-              ),
-            ].join(
-              ": "
-            )
-          );
-
-        }
-
-
-        const retryAfterHeader =
-          response.headers.get(
-            "retry-after"
-          );
-
-
-        const retryAfterSeconds =
-          retryAfterHeader
-            ? Number(
-                retryAfterHeader
-              )
-            : NaN;
-
-
-        const retryAfterMs =
-          Number.isFinite(
-            retryAfterSeconds
-          )
-          &&
-          retryAfterSeconds >
-            0
-
-            ? Math.max(
-                Math.ceil(
-                  retryAfterSeconds
-                  *
-                  1000
-                ),
-                2000
-              )
-
-            : OZON_429_FALLBACK_DELAY_MS
-              *
-              attempt;
-
-
-        console.warn(
-          [
-            "OZON RETRY",
-            path,
-            "HTTP 429",
-            `попытка ${attempt}/${OZON_MAX_RETRIES}`,
-            `пауза ${retryAfterMs} мс`,
-          ].join(
-            " | "
-          )
-        );
-
-
-        await sleep(
-          retryAfterMs
-        );
-
-
-        continue;
-
+      if(response.status===429){
+        const limited=noteSellerLimit(path,response,Math.min(120000,10000*2**(attempt-1)));
+        const wait=Date.parse(limited.retryAt)-Date.now();
+        console.warn("OZON RETRY",path,"HTTP 429","пауза",wait);
+        if(attempt===OZON_MAX_RETRIES||wait>20000)throw limited;
+        await sleep(Math.max(0,wait));continue;
       }
-
 
       if (
         response.status >=
@@ -4547,7 +4474,7 @@ function buildStockData(
 // DAILY SYNC
 // ============================================================
 
-async function runDailySync(
+async function executeDailySync(
   request:
     Request
 ) {
@@ -5914,6 +5841,7 @@ async function runDailySync(
                 error
               ),
 
+        ...(error instanceof OzonRateLimited?{retryAt:error.retryAt,provider_http_status:429}:{}),
         note:
           writeAttempted
           &&
@@ -5933,8 +5861,7 @@ async function runDailySync(
           startedAt,
       },
       {
-        status:
-          500,
+        status: error instanceof OzonRateLimited?429:500,
       }
     );
 
@@ -5942,6 +5869,32 @@ async function runDailySync(
 
 }
 
+
+async function runDailySync(request:Request){
+  try{if(!isAuthorized(request))return Response.json({ok:false,error:"Unauthorized"},{status:401});}
+  catch{return Response.json({ok:false,error:"Не настроено подключение"},{status:503});}
+  const route="/api/ozon/daily-sync";
+  return exclusiveOperation(route,()=>observeRoute(route,request,async()=>{
+    const target=addDays(getMoscowDate(),-1);
+    if(request.method==="GET"&&await verifiedSync(route,target))
+      return Response.json({ok:true,writes_to_database:true,replenishment:{succeeded:true},dates:{sales_date_to:target},reused_verified_run:true});
+    const status=await getOzonSyncStates();
+    const data=await status.json() as {ok?:boolean;stocks?:{nextAllowedAt?:string;lastHttpStatus?:number};sales?:{nextAllowedAt?:string;lastHttpStatus?:number}};
+    if(!status.ok||data.ok!==true)return Response.json({ok:false,error:"Не удалось проверить лимиты Ozon"},{status:503});
+    for(const row of [data.stocks,data.sales]){
+      const until=Date.parse(row?.nextAllowedAt??"");
+      if(until>Date.now()||row?.lastHttpStatus===429&&!row.nextAllowedAt)
+        return Response.json({ok:false,provider_http_status:429,retryAt:Number.isFinite(until)&&until>Date.now()?new Date(until).toISOString():new Date(Date.now()+15*60000).toISOString(),error:"Ozon HTTP 429: ожидание лимита"},{status:429});
+    }
+    const response=await executeDailySync(request);
+    if(response.ok){
+      const body=await response.clone().json() as {ok?:boolean;writes_to_database?:boolean;attention_required?:boolean;dates?:{sales_date_to?:string};replenishment?:{succeeded?:boolean}};
+      if(body.ok===true&&body.writes_to_database===true&&!body.attention_required&&body.replenishment?.succeeded===true&&body.dates?.sales_date_to===target)
+        await markVerifiedSync(route,target,request.method==="GET"?"scheduler":"manual").catch(()=>{});
+    }
+    return response;
+  }),busyResponse);
+}
 
 // ============================================================
 // ROUTES

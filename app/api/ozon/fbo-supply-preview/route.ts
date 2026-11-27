@@ -1,3 +1,4 @@
+import { getSupabaseServerUrl,getSupabaseServerSecretKey } from "@/lib/supabase/server-credentials";
 import { getOzonCredentials } from "../../../../lib/integrations/secrets";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -241,8 +242,8 @@ class OzonApiError extends Error {
 
 async function getConfig() {
   const { sellerClientId: ozonClientId, sellerApiKey: ozonApiKey } = await getOzonCredentials();
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
-  const supabaseSecretKey = process.env.SUPABASE_SECRET_KEY?.trim();
+  const supabaseUrl = getSupabaseServerUrl();
+  const supabaseSecretKey = getSupabaseServerSecretKey();
 
   if (!ozonClientId) throw new Error("Не найдена OZON_CLIENT_ID");
   if (!ozonApiKey) throw new Error("Не найдена OZON_API_KEY");

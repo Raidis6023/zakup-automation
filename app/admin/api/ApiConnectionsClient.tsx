@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 type Source = "vault" | "environment" | "mixed" | "partial" | null;
+type Verification = {ok:boolean;checkedAt:string;partial?:boolean;checks:{label:string;ok:boolean;status:number|null;message:string}[]};
 type ServiceStatus = { configured: boolean; source: Source; updatedAt: string | null };
 type ServiceKey = "ozonSeller" | "ozonPerformance" | "wildberries" | "yandexMarket" | "mpstats";
 type Service = "ozon-seller" | "ozon-performance" | "wildberries" | "yandex-market" | "mpstats";
@@ -49,8 +50,8 @@ const EMPTY_VALUES: FormValues = {
 function sourceLabel(source: Source) {
   switch (source) {
     case "vault": return "Хранится в защищённом хранилище";
-    case "environment": return "Используется переменная Vercel";
-    case "mixed": return "Часть значений в Vault, часть в Vercel";
+    case "environment": return "Используется переменная сервера";
+    case "mixed": return "Часть значений в Vault, часть на сервере";
     case "partial": return "Настроена только часть реквизитов";
     default: return "Ключи ещё не подключены";
   }
@@ -76,6 +77,8 @@ function onlyEntered(values: Record<string, string>) {
 
 export default function ApiConnectionsClient() {
   const [services, setServices] = useState<StatusMap>(EMPTY_STATUS);
+  const [verification,setVerification]=useState<Record<string,Verification>>({});
+  const [checking,setChecking]=useState(false);
   const [values, setValues] = useState<FormValues>(EMPTY_VALUES);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -91,6 +94,7 @@ export default function ApiConnectionsClient() {
       const payload = await response.json();
       if (!response.ok || !payload.ok) throw new Error(payload.error || "Не удалось загрузить состояние подключений");
       setServices(payload.services as StatusMap);
+      setVerification(payload.verification??{});
     } catch (error) {
       setLoadError(error instanceof Error ? error.message : "Не удалось загрузить состояние подключений");
     } finally {
@@ -109,7 +113,7 @@ export default function ApiConnectionsClient() {
   }
 
   async function save(service: ServiceKey) {
-    if (saving) return;
+    if (saving||checking) return;
 
     let payload: { service: Service; values: Record<string, string> };
     if (service === "ozonSeller") {
@@ -171,7 +175,7 @@ export default function ApiConnectionsClient() {
         { mpstatsToken: "" };
 
       setValues(current => ({ ...current, ...clearFields }));
-      setSuccess(current => ({ ...current, [service]: "Сохранено в Supabase Vault. Новые запросы будут использовать обновлённые реквизиты." }));
+      setSuccess(current => ({ ...current, [service]: "Проверка пройдена. Сохранено в Supabase Vault. Новые запросы будут использовать обновлённые реквизиты." }));
       await load();
     } catch (error) {
       setErrors(current => ({
@@ -183,7 +187,17 @@ export default function ApiConnectionsClient() {
     }
   }
 
-  function statusCard(status: ServiceStatus) {
+  async function checkAll(){
+    if(checking||saving)return;
+    setChecking(true);setLoadError("");
+    try{
+      const response=await fetch("/api/admin/integrations",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"check"})});
+      const data=await response.json();if(!response.ok||!data.ok)throw Error(data.error||"Проверка не завершена");
+      setVerification(data.verification??{});
+    }catch(error){setLoadError(error instanceof Error?error.message:"Проверка не завершена")}finally{setChecking(false)}
+  }
+  function statusCard(status: ServiceStatus,service:Service) {
+    const checked=verification[service];
     return (
       <div className="api-settings-status-wrap">
         <span className={`api-settings-status ${status.configured ? "is-ready" : status.source === "partial" ? "is-partial" : "is-empty"}`}>
@@ -192,6 +206,11 @@ export default function ApiConnectionsClient() {
         </span>
         <span className="api-settings-status-detail">{loading ? "Проверяем..." : sourceLabel(status.source)}</span>
         {status.updatedAt && <span className="api-settings-updated">{formatUpdatedAt(status.updatedAt)}</span>}
+        {checked&&<div className={checked.ok?"api-settings-success":"api-settings-error"}>
+          <strong>{checked.ok?(checked.partial?"Изменённые реквизиты проверены":"Проверка пройдена"):"Проверка не пройдена"}</strong>
+          <div>{new Date(checked.checkedAt).toLocaleString("ru-RU")}</div>
+          {checked.checks?.map((c,i)=><div key={i}>{c.label}: {c.message}{c.status?" (HTTP "+c.status+")":""}</div>)}
+        </div>}
       </div>
     );
   }
@@ -209,6 +228,7 @@ export default function ApiConnectionsClient() {
         </span>
       </div>
 
+      <button type="button" disabled={checking||saving!==null} onClick={()=>void checkAll()}>{checking?"Проверяем подключения…":"Проверить все подключения"}</button>
       {loadError && <div className="api-settings-error api-settings-load-error" role="alert">{loadError}</div>}
 
       <div className="api-settings-grid">
@@ -218,7 +238,7 @@ export default function ApiConnectionsClient() {
               <span className="api-settings-service-icon api-settings-service-icon--ozon-performance">O</span>
               <div><h2>Ozon Seller</h2><p>Товары, поставки, складские и финансовые данные</p></div>
             </div>
-            {statusCard(services.ozonSeller)}
+            {statusCard(services.ozonSeller,"ozon-seller")}
           </div>
           <div className="api-settings-fields">
             <label className="api-settings-field"><span>Client ID</span><input value={values.ozonSellerClientId} onChange={event => updateValue("ozonSellerClientId", event.target.value)} autoComplete="off" placeholder="Введите Client ID" /></label>
@@ -227,7 +247,7 @@ export default function ApiConnectionsClient() {
           <div className="api-settings-card-note">Укажите оба значения, если подключаете или заменяете реквизиты. До сохранения используются действующие ключи.</div>
           {errors.ozonSeller && <div className="api-settings-error" role="alert">{errors.ozonSeller}</div>}
           {success.ozonSeller && <div className="api-settings-success" role="status">{success.ozonSeller}</div>}
-          <div className="api-settings-card-footer"><span>Ключи Ozon Seller</span><button type="button" onClick={() => void save("ozonSeller")} disabled={saving !== null || !values.ozonSellerClientId.trim() || !values.ozonSellerApiKey.trim()}>{saving === "ozonSeller" ? "Сохраняем..." : "Сохранить"}</button></div>
+          <div className="api-settings-card-footer"><span>Ключи Ozon Seller</span><button type="button" onClick={() => void save("ozonSeller")} disabled={checking || saving !== null || !values.ozonSellerClientId.trim() || !values.ozonSellerApiKey.trim()}>{saving === "ozonSeller" ? "Проверяем..." : "Проверить и сохранить"}</button></div>
         </article>
 
         <article className="api-settings-card">
@@ -236,7 +256,7 @@ export default function ApiConnectionsClient() {
               <span className="api-settings-service-icon api-settings-service-icon--ozon-performance">O</span>
               <div><h2>Ozon Performance</h2><p>Рекламная статистика и расходы по кампаниям</p></div>
             </div>
-            {statusCard(services.ozonPerformance)}
+            {statusCard(services.ozonPerformance,"ozon-performance")}
           </div>
           <div className="api-settings-fields">
             <label className="api-settings-field"><span>Client ID</span><input value={values.ozonPerformanceClientId} onChange={event => updateValue("ozonPerformanceClientId", event.target.value)} autoComplete="off" placeholder="Введите Client ID" /></label>
@@ -245,7 +265,7 @@ export default function ApiConnectionsClient() {
           <div className="api-settings-card-note">Для подключения или замены укажите оба значения. Пустые поля не перезаписывают уже сохранённые реквизиты.</div>
           {errors.ozonPerformance && <div className="api-settings-error" role="alert">{errors.ozonPerformance}</div>}
           {success.ozonPerformance && <div className="api-settings-success" role="status">{success.ozonPerformance}</div>}
-          <div className="api-settings-card-footer"><span>Ключи Ozon Performance</span><button type="button" onClick={() => void save("ozonPerformance")} disabled={saving !== null || !values.ozonPerformanceClientId.trim() || !values.ozonPerformanceClientSecret.trim()}>{saving === "ozonPerformance" ? "Сохраняем..." : "Сохранить"}</button></div>
+          <div className="api-settings-card-footer"><span>Ключи Ozon Performance</span><button type="button" onClick={() => void save("ozonPerformance")} disabled={checking || saving !== null || !values.ozonPerformanceClientId.trim() || !values.ozonPerformanceClientSecret.trim()}>{saving === "ozonPerformance" ? "Проверяем..." : "Проверить и сохранить"}</button></div>
         </article>
 
         <article className="api-settings-card api-settings-card--wide">
@@ -254,7 +274,7 @@ export default function ApiConnectionsClient() {
               <span className="api-settings-service-icon api-settings-service-icon--wb">WB</span>
               <div><h2>Wildberries</h2><p>Отдельные токены для чтения, финансов, рекламы и поставок</p></div>
             </div>
-            {statusCard(services.wildberries)}
+            {statusCard(services.wildberries,"wildberries")}
           </div>
           <div className="api-settings-fields">
             <label className="api-settings-field"><span>Основной токен чтения</span><input type="password" value={values.wbReadToken} onChange={event => updateValue("wbReadToken", event.target.value)} autoComplete="new-password" placeholder="WB_READ_TOKEN" /></label>
@@ -265,7 +285,7 @@ export default function ApiConnectionsClient() {
           <div className="api-settings-card-note">Токен чтения не заменяет токен поставок с правом записи. Можно сохранять отдельные поля по мере необходимости.</div>
           {errors.wildberries && <div className="api-settings-error" role="alert">{errors.wildberries}</div>}
           {success.wildberries && <div className="api-settings-success" role="status">{success.wildberries}</div>}
-          <div className="api-settings-card-footer"><span>Пустые поля не изменяют сохранённые токены.</span><button type="button" onClick={() => void save("wildberries")} disabled={saving !== null || ![values.wbReadToken, values.wbFinanceToken, values.wbPromotionToken, values.wbSuppliesToken].some(value => value.trim())}>{saving === "wildberries" ? "Сохраняем..." : "Сохранить токены"}</button></div>
+          <div className="api-settings-card-footer"><span>Пустые поля не изменяют сохранённые токены.</span><button type="button" onClick={() => void save("wildberries")} disabled={checking || saving !== null || ![values.wbReadToken, values.wbFinanceToken, values.wbPromotionToken, values.wbSuppliesToken].some(value => value.trim())}>{saving === "wildberries" ? "Проверяем..." : "Проверить и сохранить"}</button></div>
         </article>
 
         <article className="api-settings-card api-settings-card--wide">
@@ -274,7 +294,7 @@ export default function ApiConnectionsClient() {
               <span className="api-settings-service-icon api-settings-service-icon--yandex">Я</span>
               <div><h2>Яндекс Маркет</h2><p>Партнёрский доступ и финансовые отчёты</p></div>
             </div>
-            {statusCard(services.yandexMarket)}
+            {statusCard(services.yandexMarket,"yandex-market")}
           </div>
           <div className="api-settings-fields">
             <label className="api-settings-field"><span>Основной API-ключ партнёра</span><input type="password" value={values.yandexApiKey} onChange={event => updateValue("yandexApiKey", event.target.value)} autoComplete="new-password" placeholder="YANDEX_API_KEY" /></label>
@@ -284,7 +304,7 @@ export default function ApiConnectionsClient() {
           <div className="api-settings-card-note">Основной ключ используется для товаров, заказов, остатков и возвратов. Ключ полного доступа нужен для финансовых отчётов. ID используется для получения Business ID.</div>
           {errors.yandexMarket && <div className="api-settings-error" role="alert">{errors.yandexMarket}</div>}
           {success.yandexMarket && <div className="api-settings-success" role="status">{success.yandexMarket}</div>}
-          <div className="api-settings-card-footer"><span>Поля можно сохранять по отдельности.</span><button type="button" onClick={() => void save("yandexMarket")} disabled={saving !== null || ![values.yandexApiKey, values.yandexApiKeyFull, values.yandexCampaignId].some(value => value.trim())}>{saving === "yandexMarket" ? "Сохраняем..." : "Сохранить настройки"}</button></div>
+          <div className="api-settings-card-footer"><span>Поля можно сохранять по отдельности.</span><button type="button" onClick={() => void save("yandexMarket")} disabled={checking || saving !== null || ![values.yandexApiKey, values.yandexApiKeyFull, values.yandexCampaignId].some(value => value.trim())}>{saving === "yandexMarket" ? "Проверяем..." : "Проверить и сохранить"}</button></div>
         </article>
 
         <article className="api-settings-card api-settings-card--mpstats">
@@ -293,7 +313,7 @@ export default function ApiConnectionsClient() {
               <span className="api-settings-service-icon api-settings-service-icon--mpstats">M</span>
               <div><h2>MPStats</h2><p>Данные Wildberries для расчёта юнит-экономики</p></div>
             </div>
-            {statusCard(services.mpstats)}
+            {statusCard(services.mpstats,"mpstats")}
           </div>
           <div className="api-settings-fields api-settings-fields--single">
             <label className="api-settings-field"><span>API-ключ MPStats</span><input type="password" value={values.mpstatsToken} onChange={event => updateValue("mpstatsToken", event.target.value)} autoComplete="new-password" placeholder="Вставьте персональный API-токен MPStats" /></label>
@@ -301,7 +321,7 @@ export default function ApiConnectionsClient() {
           <div className="api-settings-card-note">Ключ используется сервером юнит-экономики WB после подтверждения категории. Он не передаётся в браузер и не показывается после сохранения.</div>
           {errors.mpstats && <div className="api-settings-error" role="alert">{errors.mpstats}</div>}
           {success.mpstats && <div className="api-settings-success" role="status">{success.mpstats}</div>}
-          <div className="api-settings-card-footer"><span>Отдельная переменная Vercel не нужна.</span><button type="button" onClick={() => void save("mpstats")} disabled={saving !== null || !values.mpstatsToken.trim()}>{saving === "mpstats" ? "Сохраняем..." : "Сохранить ключ"}</button></div>
+          <div className="api-settings-card-footer"><span>Отдельная переменная сервера не нужна.</span><button type="button" onClick={() => void save("mpstats")} disabled={checking || saving !== null || !values.mpstatsToken.trim()}>{saving === "mpstats" ? "Проверяем..." : "Проверить и сохранить"}</button></div>
         </article>
       </div>
     </section>

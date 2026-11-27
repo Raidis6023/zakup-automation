@@ -1,3 +1,5 @@
+import { exclusiveOperation,busyResponse } from "@/lib/server/operation-guard";
+import { observeRoute,verifiedSync,markVerifiedSync } from "@/lib/server/system-diagnostics";
 import { getSupabaseServerUrl, getSupabaseServerSecretKey } from "@/lib/supabase/server-credentials";
 import { getInternalAppOrigin } from "@/lib/server/internal-origin";
 export const runtime =
@@ -887,7 +889,7 @@ function serializeCompletedSteps(
 }
 
 
-async function runDailySync(
+async function executeDailySync(
   request:
     Request
 ) {
@@ -1353,6 +1355,22 @@ async function runDailySync(
 }
 
 
+async function runDailySync(request:Request){
+ const route="/api/yandex/daily-sync";
+ const scheduled=!!process.env.CRON_SECRET&&request.headers.get("authorization")==="Bearer "+process.env.CRON_SECRET;
+ if(!scheduled&&!request.headers.get("cookie"))return Response.json({ok:false,error:"Unauthorized"},{status:401});
+ return exclusiveOperation(route,()=>observeRoute(route,request,async()=>{
+  const target=new Date(Date.now()+7*3600000-86400000).toISOString().slice(0,10);
+  if(scheduled&&await verifiedSync(route,target))return Response.json({ok:true,reused_verified_run:true,writes_to_database:true,steps:{sales_daily:{body:{ok:true,period:{date_to:target}}}}});
+  const response=await executeDailySync(request);
+  if(response.ok){
+   const body=await response.clone().json() as {ok?:boolean;writes_to_database?:boolean;steps?:{sales_daily?:{body?:{ok?:boolean;period?:{date_to?:string}}}}};
+   if(body.ok===true&&body.writes_to_database===true&&body.steps?.sales_daily?.body?.ok===true&&body.steps.sales_daily.body.period?.date_to===target)
+    await markVerifiedSync(route,target,scheduled?"scheduler":"manual").catch(()=>{});
+  }
+  return response;
+ }),busyResponse);
+}
 export async function GET(
   request:
     Request

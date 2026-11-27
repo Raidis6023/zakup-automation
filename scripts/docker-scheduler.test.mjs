@@ -156,3 +156,31 @@ if (process.env.GITHUB_WORKFLOW === "Main TypeScript Check" &&
   const { execFileSync } = await import("node:child_process");
   execFileSync("bash", ["scripts/docker-scheduler-smoke.sh"], {stdio:"inherit"});
 }
+
+import {diagnosticFacts,diagnosticLabel} from "../infra/scheduler/diagnostics.mjs";
+const sensitive="fake-secret-DO-NOT-LOG";
+const expired=diagnosticFacts({error:"HTTP 400 daily accruals token is expired. "+sensitive});
+assert.equal(expired.category,"CURSOR_EXPIRED");
+assert.equal(expired.providerStatus,400);
+assert.ok(!JSON.stringify(expired).includes(sensitive));
+assert.equal(diagnosticFacts({error:"HTTP 502",daily_sku:{error:"Performance token: HTTP 401"}}).category,"AUTH");
+assert.equal(diagnosticFacts({error:"HTTP 500: /v1/analytics/stocks HTTP 429"}).category,"RATE_LIMIT");
+assert.equal(diagnosticFacts({error:"HTTP 503",advertising:{provider_http_status:204}}).category,"EMPTY_RESPONSE");
+assert.equal(classifyResult("/api/ozon/daily-sync",false,{ok:false,error:"HTTP 429"},"2026-11-26",500).state,"waiting");
+assert.equal(classifyResult("/api/agents/ozon-finance-ads",false,{ok:false,error:"HTTP 401"},"2026-11-26",502).state,"failed");
+assert.equal(classifyResult("/api/agents/wb-finance-ads-cron",false,{ok:false,error:"HTTP 204"},"2026-11-26",503).state,"waiting");
+assert.ok(!diagnosticLabel(expired).includes(sensitive));
+const integrationRoute=readFileSync(new URL("app/api/admin/integrations/route.ts",rootDir),"utf8");
+assert.ok(integrationRoute.indexOf("await verifyIntegration(body.service,secrets)")<integrationRoute.indexOf('rpc("workspace_upsert_integration_secrets"'));
+assert.match(integrationRoute,/if\(!checked.ok\)[\s\S]*?return NextResponse.json/);
+console.log("PASS: normalized provider errors, no raw secret in diagnostics, pre-save validation guard");
+
+// PostgrestBuilder returned by maybeSingle() has no abortSignal modifier.
+const diagnosticsSource = readFileSync(new URL("lib/server/system-diagnostics.ts", rootDir), "utf8");
+assert.doesNotMatch(diagnosticsSource, /\.(?:maybeSingle|single)\(\)\s*\.abortSignal\(/);
+assert.match(diagnosticsSource, /\.abortSignal\(AbortSignal\.timeout\(2500\)\)\.maybeSingle\(\)/);
+
+const probeSource=readFileSync(new URL("lib/integrations/probe.ts",rootDir),"utf8");
+assert.match(probeSource, /INVENTORY_AND_ORDER_PROCESSING/);
+assert.match(probeSource, /OFFERS_AND_CARDS_MANAGEMENT/);
+assert.match(probeSource, /ALL_METHODS_READ_ONLY/);

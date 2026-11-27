@@ -93,6 +93,7 @@ export async function GET(request: NextRequest) {
   // passed only over HTTPS, never included in response or logs.
   const started=Date.now();
   let pages=0,last:null|unknown=null,completedDays=0;
+  const failures:Array<{day:string;http_status:number;detail:string}>=[];
   try {
    for(const job of pending) {
     const day=job.day;
@@ -111,7 +112,7 @@ export async function GET(request: NextRequest) {
       const response=await processOneFinancePage(pageRequest);
       const state=await response.json() as {
         ok?:boolean; busy?:boolean; done?:boolean; error?:string;
-        rows_saved?:number; pages_completed?:number;
+        rows_saved?:number; pages_completed?:number; retryAt?:string; reset_cursor?:boolean;
       };
       if(!response.ok || !state.ok) {
         // Persist the exact stage/error where the operator can inspect it.
@@ -124,8 +125,9 @@ export async function GET(request: NextRequest) {
           .eq("pages_completed",0);
         console.error("Ozon finance background import failure",
           {day, status:response.status, detail:diagnostic});
-        return reply({ok:false,phase:"import_failed",day,detail:diagnostic,
-          completed_days:completedDays},502);
+        if(response.status===429)return reply({ok:false,phase:"rate_limited",day,detail:diagnostic,retryAt:state.retryAt,completed_days:completedDays},429);
+        failures.push({day,http_status:response.status,detail:diagnostic});
+        break; // An isolated broken date must not starve other days.
       }
       last={day,rows_saved:state.rows_saved,pages_completed:state.pages_completed,
         done:!!state.done,busy:!!state.busy};
@@ -135,6 +137,7 @@ export async function GET(request: NextRequest) {
     }
     if(Date.now()-started>=235000||pages>=36)break;
    }
+    if(failures.length)return reply({ok:false,phase:"import_failed",day:failures[0].day,detail:failures[0].detail,failed_days:failures.map(x=>x.day),completed_days:completedDays,coverage_complete:await coverageComplete()},502);
     return reply({ok:true,phase:"import",
       remaining_days:Math.max(0,pending.length-completedDays),
       completed_days:completedDays,pages,last,coverage_complete:await coverageComplete()});

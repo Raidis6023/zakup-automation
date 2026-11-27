@@ -21,6 +21,15 @@ const path = "/api/ozon/daily-sync";
 const requests = [];
 let child, closed, logs = "", held;
 const server = createServer((req, res) => {
+  if(req.url==="/api/internal/scheduler-diagnostics"){
+    assert.equal(req.method,"POST");
+    assert.equal(req.headers.authorization,"Bearer "+secret);
+    let body="";req.on("data",chunk=>body+=chunk);req.on("end",()=>{
+      assert.ok(!body.includes(secret),"diagnostics must not include provider secrets");
+      assert.equal(JSON.parse(body).route,path);
+      res.writeHead(200,{"Content-Type":"application/json"});res.end('{"ok":true}');
+    });return;
+  }
   requests.push(req.url);
   assert.equal(req.url, path);
   assert.equal(req.headers.authorization, "Bearer " + secret);
