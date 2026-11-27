@@ -8,7 +8,8 @@ function days(from:string,to:string){const today=new Intl.DateTimeFormat('en-CA'
 function failure(e:unknown){const error=e instanceof Error?e.message:'Ошибка статистики ЯМ';return NextResponse.json({ok:false,error},{status:error==='Требуется авторизация'?401:error.startsWith('Недостаточно прав')?403:400});}
 export async function POST(req:NextRequest){try{const db=await financeAccess(),p=await req.json(),period=days(String(p.from??''),String(p.to??''));const tasks=period.flatMap(day=>['sales','shows'].map(kind=>({day,kind})));
  const r=await db.from('yandex_promotion_jobs').upsert(tasks,{onConflict:'day,kind',ignoreDuplicates:true});if(r.error)throw r.error;
- const retry=await db.from('yandex_promotion_jobs').update({status:'pending',report_id:null,error:null}).in('day',period).eq('status','failed');if(retry.error)throw retry.error;
+ // Failed tasks are recovered under the account-wide lease by advancePromotion;
+ // do not clear a report ID or bypass the retry deadline from the UI.
  // Don't merely queue and wait for tomorrow's cron. Kick off one safe
  // account-serialized report step now. Scheduled jobs finish the backlog.
  const progress=await advancePromotion({from:period[0],to:period[period.length-1],priority:'oldest'});

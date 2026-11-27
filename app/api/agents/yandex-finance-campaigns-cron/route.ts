@@ -35,11 +35,16 @@ export async function GET(req:NextRequest){
    result=await advancePromotion(recoveryScope);steps++;
    if(result.phase==='saved')finished++;
   }
-  const checked=await db.from('yandex_promotion_jobs').select('day,kind,status').gte('day',from).lte('day',to);
+  const checked=await db.from('yandex_promotion_jobs').select('day,kind,status,report_id,error,updated_at').gte('day',from).lte('day',to);
   if(checked.error)throw checked.error;
   const complete=new Set((checked.data??[]).filter(x=>x.status==='complete').map(x=>x.day+'|'+x.kind));
   const coverageComplete=tasks.every(x=>complete.has(x.day+'|'+x.kind));
-  return NextResponse.json({...result,steps,finished,window_from:from,window_to:to,coverage_complete:coverageComplete,failed_reports:(checked.data??[]).filter(x=>x.status==='failed').length},{headers:{'Cache-Control':'no-store'}});
+  const failures=(checked.data??[]).filter(x=>x.status==='failed');
+  const first=failures[0];
+  const retryAt=first?new Date(Math.max(Date.now()+60000,Date.parse(first.updated_at)+3600000)).toISOString():null;
+  return NextResponse.json({...result,steps,finished,window_from:from,window_to:to,coverage_complete:coverageComplete,failed_reports:failures.length,complete_reports:complete.size,total_reports:tasks.length,
+    ...(result.ok&&first?{diagnostic_code:'REPORT_QUEUE_FAILED',report_day:first.day,report_kind:first.kind,report_id:first.report_id,failed_reports:failures.length,report_error:first.error,report_retry_at:retryAt}:{}),
+  },{headers:{'Cache-Control':'no-store'}});
  }catch(e){return NextResponse.json({ok:false,error:e instanceof Error?e.message:'Ошибка выгрузки рекламы ЯМ'},{status:503});}
 }
 

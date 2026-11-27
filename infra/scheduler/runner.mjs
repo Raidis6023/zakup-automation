@@ -1,11 +1,12 @@
 import { diagnosticFacts } from "./diagnostics.mjs";
 import { readFile, writeFile, rename, mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { validateJobs, validateMorningJobs, eligibleJobs, workerKey, UNCONFIRMED_ATTEMPT, hasUnconfirmedAttempt } from "./schedule.mjs";
+import { validateJobs, validateMorningJobs, eligibleJobs, workerKey, UNCONFIRMED_ATTEMPT, hasUnconfirmedAttempt, localMinute } from "./schedule.mjs";
 
 import { reportDay, createStatus, classifyResult, recoveryCandidates } from "./status.mjs";
 
 const ENABLE_VALUE = "CUTOVER_CONFIRMED";
+const schedulerVersion=/^[0-9a-f]{7,40}$/.test(process.env.PANDA_RELEASE_SHA??"")?process.env.PANDA_RELEASE_SHA:null;
 if (process.env.SCHEDULER_ENABLED !== ENABLE_VALUE) {
   console.error("Panda scheduler disabled: migration cutover was not confirmed");
   process.exit(78);
@@ -79,6 +80,16 @@ function updateStage(job,state,detail="") {
   if(state==="running")row.attempts++;
 }
 let ticking = false;
+let lastRetryPoll=0;
+let retryRequests=[];
+async function pollRetries(now){
+  if(now.getTime()-lastRetryPoll<60000)return;
+  lastRetryPoll=now.getTime();
+  try{const r=await fetch(origin.origin+"/api/internal/scheduler-diagnostics",{headers:{Authorization:"Bearer "+secret},redirect:"error",signal:AbortSignal.timeout(3000)});if(r.ok){const data=await r.json();retryRequests=Array.isArray(data.requests)?data.requests:[];}}catch{/* Normal recovery remains available. */}
+}
+async function claimRetry(request,route,targetDay){
+  try{const r=await fetch(origin.origin+"/api/internal/scheduler-diagnostics",{method:"POST",headers:{Authorization:"Bearer "+secret,"Content-Type":"application/json"},body:JSON.stringify({action:"claim_retry",id:request.id,route,targetDay}),redirect:"error",signal:AbortSignal.timeout(3000)});return r.ok;}catch{return false;}
+}
 const running = new Set();
 
 async function persist() {
@@ -98,6 +109,19 @@ function retryDeadline(response, body) {
   return until > Date.now() && until <= 8.64e15 ? new Date(until).toISOString() : null;
 }
 
+function nextPossibleRetry(job,providerRetry){
+  const now=new Date(),start=Math.max(now.getTime()+60000,Date.parse(providerRetry)||0),route=workerKey(job.path);
+  // Respect the current ledger and morning windows; 08:00 onward uses the
+  // existing minimum 15-minute recovery interval. This is an estimate,
+  // not a promise that an earlier task or provider will not delay the queue.
+  for(let t=Math.ceil(start/60000)*60000;t<now.getTime()+86400000;t+=60000){
+    const future=new Date(t),m=localMinute(future);
+    if(reportDay(future)!==report.day)break;
+    if(m>=480&&m<1430&&t>=now.getTime()+900000)return future.toISOString();
+    if(eligibleJobs(jobs,future).some(x=>workerKey(x.job.path)===route&&!ledger[x.key]?.some(p=>workerKey(p)===route)))return future.toISOString();
+  }
+  return providerRetry;
+}
 async function callJob(job, key, attemptKey) {
   const start = Date.now();
   try {
@@ -126,8 +150,9 @@ async function callJob(job, key, attemptKey) {
     const targetDay=new Date(Date.parse(report.day+"T00:00:00Z")-86400000).toISOString().slice(0,10);
     const outcome=classifyResult(job.path,logicalSuccess,body,targetDay,response.status);
     updateStage(job,outcome.state,outcome.detail);
-    const retryAt = retryDeadline(response, body);
-    report.stages[workerKey(job.path)].retryAt = retryAt;
+    const providerRetry = retryDeadline(response, body);
+    const retryAt = outcome.state==="complete"?null:nextPossibleRetry(job,providerRetry);
+    report.stages[workerKey(job.path)].retryAt = providerRetry;
     await saveReport();
     // Only a completed HTTP exchange confirms the handler returned.
     const recorded = ledger[attemptKey];
@@ -142,7 +167,7 @@ async function callJob(job, key, attemptKey) {
     if(outcome.state==="failed"||outcome.state==="complete"||diagnosticFacts(body).category!=="UNCONFIRMED"){
       try { await fetch(origin.origin+"/api/internal/scheduler-diagnostics",{
         method:"POST",redirect:"error",headers:{Authorization:"Bearer "+secret,"Content-Type":"application/json"},
-        body:JSON.stringify({route:workerKey(job.path),state:outcome.state,httpStatus:response.status,targetDay,retryAt,...diagnosticFacts(body)}),
+        body:JSON.stringify({route:workerKey(job.path),state:outcome.state,httpStatus:response.status,targetDay,retryAt,schedulerVersion,...diagnosticFacts(body)}),
         signal:AbortSignal.timeout(6000),
       }); } catch { /* Scheduler status remains on disk. */ }
     }
@@ -178,6 +203,8 @@ async function tick() {
     if(report.blocked!==blocked || !report.checkedAt || now.getTime()-Date.parse(report.checkedAt)>60000){report.blocked=blocked;await saveReport();}
     if (blocked) return;
     const matches = [...eligibleJobs(jobs, now),...recoveryCandidates(jobs,report,now)];
+    const targetDay=new Date(Date.parse(report.day+"T00:00:00Z")-86400000).toISOString().slice(0,10);
+    if(localMinute(now)>=480&&localMinute(now)<1430&&matches.length){await pollRetries(now);matches.sort((a,b)=>Number(retryRequests.some(r=>r.targetDay===targetDay&&r.route===workerKey(b.job.path)))-Number(retryRequests.some(r=>r.targetDay===targetDay&&r.route===workerKey(a.job.path))));}
     for (const {job, key} of matches) {
       const worker = workerKey(job.path);
       if(report.stages[worker]?.state==="complete")continue;
@@ -189,6 +216,7 @@ async function tick() {
       // must not repeat an already executed daily slot (and vice versa).
       const currentKey = new Date().toISOString().slice(0, 16);
       if (key !== currentKey && ledger[currentKey]?.some(path => workerKey(path) === worker)) continue;
+      const requested=retryRequests.find(r=>r.targetDay===targetDay&&r.route===worker);
       ledger[key] = [...(ledger[key] ?? []), job.path];
       if (currentKey !== key) ledger[currentKey] = [...(ledger[currentKey] ?? []), job.path];
       ledger[currentKey] = [...(ledger[currentKey] ?? []), UNCONFIRMED_ATTEMPT];
@@ -197,6 +225,7 @@ async function tick() {
       updateStage(job,"running");
       await saveReport();
       running.add(worker);
+      if(requested){await claimRetry(requested,worker,targetDay);retryRequests=retryRequests.filter(r=>r.id!==requested.id);}
       await callJob(job, key, currentKey);
       break;
     }

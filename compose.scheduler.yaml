@@ -10,6 +10,8 @@ services:
     profiles: ["cutover"]
     build:
       context: ./infra/scheduler
+      args:
+        PANDA_RELEASE_SHA: ${PANDA_RELEASE_SHA:-unknown}
     image: panda-scheduler:local
     depends_on:
       panda-web:

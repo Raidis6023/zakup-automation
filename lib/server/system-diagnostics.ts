@@ -3,10 +3,10 @@ import {randomUUID,createHash} from "node:crypto";
 import {readFile,mkdir,writeFile,rename,unlink} from "node:fs/promises";
 import {dirname,join} from "node:path";
 import {createAdminClient} from "@/lib/supabase/admin";
-import {diagnosticFacts,diagnosticLabel} from "@/infra/scheduler/diagnostics.mjs";
+import {diagnosticFacts,diagnosticLabel,safeDiagnosticContext,safeStackFrames} from "@/infra/scheduler/diagnostics.mjs";
 
 type Row={created_at:string;module:string;action:string;result:string;object_type:string;object_id:string;title:string;details:Record<string,unknown>};
-type Facts={category:string;providerStatus:number|null;providerPath:string|null};
+type Facts={category:string;providerStatus:number|null;providerPath:string|null;context?:unknown};
 const root=globalThis as typeof globalThis & {__pandaDiagnosticQueue?:{tail:Promise<void>;lastPrune:number}};
 const q=root.__pandaDiagnosticQueue??={tail:Promise.resolve(),lastPrune:0};
 const spool=join(process.cwd(),".next/cache/panda-diagnostics.ndjson");
@@ -42,6 +42,20 @@ async function flush(row?:Row){
 export async function flushSystemDiagnostics(){await serial(()=>flush())}
 async function append(row:Row){
   await serial(async()=>{
+    if(row.action==="system_error"){
+      await flush();
+      try{
+        const db=createAdminClient();
+        const latest=await db.from("app_audit_events").select("id,action,details,created_at").eq("module","system").eq("object_id",row.object_id).in("action",["system_error","system_recovered"]).order("created_at",{ascending:false}).limit(1).abortSignal(AbortSignal.timeout(2500)).maybeSingle();
+        const details=latest.data?.details as Record<string,unknown>|null;
+        if(!latest.error&&latest.data?.action==="system_error"&&details!==null&&details.diagnostic_key===row.details.diagnostic_key&&details?.target_day===row.details.target_day){
+          const count=Number(details.occurrences??1);
+          const updated=await db.from("app_audit_events").update({created_at:row.created_at,title:row.title,result:row.result,details:{...row.details,first_seen:details.first_seen??latest.data.created_at,last_seen:row.created_at,occurrences:Number.isSafeInteger(count)&&count>0?count+1:2}}).eq("id",latest.data.id).eq("created_at",latest.data.created_at).select("id").abortSignal(AbortSignal.timeout(2500)).maybeSingle();
+          if(!updated.error&&updated.data)return;
+        }
+      }catch{/* Preserve the individual occurrence if aggregation is unavailable. */}
+      row.details={...row.details,first_seen:row.created_at,last_seen:row.created_at,occurrences:1};
+    }
     await flush(row);
     if(Date.now()-q.lastPrune>86400000){
       q.lastPrune=Date.now();
@@ -55,13 +69,13 @@ function event(route:string,action:string,result:string,title:string,details:Rec
 export async function recordTechnicalError(route:string,method:string,body:unknown,status:number,source="server",error?:unknown){
   const f=diagnosticFacts(body);await recordFacts(route,method,f,status,source,undefined,undefined,error);
 }
-export async function recordFacts(route:string,method:string,f:Facts,status:number,source:string,targetDay?:string,retryAt?:string,error?:unknown){
-  const path=safeRoute(route),key=createHash("sha256").update(path+"|"+f.category+"|"+f.providerStatus+"|"+f.providerPath).digest("hex").slice(0,24);
-  await append(event(path,"system_error",["RATE_LIMIT","EMPTY_RESPONSE","BUSY"].includes(f.category)?"warning":"error",diagnosticLabel(f)+" · "+path,{
-    request_id:randomUUID(),diagnostic_key:key,route:path,source_file:path.startsWith("/api/")?"app"+path+"/route.ts":null,method:safeMethod(method),
+export async function recordFacts(route:string,method:string,f:Facts,status:number,source:string,targetDay?:string,retryAt?:string,error?:unknown,schedulerVersion?:unknown){
+  const path=safeRoute(route),context=safeDiagnosticContext(f.context),key=createHash("sha256").update(JSON.stringify([path,f.category,f.providerStatus,f.providerPath,context.report_day,context.report_kind,context.report_from,context.report_to,source])).digest("hex").slice(0,24);
+  await append(event(path,"system_error",["RATE_LIMIT","EMPTY_RESPONSE","WB_EMPTY_RESPONSE","BUSY"].includes(f.category)?"warning":"error",diagnosticLabel(f)+" · "+path,{
+    request_id:randomUUID(),diagnostic_key:key,route:path,source_file:path.startsWith("/api/")?"app"+path+"/route.ts":null,worker_file:path==="/api/agents/wb-finance-ads-cron"?"app/api/agents/wb-finance-aux-sync/route.ts":path==="/api/agents/yandex-finance-campaigns-cron"?"app/api/agents/yandex-finance-campaigns/worker.ts":null,method:safeMethod(method),
     source:["manual","scheduler","server","validation"].includes(source)?source:"server",internal_http:status,provider_http:f.providerStatus,provider_path:f.providerPath,category:f.category,
-    target_day:targetDay&&dayPattern.test(targetDay)?targetDay:null,retry_at:retryAt&&Number.isFinite(Date.parse(retryAt))?new Date(retryAt).toISOString():null,
-    stack:stackFrames(error),version:process.env.PANDA_RELEASE_SHA?.match(/^[0-9a-f]{7,40}$/)?.[0]??null
+    target_day:targetDay&&dayPattern.test(targetDay)?targetDay:null,retry_at:retryAt&&Number.isFinite(Date.parse(retryAt))?new Date(retryAt).toISOString():null,retry_at_type:retryAt?"not_before_estimate":null,
+    ...context,description:diagnosticLabel(f),stack:context.stack.length?context.stack:safeStackFrames(error),version:process.env.PANDA_RELEASE_SHA?.match(/^[0-9a-f]{7,40}$/)?.[0]??null,scheduler_version:typeof schedulerVersion==="string"&&/^[0-9a-f]{7,40}$/.test(schedulerVersion)?schedulerVersion:null
   }));
 }
 export async function verifiedSync(route:string,targetDay:string):Promise<boolean>{
