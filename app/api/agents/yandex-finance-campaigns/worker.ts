@@ -1,13 +1,28 @@
 import { getIntegrationSecret } from "@/lib/integrations/secrets";
 import {safeStackFrames} from '@/infra/scheduler/diagnostics.mjs';
 import {createAdminClient} from '../../../../lib/supabase/admin';
-import {parsePromotionFile,PromotionParseError,type PromotionKind} from '../../../../lib/yandex/campaign-metrics';
+import {parsePromotionPartial,bookedPromotionCost,PromotionParseError,type PromotionKind} from '../../../../lib/yandex/campaign-metrics';
 class PromotionFailure extends Error {
  constructor(message:string,readonly code:string,readonly providerPath:string|null=null,readonly httpStatus:number|null=null,readonly retryAt:string|null=null,readonly regenerate=false,readonly subStatus:string|null=null){super(message)}
 }
 const retryTime=(minutes:number)=>new Date(Date.now()+minutes*60000).toISOString();
 function providerPath(path:string){return path.startsWith('/v2/reports/info/')?'/v2/reports/info/{reportId}':path.startsWith('/v2/campaigns/')?'/v2/campaigns/{campaignId}':path.split('?')[0];}
 async function yandex(path:string,body?:unknown){const keys=[...new Set(((await getIntegrationSecret("yandex_api_key_full"))??'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean))];if(keys.length!==1)throw new PromotionFailure('Проверьте YANDEX_API_KEY_FULL: нужен один ключ','AUTH');const r=await fetch('https://api.partner.market.yandex.ru'+path,{method:body?'POST':'GET',headers:{'Api-Key':keys[0],'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined,cache:'no-store',signal:AbortSignal.timeout(45000)});if(!r.ok){const raw=r.headers.get('retry-after'),at=raw&&/^\d+$/.test(raw)?Date.now()+Number(raw)*1000:Date.parse(raw??'');const retry=Number.isFinite(at)&&at>Date.now()&&at<Date.now()+7*86400000?new Date(at).toISOString():retryTime(r.status===401||r.status===403?360:15);throw new PromotionFailure('ЯМ: HTTP '+r.status,r.status===420||r.status===429?'RATE_LIMIT':r.status===401||r.status===403?'AUTH':'PROVIDER_HTTP',providerPath(path),r.status,retry,r.status===404&&path.startsWith('/v2/reports/info/'));}const d=await r.json();if(d.status==='ERROR')throw new PromotionFailure('ЯМ отклонил запрос рекламного отчёта','REPORT_REJECTED',providerPath(path),r.status);return d;}
+async function bookedBoost(day:string,kind:PromotionKind){
+ try{
+  const db=createAdminClient(),snapshot=await db.from('yandex_finance_daily_snapshots').select('source_report_id').eq('snapshot_day',day).abortSignal(AbortSignal.timeout(2500)).maybeSingle();
+  if(snapshot.error||!snapshot.data)return null;
+  const sheet=kind==='shows'?'Буст продаж, оплата за показы':'Буст продаж, оплата за продажи';
+  const lines:unknown[]=[];let carriedForward=false;
+  for(let offset=0;offset<10000;offset+=1000){
+   const q=await db.from('yandex_finance_daily_lines').select('payload,source_report_id').eq('snapshot_day',day).eq('payload->>source','expense').eq('payload->>sheet',sheet).order('line_index').range(offset,offset+999).abortSignal(AbortSignal.timeout(2500));
+   if(q.error)return null;
+   for(const row of q.data??[]){lines.push(row.payload);if(row.source_report_id!==snapshot.data.source_report_id)carriedForward=true;}
+   if((q.data?.length??0)<1000){const result=bookedPromotionCost(lines,day,kind);return result?{...result,carried_forward:carriedForward}:null;}
+  }
+  return null;
+ }catch{return null;}
+}
 export async function advancePromotion(scope?:{from?:string;to?:string;priority?:'oldest'|'newest'}){
  const db=createAdminClient(),now=new Date().toISOString();let locked=false;type Task={day:string;kind:PromotionKind;status:string;report_id:string|null;error?:string|null};let task:Task|null=null;let phase='queue';
  try{
@@ -81,9 +96,18 @@ export async function advancePromotion(scope?:{from?:string;to?:string;priority?
  const url=new URL(info.file);if(url.protocol!=='https:'||!['yandex.ru','yandex.net'].some(d=>url.hostname===d||url.hostname.endsWith('.'+d)))throw Error('Неподдерживаемый адрес рекламного отчёта ЯМ');
  const r=await fetch(url,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(60000)});if(!r.ok)throw new PromotionFailure('Не удалось скачать рекламный отчёт ЯМ','REPORT_DOWNLOAD_FAILED',null,r.status);const b=Buffer.from(await r.arrayBuffer());if(b.length>40*1024*1024)throw Error('Рекламный отчёт ЯМ превышает 40 МБ');
  phase='parse';
- const rows=parsePromotionFile(b,task.kind);
+ const parsed=parsePromotionPartial(b,task.kind),rows=parsed.rows;
  phase='publish';
  for(let i=0;i<rows.length;i+=500){const s=await db.from('yandex_promotion_daily').upsert(rows.slice(i,i+500).map(x=>({...x,day:task!.day,kind:task!.kind})),{onConflict:'offer_id,day,kind'});if(s.error)throw s.error;}
+ // Preserve valid offers without marking incomplete reports as complete.
+ // Financial actuals are separately booked and may have a different date
+ // basis. This comparison is descriptive only, never an allocation.
+ const booked=await bookedBoost(task.day,task.kind);
+ if(parsed.costs||booked||parsed.issues.length){
+  const reconciliation={...parsed.costs,booked_finance:booked?.amount??null,booked_finance_rows:booked?.rows??null,booked_carried_forward:booked?.carried_forward??null,booked_vs_campaign_actual:booked&&parsed.costs?booked.amount-parsed.costs.actual:null,report_day:task.day,report_kind:task.kind,report_id:task.report_id,format:parsed.format,known_offer_estimate:rows.reduce((s,x)=>s+x.expense,0),valid_offers:rows.length,missing_rows:parsed.issues.length,missing_offers:parsed.missingOffers,source:'campaign_report_estimate_vs_actual'};
+  await db.from('app_audit_events').insert({module:'system',action:'promotion_reconciliation',result:parsed.issues.length?'warning':'success',object_type:'system_route',object_id:'/api/agents/yandex-finance-campaigns-cron',title:'Сверка рекламного отчёта Яндекс Маркета',details:reconciliation});
+ }
+ if(parsed.issues.length){phase='parse';throw parsed.issues[0];}
  const saved=await db.from('yandex_promotion_jobs').update({status:'complete',error:null,updated_at:now}).eq('day',task.day).eq('kind',task.kind);if(saved.error)throw saved.error;
  await db.from('yandex_promotion_control').update({error:null}).eq('id',1);return {ok:true,phase:'saved',rows:rows.length,report_day:task.day,report_kind:task.kind,report_id:task.report_id};
  }catch(e){

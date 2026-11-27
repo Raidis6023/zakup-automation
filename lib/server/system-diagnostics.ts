@@ -78,13 +78,24 @@ export async function recordFacts(route:string,method:string,f:Facts,status:numb
       if(m)parseReason={code:m[1],field:m[2]??null,row:m[3]?Number(m[3]):null,format:m[4]??null,source_file:"lib/yandex/campaign-metrics.ts",source_function:"parsePromotionFile"};
     }catch{}
   }
+  let wbReason:Record<string,unknown>|null=null;
+  if(path.includes('/wb-finance')&&f.category==='WB_EMPTY_RESPONSE'&&context.report_from&&context.report_to){
+    try{const r=await createAdminClient().from('wb_sync_state').select('last_message').in('sync_key',['wb_ad_fullstats_progress','wb_ad_fullstats_recent_progress']).abortSignal(AbortSignal.timeout(2000));
+      for(const row of r.data??[]){const s=JSON.parse(row.last_message??'{}');if(s.from!==context.report_from||s.to!==context.report_to)continue;
+        const reason=['EMPTY_BODY','CAMPAIGN_OMITTED','INCOMPLETE_STRUCTURE','BILLED_CAMPAIGN_UNMAPPED'].includes(s.missing_reason)?s.missing_reason:null;
+        const count=(n:unknown)=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0?n:null;
+        const amount=(n:unknown)=>typeof n==='number'&&Number.isFinite(n)?n:null;
+        wbReason={reason,absent:count(s.missing_absent),malformed:count(s.missing_malformed),excluded:count(s.reconciliation?.excluded),billing_total:amount(s.reconciliation?.billing_total),statistical_total:amount(s.reconciliation?.statistical_total),difference:amount(s.reconciliation?.difference),charged_unmapped:count(s.reconciliation?.charged_unmapped),billing_events:count(s.reconciliation?.billing_events)};break;
+      }
+    }catch{}
+  }
   const description=path==="/api/agents/ozon-finance-ads"&&f.category==="AUTH"&&context.phase==="cooldown"&&f.providerStatus===null?"Сохранённый отказ авторизации Performance; новый запрос не выполнялся":diagnosticLabel(f);
   const key=createHash("sha256").update(JSON.stringify([path,f.category,f.providerStatus,f.providerPath,context.report_day,context.report_kind,context.report_from,context.report_to,source])).digest("hex").slice(0,24);
   await append(event(path,"system_error",["RATE_LIMIT","EMPTY_RESPONSE","WB_EMPTY_RESPONSE","BUSY"].includes(f.category)?"warning":"error",description+" · "+path,{
     request_id:randomUUID(),diagnostic_key:key,route:path,source_file:path.startsWith("/api/")?"app"+path+"/route.ts":null,worker_file:path==="/api/agents/ozon-finance-ads"?"app/api/agents/ozon-finance-ads/worker.ts":path==="/api/agents/wb-finance-ads-cron"||path==="/api/agents/wb-finance-cron"?"app/api/agents/wb-finance-aux-sync/route.ts":path==="/api/agents/yandex-finance-campaigns-cron"?"app/api/agents/yandex-finance-campaigns/worker.ts":null,method:safeMethod(method),
     source:["manual","scheduler","server","validation"].includes(source)?source:"server",internal_http:status,provider_http:f.providerStatus,provider_path:f.providerPath,category:f.category,
     target_day:targetDay&&dayPattern.test(targetDay)?targetDay:null,retry_at:retryAt&&Number.isFinite(Date.parse(retryAt))?new Date(retryAt).toISOString():null,retry_at_type:retryAt?"not_before_estimate":null,
-    ...context,description,parse_reason:parseReason,stack:context.stack.length?context.stack:safeStackFrames(error),version:process.env.PANDA_RELEASE_SHA?.match(/^[0-9a-f]{7,40}$/)?.[0]??null,scheduler_version:typeof schedulerVersion==="string"&&/^[0-9a-f]{7,40}$/.test(schedulerVersion)?schedulerVersion:null
+    ...context,description,parse_reason:parseReason,wb_reason:wbReason,stack:context.stack.length?context.stack:safeStackFrames(error),version:process.env.PANDA_RELEASE_SHA?.match(/^[0-9a-f]{7,40}$/)?.[0]??null,scheduler_version:typeof schedulerVersion==="string"&&/^[0-9a-f]{7,40}$/.test(schedulerVersion)?schedulerVersion:null
   }));
 }
 export async function verifiedSync(route:string,targetDay:string):Promise<boolean>{

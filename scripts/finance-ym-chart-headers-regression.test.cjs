@@ -24,7 +24,7 @@ assert(trend.includes("metric.key==='drr'&&points.some(p=>p.available&&p.drr===n
 console.log('PASS shared 3-market header centering, isolated campaign point, Yandex provisional graph and zero-charge explanations');
 
 (async()=>{
- const {chooseAdvertisingWindow,RECENT_KEY,HISTORY_KEY,batchSize,missingCampaigns}=await import('../lib/wb/advertising-recovery.mjs');
+ const {chooseAdvertisingWindow,RECENT_KEY,HISTORY_KEY,batchSize,missingCampaigns,readAdvertisingCharges,activityEvidence,classifyMissingStats,advertisingReconciliation}=await import('../lib/wb/advertising-recovery.mjs');
  const from='2026-10-30',to='2026-11-26',history={stage:'partial',from:'2026-10-01',to:'2026-10-28'};
  assert.equal(chooseAdvertisingWindow(from,to,new Set(),null,history).key,RECENT_KEY);
  const covered=new Set(Array.from({length:28},(_,i)=>new Date(Date.parse(from)+i*86400000).toISOString().slice(0,10)));
@@ -33,6 +33,18 @@ console.log('PASS shared 3-market header centering, isolated campaign point, Yan
  assert.equal(batchSize([1,2],{1:2},true),1);
  assert.deepEqual(missingCampaigns([1,2,3,4],[{advertId:1,days:[]},{advertId:2},{advertId:4,sum:20,days:[]}]),[2,3,4]);
  assert.equal(batchSize([1,2],{2:3},true),1);
+ const ledger=readAdvertisingCharges([{advertId:3,updNum:1,updTime:'2026-11-20T10:00:00+03:00',updSum:10}],from,to);
+ assert.equal(ledger.total,10);
+ assert.equal(readAdvertisingCharges([{advertId:3,updSum:null}],from,to),null);
+ assert.deepEqual(activityEvidence([1,2,3],[{advertId:1,timestamps:{created:'2026-11-29T00:00:00+03:00'}},{advertId:2,status:7,timestamps:{created:'2025-01-01',ended:'2026-10-25'}},{advertId:3,timestamps:{created:'2026-11-29'}}],ledger,from,to),{outside:[1],billed:[3],unknown:[2]});
+ assert.deepEqual(activityEvidence([2],[{advertId:2,status:7,timestamps:{created:'2025-01-01',ended:'2025-02-01'}}],ledger,from,to).outside,[2]);
+ assert.deepEqual(activityEvidence([2],[{advertId:2,status:11,timestamps:{created:'2025-01-01',ended:'2025-02-01'}}],ledger,from,to).outside,[]);
+ assert.equal(classifyMissingStats([1,2],[{advertId:1}],false).reason,'INCOMPLETE_STRUCTURE');
+ assert.equal(classifyMissingStats([1,2],[],false).reason,'CAMPAIGN_OMITTED');
+ assert.equal(classifyMissingStats([1,2],[],true).reason,'EMPTY_BODY');
+ assert.equal(advertisingReconciliation(ledger,{2:0,3:8},[1,2,3],[1]).difference,2);
+ assert.equal(advertisingReconciliation(ledger,{3:8},[1,2,3],[1]).difference,null);
+ assert.equal(advertisingReconciliation(ledger,{},[1,2],[]).charged_unmapped,1);
  const path=require('node:path');
  const XLSX=require('xlsx');
  function loadTs(file){
@@ -44,6 +56,15 @@ console.log('PASS shared 3-market header centering, isolated campaign point, Yan
  assert.throws(()=>parser.parseShowsJson([{offerId:'A',cost:'oops',shows:1,clicks:1}]),e=>e.code==='INVALID_NUMBER'&&e.field==='expense'&&e.row===1);
  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([['Ваш SKU','Показы товаров с бустом продаж с оплатой за показы','Клики по товарам с бустом продаж с оплатой за показы','Расчётные расходы на буст продаж с оплатой за показы, ₽'],['A',12,3,7]]),'offers');
  assert.equal(parser.parsePromotionFile(XLSX.write(wb,{type:'buffer',bookType:'xlsx'}),'shows')[0].expense,7);
+ const partialBook=XLSX.utils.book_new();
+ XLSX.utils.book_append_sheet(partialBook,XLSX.utils.aoa_to_sheet([['Ваш SKU','Показы товаров с бустом продаж с оплатой за показы','Клики по товарам с бустом продаж с оплатой за показы','Расчётные расходы на буст продаж с оплатой за показы, ₽'],['A',12,3,7],['B',3,2,null],['B',2,1,1],['C',0,0,0]]),'offers');
+ const partial=parser.parsePromotionPartial(XLSX.write(partialBook,{type:'buffer',bookType:'xlsx'}),'shows');
+ assert.deepEqual(partial.rows.map(x=>x.offer_id),['A','C']);
+ assert.equal(partial.issues[0].row,3);assert.equal(partial.issues[0].code,'MISSING_EXPENSE');assert.equal(partial.missingOffers,1);
+ assert.deepEqual(parser.compareCampaignCosts([{cost:5,realCost:4}]),{estimated:5,actual:4,difference:-1,rows:1});
+ assert.equal(parser.compareCampaignCosts([{cost:5,realCost:null}]),null);
+ assert.deepEqual(parser.bookedPromotionCost([{source:'expense',sheet:'Буст продаж, оплата за показы',serviceDate:'2026-11-14',amount:12345}],'2026-11-14','shows'),{amount:123.45,rows:1});
+ assert.equal(parser.bookedPromotionCost([],'2026-11-14','shows'),null);
  const content=Buffer.from(JSON.stringify([{offerId:'A',cost:5,shows:10,clicks:2}]));
  const name=Buffer.from('business_shows_boost_consolidated_offers.json');
  const compressed=require('node:zlib').deflateRawSync(content);
