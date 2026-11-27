@@ -541,7 +541,7 @@ html[data-theme="dark"] .home-shell[data-accent-area] .workspace-content--module
   border-color: var(--ws-blue);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--ws-blue) 14%, transparent);
 }
-.home-shell .api-settings-card-footer button {
+.home-shell :is(.api-settings-card-footer button, .api-settings-check-all) {
   color: var(--button-text);
   border-color: var(--ws-blue);
   background: var(--ws-blue);
@@ -660,13 +660,13 @@ html[data-theme="dark"] .home-shell input.workspace-search-field {
     justify-content: space-between;
     cursor: pointer;
     padding-inline-end: 32px !important;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1h10L6 7z' fill='%23354758'/%3E%3C/svg%3E") !important;
+    background-image: var(--workspace-select-arrow, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1h10L6 7z' fill='%23354758'/%3E%3C/svg%3E")) !important;
     background-repeat: no-repeat !important;
     background-position: right 11px center !important;
     background-size: 12px 8px !important;
   }
   html[data-theme="dark"] .home-shell select:not([multiple]):not([size]):not([data-native-picker]) {
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1h10L6 7z' fill='%23d9b27c'/%3E%3C/svg%3E") !important;
+    background-image: var(--workspace-select-arrow, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1h10L6 7z' fill='%23d9b27c'/%3E%3C/svg%3E")) !important;
   }
   .home-shell select:not([multiple]):not([size]):not([data-native-picker])::picker-icon {
     display: none !important;
@@ -699,15 +699,17 @@ html[data-theme="dark"] .home-shell input.workspace-search-field {
     background: var(--ws-surface);
     white-space: normal;
   }
-  .home-shell select:not([multiple]):not([size]):not([data-native-picker]) option:hover,
-  .home-shell select:not([multiple]):not([size]):not([data-native-picker]) option:focus-visible {
-    color: var(--ws-text);
-    background: var(--ws-surface-hover);
-  }
   .home-shell select:not([multiple]):not([size]):not([data-native-picker]) option:checked {
     background: var(--ws-surface-soft);
     color: var(--ws-text);
     font-weight: 700;
+  }
+  .home-shell select:not([multiple]):not([size]):not([data-native-picker]) option:hover,
+  .home-shell select:not([multiple]):not([size]):not([data-native-picker]) option:focus-visible {
+    color: var(--ws-text);
+    background: var(--ws-surface-hover);
+    outline: 1px solid var(--ws-border);
+    outline-offset: -1px;
   }
   .home-shell select:not([multiple]):not([size]):not([data-native-picker]) option:disabled {
     opacity: .45;

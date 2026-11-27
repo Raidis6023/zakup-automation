@@ -258,7 +258,7 @@ export default function LogsClient() {
                           <pre>{prettyJson(event.details)}</pre>
                         </div>}
                     </div>
-                    <footer className="logs-dialog-footer">
+                    <footer className="logs-dialog-footer ui-action-group">
                       {event.module==="system"&&<button type="button" onClick={()=>void navigator.clipboard.writeText(JSON.stringify(event,null,2)).catch(()=>setError("Не удалось скопировать диагностику"))}>Копировать диагностику</button>}
                       {event.module==="system"&&event.action==="system_error"&&event.details?.source==="scheduler"&&<button type="button" disabled={retrying} onClick={()=>void retry(event)}>{retrying?"Ставим в очередь…":"Повторить этап"}</button>}
                       <button type="button" onClick={()=>setOpened(null)}>Скрыть подробности</button>
