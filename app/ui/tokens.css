@@ -129,3 +129,11 @@ html[data-theme="dark"] {
   --ui-feedback-warning: #e3ac61;
   --ui-feedback-error: #ee8585;
 }
+
+/* Shared action rows: consistent separation, including when buttons wrap. */
+.ui-action-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ui-control-gap);
+}

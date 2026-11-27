@@ -222,13 +222,14 @@ export default function ApiConnectionsClient() {
           <strong>Подключения внешних сервисов</strong>
           <p>Секреты хранятся на сервере в Supabase Vault. После сохранения значения не возвращаются в браузер. Пустые поля не изменяют уже сохранённые ключи.</p>
         </div>
-        <span className="api-settings-security">
+        <div className="api-settings-intro-actions ui-action-group">
+          <span className="api-settings-security">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10V7a6 6 0 0 1 12 0v3" /><rect x="4" y="10" width="16" height="11" rx="2" /><path d="M12 14v3" /></svg>
           Защищённое хранение
-        </span>
+          </span>
+          <button type="button" className="api-settings-check-all" disabled={checking||saving!==null} onClick={()=>void checkAll()}>{checking?"Проверяем подключения…":"Проверить все подключения"}</button>
+        </div>
       </div>
-
-      <button type="button" disabled={checking||saving!==null} onClick={()=>void checkAll()}>{checking?"Проверяем подключения…":"Проверить все подключения"}</button>
       {loadError && <div className="api-settings-error api-settings-load-error" role="alert">{loadError}</div>}
 
       <div className="api-settings-grid">

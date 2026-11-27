@@ -649,6 +649,8 @@
 
 
 .sku-list-status-select {
+  /* The status control already draws a single currentColor arrow. */
+  --workspace-select-arrow: none;
   appearance: none;
   width: 100%;
   min-width: 0;
@@ -675,10 +677,14 @@
 }
 
 
-.sku-list-status-select option {
-  background: var(--ws-surface) !important;
-  color: var(--ws-text) !important;
-  font-weight: 500 !important;
+/* Only the native fallback needs these defaults. The shared customizable
+   picker controls checked, hover and focus states in supported browsers. */
+@supports not (appearance: base-select) {
+  .sku-list-status-select option {
+    background: var(--ws-surface);
+    color: var(--ws-text);
+    font-weight: 500;
+  }
 }
 
 

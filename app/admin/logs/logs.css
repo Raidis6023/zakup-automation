@@ -116,7 +116,7 @@
   border-radius: 10px; color: var(--ws-text-secondary);
   font-size: 11px; line-height: 1.6;
 }
-.logs-dialog-footer { display: flex; justify-content: flex-end; padding: 13px 24px; border-top: 1px solid var(--ws-border); }
+.logs-dialog-footer { justify-content: flex-end; padding: 13px 24px; border-top: 1px solid var(--ws-border); }
 .logs-dialog-footer button {
   background: var(--ws-blue); color: var(--button-text); border: 1px solid var(--ws-blue);
   padding: 9px 18px; border-radius: 9px; cursor: pointer; font-weight: 700; font-size: 12px;
