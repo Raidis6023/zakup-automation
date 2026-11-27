@@ -52,6 +52,7 @@ old_web=$(docker inspect -f '{{.Image}}' "$("${base[@]}" ps -q panda-web)")
 echo '// paired build' >> web.cjs
 bash infra/scheduler/manage.sh deploy
 bash infra/scheduler/manage.sh check
+docker inspect --type image -f 'PANDA_SCHEDULER_IMAGE_BYTES={{.Size}} OS={{.Os}} ARCH={{.Architecture}}' panda-scheduler:local
 before=$(sha256sum .panda-local/scheduler-release/previous)
 first=$("${pair[@]}" ps -q panda-scheduler)
 bash infra/scheduler/manage.sh deploy
@@ -87,7 +88,6 @@ with tarfile.open('image.tar') as archive:
                     scan(layer.extractfile(item))
 with open('runner.log','rb') as stream: scan(stream)
 PY
-docker inspect --type image -f 'PANDA_SCHEDULER_IMAGE_BYTES={{.Size}} OS={{.Os}} ARCH={{.Architecture}}' panda-scheduler:local
 bash infra/scheduler/manage.sh rollback
 [[ $(docker inspect -f '{{.Image}}' "$("${base[@]}" ps -q panda-web)") == "$old_web" ]]
 [[ $(docker inspect -f '{{.State.Running}}' "$first") == false ]]

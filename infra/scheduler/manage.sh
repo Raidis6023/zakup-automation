@@ -77,7 +77,7 @@ if [[ $action == rollback ]]; then
   export SCHEDULER_ENABLED=CUTOVER_CONFIRMED
   "${original[@]}" up -d --no-deps --no-build --pull never --wait --wait-timeout 180 panda-web
   if [[ ${prev[4]} == true ]]; then up panda-scheduler; fi
-  rm -f "$state/pending"
+  rm -f "$state/pending" "$state/current"
   echo "Previous images restored. Verify web and the previous scheduler state."
   exit
 fi
@@ -114,16 +114,29 @@ fi
     if(fs.readFileSync(process.env.CRON_SECRET_FILE,"utf8").trim().length<32) throw Error();
   } catch { console.error("Check /state ownership and cron-secret readability for uid 1000"); process.exit(1); }'
 
-matches() {
-  local id=$1 image=$2 service=$3 hash
-  [[ -n $id ]] || return 1
-  hash=$("${pair[@]}" config --hash "$service")
-  [[ $(docker inspect -f '{{.Image}}' "$id") == "$(docker image inspect -f '{{.Id}}' "$image")" &&
-     $(docker inspect -f '{{index .Config.Labels "com.docker.compose.config-hash"}}' "$id") == "${hash##* }" ]]
+# BuildKit can regenerate the attestation index even on a completely cached
+# build. Compare the platform's runtime config/layers and the Compose model.
+# The recorded container IDs also detect an external replacement of either one.
+release_signature=$(
+  {
+    docker image inspect -f '{{.Os}}/{{.Architecture}} {{json .Config}} {{json .RootFS.Layers}}' panda-web:local panda-scheduler:local || exit 1
+    "${pair[@]}" config --hash panda-web || exit 1
+    "${pair[@]}" config --hash panda-scheduler || exit 1
+  } | sha256sum
+)
+release_record() {
+  printf '%s\n' "$release_signature"
+  docker inspect -f '{{.Id}}' "$1" "$2"
 }
-if [[ $was_running == true ]] && matches "$web" panda-web:local panda-web && matches "$sched" panda-scheduler:local panda-scheduler; then
-  check
-  exit
+if [[ $was_running == true && -s $state/current ]]; then
+  active=$(release_record "$web" "$sched")
+  if [[ $active == "$(<"$state/current")" ]]; then
+    # Keep the stable image tags on the actual running release for Compose.
+    docker tag "$old_web" panda-web:local
+    docker tag "$old_sched" panda-scheduler:local
+    check
+    exit
+  fi
 fi
 printf '%s\n' "$project" "$config_files" "$old_web" "$old_sched" "$was_running" > "$state/previous.tmp"
 mv "$state/previous.tmp" "$state/previous"
@@ -136,6 +149,8 @@ up panda-scheduler
 check_status=0
 (check) || check_status=$?
 if (( check_status != 0 && check_status != 2 )); then die "Verification failed. Run rollback"; fi
+release_record "$("${pair[@]}" ps -q panda-web)" "$("${pair[@]}" ps -q panda-scheduler)" > "$state/current.tmp"
+mv "$state/current.tmp" "$state/current"
 rm -f "$state/pending"
 echo "Web and scheduler are running. Previous release saved for rollback."
 exit "$check_status"
