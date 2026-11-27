@@ -286,3 +286,22 @@ html[data-theme="dark"] .home-shell[data-accent-area] {
   outline: 2px solid var(--panda-table-code);
   outline-offset: -2px;
 }
+
+/* The second header row ends at Yandex stock, not at the table edge:
+   the warehouse columns to its right span both header rows. */
+.home-shell[data-accent-area] .zakup-sortable-table--breakdown thead > tr.zakup-products-subheader-row > th:last-child {
+  border-right: 1px solid var(--panda-table-border) !important;
+}
+
+/* Paint the complete header cell (including row-spanning headers),
+   not the smaller sorting control inside it. Keep sticky geometry. */
+.home-shell[data-accent-area] .zakup-products-table-content .zakup-sortable-table thead > tr > th:is(:hover, :focus-within) {
+  background: var(--panda-table-hover) !important;
+}
+.home-shell[data-accent-area] .zakup-products-table-content .zakup-sortable-table thead > tr > th > .zakup-sort-button:hover {
+  background: transparent !important;
+  color: var(--panda-table-fg) !important;
+}
+.home-shell[data-accent-area] .zakup-products-table-content .zakup-sortable-table tbody > tr > td:hover {
+  background: var(--panda-table-selected) !important;
+}

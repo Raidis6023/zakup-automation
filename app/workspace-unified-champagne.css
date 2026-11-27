@@ -453,19 +453,13 @@ html[data-theme="dark"] .home-shell[data-accent-area] .workspace-content--module
 /* VED: common action buttons and editable fields, not calculation statuses. */
 .home-shell .ved-registry-actions :is(button, a),
 .home-shell .ved-registry-open,
-.home-shell .ved-quote-action,
-.home-shell .ved-offer-bulk button,
-.home-shell .ved-offer-actions button,
-.home-shell .ved-offer-version button {
+.home-shell .ved-quote-action {
   background: color-mix(in srgb, var(--ws-blue) 11%, var(--ws-surface));
   color: var(--ws-blue);
   border-color: color-mix(in srgb, var(--ws-blue) 38%, var(--ws-border));
 }
 .home-shell .ved-registry-actions :is(button, a):hover,
-.home-shell .ved-registry-open:hover,
-.home-shell .ved-offer-bulk button:hover,
-.home-shell .ved-offer-actions button:hover,
-.home-shell .ved-offer-version button:hover {
+.home-shell .ved-registry-open:hover {
   background: color-mix(in srgb, var(--ws-blue) 17%, var(--ws-surface));
   border-color: var(--ws-blue);
 }

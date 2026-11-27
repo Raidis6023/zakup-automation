@@ -180,6 +180,7 @@ export default function WorkspaceCollapsiblePanel({
   actionLabel,
   onAction,
   actionDisabled = false,
+  collapsible = true,
   className,
   children,
 }: {
@@ -219,7 +220,9 @@ export default function WorkspaceCollapsiblePanel({
   className?:
     string;
 
-  children:
+  collapsible?: boolean;
+
+  children?:
     ReactNode;
 }) {
 
@@ -251,23 +254,12 @@ export default function WorkspaceCollapsiblePanel({
           styles.header
         }
 
-        role="button"
-
-        tabIndex={0}
-
-        aria-expanded={
-          expanded
-        }
-
-        aria-controls={
-          contentId
-        }
-
-        onClick={
-          toggle
-        }
-
-        onKeyDown={onHeaderKeyDown}
+        role={collapsible ? "button" : undefined}
+        tabIndex={collapsible ? 0 : undefined}
+        aria-expanded={collapsible ? expanded : undefined}
+        aria-controls={collapsible ? contentId : undefined}
+        onClick={collapsible ? toggle : undefined}
+        onKeyDown={collapsible ? onHeaderKeyDown : undefined}
       >
 
         <span
@@ -392,7 +384,7 @@ export default function WorkspaceCollapsiblePanel({
 
 
       {
-        expanded
+        collapsible && expanded
           ? (
             <div
               id={
