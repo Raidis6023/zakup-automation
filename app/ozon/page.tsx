@@ -1,3 +1,4 @@
+import CoverTabs from "../marketplace-cover/CoverTabs";
 import PageHeader from "../ui/PageHeader";
 import type {
   ReactNode,
@@ -1335,6 +1336,7 @@ export default async function OzonPage() {
           title="Ozon"
           description="FBO-продажи, отмены и доступные остатки Ozon."
         />
+        <CoverTabs market="ozon" />
 
 
         {/* ===================================
