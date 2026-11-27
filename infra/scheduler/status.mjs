@@ -28,11 +28,18 @@ export function createStatus(day) {
   return { day, checkedAt: null, blocked: false, stages: Object.fromEntries(STAGES.map(([marketplace,path,label]) =>
     [path,{marketplace,label,state:"pending",detail:"",updatedAt:null,attempts:0}])) };
 }
+export function needsAttention({errors, blocked, online, overdue, recoveryClosed}) {
+  return errors > 0 || blocked || (overdue && (!online || recoveryClosed));
+}
+
 export function classifyResult(path, httpOk, body, targetDay, status) {
   const out=(state,detail="")=>({state,detail});
   const complete=()=>out("complete");
   const waiting=(detail="Отчёт ещё не завершён")=>out("waiting",detail);
   const failed=(detail="Запрос не завершён успешно")=>out("failed",detail);
+  if (status === 429 || (status === 409 && Date.parse(body?.retryAt) > Date.now())) {
+    return waiting("Пауза между запросами");
+  }
   if (!body || typeof body!=="object") return failed("Ответ не подтверждён");
   const key=workerKey(path);
   if (key==="/api/yandex/daily-sync" && (body.ok!==true||!httpOk)) {
@@ -74,7 +81,9 @@ export function classifyResult(path, httpOk, body, targetDay, status) {
       else if(a.advertising.status!=="complete"||body.ads_coverage_complete!==true)pending.push("реклама");
       if(a.storage?.ok!==true)bad.push("хранение");
       else if(body.storage_coverage_complete!==true)pending.push("хранение");
-      return bad.length?failed([...bad,...pending].join(", ")):pending.length?waiting(pending.join(", ")):complete();
+      if (bad.length) return failed([...bad,...pending].join(", "));
+      if (!httpOk || body.ok !== true) return failed("HTTP " + status);
+      return pending.length ? waiting(pending.join(", ")) : complete();
     }
     case "/api/china/wb-operational-sales-sync": return body.complete===true&&body.dateTo===targetDay?complete():waiting("Оперативные продажи");
     case "/api/agents/wb-finance-history-cron": return body.status==="complete"?complete():waiting("Исторический отчёт");

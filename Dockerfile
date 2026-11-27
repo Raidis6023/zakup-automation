@@ -33,7 +33,7 @@ COPY --from=builder --chown=node:node /app/.next/standalone ./
 COPY --from=builder --chown=node:node /app/.next/static ./.next/static
 COPY --from=builder --chown=node:node /app/public ./public
 COPY --chown=node:node infra/docker/entrypoint.mjs ./infra/docker/entrypoint.mjs
-RUN mkdir -p /app/.next/cache && chown -R node:node /app/.next
+RUN install -d -m 0700 -o node -g node /var/lib/panda-scheduler && mkdir -p /app/.next/cache && chown -R node:node /app/.next
 USER node
 EXPOSE 3000
 CMD ["node", "infra/docker/entrypoint.mjs"]

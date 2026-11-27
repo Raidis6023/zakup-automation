@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { createClient as createSessionClient } from "@/lib/supabase/server";
-import { MARKETPLACES, STAGES, reportDay } from "@/infra/scheduler/status.mjs";
+import { MARKETPLACES, STAGES, reportDay, needsAttention } from "@/infra/scheduler/status.mjs";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -43,7 +43,8 @@ export async function GET(){
   const waiting=incomplete.filter(x=>x.stage.state==="waiting");
   const green=incomplete.length===0;
   const blocked=!online||!!report?.blocked;
-  const red=!green&&(errors.length>0||(overdue&&(blocked||active.length+waiting.length===0)));
+  const red=!green&&needsAttention({errors:errors.length,blocked:!!report?.blocked,online,overdue,
+   recoveryClosed:localMinute>=1430||day!==currentDay});
   const kind=green?"sync_success":red?"sync_failure":"sync_progress";
   const title=mp.label+(green?" — данные обновлены":red?" — обновление не завершено":" — обновление продолжается");
   const labels=(items:typeof stages)=>items.map(x=>x.label+(x.stage.detail?" ("+x.stage.detail+")":"")).join("; ");

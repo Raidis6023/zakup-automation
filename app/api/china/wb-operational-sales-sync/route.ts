@@ -113,7 +113,7 @@ async function syncSales(request: NextRequest) {
 
   if (current?.status === "complete") {
     return NextResponse.json({
-      ok: true, reused: true, dateFrom: current.date_from, dateTo: current.date_to,
+      ok: true, reused: true, complete: true, dateFrom: current.date_from, dateTo: current.date_to,
       savedFbw: current.fbw_rows, rawRows: current.rows_seen,
       source: "supplier_sales", message: "Оперативная выгрузка WB уже завершена за сегодня",
     });
