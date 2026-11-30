@@ -1,8 +1,8 @@
 const OZON_DAILY_SYNC_ROUTE = "/api/ozon/daily-sync";
 
-// The Ozon slot can be dispatched for 49 minutes after its nominal minute;
-// the route itself has a five-minute execution limit. Keep a small margin.
-export const LEGACY_OZON_EVIDENCE_WINDOW_MS = 60 * 60 * 1000;
+// Ozon eligibility extends 108 minutes after its nominal slot; the route
+// has a five-minute execution limit. Two hours safely covers both windows.
+export const LEGACY_OZON_EVIDENCE_WINDOW_MS = 2 * 60 * 60 * 1000;
 
 export function parseSchedulerAttemptKey(value) {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return null;
