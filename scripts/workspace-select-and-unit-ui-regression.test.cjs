@@ -50,7 +50,11 @@ assert.match(fbw, /var\(--button\)/);
 console.log("PASS shared button spacing, status picker, integration action and themed FBW flow");
 
 const apiCss = read("app/admin/api/api-settings.css");
-assert.match(apiCss,/\.api-settings-card-head\s*\{\s*display: grid;\s*grid-template-columns: minmax\(0, 1fr\) minmax\(0, 1.25fr\) minmax\(0, .85fr\)/);
+assert.match(apiCss,/\.api-settings-card-head\s*\{\s*display: grid;\s*grid-template-columns: minmax\(0, 1fr\) fit-content\(42%\) fit-content\(30%\)/);
+assert.match(apiCss,/\.api-settings-verification\s*\{\s*justify-self: end;\s*width: auto;\s*max-width: min\(100%, 420px\);\s*box-sizing: border-box;/);
+assert.match(apiCss,/\.api-settings-intro-actions\.ui-action-group\s*\{[^}]*gap: 16px;/);
+assert.match(apiCss,/@container \(max-width: 590px\)\s*\{[\s\S]*?\.api-settings-verification\s*\{ grid-column: 1 \/ -1; grid-row: 2; justify-self: end; \}/);
+assert.match(apiCss,/@container \(max-width: 340px\)\s*\{[\s\S]*?\.api-settings-verification\s*\{ justify-self: start; \}/);
 assert.equal((api.match(/\{verificationCard\("[^"]+"\)\}\s*\{statusCard\(services\.[a-zA-Z]+\)\}/g)||[]).length,5);
 assert.doesNotMatch(api,/api-settings-card-note|Supabase Vault|HTTP "\+c\.status/);
 const verifyTs = require("typescript");
