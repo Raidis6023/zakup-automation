@@ -20,7 +20,11 @@ jobs:
           echo "$RUNNER_TEMP/panda-policy-venv/bin" >> "$GITHUB_PATH"
       - run: python3 -m unittest discover -s infra/release/migrations -p 'test_*.py' -v
       - name: Check backup shell syntax
-        run: bash -n infra/backup/backup.sh
+        run: |
+          bash -n infra/backup/backup.sh
+          bash -n infra/backup/mpvm-source.sh
+          bash -n infra/backup/verify-bundle.sh
+          bash infra/backup/test-mpvm-source.sh
       - name: Check explicitly permitted local backup paths
         run: |
           set -Eeuo pipefail

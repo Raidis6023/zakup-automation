@@ -90,6 +90,12 @@ def verify_bundle(bundle, context):
     identity.verify(context['database_identity'], identity.read(paths['database-identity.json']))
     manifest = s.read_limited(paths['manifest.txt']).splitlines()
     p.require(b'PANDA_BACKUP_FORMAT=1' in manifest, 'unknown backup format')
+    if b'BACKUP_SCOPE=local' in manifest:
+        internal = {'supabase-internal.dump', 'supabase-internal-objects.txt'}
+        p.require(internal <= paths.keys() and all(paths[n].stat().st_size > 0 for n in internal),
+                  'incomplete internal database backup')
+        with paths['supabase-internal.dump'].open('rb') as f:
+            p.require(f.read(5) == b'PGDMP', 'invalid internal database archive')
     with paths['postgres.dump'].open('rb') as f:
         p.require(f.read(5) == b'PGDMP', 'invalid database archive')
     return sha(checksums)

@@ -110,6 +110,20 @@ class BackupTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.verify()
 
+    def test_local_requires_internal_database(self):
+        manifest = self.bundle / 'manifest.txt'
+        manifest.write_bytes(b'PANDA_BACKUP_FORMAT=1\nBACKUP_SCOPE=local\n')
+        self.checksums()
+        with self.assertRaises(ValueError):
+            self.verify(receipt=dict(self.receipt, bundle_sha256=b.file_sha(self.bundle / 'SHA256SUMS')))
+        for name, data in [('supabase-internal.dump', b'PGDMPfixture'),
+                           ('supabase-internal-objects.txt', b'fixture')]:
+            (self.bundle / name).write_bytes(data)
+        names = b.REQUIRED | {'supabase-internal.dump', 'supabase-internal-objects.txt'}
+        (self.bundle / 'SHA256SUMS').write_text(''.join(
+            f'{b.file_sha(self.bundle / name)}  ./{name}\n' for name in sorted(names)))
+        self.verify(receipt=dict(self.receipt, bundle_sha256=b.file_sha(self.bundle / 'SHA256SUMS')))
+
     def test_missing_component(self):
         (self.bundle / 'storage.tar').unlink()
         with self.assertRaises(ValueError):

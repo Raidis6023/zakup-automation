@@ -63,26 +63,54 @@ fi
 compose() {
   (cd "$root"; docker compose -f docker-compose.yml -f docker-compose.panda.yml --env-file .env "$@")
 }
-version="$(compose exec -T db psql -U postgres -d postgres -At -v ON_ERROR_STOP=1 -c 'SHOW server_version_num;' | tr -d '\r\n')"
+db_id=supabase-db
+dump_role=postgres
+if [[ "$backup_scope" == local ]]; then
+  db_id=
+  storage_id=
+  source "$(dirname -- "${BASH_SOURCE[0]}")/mpvm-source.sh"
+  panda_source
+  dump_role=supabase_admin
+fi
+db_exec() {
+  if [[ "$backup_scope" == local ]]; then
+    docker exec -i "$db_id" "$@"
+  else
+    compose exec -T db "$@"
+  fi
+}
+version="$(db_exec psql -w -U postgres -d postgres -At -v ON_ERROR_STOP=1 -c 'SHOW server_version_num;' | tr -d '\r\n')"
 [[ "$version" =~ ^17[0-9]{4}$ ]] || die "Unexpected PostgreSQL version"
+if [[ "$backup_scope" == local ]]; then
+  [[ $(db_exec psql -w -X -U supabase_admin -d postgres -At -v ON_ERROR_STOP=1 -c "SELECT rolsuper AND NOT pg_is_in_recovery() FROM pg_roles WHERE rolname=current_user AND current_user='supabase_admin';") == t ]] ||
+    die "Administrative dump role unavailable"
+  [[ $(db_exec psql -w -X -U supabase_admin -d postgres -At -v ON_ERROR_STOP=1 -c "SELECT string_agg(datname, ',' ORDER BY datname COLLATE \"C\") FROM pg_database WHERE NOT datistemplate;") == _supabase,postgres ]] ||
+    die "Unexpected database inventory; review full backup coverage"
+fi
 # Full dump includes Auth, Storage metadata, Vault ciphertext and database functions.
 # Do NOT suppress owner/grants: Panda uses explicit database permissions.
 # The full backup must preserve role-specific privileges on restored data.
 if [[ -n "${PANDA_MIGRATION_CONTEXT:-}" ]]; then
-  compose exec -T db psql -X -U postgres -d postgres -qAt -v ON_ERROR_STOP=1 \
+  db_exec psql -w -X -U postgres -d postgres -qAt -v ON_ERROR_STOP=1 \
     < "$policy_dir/read-identity.sql" > "$stage/database-identity.json"
   python3 -I "$policy_dir/database-identity.py" "$stage/migration-context.json" "$stage/database-identity.json" ||
     die "Backup source identity does not match approved database"
 fi
-compose exec -T db pg_dump -U postgres -d postgres --format=custom \
+db_exec pg_dump -w -U "$dump_role" -d postgres --format=custom \
   > "$stage/postgres.dump"
 [[ -s "$stage/postgres.dump" ]] || die "Postgres dump is empty"
-compose exec -T db pg_restore --list < "$stage/postgres.dump" > "$stage/postgres-objects.txt"
+db_exec pg_restore --list < "$stage/postgres.dump" > "$stage/postgres-objects.txt"
 [[ -s "$stage/postgres-objects.txt" ]] || die "Postgres dump cannot be inspected"
-compose exec -T db pg_dumpall -U postgres --globals-only > "$stage/postgres-globals.sql"
+db_exec pg_dumpall -w -U "$dump_role" --globals-only > "$stage/postgres-globals.sql"
 [[ -s "$stage/postgres-globals.sql" ]] || die "Roles dump is empty"
+if [[ "$backup_scope" == local ]]; then
+  db_exec pg_dump -w -U "$dump_role" -d _supabase --format=custom > "$stage/supabase-internal.dump"
+  db_exec pg_restore --list < "$stage/supabase-internal.dump" > "$stage/supabase-internal-objects.txt"
+  [[ -s "$stage/supabase-internal.dump" && -s "$stage/supabase-internal-objects.txt" ]] ||
+    die "Internal database dump is incomplete"
+fi
 if [[ -n "${PANDA_MIGRATION_CONTEXT:-}" ]]; then
-  compose exec -T db psql -X -U postgres -d postgres -qAt -v ON_ERROR_STOP=1 \
+  db_exec psql -w -X -U postgres -d postgres -qAt -v ON_ERROR_STOP=1 \
     < "$policy_dir/read-identity.sql" > "$stage/database-identity-after.json"
   python3 -I "$policy_dir/database-identity.py" "$stage/migration-context.json" "$stage/database-identity-after.json" ||
     die "Backup source identity changed"
@@ -91,7 +119,7 @@ fi
 
 tar --create --file="$stage/storage.tar" -C "$root/volumes/storage" .
 mkdir -m 700 "$stage/db-config"
-docker cp "supabase-db:/etc/postgresql-custom/." "$stage/db-config/" >/dev/null
+docker cp "$db_id:/etc/postgresql-custom/." "$stage/db-config/" >/dev/null
 [[ -s "$stage/db-config/pgsodium_root.key" ]] ||
   die "CRITICAL: pgsodium root encryption key missing from db-config!"
 mkdir -m 700 "$stage/host-config" "$stage/panda-secrets"
@@ -100,6 +128,7 @@ cp -- "$PANDA_APP_DIR/.env.docker" "$stage/host-config/panda.env"
 cp -a -- "$PANDA_SECRETS_DIR/." "$stage/panda-secrets/"
 printf 'PANDA_BACKUP_FORMAT=1\nUTC=%s\nPOSTGRES=%s\nBACKUP_SCOPE=%s\n' \
   "$(date -u +%FT%TZ)" "$version" "$backup_scope" > "$stage/manifest.txt"
+if [[ "$backup_scope" == local ]]; then panda_source; fi
 (cd "$stage"; find . -type f ! -path ./SHA256SUMS -print0 | LC_ALL=C sort -z |
   xargs -0 -r sha256sum > SHA256SUMS)
 restic --repo "$RESTIC_REPOSITORY" --password-file "$RESTIC_PASSWORD_FILE" backup --tag panda --tag full-quiesced --tag "scope-$backup_scope" "${migration_tags[@]}" "$stage" >/dev/null
