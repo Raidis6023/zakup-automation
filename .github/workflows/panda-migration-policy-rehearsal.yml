@@ -25,7 +25,10 @@ jobs:
           bash -n infra/backup/mpvm-source.sh
           bash -n infra/backup/verify-bundle.sh
           bash -n infra/backup/test-orphaned-extension-acls.sh
+          bash -n infra/backup/test-mpvm-source.sh
+          bash -n infra/backup/test-caddy-bundle.sh
           bash infra/backup/test-mpvm-source.sh
+          bash infra/backup/test-caddy-bundle.sh
       - name: Rehearse orphaned extension ACL preservation
         run: bash infra/backup/test-orphaned-extension-acls.sh
       - name: Check explicitly permitted local backup paths

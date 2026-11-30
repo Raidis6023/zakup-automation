@@ -23,7 +23,7 @@ format_count="$(grep -c '^PANDA_BACKUP_FORMAT=' "$bundle/manifest.txt" || true)"
 }
 format="$(sed -n 's/^PANDA_BACKUP_FORMAT=//p' "$bundle/manifest.txt")"
 case "$format" in
-  1|2) ;;
+  1|2|3) ;;
   *) echo "Unsupported backup format" >&2; exit 2 ;;
 esac
 
@@ -47,7 +47,7 @@ verify_acl_sidecar() {
   }
 }
 
-if [[ "$format" == 2 ]]; then
+if [[ "$format" == 2 || "$format" == 3 ]]; then
   verify_acl_sidecar orphaned-extension-acls.sql
 fi
 if grep -qx 'BACKUP_SCOPE=local' "$bundle/manifest.txt"; then
@@ -58,11 +58,61 @@ if grep -qx 'BACKUP_SCOPE=local' "$bundle/manifest.txt"; then
     }
     grep -Fq "  ./$path" "$bundle/SHA256SUMS" || exit 2
   done
-  if [[ "$format" == 2 ]]; then
+  if [[ "$format" == 2 || "$format" == 3 ]]; then
     verify_acl_sidecar supabase-internal-orphaned-extension-acls.sql
   fi
   [[ "$(head -c 5 "$bundle/supabase-internal.dump")" == PGDMP ]] || exit 2
+elif [[ "$format" == 3 ]]; then
+  echo "Format 3 is reserved for local backups" >&2
+  exit 2
 fi
+
+if [[ "$format" == 3 ]]; then
+  for path in caddy-certs.tar caddy-config.tar caddy-image.tar caddy-image.txt \
+    host-config/Caddyfile host-config/compose.lan.yaml; do
+    [[ -s "$bundle/$path" && ! -L "$bundle/$path" ]] || {
+      echo "INCOMPLETE: missing or symlinked Caddy component $path" >&2
+      exit 2
+    }
+    grep -Fq "  ./$path" "$bundle/SHA256SUMS" || {
+      echo "Caddy component is not checksummed: $path" >&2
+      exit 2
+    }
+  done
+  grep -qx 'CADDY_IMAGE_REF=caddy:2.10-alpine' "$bundle/caddy-image.txt" || exit 2
+  grep -Eq '^CADDY_CONTAINER_ID=[0-9a-f]{64}$' "$bundle/caddy-image.txt" || exit 2
+  grep -Eq '^CADDY_IMAGE_ID=sha256:[0-9a-f]{64}$' "$bundle/caddy-image.txt" || exit 2
+  grep -Eq '^CADDY_REPO_DIGEST=caddy@sha256:[0-9a-f]{64}$' "$bundle/caddy-image.txt" || exit 2
+  grep -Eq '^PANDA_LAN_IP=([0-9]{1,3}\.){3}[0-9]{1,3}$' "$bundle/caddy-image.txt" || exit 2
+  grep -q 'tls internal' "$bundle/host-config/Caddyfile" || exit 2
+  grep -q 'panda_lan_certs' "$bundle/host-config/compose.lan.yaml" || exit 2
+  grep -q 'panda_lan_config' "$bundle/host-config/compose.lan.yaml" || exit 2
+  tar -tf "$bundle/caddy-certs.tar" >/dev/null
+  tar -tf "$bundle/caddy-config.tar" >/dev/null
+  tar -tf "$bundle/caddy-image.tar" | grep -Fx 'manifest.json' >/dev/null || {
+    echo "Caddy image archive has no Docker manifest" >&2
+    exit 2
+  }
+  tar -xOf "$bundle/caddy-image.tar" manifest.json | grep -F '"caddy:2.10-alpine"' >/dev/null || {
+    echo "Caddy image archive does not retain the Compose image tag" >&2
+    exit 2
+  }
+  for path in \
+    ./caddy/pki/authorities/local/root.key \
+    ./caddy/pki/authorities/local/root.crt \
+    ./caddy/pki/authorities/local/intermediate.key \
+    ./caddy/pki/authorities/local/intermediate.crt; do
+    tar -tf "$bundle/caddy-certs.tar" | grep -Fx "$path" >/dev/null || {
+      echo "Caddy CA archive is missing $path" >&2
+      exit 2
+    }
+  done
+  tar -tf "$bundle/caddy-config.tar" | grep -Fx './caddy/autosave.json' >/dev/null || {
+    echo "Caddy config archive is missing autosave.json" >&2
+    exit 2
+  }
+fi
+
 # SHA256 checks every protected component without printing its contents.
 (cd "$bundle" && sha256sum --check --quiet SHA256SUMS)
 [[ "$(head -c 5 "$bundle/postgres.dump")" == "PGDMP" ]] || {
@@ -73,4 +123,7 @@ tar -tf "$bundle/storage.tar" >/dev/null
 printf 'PASS: all required backup components and checksums verified (format=%s)\n' "$format"
 if [[ "$format" == 1 ]]; then
   printf 'WARNING: legacy format 1 has no orphaned-extension ACL sidecars\n'
+fi
+if [[ "$format" == 1 || "$format" == 2 ]] && grep -qx 'BACKUP_SCOPE=local' "$bundle/manifest.txt"; then
+  printf 'WARNING: legacy local format has no Caddy CA and HTTPS state\n'
 fi

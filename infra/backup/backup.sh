@@ -4,7 +4,7 @@
 set -Eeuo pipefail
 umask 077
 die() { printf 'BACKUP BLOCKED: %s\n' "$*" >&2; exit 78; }
-for tool in docker restic tar sha256sum mktemp find cp tr; do
+for tool in docker restic tar sha256sum mktemp find cp tr grep sort; do
   command -v "$tool" >/dev/null 2>&1 || die "Missing dependency: $tool"
 done
 [[ "$(id -u)" == "0" ]] || die "Root required to read protected server keys"
@@ -48,6 +48,7 @@ fi
 stage="$(mktemp -d "$temp_root/panda-backup.XXXXXXXX")"
 trap 'rm -rf -- "$stage"' EXIT
 chmod 700 "$stage"
+backup_format=2
 # Optional migration context comes from the protected administrative directory.
 # Never source it; include exact bytes in the encrypted bundle and tag.
 migration_tags=()
@@ -68,6 +69,7 @@ dump_role=postgres
 if [[ "$backup_scope" == local ]]; then
   db_id=
   storage_id=
+  caddy_id=
   source "$(dirname -- "${BASH_SOURCE[0]}")/mpvm-source.sh"
   panda_source
   dump_role=supabase_admin
@@ -139,13 +141,35 @@ mkdir -m 700 "$stage/host-config" "$stage/panda-secrets"
 cp -- "$root/.env" "$stage/host-config/supabase.env"
 cp -- "$PANDA_APP_DIR/.env.docker" "$stage/host-config/panda.env"
 cp -a -- "$PANDA_SECRETS_DIR/." "$stage/panda-secrets/"
-printf 'PANDA_BACKUP_FORMAT=2\nUTC=%s\nPOSTGRES=%s\nBACKUP_SCOPE=%s\n' \
-  "$(date -u +%FT%TZ)" "$version" "$backup_scope" > "$stage/manifest.txt"
+
+if [[ "$backup_scope" == local ]]; then
+  # The LAN CA private key is essential: replacing it would invalidate trust on
+  # every employee workstation. Caddy is stopped and its volumes are pinned.
+  [[ -s "$PANDA_APP_DIR/infra/lan/Caddyfile" && ! -L "$PANDA_APP_DIR/infra/lan/Caddyfile" &&
+     -s "$PANDA_APP_DIR/compose.lan.yaml" && ! -L "$PANDA_APP_DIR/compose.lan.yaml" ]] ||
+    die "Caddy source configuration is missing or symlinked"
+  tar --create --file="$stage/caddy-certs.tar" --numeric-owner --acls --xattrs \
+    -C "$caddy_certs_mountpoint" .
+  tar --create --file="$stage/caddy-config.tar" --numeric-owner --acls --xattrs \
+    -C "$caddy_config_mountpoint" .
+  docker image save --output "$stage/caddy-image.tar" "$caddy_image_ref"
+  [[ -s "$stage/caddy-certs.tar" && -s "$stage/caddy-config.tar" &&
+     -s "$stage/caddy-image.tar" ]] || die "Caddy backup component is empty"
+  cp -a -- "$PANDA_APP_DIR/infra/lan/Caddyfile" "$stage/host-config/Caddyfile"
+  cp -a -- "$PANDA_APP_DIR/compose.lan.yaml" "$stage/host-config/compose.lan.yaml"
+  printf 'CADDY_CONTAINER_ID=%s\nCADDY_IMAGE_REF=%s\nCADDY_IMAGE_ID=%s\nCADDY_REPO_DIGEST=%s\nPANDA_LAN_IP=%s\n' \
+    "$caddy_id" "$caddy_image_ref" "$caddy_image_id" "$caddy_repo_digest" "$panda_lan_ip" \
+    > "$stage/caddy-image.txt"
+  backup_format=3
+fi
+
+printf 'PANDA_BACKUP_FORMAT=%s\nUTC=%s\nPOSTGRES=%s\nBACKUP_SCOPE=%s\n' \
+  "$backup_format" "$(date -u +%FT%TZ)" "$version" "$backup_scope" > "$stage/manifest.txt"
 if [[ "$backup_scope" == local ]]; then panda_source; fi
 (cd "$stage"; find . -type f ! -path ./SHA256SUMS -print0 | LC_ALL=C sort -z |
   xargs -0 -r sha256sum > SHA256SUMS)
 restic --repo "$RESTIC_REPOSITORY" --password-file "$RESTIC_PASSWORD_FILE" backup --tag panda --tag full-quiesced --tag "scope-$backup_scope" "${migration_tags[@]}" "$stage" >/dev/null
-printf 'PASS: encrypted bundle saved to the configured restic repository (scope=%s)\n' "$backup_scope"
+printf 'PASS: encrypted bundle saved to the configured restic repository (scope=%s, format=%s)\n' "$backup_scope" "$backup_format"
 if [[ "$backup_scope" == local ]]; then
   printf 'WARNING: same-host recovery only; loss of this server may destroy this backup\n'
 fi

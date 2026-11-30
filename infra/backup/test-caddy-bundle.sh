@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# Synthetic format-3 bundle verification; no database, Docker daemon or real keys.
+set -Eeuo pipefail
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+tmp="$(mktemp -d)"
+trap 'rm -rf -- "$tmp"' EXIT
+bundle="$tmp/bundle"
+mkdir -p "$bundle"/{host-config,db-config,panda-secrets,caddy-certs/caddy/pki/authorities/local,caddy-config/caddy,caddy-image}
+printf 'PGDMPsynthetic-postgres-dump\n' > "$bundle/postgres.dump"
+printf 'CREATE ROLE synthetic;\n' > "$bundle/postgres-globals.sql"
+printf 'TOC synthetic\n' > "$bundle/postgres-objects.txt"
+printf 'PGDMPsynthetic-internal-dump\n' > "$bundle/supabase-internal.dump"
+printf 'TOC internal\n' > "$bundle/supabase-internal-objects.txt"
+printf 'BEGIN;\nCOMMIT;\n' > "$bundle/orphaned-extension-acls.sql"
+printf 'BEGIN;\nCOMMIT;\n' > "$bundle/supabase-internal-orphaned-extension-acls.sql"
+printf 'synthetic storage\n' > "$tmp/storage.txt"
+tar -cf "$bundle/storage.tar" -C "$tmp" storage.txt
+printf 'synthetic key\n' > "$bundle/db-config/pgsodium_root.key"
+printf 'synthetic secret\n' > "$bundle/panda-secrets/supabase-secret-key"
+printf 'synthetic cron secret\n' > "$bundle/panda-secrets/cron-secret"
+printf 'synthetic env\n' > "$bundle/host-config/supabase.env"
+printf 'synthetic env\n' > "$bundle/host-config/panda.env"
+cat > "$bundle/host-config/Caddyfile" <<'CADDY'
+tls internal
+CADDY
+cat > "$bundle/host-config/compose.lan.yaml" <<'COMPOSE'
+volumes:
+  panda_lan_certs:
+  panda_lan_config:
+COMPOSE
+printf 'synthetic root key\n' > "$bundle/caddy-certs/caddy/pki/authorities/local/root.key"
+printf 'synthetic root certificate\n' > "$bundle/caddy-certs/caddy/pki/authorities/local/root.crt"
+printf 'synthetic intermediate key\n' > "$bundle/caddy-certs/caddy/pki/authorities/local/intermediate.key"
+printf 'synthetic intermediate certificate\n' > "$bundle/caddy-certs/caddy/pki/authorities/local/intermediate.crt"
+printf '{"apps":{}}\n' > "$bundle/caddy-config/caddy/autosave.json"
+printf '[{"Config":"synthetic","RepoTags":["caddy:2.10-alpine"]}]\n' > "$bundle/caddy-image/manifest.json"
+tar -cf "$bundle/caddy-certs.tar" -C "$bundle/caddy-certs" .
+tar -cf "$bundle/caddy-config.tar" -C "$bundle/caddy-config" .
+tar -cf "$bundle/caddy-image.tar" -C "$bundle/caddy-image" manifest.json
+printf 'CADDY_CONTAINER_ID=%064d\n' 1 > "$bundle/caddy-image.txt"
+printf 'CADDY_IMAGE_REF=caddy:2.10-alpine\n' >> "$bundle/caddy-image.txt"
+printf 'CADDY_IMAGE_ID=sha256:%064d\n' 2 >> "$bundle/caddy-image.txt"
+printf 'CADDY_REPO_DIGEST=caddy@sha256:%064d\n' 3 >> "$bundle/caddy-image.txt"
+printf 'PANDA_LAN_IP=10.24.13.231\n' >> "$bundle/caddy-image.txt"
+printf 'PANDA_BACKUP_FORMAT=3\nUTC=2026-11-30T00:00:00Z\nPOSTGRES=170006\nBACKUP_SCOPE=local\n' > "$bundle/manifest.txt"
+
+make_sums() {
+  (cd "$bundle"; find . -type f ! -path ./SHA256SUMS -print0 | LC_ALL=C sort -z |
+    xargs -0 -r sha256sum > SHA256SUMS)
+}
+expect_reject() {
+  local description="$1"
+  if "$script_dir/verify-bundle.sh" "$bundle" >/dev/null 2>&1; then
+    echo "Expected rejection: $description" >&2
+    exit 1
+  fi
+}
+
+make_sums
+"$script_dir/verify-bundle.sh" "$bundle"
+
+# Metadata with a freshly updated checksum must still fail semantic validation.
+cp "$bundle/caddy-image.txt" "$tmp/caddy-image.txt"
+sed -i 's/^CADDY_REPO_DIGEST=.*/CADDY_REPO_DIGEST=not-a-digest/' "$bundle/caddy-image.txt"
+make_sums
+expect_reject 'invalid immutable image digest'
+cp "$tmp/caddy-image.txt" "$bundle/caddy-image.txt"
+
+# The verifier must reject an archive that lost the persistent CA private key.
+tar -cf "$bundle/caddy-certs.tar" -C "$bundle/caddy-certs" \
+  --exclude='./caddy/pki/authorities/local/root.key' .
+make_sums
+expect_reject 'missing Caddy root private key'
+
+# The Docker image archive is a required offline recovery component.
+tar -cf "$bundle/caddy-certs.tar" -C "$bundle/caddy-certs" .
+make_sums
+mv "$bundle/caddy-image.tar" "$tmp/caddy-image.tar"
+make_sums
+expect_reject 'missing Caddy image'
+mv "$tmp/caddy-image.tar" "$bundle/caddy-image.tar"
+make_sums
+
+# Any mutation after checksum generation must be detected.
+printf 'tamper\n' >> "$bundle/caddy-config.tar"
+expect_reject 'tampered Caddy configuration archive'
+
+printf 'PASS: format-3 Caddy bundle validation and negative scenarios\n'
