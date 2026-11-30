@@ -1,8 +1,15 @@
-const OZON_DAILY_SYNC_ROUTE = "/api/ozon/daily-sync";
+import {WINDOWS,HANDOFF_BUFFER_MINUTES} from "./schedule.mjs";
 
-// Ozon eligibility extends 108 minutes after its nominal slot; the route
-// has a five-minute execution limit. Two hours safely covers both windows.
-export const LEGACY_OZON_EVIDENCE_WINDOW_MS = 2 * 60 * 60 * 1000;
+const OZON_DAILY_SYNC_ROUTE = "/api/ozon/daily-sync";
+const OZON_ROUTE_MAX_DURATION_MS = 5 * 60 * 1000;
+const MINUTE_MS = 60 * 1000;
+const HOUR_MS = 60 * MINUTE_MS;
+
+// Cover the complete Ozon dispatch window plus the route execution limit.
+// Round up to the next hour to tolerate scheduler and logging jitter.
+export const LEGACY_OZON_EVIDENCE_WINDOW_MS = Math.ceil(
+  ((WINDOWS.ozon.end - HANDOFF_BUFFER_MINUTES - WINDOWS.ozon.start) * MINUTE_MS + OZON_ROUTE_MAX_DURATION_MS) / HOUR_MS
+) * HOUR_MS;
 
 export function parseSchedulerAttemptKey(value) {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return null;
