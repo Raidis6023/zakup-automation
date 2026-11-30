@@ -121,7 +121,7 @@ def apply(repo, baseline, installed, target, approval, schema, instance, context
           receipt, bundle, attempts):
     require_connection_environment()
     plan = p.plan(repo, installed, target)
-    p.check_approval(plan, approval)
+    p.check_approval_bytes(plan, approval)
     sql = load_sql(repo, plan)
     b.verify(plan, schema, instance, context, receipt, bundle, datetime.now(timezone.utc))
     # Session lock acquired before taking the repeatable-read snapshot. Closing
@@ -192,8 +192,10 @@ def main():
     cli.add_argument('--instance', required=True)
     args = cli.parse_args()
     try:
+        p.admin_files.private_directory(args.bundle)
+        p.admin_files.private_directory(args.attempts)
         count = apply(args.repository, args.baseline, args.installed, args.target,
-                      args.approval, s.read_limited(args.schema), args.instance,
+                      p.admin_files.read(args.approval), p.admin_files.read(args.schema), args.instance,
                       b.load(args.context), b.load(args.receipt), args.bundle, args.attempts)
     except (ValueError, OSError, subprocess.SubprocessError, psycopg.Error, parser.ParseError) as exc:
         cli.exit(1, f'MIGRATION EXECUTION STOPPED: {type(exc).__name__}; inspect state before retry\n')

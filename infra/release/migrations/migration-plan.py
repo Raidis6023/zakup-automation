@@ -2,6 +2,7 @@
 """Read-only migration approval candidate. Does not connect to PostgreSQL."""
 import argparse
 import hashlib
+import importlib.util
 import json
 from pathlib import Path
 import re
@@ -14,6 +15,10 @@ SHA = re.compile(r'[0-9a-f]{40}')
 MAX_SQL = 2 * 1024**2
 MAX_FILES = 1000
 MAX_APPROVAL = 1024**2
+
+spec = importlib.util.spec_from_file_location('admin_files', Path(__file__).with_name('admin-files.py'))
+admin_files = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(admin_files)
 
 
 def require(condition, message):
@@ -83,12 +88,16 @@ def canonical(value):
     return (json.dumps(value, sort_keys=True, indent=2, ensure_ascii=True) + '\n').encode('ascii')
 
 
+def check_approval_bytes(value, data):
+    require(data == canonical(value), 'approval missing or different from exact migration plan')
+
+
 def check_approval(value, path):
     # The caller is responsible for a root-controlled approval file and mirror.
     # Approval is exact bytes, not a mutable branch name or developer flag.
     with path.open('rb') as f:
         data = f.read(MAX_APPROVAL + 1)
-    require(data == canonical(value), 'approval missing or different from exact migration plan')
+    check_approval_bytes(value, data)
 
 
 def main():

@@ -3,10 +3,8 @@
 import argparse
 import importlib.util
 import json
-import os
 from pathlib import Path
 import re
-import stat
 import subprocess
 import sys
 
@@ -19,37 +17,11 @@ INSTANCE = re.compile(r'[A-Za-z0-9_-]{1,64}')
 READY_KEYS = {'version', 'status', 'instance', 'baseline', 'database_release', 'schema_sha256'}
 
 
-def protected(info, directory):
-    p.require(info.st_uid == 0 and not info.st_mode & 0o022,
-              'administrative state must be root-owned and not writable by others')
-    p.require(stat.S_ISDIR(info.st_mode) if directory else stat.S_ISREG(info.st_mode),
-              'invalid administrative state path')
-
-
 def read_protected(path):
-    # Traverse every component without following links. The deployment user may
-    # read this metadata but must not be able to replace any parent or file.
-    p.require(path.is_absolute() and len(path.parts) > 1 and '..' not in path.parts,
-              'absolute protected state path required')
-    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-    fd = os.open('/', flags)
-    try:
-        protected(os.fstat(fd), True)
-        for part in path.parts[1:-1]:
-            next_fd = os.open(part, flags, dir_fd=fd)
-            os.close(fd)
-            fd = next_fd
-            protected(os.fstat(fd), True)
-        file_fd = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
-        with os.fdopen(file_fd, 'rb') as f:
-            protected(os.fstat(f.fileno()), False)
-            raw = f.read(p.MAX_APPROVAL + 1)
-        p.require(0 < len(raw) <= p.MAX_APPROVAL, 'invalid administrative state size')
-        value = json.loads(raw, object_pairs_hook=s.unique_object)
-        p.require(raw == p.canonical(value), 'noncanonical administrative state')
-        return value
-    finally:
-        os.close(fd)
+    raw = p.admin_files.read(path)
+    value = json.loads(raw, object_pairs_hook=s.unique_object)
+    p.require(raw == p.canonical(value), 'noncanonical administrative state')
+    return value
 
 
 def ready_candidate(repo, baseline, database_release, instance, approved_schema, actual_schema, capture):
@@ -116,7 +88,7 @@ def main():
         elif args.action == 'candidate-ready':
             capture = json.loads(s.read_limited(args.registry), object_pairs_hook=s.unique_object)
             value = ready_candidate(args.repository, args.baseline, args.database_release,
-                                    args.instance, s.read_limited(args.approved_schema),
+                                    args.instance, p.admin_files.read(args.approved_schema),
                                     s.read_limited(args.actual_schema), capture)
             sys.stdout.buffer.write(p.canonical(value))
         else:

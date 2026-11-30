@@ -43,7 +43,7 @@ def utc(value):
 
 
 def load(path):
-    return json.loads(s.read_limited(path), object_pairs_hook=s.unique_object)
+    return json.loads(p.admin_files.read(path), object_pairs_hook=s.unique_object)
 
 
 def request(plan, schema, instance, now, attempt):
@@ -125,14 +125,15 @@ def main():
     args = parser.parse_args()
     try:
         plan = p.plan(args.repository, args.installed, args.target)
-        p.check_approval(plan, args.approval)
-        schema = s.read_limited(args.schema)
+        p.check_approval_bytes(plan, p.admin_files.read(args.approval))
+        schema = p.admin_files.read(args.schema)
         now = datetime.now(timezone.utc)
         if args.action == 'request':
             p.require(not any((args.context, args.receipt, args.bundle)), 'unexpected verification arguments')
             sys.stdout.buffer.write(p.canonical(request(plan, schema, args.instance, now, uuid.uuid4().hex)))
         else:
             p.require(all((args.context, args.receipt, args.bundle)), 'missing verification arguments')
+            p.admin_files.private_directory(args.bundle)
             context = load(args.context)
             verify(plan, schema, args.instance, context, load(args.receipt), args.bundle, now)
             p.require(datetime.now(timezone.utc) <= utc(context['created_at']) + MAX_AGE,

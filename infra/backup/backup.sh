@@ -4,7 +4,7 @@
 set -Eeuo pipefail
 umask 077
 die() { printf 'BACKUP BLOCKED: %s\n' "$*" >&2; exit 78; }
-for tool in docker restic tar sha256sum mktemp find cp tr stat; do
+for tool in docker restic tar sha256sum mktemp find cp tr; do
   command -v "$tool" >/dev/null 2>&1 || die "Missing dependency: $tool"
 done
 [[ "$(id -u)" == "0" ]] || die "Root required to read protected server keys"
@@ -38,13 +38,10 @@ chmod 700 "$stage"
 # Never source it; include exact bytes in the encrypted bundle and tag.
 migration_tags=()
 if [[ -n "${PANDA_MIGRATION_CONTEXT:-}" ]]; then
-  context="$PANDA_MIGRATION_CONTEXT"
-  [[ "$context" == /* && -f "$context" && ! -L "$context" && -s "$context" ]] || die "Invalid migration context"
-  [[ "$(stat -c '%u:%g' "$context")" == 0:0 ]] || die "Migration context must be root-owned"
-  mode="$(stat -c '%a' "$context")"
-  [[ "$mode" == 400 || "$mode" == 600 ]] || die "Migration context must be private"
-  [[ "$(stat -c '%s' "$context")" -le 1048576 ]] || die "Migration context too large"
-  cp -- "$context" "$stage/migration-context.json"
+  command -v python3 >/dev/null 2>&1 || die "Missing dependency: python3"
+  policy_dir="$(dirname -- "${BASH_SOURCE[0]}")/../release/migrations"
+  python3 -I "$policy_dir/admin-files.py" "$PANDA_MIGRATION_CONTEXT" > "$stage/migration-context.json" ||
+    die "Invalid protected migration context"
   context_hash="$(sha256sum "$stage/migration-context.json")"
   migration_tags=(--tag "migration-${context_hash%% *}")
 fi

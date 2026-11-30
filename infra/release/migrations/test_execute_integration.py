@@ -58,8 +58,7 @@ class ExecutionIntegration(unittest.TestCase):
 
                 def prepare(target):
                     plan = e.p.plan(repo, base, target)
-                    approval = root / 'approval.json'
-                    approval.write_bytes(e.p.canonical(plan))
+                    approval = e.p.canonical(plan)
                     now = datetime.now(timezone.utc)
                     context = b.request(plan, schema, 'ci-fixture', now, uuid.uuid4().hex)
                     bundle = root / context['attempt']

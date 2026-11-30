@@ -93,8 +93,20 @@ jobs:
           }
           verify_state > "$RUNNER_TEMP/verified-plan.json"
           cmp "$RUNNER_TEMP/verified-plan.json" "$RUNNER_TEMP/plan.json"
-          python3 infra/release/migrations/migration-deploy-gate.py candidate-ready . "$base" "$base" --instance ci --registry "$RUNNER_TEMP/registry.json" --approved-schema "$RUNNER_TEMP/schema-approved.sha256" --actual-schema "$RUNNER_TEMP/schema-actual.sha256" > "$RUNNER_TEMP/ready.json"
           sudo install -d -m 0755 /etc/panda-policy-ci
+          sudo install -o root -g root -m 0644 "$RUNNER_TEMP/schema-approved.sha256" /etc/panda-policy-ci/schema-approved.sha256
+          python3 -I infra/release/migrations/admin-files.py /etc/panda-policy-ci/schema-approved.sha256 > "$RUNNER_TEMP/protected-copy"
+          cmp "$RUNNER_TEMP/protected-copy" "$RUNNER_TEMP/schema-approved.sha256"
+          python3 infra/release/migrations/migration-deploy-gate.py candidate-ready . "$base" "$base" --instance ci --registry "$RUNNER_TEMP/registry.json" --approved-schema /etc/panda-policy-ci/schema-approved.sha256 --actual-schema "$RUNNER_TEMP/schema-actual.sha256" > "$RUNNER_TEMP/ready.json"
+          sudo install -d -m 0755 /etc/panda-policy-ci/writable
+          sudo install -o root -g root -m 0644 /etc/panda-policy-ci/schema-approved.sha256 /etc/panda-policy-ci/writable/schema.sha256
+          sudo chmod 0777 /etc/panda-policy-ci/writable
+          if python3 infra/release/migrations/migration-deploy-gate.py candidate-ready . "$base" "$base" --instance ci --registry "$RUNNER_TEMP/registry.json" --approved-schema /etc/panda-policy-ci/writable/schema.sha256 --actual-schema "$RUNNER_TEMP/schema-actual.sha256"; then
+            echo 'Approved schema in writable parent accepted' >&2
+            exit 1
+          fi
+          sudo rm /etc/panda-policy-ci/writable/schema.sha256
+          sudo rmdir /etc/panda-policy-ci/writable
           sudo install -o root -g root -m 0644 "$RUNNER_TEMP/ready.json" /etc/panda-policy-ci/migration-state.json
           test "$(python3 infra/release/migrations/migration-deploy-gate.py check . "$base" 20ebad02d06abaf5393c8a28a64dea05621d4ba1 --instance ci --state /etc/panda-policy-ci/migration-state.json)" = NO_SQL
           sudo chmod 0666 /etc/panda-policy-ci/migration-state.json
@@ -115,7 +127,7 @@ jobs:
             echo 'Blocked state permitted deploy' >&2
             exit 1
           fi
-          sudo rm /etc/panda-policy-ci/migration-state.json
+          sudo rm /etc/panda-policy-ci/migration-state.json /etc/panda-policy-ci/schema-approved.sha256
           sudo rmdir /etc/panda-policy-ci
           psql_ci -c "UPDATE panda_migrations.migration_registry SET sha256=repeat('0',64) WHERE name=(SELECT min(name) FROM panda_migrations.migration_registry)"
           capture_registry > "$RUNNER_TEMP/registry.json"
