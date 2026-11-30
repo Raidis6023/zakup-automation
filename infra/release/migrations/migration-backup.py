@@ -28,6 +28,8 @@ REQUIRED = {
     'panda-secrets/supabase-secret-key', 'panda-secrets/cron-secret', 'manifest.txt',
     'migration-context.json', 'database-identity.json',
 }
+ACL_SIDECAR = 'orphaned-extension-acls.sql'
+INTERNAL_ACL_SIDECAR = 'supabase-internal-orphaned-extension-acls.sql'
 
 
 def sha(data):
@@ -89,11 +91,27 @@ def verify_bundle(bundle, context):
               'backup belongs to another migration attempt')
     identity.verify(context['database_identity'], identity.read(paths['database-identity.json']))
     manifest = s.read_limited(paths['manifest.txt']).splitlines()
-    p.require(b'PANDA_BACKUP_FORMAT=1' in manifest, 'unknown backup format')
+    formats = [line.partition(b'=')[2] for line in manifest
+               if line.startswith(b'PANDA_BACKUP_FORMAT=')]
+    p.require(len(formats) == 1 and formats[0] in {b'1', b'2'}, 'unknown backup format')
+    format_version = formats[0]
+    if format_version == b'2':
+        p.require(ACL_SIDECAR in paths and paths[ACL_SIDECAR].stat().st_size > 0,
+                  'missing orphaned extension ACL sidecar')
+        acl_text = s.read_limited(paths[ACL_SIDECAR]).decode('utf-8')
+        p.require('BEGIN;' in acl_text.splitlines() and 'COMMIT;' in acl_text.splitlines(),
+                  'invalid orphaned extension ACL sidecar')
     if b'BACKUP_SCOPE=local' in manifest:
         internal = {'supabase-internal.dump', 'supabase-internal-objects.txt'}
+        if format_version == b'2':
+            internal.add(INTERNAL_ACL_SIDECAR)
         p.require(internal <= paths.keys() and all(paths[n].stat().st_size > 0 for n in internal),
                   'incomplete internal database backup')
+        if format_version == b'2':
+            internal_acl_text = s.read_limited(paths[INTERNAL_ACL_SIDECAR]).decode('utf-8')
+            p.require('BEGIN;' in internal_acl_text.splitlines()
+                      and 'COMMIT;' in internal_acl_text.splitlines(),
+                      'invalid internal orphaned extension ACL sidecar')
         with paths['supabase-internal.dump'].open('rb') as f:
             p.require(f.read(5) == b'PGDMP', 'invalid internal database archive')
     with paths['postgres.dump'].open('rb') as f:

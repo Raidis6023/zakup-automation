@@ -27,7 +27,9 @@ class BackupTests(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b'fixture')
         (self.bundle / 'postgres.dump').write_bytes(b'PGDMPfixture')
-        (self.bundle / 'manifest.txt').write_bytes(b'PANDA_BACKUP_FORMAT=1\n')
+        (self.bundle / 'orphaned-extension-acls.sql').write_text(
+            '-- generated fixture\nSET search_path = pg_catalog;\nBEGIN;\nCOMMIT;\n')
+        (self.bundle / 'manifest.txt').write_bytes(b'PANDA_BACKUP_FORMAT=2\n')
         (self.bundle / 'migration-context.json').write_bytes(b.p.canonical(self.context))
         (self.bundle / 'database-identity.json').write_bytes(b.p.canonical(self.database_identity))
         self.checksums()
@@ -38,7 +40,14 @@ class BackupTests(unittest.TestCase):
         }
 
     def checksums(self):
-        data = ''.join(f'{b.file_sha(self.bundle / name)}  ./{name}\n' for name in sorted(b.REQUIRED))
+        files = sorted(
+            path for path in self.bundle.rglob('*')
+            if path.is_file() and path.name != 'SHA256SUMS'
+        )
+        data = ''.join(
+            f'{b.file_sha(path)}  ./{path.relative_to(self.bundle).as_posix()}\n'
+            for path in files
+        )
         (self.bundle / 'SHA256SUMS').write_text(data)
 
     def verify(self, **overrides):
@@ -110,7 +119,8 @@ class BackupTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.verify()
 
-    def test_local_requires_internal_database(self):
+    def test_local_legacy_format1_requires_internal_database(self):
+        (self.bundle / 'orphaned-extension-acls.sql').unlink()
         manifest = self.bundle / 'manifest.txt'
         manifest.write_bytes(b'PANDA_BACKUP_FORMAT=1\nBACKUP_SCOPE=local\n')
         self.checksums()
@@ -119,9 +129,25 @@ class BackupTests(unittest.TestCase):
         for name, data in [('supabase-internal.dump', b'PGDMPfixture'),
                            ('supabase-internal-objects.txt', b'fixture')]:
             (self.bundle / name).write_bytes(data)
-        names = b.REQUIRED | {'supabase-internal.dump', 'supabase-internal-objects.txt'}
-        (self.bundle / 'SHA256SUMS').write_text(''.join(
-            f'{b.file_sha(self.bundle / name)}  ./{name}\n' for name in sorted(names)))
+        self.checksums()
+        self.verify(receipt=dict(self.receipt, bundle_sha256=b.file_sha(self.bundle / 'SHA256SUMS')))
+
+    def test_format2_requires_orphaned_acl_sidecar(self):
+        (self.bundle / 'orphaned-extension-acls.sql').unlink()
+        self.checksums()
+        with self.assertRaises(ValueError):
+            self.verify(receipt=dict(self.receipt, bundle_sha256=b.file_sha(self.bundle / 'SHA256SUMS')))
+
+    def test_format2_rejects_malformed_orphaned_acl_sidecar(self):
+        (self.bundle / 'orphaned-extension-acls.sql').write_text('BEGIN;\n')
+        self.checksums()
+        with self.assertRaises(ValueError):
+            self.verify(receipt=dict(self.receipt, bundle_sha256=b.file_sha(self.bundle / 'SHA256SUMS')))
+
+    def test_legacy_format1_without_acl_sidecar(self):
+        (self.bundle / 'orphaned-extension-acls.sql').unlink()
+        (self.bundle / 'manifest.txt').write_bytes(b'PANDA_BACKUP_FORMAT=1\n')
+        self.checksums()
         self.verify(receipt=dict(self.receipt, bundle_sha256=b.file_sha(self.bundle / 'SHA256SUMS')))
 
     def test_missing_component(self):

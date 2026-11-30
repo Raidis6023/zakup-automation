@@ -16,10 +16,40 @@ for path in postgres.dump postgres-globals.sql postgres-objects.txt storage.tar 
     exit 2
   }
 done
-grep -qx 'PANDA_BACKUP_FORMAT=1' "$bundle/manifest.txt" || {
-  echo "Unsupported backup format" >&2
+format_count="$(grep -c '^PANDA_BACKUP_FORMAT=' "$bundle/manifest.txt" || true)"
+[[ "$format_count" == 1 ]] || {
+  echo "Invalid backup format marker" >&2
   exit 2
 }
+format="$(sed -n 's/^PANDA_BACKUP_FORMAT=//p' "$bundle/manifest.txt")"
+case "$format" in
+  1|2) ;;
+  *) echo "Unsupported backup format" >&2; exit 2 ;;
+esac
+
+verify_acl_sidecar() {
+  local path="$1"
+  [[ -s "$bundle/$path" && ! -L "$bundle/$path" ]] || {
+    echo "INCOMPLETE: missing or symlinked ACL sidecar $path" >&2
+    exit 2
+  }
+  grep -qx 'BEGIN;' "$bundle/$path" || {
+    echo "Invalid ACL sidecar transaction start: $path" >&2
+    exit 2
+  }
+  grep -qx 'COMMIT;' "$bundle/$path" || {
+    echo "Invalid ACL sidecar transaction end: $path" >&2
+    exit 2
+  }
+  grep -Fq "  ./$path" "$bundle/SHA256SUMS" || {
+    echo "ACL sidecar is not checksummed: $path" >&2
+    exit 2
+  }
+}
+
+if [[ "$format" == 2 ]]; then
+  verify_acl_sidecar orphaned-extension-acls.sql
+fi
 if grep -qx 'BACKUP_SCOPE=local' "$bundle/manifest.txt"; then
   for path in supabase-internal.dump supabase-internal-objects.txt; do
     [[ -s "$bundle/$path" && ! -L "$bundle/$path" ]] || {
@@ -28,6 +58,9 @@ if grep -qx 'BACKUP_SCOPE=local' "$bundle/manifest.txt"; then
     }
     grep -Fq "  ./$path" "$bundle/SHA256SUMS" || exit 2
   done
+  if [[ "$format" == 2 ]]; then
+    verify_acl_sidecar supabase-internal-orphaned-extension-acls.sql
+  fi
   [[ "$(head -c 5 "$bundle/supabase-internal.dump")" == PGDMP ]] || exit 2
 fi
 # SHA256 checks every protected component without printing its contents.
@@ -37,4 +70,7 @@ fi
   exit 2
 }
 tar -tf "$bundle/storage.tar" >/dev/null
-printf 'PASS: all required backup components and checksums verified\n'
+printf 'PASS: all required backup components and checksums verified (format=%s)\n' "$format"
+if [[ "$format" == 1 ]]; then
+  printf 'WARNING: legacy format 1 has no orphaned-extension ACL sidecars\n'
+fi

@@ -103,11 +103,24 @@ db_exec pg_restore --list < "$stage/postgres.dump" > "$stage/postgres-objects.tx
 [[ -s "$stage/postgres-objects.txt" ]] || die "Postgres dump cannot be inspected"
 db_exec pg_dumpall -w -U "$dump_role" --globals-only > "$stage/postgres-globals.sql"
 [[ -s "$stage/postgres-globals.sql" ]] || die "Roles dump is empty"
+
+# pg_dump stores only the delta from pg_init_privs for extension ACLs. Preserve
+# orphaned extension-initial schema ACLs separately because no extension will
+# recreate those privileges during a normal restore.
+acl_export="$(dirname -- "${BASH_SOURCE[0]}")/export-orphaned-extension-acls.sql"
+[[ -f "$acl_export" && ! -L "$acl_export" ]] || die "Missing trusted orphaned ACL export policy"
+db_exec psql -w -X -qAt -U "$dump_role" -d postgres -v ON_ERROR_STOP=1 \
+  < "$acl_export" > "$stage/orphaned-extension-acls.sql"
+[[ -s "$stage/orphaned-extension-acls.sql" ]] || die "Orphaned ACL export is empty"
 if [[ "$backup_scope" == local ]]; then
   db_exec pg_dump -w -U "$dump_role" -d _supabase --format=custom > "$stage/supabase-internal.dump"
   db_exec pg_restore --list < "$stage/supabase-internal.dump" > "$stage/supabase-internal-objects.txt"
   [[ -s "$stage/supabase-internal.dump" && -s "$stage/supabase-internal-objects.txt" ]] ||
     die "Internal database dump is incomplete"
+  db_exec psql -w -X -qAt -U "$dump_role" -d _supabase -v ON_ERROR_STOP=1 \
+    < "$acl_export" > "$stage/supabase-internal-orphaned-extension-acls.sql"
+  [[ -s "$stage/supabase-internal-orphaned-extension-acls.sql" ]] ||
+    die "Internal orphaned ACL export is empty"
 fi
 if [[ -n "${PANDA_MIGRATION_CONTEXT:-}" ]]; then
   db_exec psql -w -X -U postgres -d postgres -qAt -v ON_ERROR_STOP=1 \
@@ -126,7 +139,7 @@ mkdir -m 700 "$stage/host-config" "$stage/panda-secrets"
 cp -- "$root/.env" "$stage/host-config/supabase.env"
 cp -- "$PANDA_APP_DIR/.env.docker" "$stage/host-config/panda.env"
 cp -a -- "$PANDA_SECRETS_DIR/." "$stage/panda-secrets/"
-printf 'PANDA_BACKUP_FORMAT=1\nUTC=%s\nPOSTGRES=%s\nBACKUP_SCOPE=%s\n' \
+printf 'PANDA_BACKUP_FORMAT=2\nUTC=%s\nPOSTGRES=%s\nBACKUP_SCOPE=%s\n' \
   "$(date -u +%FT%TZ)" "$version" "$backup_scope" > "$stage/manifest.txt"
 if [[ "$backup_scope" == local ]]; then panda_source; fi
 (cd "$stage"; find . -type f ! -path ./SHA256SUMS -print0 | LC_ALL=C sort -z |
