@@ -1,9 +1,10 @@
 import { reserveSellerSlot,noteSellerLimit,OzonRateLimited } from "@/lib/server/ozon-seller-limits";
 import { exclusiveOperation,busyResponse } from "@/lib/server/operation-guard";
-import { observeRoute,verifiedSync,markVerifiedSync } from "@/lib/server/system-diagnostics";
+import { observeRoute,verifiedSync,markVerifiedSync,markOzonSchedulerReceipt } from "@/lib/server/system-diagnostics";
 import { GET as getOzonSyncStates } from "../../ozon-sync-state/route";
 import { getSupabaseServerUrl, getSupabaseServerSecretKey } from "@/lib/supabase/server-credentials";
 import { getOzonCredentials } from "@/lib/integrations/secrets";
+import { classifyResult } from "@/infra/scheduler/status.mjs";
 export const runtime =
   "nodejs";
 
@@ -5874,7 +5875,8 @@ async function runDailySync(request:Request){
   try{if(!isAuthorized(request))return Response.json({ok:false,error:"Unauthorized"},{status:401});}
   catch{return Response.json({ok:false,error:"Не настроено подключение"},{status:503});}
   const route="/api/ozon/daily-sync";
-  return exclusiveOperation(route,()=>observeRoute(route,request,async()=>{
+  return exclusiveOperation(route,async()=>{
+    const response=await observeRoute(route,request,async()=>{
     const target=addDays(getMoscowDate(),-1);
     if(request.method==="GET"&&await verifiedSync(route,target))
       return Response.json({ok:true,writes_to_database:true,replenishment:{succeeded:true},dates:{sales_date_to:target},reused_verified_run:true});
@@ -5893,7 +5895,24 @@ async function runDailySync(request:Request){
         await markVerifiedSync(route,target,request.method==="GET"?"scheduler":"manual").catch(()=>{});
     }
     return response;
-  }),busyResponse);
+    });
+    const attemptKey=request.headers.get("X-Panda-Scheduler-Attempt");
+    if(request.method==="GET"&&attemptKey&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(attemptKey)){
+      const attempt=Date.parse(attemptKey+":00Z"),age=Date.now()-attempt;
+      if(age>=0&&age<86400000){
+        const target=addDays(getMoscowDate(new Date(attempt)),-1);
+        try{
+          const body=await response.clone().json();
+          const result=classifyResult(route,response.ok,body,target,response.status);
+          const validDate=body?.dates?.sales_date_to===target;
+          const state=result.state==="complete"&&!validDate?"failed":result.state;
+          const retryAt=typeof body?.retryAt==="string"&&Date.parse(body.retryAt)>Date.now()?new Date(Date.parse(body.retryAt)).toISOString():null;
+          await markOzonSchedulerReceipt(attemptKey,target,state,retryAt);
+        }catch{/* No receipt for an unknown response; reconciliation remains fail closed. */}
+      }
+    }
+    return response;
+  },busyResponse);
 }
 
 // ============================================================

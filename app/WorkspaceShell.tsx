@@ -177,6 +177,7 @@ type WorkspaceNavKey =
   | "admin-tasks"
   | "admin-logs"
   | "admin-api"
+  | "admin-scheduler"
   | "tasks"
   | "sku-list"
   | "procurement"
@@ -431,6 +432,9 @@ export default function WorkspaceShell({
           )
         );
 
+
+      case "admin-scheduler":
+        return pathname === "/admin/scheduler" || pathname.startsWith("/admin/scheduler/");
 
       case "admin-api":
         return pathname === "/admin/api" || pathname.startsWith("/admin/api/");
@@ -826,6 +830,17 @@ export default function WorkspaceShell({
                 >
                   <span className="home-brand-icon"><EmeraldSidebarIcon kind="api" /></span>
                   <span className="home-workspace-label">API</span>
+                </Link>
+                <Link
+                  href="/admin/scheduler"
+                  onClick={event => handleNavClick(event, "admin-scheduler")}
+                  className={navClass("admin-scheduler")}
+                  aria-current={isNavActive("admin-scheduler") ? "page" : undefined}
+                  aria-label="Планировщик"
+                  title="Планировщик"
+                >
+                  <span className="home-brand-icon"><EmeraldSidebarIcon kind="scheduler" /></span>
+                  <span className="home-workspace-label">Планировщик</span>
                 </Link>
 
               </nav>

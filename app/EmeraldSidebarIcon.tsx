@@ -13,9 +13,11 @@ type Kind =
   | "registry"
   | "documents"
   | "references"
-  | "api";
+  | "api"
+  | "scheduler";
 
 export default function EmeraldSidebarIcon({ kind }: { kind: Kind }) {
+  if (kind === "scheduler") return <svg className="emerald-sidebar-glyph" viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="16" cy="17" r="11"/><path d="M16 10v7l5 3M12 3h8M16 3v3"/></svg>;
   if (kind === "ozon" || kind === "wb" || kind === "ym") {
     return (
       <svg className="emerald-sidebar-glyph" viewBox="0 0 32 32" aria-hidden="true" fill="none">
