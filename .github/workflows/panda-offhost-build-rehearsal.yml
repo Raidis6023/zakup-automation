@@ -24,7 +24,7 @@ jobs:
           persist-credentials: false
 
       - name: Test bundle validation
-        run: python3 -m unittest discover -s infra/release -p 'test_verify.py' -v
+        run: python3 -m unittest discover -s infra/release -p 'test_*.py' -v
 
       - name: Build from committed source only
         shell: bash
