@@ -19,3 +19,47 @@ jobs:
           set -Eeuo pipefail
           python3 infra/release/migrations/migration-plan.py . 5ef9d1b4390a15652a34633eca4d506c819b3d58 20ebad02d06abaf5393c8a28a64dea05621d4ba1 > "$RUNNER_TEMP/plan.json"
           python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))["pending"] == []' "$RUNNER_TEMP/plan.json"
+      - name: Generate historical baseline without running SQL
+        run: |
+          set -Eeuo pipefail
+          base=5ef9d1b4390a15652a34633eca4d506c819b3d58
+          python3 infra/release/migrations/migration-baseline.py . "$base" > "$RUNNER_TEMP/baseline.json"
+          python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); assert v["kind"] == "imported-baseline" and len(v["migrations"]) == 85' "$RUNNER_TEMP/baseline.json"
+          python3 infra/release/migrations/migration-baseline.py . "$base" --approval "$RUNNER_TEMP/baseline.json" > "$RUNNER_TEMP/registry.sql"
+      - name: Rehearse registry on isolated PostgreSQL 17
+        run: |
+          set -Eeuo pipefail
+          db=$(docker run -d --network none -e POSTGRES_PASSWORD=ci-only-unused postgres:17)
+          trap 'docker rm -f "$db" >/dev/null' EXIT
+          for i in $(seq 1 60); do
+            if docker exec "$db" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+          psql_ci() { docker exec -i "$db" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 "$@"; }
+          psql_ci <<'SQL'
+          CREATE ROLE anon;
+          CREATE ROLE authenticated;
+          CREATE ROLE service_role BYPASSRLS;
+          CREATE TABLE public.existing_fixture (id integer);
+          INSERT INTO public.existing_fixture VALUES (1);
+          ALTER TABLE public.existing_fixture OWNER TO authenticated;
+          ALTER DEFAULT PRIVILEGES GRANT SELECT, INSERT ON TABLES TO anon, authenticated, service_role;
+          SQL
+          psql_ci < "$RUNNER_TEMP/registry.sql"
+          test "$(psql_ci -Atc "SELECT count(*) FROM panda_migrations.migration_registry WHERE kind='baseline' AND applied_at IS NULL AND release_commit='5ef9d1b4390a15652a34633eca4d506c819b3d58'")" = 85
+          test "$(psql_ci -Atc "SELECT count(*) FROM panda_migrations.registry_state WHERE singleton AND format_version=1 AND baseline_commit='5ef9d1b4390a15652a34633eca4d506c819b3d58'")" = 1
+          test "$(psql_ci -Atc "SELECT count(*) FROM pg_roles WHERE rolname IN ('anon','authenticated','service_role') AND (has_schema_privilege(oid,'panda_migrations','USAGE,CREATE') OR has_table_privilege(oid,'panda_migrations.migration_registry','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') OR has_table_privilege(oid,'panda_migrations.registry_state','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER'))")" = 0
+          test "$(psql_ci -Atc "SELECT tableowner FROM pg_tables WHERE schemaname='public' AND tablename='existing_fixture'")" = authenticated
+          test "$(psql_ci -Atc "SELECT id FROM public.existing_fixture")" = 1
+          before=$(psql_ci -Atc "SELECT md5(string_agg(row_to_json(r)::text, ',' ORDER BY name)) FROM panda_migrations.migration_registry r")
+          if psql_ci < "$RUNNER_TEMP/registry.sql"; then
+            echo "Unexpected second initialization success" >&2
+            exit 1
+          fi
+          test "$(psql_ci -Atc "SELECT md5(string_agg(row_to_json(r)::text, ',' ORDER BY name)) FROM panda_migrations.migration_registry r")" = "$before"
+          if psql_ci -c "SET ROLE service_role; SELECT * FROM panda_migrations.migration_registry"; then
+            echo "Unexpected application role access" >&2
+            exit 1
+          fi

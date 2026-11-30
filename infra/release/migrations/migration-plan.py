@@ -3,7 +3,6 @@
 import argparse
 import hashlib
 import json
-import os
 from pathlib import Path
 import re
 import subprocess
@@ -50,10 +49,24 @@ def snapshot(repo, commit):
     return result
 
 
+def require_commit(repo, sha):
+    require(bool(SHA.fullmatch(sha)), 'full commit SHA required')
+    require(git(repo, 'cat-file', '-t', sha).strip() == b'commit', 'not a commit')
+
+
+def describe_blob(repo, name, oid):
+    size = int(git(repo, 'cat-file', '-s', oid))
+    require(0 < size <= MAX_SQL, 'migration size rejected')
+    data = git(repo, 'cat-file', 'blob', oid)
+    require(len(data) == size and b'\0' not in data, 'invalid SQL blob')
+    data.decode('utf-8')
+    return {'name': name, 'git_blob': oid,
+            'sha256': hashlib.sha256(data).hexdigest()}
+
+
 def plan(repo, baseline, target):
     for sha in (baseline, target):
-        require(bool(SHA.fullmatch(sha)), 'full commit SHA required')
-        require(git(repo, 'cat-file', '-t', sha).strip() == b'commit', 'not a commit')
+        require_commit(repo, sha)
     git(repo, 'merge-base', '--is-ancestor', baseline, target)
     old, new = snapshot(repo, baseline), snapshot(repo, target)
     require(all(new.get(name) == oid for name, oid in old.items()),
@@ -61,13 +74,7 @@ def plan(repo, baseline, target):
     pending = []
     for name in sorted(set(new) - set(old)):
         oid = new[name]
-        size = int(git(repo, 'cat-file', '-s', oid))
-        require(0 < size <= MAX_SQL, 'migration size rejected')
-        data = git(repo, 'cat-file', 'blob', oid)
-        require(len(data) == size and b'\0' not in data, 'invalid SQL blob')
-        data.decode('utf-8')
-        pending.append({'name': name, 'git_blob': oid,
-                        'sha256': hashlib.sha256(data).hexdigest()})
+        pending.append(describe_blob(repo, name, oid))
     return {'version': 1, 'baseline': baseline, 'target': target,
             'pending': pending}
 
