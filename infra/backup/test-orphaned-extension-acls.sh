@@ -18,7 +18,7 @@ db="$(docker run -d --network none -e POSTGRES_PASSWORD=ci-only-unused postgres:
   -c allow_system_table_mods=on)"
 ready=0
 for _ in $(seq 1 60); do
-  if docker exec "$db" pg_isready -U postgres -d postgres >/dev/null 2>&1; then
+  if docker exec "$db" pg_isready -h 127.0.0.1 -U postgres -d postgres >/dev/null 2>&1; then
     ready=1
     break
   fi
