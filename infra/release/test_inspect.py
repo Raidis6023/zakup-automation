@@ -105,6 +105,47 @@ class ArchiveTests(unittest.TestCase):
     def test_duplicate(self):
         self.reject(fixture(), tarfile.TarInfo('manifest.json'))
 
+    def test_normalize_legacy_metadata(self):
+        files = fixture()
+        for i in range(2):
+            data = {'id': str(i + 1)*64, 'created': '1970-01-01T00:00:00Z',
+                    'os': 'linux', 'container_config': {}}
+            if i:
+                data['parent'] = '1'*64
+            payload = json.dumps(data).encode()
+            files['blobs/sha256/' + hashlib.sha256(payload).hexdigest()] = payload
+        self.write(files)
+        with self.assertRaises(ValueError):
+            v.inspect(self.path, SHA)
+        output = self.path.with_name('normalized.tar.gz')
+        expected = v.normalize(self.path, SHA, output)
+        self.assertEqual(v.inspect(output, SHA), expected)
+        with tarfile.open(output, 'r:gz') as t:
+            self.assertEqual(set(t.getnames()), set(fixture()))
+
+    def test_normalize_unknown_blob(self):
+        self.write(fixture(extra_blob=True))
+        output = self.path.with_name('normalized.tar.gz')
+        with self.assertRaises((ValueError, json.JSONDecodeError)):
+            v.normalize(self.path, SHA, output)
+        self.assertFalse(output.exists())
+
+    def test_normalize_no_overwrite(self):
+        self.write(fixture())
+        output = self.path.with_name('normalized.tar.gz')
+        output.write_bytes(b'keep')
+        with self.assertRaises(FileExistsError):
+            v.normalize(self.path, SHA, output)
+        self.assertEqual(output.read_bytes(), b'keep')
+
+    def test_legacy_repository_wrong_layer(self):
+        files = fixture()
+        files['repositories'] = json.dumps({
+            'panda-web': {'rehearsal': 'f'*64},
+            'panda-scheduler': {'rehearsal': 'f'*64},
+        }).encode()
+        self.reject(files)
+
     def test_repository_override(self):
         files = fixture()
         files['repositories'] = json.dumps({'unrelated': {'latest': 'a'*64}}).encode()

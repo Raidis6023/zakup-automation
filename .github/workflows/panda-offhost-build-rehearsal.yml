@@ -60,7 +60,10 @@ jobs:
           set -Eeuo pipefail
           mkdir -p "$RUNNER_TEMP/panda-rehearsal"
           cd "$RUNNER_TEMP/panda-rehearsal"
-          docker save panda-web:rehearsal panda-scheduler:rehearsal | gzip -1 > images.tar.gz
+          raw="$RUNNER_TEMP/panda-raw-docker.tar.gz"
+          docker save panda-web:rehearsal panda-scheduler:rehearsal | gzip -1 > "$raw"
+          python3 "$GITHUB_WORKSPACE/infra/release/inspect-docker-archive.py" "$raw" "$GITHUB_SHA" --normalize-to images.tar.gz
+          rm -f "$raw"
           printf '%s\n' "$GITHUB_SHA" > source-sha.txt
           sha256sum images.tar.gz source-sha.txt > SHA256SUMS
 
@@ -77,10 +80,10 @@ jobs:
               actual = subprocess.check_output(['docker','image','inspect','-f','{{.Id}}',tag], text=True).strip()
               assert actual == image_id, tag
           PY
-          docker image ls --format '{{.Repository}}:{{.Tag}}' | sort -u > "$RUNNER_TEMP/images-before.txt"
+          docker image ls --filter dangling=false --format '{{.Repository}}:{{.Tag}}' | sort -u > "$RUNNER_TEMP/images-before.txt"
           docker image rm panda-web:rehearsal panda-scheduler:rehearsal
           timeout 300 docker load -i "$archive"
-          docker image ls --format '{{.Repository}}:{{.Tag}}' | sort -u > "$RUNNER_TEMP/images-after.txt"
+          docker image ls --filter dangling=false --format '{{.Repository}}:{{.Tag}}' | sort -u > "$RUNNER_TEMP/images-after.txt"
           diff -u "$RUNNER_TEMP/images-before.txt" "$RUNNER_TEMP/images-after.txt"
           python3 - "$RUNNER_TEMP/panda-image-ids.json" <<'PY'
           import json, subprocess, sys

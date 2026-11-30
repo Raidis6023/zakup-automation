@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Check the modern docker save envelope before an isolated import rehearsal."""
 import argparse
+import gzip
 import hashlib
 import json
 from pathlib import Path
 import re
+import sys
 import tarfile
 
 MAX_BYTES = 8 * 1024**3
@@ -33,7 +35,7 @@ def unique_pairs(pairs):
     return result
 
 
-def inspect(path, source):
+def inspect(path, source, legacy_members=None):
     require(bool(re.fullmatch(r'[0-9a-f]{40}', source)), 'invalid source SHA')
     seen, blobs, small = set(), {}, {}
     total = retained = 0
@@ -138,26 +140,91 @@ def inspect(path, source):
                     'unexpected OCI tag')
         matched.add(tag)
         used.add(name)
-    require(matched == TAGS and used == set(blobs), 'unreferenced or missing blobs')
+    require(matched == TAGS and used <= set(blobs), 'missing blobs')
+    extra = set(blobs) - used
+    if extra and legacy_members is None:
+        raise ValueError('unreferenced blobs in transport archive')
+    if extra:
+        # Docker's classic exporter writes V1Image JSON for each layer, for
+        # pre-v1.9 compatibility. These objects are not part of the OCI graph.
+        # Recognize only that bounded shape, and strip it before distribution.
+        # Source: moby/image/tarexport/save.go (saveImage/saveConfig).
+        keys = {'id', 'parent', 'comment', 'created', 'container',
+                'container_config', 'docker_version', 'author', 'config',
+                'architecture', 'variant', 'os', 'Size'}
+        ids = set()
+        parents = set()
+        for name in extra:
+            obj = decode(name)
+            require(isinstance(obj, dict) and set(obj) <= keys
+                    and {'id', 'created', 'os'} <= set(obj)
+                    and obj['os'] == 'linux'
+                    and isinstance(obj['id'], str)
+                    and bool(re.fullmatch(r'[0-9a-f]{64}', obj['id']))
+                    and obj['id'] not in ids
+                    and (obj['created'] is None or isinstance(obj['created'], str)),
+                    'unknown unreferenced blob')
+            ids.add(obj['id'])
+            if obj.get('parent'):
+                require(isinstance(obj['parent'], str)
+                        and bool(re.fullmatch(r'[0-9a-f]{64}', obj['parent'])),
+                        'invalid legacy parent')
+                parents.add(obj['parent'])
+        require(parents <= ids, 'missing legacy parent')
+        legacy_members.update(extra)
     if 'repositories' in seen:
         repositories = decode('repositories')
         require(isinstance(repositories, dict)
                 and set(repositories) == {tag.split(':')[0] for tag in TAGS}, 'unexpected repository')
-        for tags in repositories.values():
+        for name, tags in repositories.items():
             require(isinstance(tags, dict) and set(tags) == {'rehearsal'}
                     and isinstance(tags['rehearsal'], str)
                     and bool(re.fullmatch(r'(?:sha256:)?[0-9a-f]{64}', tags['rehearsal'])),
                     'unexpected repository tag')
+            require(tags['rehearsal'].removeprefix('sha256:') == expected[name + ':rehearsal'][1][-1].split('/')[-1],
+                    'legacy repository points outside expected image')
     return {tag: 'sha256:' + pair[0].split('/')[-1] for tag, pair in expected.items()}
+
+
+def normalize(source_path, source, output):
+    # CI-only normalization, before checksums or artifact upload.
+    # Never use this mode to accept an incoming production bundle.
+    legacy = set()
+    expected = inspect(source_path, source, legacy_members=legacy)
+    with output.open('xb') as raw:
+        try:
+            with gzip.GzipFile(fileobj=raw, mode='wb', compresslevel=1, mtime=0) as zipped:
+                with tarfile.open(fileobj=zipped, mode='w|') as dst:
+                    with tarfile.open(source_path, 'r|gz') as src:
+                        for member in src:
+                            if member.name in legacy or member.isdir():
+                                continue
+                            # Do not preserve arbitrary PAX metadata or ownership.
+                            clean = tarfile.TarInfo(member.name)
+                            clean.size = member.size
+                            clean.mode = 0o644
+                            dst.addfile(clean, src.extractfile(member))
+            raw.flush()
+            require(inspect(output, source) == expected, 'normalized archive changed image IDs')
+        except BaseException:
+            raw.close()
+            output.unlink()
+            raise
+    print(f'Normalized Docker export: removed {len(legacy)} legacy layer metadata blobs', file=sys.stderr)
+    return expected
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('archive', type=Path)
     parser.add_argument('source_sha')
+    parser.add_argument('--normalize-to', type=Path, help='CI only: write strict transport archive')
     args = parser.parse_args()
     try:
-        ids = inspect(args.archive, args.source_sha)
+        if args.normalize_to:
+            ids = normalize(args.archive, args.source_sha, args.normalize_to)
+        else:
+            ids = inspect(args.archive, args.source_sha)
     except Exception as exc:
         parser.exit(1, f'DOCKER ARCHIVE REJECTED: {type(exc).__name__}: {exc}\n')
     print(json.dumps(ids, sort_keys=True))
