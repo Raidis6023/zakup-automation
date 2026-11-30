@@ -9,7 +9,6 @@ from pathlib import Path
 import re
 import stat
 import subprocess
-import sys
 
 import psycopg
 from psycopg.pq import TransactionStatus
@@ -58,8 +57,20 @@ def registry(conn):
     # Reuse the exact capture SELECT, not its standalone transaction wrapper.
     text = (HERE / 'read-registry.sql').read_text(encoding='utf-8')
     query = text[text.index('SELECT jsonb_build_object('):text.rindex('\nCOMMIT;')]
-    conn.execute("SET LOCAL search_path = pg_catalog")
+    conn.execute("SET LOCAL search_path = pg_catalog, pg_temp")
     return conn.execute(query).fetchone()[0]
+
+
+def registry_metadata(conn):
+    """Preserve exact historical timestamps and singleton metadata, not just flags."""
+    conn.execute("SET LOCAL search_path = pg_catalog, pg_temp")
+    state = conn.execute(
+        'SELECT singleton, format_version, baseline_commit, initialized_at '
+        'FROM panda_migrations.registry_state').fetchall()
+    rows = conn.execute(
+        'SELECT name, registered_at, applied_at FROM panda_migrations.migration_registry'
+    ).fetchall()
+    return state, {name: (registered, applied) for name, registered, applied in rows}
 
 
 def capture_schema(conn):
@@ -116,9 +127,10 @@ def apply(repo, baseline, installed, target, approval, schema, instance, context
     # Session lock acquired before taking the repeatable-read snapshot. Closing
     # the connection releases the lock, including on failure.
     with psycopg.connect('', autocommit=True, connect_timeout=5) as conn:
+        conn.execute("SET search_path = pg_catalog, pg_temp")
         p.require(conn.info.server_version // 10000 == 17, 'PostgreSQL 17 required')
         p.require(conn.execute(
-            "SELECT current_user = 'postgres' AND current_database() = %s",
+            "SELECT current_user = 'postgres' AND pg_catalog.current_database() = %s",
             (os.environ['PGDATABASE'],)).fetchone()[0], 'unexpected database identity')
         p.require(conn.execute('SELECT pg_catalog.pg_try_advisory_lock(183490217, 1)').fetchone()[0],
                   'another administrative migration is active')
@@ -130,6 +142,7 @@ def apply(repo, baseline, installed, target, approval, schema, instance, context
             conn.execute("SET LOCAL standard_conforming_strings = on")
             conn.execute('LOCK TABLE panda_migrations.registry_state, panda_migrations.migration_registry IN SHARE ROW EXCLUSIVE MODE')
             before = registry(conn)
+            before_state, before_metadata = registry_metadata(conn)
             verified = s.verify_registry(repo, baseline, installed, target, before)
             p.require(verified == plan, 'registry plan changed')
             s.verify_schema(schema, capture_schema(conn))
@@ -138,7 +151,7 @@ def apply(repo, baseline, installed, target, approval, schema, instance, context
             consume_attempt(attempts, context)
             for item, pieces in sql:
                 for piece in pieces:
-                    conn.execute('SET LOCAL search_path = public, pg_catalog')
+                    conn.execute('SET LOCAL search_path = public, pg_temp')
                     # Extended protocol accepts only one statement. No psql
                     # metacommands, transaction directives or client shell.
                     with conn.cursor() as cur:
@@ -151,7 +164,13 @@ def apply(repo, baseline, installed, target, approval, schema, instance, context
                     "(name, git_blob, sha256, kind, release_commit, applied_at) "
                     "VALUES (%s, %s, %s, 'applied', %s, clock_timestamp())",
                     (item['name'], item['git_blob'], item['sha256'], target))
+            # Deferred constraint triggers must run before the last validation.
+            conn.execute('SET CONSTRAINTS ALL IMMEDIATE')
             after = registry(conn)
+            after_state, after_metadata = registry_metadata(conn)
+            p.require(after_state == before_state and all(
+                after_metadata.get(name) == metadata for name, metadata in before_metadata.items()),
+                'historical registry metadata changed')
             s.verify_registry(repo, baseline, target, target, after)
             after_by_name = {row['name']: row for row in after['rows']}
             p.require(all(after_by_name[row['name']] == row for row in before['rows']),

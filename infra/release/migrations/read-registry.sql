@@ -1,7 +1,7 @@
 -- Run with psql -X -qAt -v ON_ERROR_STOP=1 as postgres.
 -- Read-only capture: no application records or SQL bodies.
 BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
-SET LOCAL search_path = pg_catalog;
+SET LOCAL search_path = pg_catalog, pg_temp;
 SET LOCAL statement_timeout = '30s';
 SET LOCAL lock_timeout = '5s';
 SELECT jsonb_build_object(
@@ -21,11 +21,25 @@ SELECT jsonb_build_object(
              WHERE n.nspname = 'panda_migrations' AND c.relkind = 'r'
                AND c.relname IN ('registry_state', 'migration_registry'))
         AND (SELECT count(*) = 3 AND bool_and(
-            NOT has_schema_privilege(oid, 'panda_migrations', 'USAGE,CREATE')
+            NOT pg_has_role(oid, 'postgres', 'SET')
+            AND NOT has_schema_privilege(oid, 'panda_migrations', 'USAGE,CREATE')
             AND NOT has_table_privilege(oid, 'panda_migrations.registry_state',
                 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN')
             AND NOT has_table_privilege(oid, 'panda_migrations.migration_registry',
-                'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN'))
+                'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN')
+            AND NOT has_any_column_privilege(oid, 'panda_migrations.registry_state',
+                'SELECT,INSERT,UPDATE,REFERENCES')
+            AND NOT has_any_column_privilege(oid, 'panda_migrations.migration_registry',
+                'SELECT,INSERT,UPDATE,REFERENCES'))
             FROM pg_roles WHERE rolname IN ('anon', 'authenticated', 'service_role'))
+        AND NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticator' AND (
+            pg_has_role(oid, 'postgres', 'SET')
+            OR has_schema_privilege(oid, 'panda_migrations', 'USAGE,CREATE')
+            OR has_table_privilege(oid, 'panda_migrations.registry_state',
+                'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN')
+            OR has_table_privilege(oid, 'panda_migrations.migration_registry',
+                'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN')
+            OR has_any_column_privilege(oid, 'panda_migrations.registry_state', 'SELECT,INSERT,UPDATE,REFERENCES')
+            OR has_any_column_privilege(oid, 'panda_migrations.migration_registry', 'SELECT,INSERT,UPDATE,REFERENCES')))
 );
 COMMIT;

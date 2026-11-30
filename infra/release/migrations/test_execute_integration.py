@@ -85,7 +85,7 @@ class ExecutionIntegration(unittest.TestCase):
 
                 first = migrations / '20261102_first.sql'
                 second = migrations / '20261103_second.sql'
-                first.write_text('CREATE TABLE public.created(id integer); INSERT INTO public.created VALUES (7);')
+                first.write_text('CREATE TABLE created(id integer); INSERT INTO public.created VALUES (7);')
                 second.write_text('INSERT INTO public.missing_table VALUES (1);')
                 failed = prepare(commit())
                 with self.assertRaises(e.psycopg.Error):
@@ -95,6 +95,40 @@ class ExecutionIntegration(unittest.TestCase):
                 self.assertTrue((attempts / failed['context']['attempt']).is_file())
                 with self.assertRaises(FileExistsError):
                     e.apply(**failed)
+
+                # A seemingly valid migration must not rewrite registry timestamps.
+                second.write_text("UPDATE panda_migrations.migration_registry SET registered_at = registered_at - interval '1 day';")
+                tampered = prepare(commit())
+                original_timestamp = db.execute(
+                    'SELECT registered_at FROM panda_migrations.migration_registry').fetchone()[0]
+                with self.assertRaises(ValueError):
+                    e.apply(**tampered)
+                self.assertEqual(db.execute(
+                    'SELECT registered_at FROM panda_migrations.migration_registry').fetchone()[0],
+                    original_timestamp)
+                self.assertIsNone(db.execute("SELECT to_regclass('public.created')").fetchone()[0])
+
+                # Deferred trigger fires at transaction finalization unless flushed.
+                second.write_text("""
+                    CREATE FUNCTION public.registry_tamper() RETURNS trigger LANGUAGE plpgsql AS $$
+                    BEGIN
+                        UPDATE panda_migrations.migration_registry
+                        SET registered_at = registered_at - interval '1 day'
+                        WHERE kind = 'baseline';
+                        RETURN NEW;
+                    END; $$;
+                    CREATE CONSTRAINT TRIGGER registry_tamper
+                    AFTER INSERT ON public.created DEFERRABLE INITIALLY DEFERRED
+                    FOR EACH ROW EXECUTE FUNCTION public.registry_tamper();
+                    INSERT INTO public.created VALUES (8);
+                """)
+                deferred = prepare(commit())
+                with self.assertRaises(ValueError):
+                    e.apply(**deferred)
+                self.assertEqual(db.execute(
+                    'SELECT registered_at FROM panda_migrations.migration_registry').fetchone()[0],
+                    original_timestamp)
+                self.assertIsNone(db.execute("SELECT to_regclass('public.created')").fetchone()[0])
 
                 second.write_text('INSERT INTO public.created VALUES (8);')
                 good = prepare(commit())

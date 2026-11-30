@@ -72,6 +72,18 @@ jobs:
           fi
           capture_registry() { psql_ci -qAt < infra/release/migrations/read-registry.sql; }
           capture_schema() { docker exec -i -e PGUSER=postgres -e PGDATABASE=postgres "$db" bash -s < infra/release/migrations/schema-digest.sh; }
+          # Column-level grants and non-inherited SET ROLE privileges are distinct
+          # from ordinary table grants and effective inherited privileges.
+          psql_ci -c "GRANT SELECT(name) ON panda_migrations.migration_registry TO anon"
+          capture_registry | python3 -c 'import json,sys; assert json.load(sys.stdin)["protected"] is False'
+          psql_ci -c "REVOKE SELECT(name) ON panda_migrations.migration_registry FROM anon"
+          psql_ci -c "GRANT postgres TO anon WITH INHERIT FALSE, SET TRUE"
+          capture_registry | python3 -c 'import json,sys; assert json.load(sys.stdin)["protected"] is False'
+          psql_ci -c "REVOKE postgres FROM anon"
+          psql_ci -c "CREATE ROLE authenticator NOINHERIT"
+          psql_ci -c "GRANT postgres TO authenticator WITH INHERIT FALSE, SET TRUE"
+          capture_registry | python3 -c 'import json,sys; assert json.load(sys.stdin)["protected"] is False'
+          psql_ci -c "REVOKE postgres FROM authenticator"
           capture_registry > "$RUNNER_TEMP/registry.json"
           capture_schema > "$RUNNER_TEMP/schema-approved.sha256"
           capture_schema > "$RUNNER_TEMP/schema-actual.sha256"
