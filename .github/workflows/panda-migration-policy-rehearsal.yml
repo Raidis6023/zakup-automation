@@ -1,0 +1,21 @@
+name: PANDA migration policy rehearsal
+on:
+  push:
+    branches: [infra/panda-migration-policy]
+permissions:
+  contents: read
+jobs:
+  policy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 -m unittest discover -s infra/release/migrations -p 'test_*.py' -v
+      - name: Check actual release has no migration changes
+        run: |
+          set -Eeuo pipefail
+          python3 infra/release/migrations/migration-plan.py . 5ef9d1b4390a15652a34633eca4d506c819b3d58 20ebad02d06abaf5393c8a28a64dea05621d4ba1 > "$RUNNER_TEMP/plan.json"
+          python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))["pending"] == []' "$RUNNER_TEMP/plan.json"
