@@ -7,12 +7,17 @@ permissions:
 jobs:
   policy:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Install executor dependencies
+        run: |
+          python3 -m venv "$RUNNER_TEMP/panda-policy-venv"
+          "$RUNNER_TEMP/panda-policy-venv/bin/python" -m pip install -r infra/release/migrations/requirements-executor.txt
+          echo "$RUNNER_TEMP/panda-policy-venv/bin" >> "$GITHUB_PATH"
       - run: python3 -m unittest discover -s infra/release/migrations -p 'test_*.py' -v
       - name: Check backup shell syntax
         run: bash -n infra/backup/backup.sh
@@ -85,3 +90,28 @@ jobs:
             echo 'Schema drift not detected' >&2
             exit 1
           fi
+      - name: Rehearse transactional executor on disposable PostgreSQL 17
+        run: |
+          set -Eeuo pipefail
+          db=$(docker run -d -p 127.0.0.1::5432 -e POSTGRES_PASSWORD=ci-only-unused postgres:17)
+          trap 'docker rm -f "$db" >/dev/null' EXIT
+          for i in $(seq 1 60); do
+            if docker exec "$db" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+          export PANDA_CI_DB="$db"
+          export PGHOST=127.0.0.1 PGUSER=postgres PGDATABASE=postgres PGPASSWORD=ci-only-unused
+          export PGPORT="$(docker port "$db" 5432/tcp | cut -d: -f2)"
+          # The dump client inside the same disposable container imports the
+          # snapshot exported by the Python connection to its loopback port.
+          mkdir -p "$RUNNER_TEMP/panda-pg-bin"
+          cat > "$RUNNER_TEMP/panda-pg-bin/pg_dump" <<'SH'
+          #!/usr/bin/env bash
+          exec docker exec -e PGUSER=postgres -e PGDATABASE=postgres "$PANDA_CI_DB" pg_dump "$@"
+          SH
+          chmod 700 "$RUNNER_TEMP/panda-pg-bin/pg_dump"
+          export PATH="$RUNNER_TEMP/panda-pg-bin:$PATH"
+          export PANDA_WRITES_PAUSED=YES PANDA_EXECUTOR_CI=yes
+          python3 infra/release/migrations/test_execute_integration.py -v
