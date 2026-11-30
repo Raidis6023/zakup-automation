@@ -70,6 +70,8 @@ export function workerKey(path) {
 
 // Krasnoyarsk UTC+7; Moscow midnight is 04:00 Krasnoyarsk.
 // Leave six minutes at each handoff for the 330-second HTTP timeout.
+export const OZON_SCHEDULER_REQUEST_TIMEOUT_MS = 330_000;
+
 export const WINDOWS = Object.freeze({
   ozon: { start: 245, end: 360 },
   wb: { start: 360, end: 410 },
