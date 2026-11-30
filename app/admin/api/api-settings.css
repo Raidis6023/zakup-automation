@@ -80,7 +80,7 @@
 
 .api-settings-card-head {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, .85fr);
+  grid-template-columns: minmax(0, 1fr) fit-content(42%) fit-content(30%);
   align-items: center;
   gap: 12px;
   padding-bottom: 12px;
@@ -355,18 +355,23 @@
   }
 }
 
-.api-settings-intro-actions {
+.api-settings-intro-actions.ui-action-group {
   justify-content: flex-end;
   flex: 0 1 auto;
+  gap: 16px;
 }
 .api-settings-check-all { white-space: nowrap; }
 @media (max-width: 680px) {
-  .api-settings-intro-actions { justify-content: flex-start; }
+  .api-settings-intro-actions.ui-action-group { justify-content: flex-start; }
   .api-settings-check-all { max-width: 100%; white-space: normal; }
 }
 
-/* One header row: service, verification, saved credentials. */
+/* The service takes the free space; verification and saved status sit together at the right. */
 .api-settings-verification {
+  justify-self: end;
+  width: auto;
+  max-width: min(100%, 420px);
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -395,6 +400,8 @@ html[data-theme="dark"] .api-settings-verification.is-error { --api-result: #ff9
 }
 .api-settings-verification:is(.is-success, .is-warning, .is-error) strong { color: var(--api-result); }
 .api-settings-status-wrap { min-width: 0; overflow-wrap: anywhere; }
+.api-settings-status-wrap .api-settings-status { max-width: 100%; box-sizing: border-box; white-space: normal; }
+.api-settings-status-dot { flex-shrink: 0; }
 .api-settings-intro p { font-size: 13px; }
 .api-settings-error, .api-settings-success { font-size: 13px; }
 .api-settings-error { color: #a72c2c; }
@@ -408,12 +415,13 @@ html[data-theme="dark"] .api-settings-success { color: #6de1a2; }
   }
   .api-settings-service { grid-column: 1; grid-row: 1; }
   .api-settings-status-wrap { grid-column: 2; grid-row: 1; }
-  .api-settings-verification { grid-column: 1 / -1; grid-row: 2; }
+  .api-settings-verification { grid-column: 1 / -1; grid-row: 2; justify-self: end; }
 }
 @container (max-width: 340px) {
   .api-settings-card-head { grid-template-columns: minmax(0, 1fr); }
   .api-settings-service, .api-settings-status-wrap, .api-settings-verification { grid-column: 1; grid-row: auto; }
   .api-settings-status-wrap { align-items: flex-start; text-align: left; }
+  .api-settings-verification { justify-self: start; }
 }
 
 /* The same pill geometry and live theme palette as the workspace switch. */
