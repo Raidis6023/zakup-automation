@@ -1,7 +1,7 @@
 import { diagnosticFacts } from "./diagnostics.mjs";
 import { readFile, writeFile, rename, mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { validateJobs, validateMorningJobs, eligibleJobs, workerKey, UNCONFIRMED_ATTEMPT, queueSafety, uncertainOzonSlots, localMinute } from "./schedule.mjs";
+import { validateJobs, validateMorningJobs, eligibleJobs, workerKey, UNCONFIRMED_ATTEMPT, queueSafety, uncertainOzonSlots, localMinute, OZON_SCHEDULER_REQUEST_TIMEOUT_MS } from "./schedule.mjs";
 
 import { reportDay, createStatus, classifyResult, recoveryCandidates } from "./status.mjs";
 
@@ -130,7 +130,7 @@ async function callJob(job, key, attemptKey) {
       method: "GET",
       redirect: "error",
       headers: { Authorization: "Bearer " + secret, Accept: "application/json", "X-Panda-Scheduler-Attempt": attemptKey },
-      signal: AbortSignal.timeout(330_000),
+      signal: AbortSignal.timeout(OZON_SCHEDULER_REQUEST_TIMEOUT_MS),
     });
     let logicalSuccess = response.ok;
     let body=null;
