@@ -1,4 +1,4 @@
-import {WINDOWS,HANDOFF_BUFFER_MINUTES,OZON_SCHEDULER_REQUEST_TIMEOUT_MS} from "./schedule.mjs";
+import {WINDOWS,HANDOFF_BUFFER_MINUTES,SCHEDULER_REQUEST_TIMEOUT_MS} from "./schedule.mjs";
 
 const OZON_DAILY_SYNC_ROUTE = "/api/ozon/daily-sync";
 const MINUTE_MS = 60 * 1000;
@@ -7,7 +7,7 @@ const HOUR_MS = 60 * MINUTE_MS;
 // Cover the complete Ozon dispatch window plus the scheduler's HTTP request timeout.
 // Round up to the next hour to tolerate scheduler and logging jitter.
 export const LEGACY_OZON_EVIDENCE_WINDOW_MS = Math.ceil(
-  ((WINDOWS.ozon.end - HANDOFF_BUFFER_MINUTES - WINDOWS.ozon.start) * MINUTE_MS + OZON_SCHEDULER_REQUEST_TIMEOUT_MS) / HOUR_MS
+  ((WINDOWS.ozon.end - HANDOFF_BUFFER_MINUTES - WINDOWS.ozon.start) * MINUTE_MS + SCHEDULER_REQUEST_TIMEOUT_MS) / HOUR_MS
 ) * HOUR_MS;
 
 export function parseSchedulerAttemptKey(value) {
