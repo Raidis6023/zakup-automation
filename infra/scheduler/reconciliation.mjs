@@ -1,7 +1,7 @@
 import {WINDOWS,HANDOFF_BUFFER_MINUTES} from "./schedule.mjs";
 
 const OZON_DAILY_SYNC_ROUTE = "/api/ozon/daily-sync";
-const OZON_ROUTE_MAX_DURATION_MS = 5 * 60 * 1000;
+const OZON_ROUTE_MAX_DURATION_MS = 330 * 1000;
 const MINUTE_MS = 60 * 1000;
 const HOUR_MS = 60 * MINUTE_MS;
 
