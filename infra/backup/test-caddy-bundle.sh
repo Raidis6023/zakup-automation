@@ -50,14 +50,14 @@ make_sums() {
 }
 expect_reject() {
   local description="$1"
-  if "$script_dir/verify-bundle.sh" "$bundle" >/dev/null 2>&1; then
+  if bash "$script_dir/verify-bundle.sh" "$bundle" >/dev/null 2>&1; then
     echo "Expected rejection: $description" >&2
     exit 1
   fi
 }
 
 make_sums
-"$script_dir/verify-bundle.sh" "$bundle"
+bash "$script_dir/verify-bundle.sh" "$bundle"
 
 # Metadata with a freshly updated checksum must still fail semantic validation.
 cp "$bundle/caddy-image.txt" "$tmp/caddy-image.txt"
