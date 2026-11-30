@@ -1,6 +1,8 @@
 from datetime import datetime, timedelta, timezone
 import importlib.util
 import pathlib
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -17,7 +19,9 @@ class BackupTests(unittest.TestCase):
         self.now = datetime(2026, 11, 30, 12, 0, tzinfo=timezone.utc)
         self.plan = {'version': 1, 'baseline': 'a' * 40, 'target': 'b' * 40, 'pending': [{'name': 'new'}]}
         self.schema = b'c' * 64 + b'\n'
-        self.context = b.request(self.plan, self.schema, 'test-instance', self.now, '1' * 32)
+        self.database_identity = {'system_identifier': '1234567890123456789', 'database_oid': '5',
+                                  'database_name': 'postgres'}
+        self.context = b.request(self.plan, self.schema, 'test-instance', self.now, '1' * 32, self.database_identity)
         for name in b.REQUIRED:
             path = self.bundle / name
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -25,6 +29,7 @@ class BackupTests(unittest.TestCase):
         (self.bundle / 'postgres.dump').write_bytes(b'PGDMPfixture')
         (self.bundle / 'manifest.txt').write_bytes(b'PANDA_BACKUP_FORMAT=1\n')
         (self.bundle / 'migration-context.json').write_bytes(b.p.canonical(self.context))
+        (self.bundle / 'database-identity.json').write_bytes(b.p.canonical(self.database_identity))
         self.checksums()
         self.receipt = {
             'version': 1, 'context_sha256': b.sha(b.p.canonical(self.context)),
@@ -38,7 +43,7 @@ class BackupTests(unittest.TestCase):
 
     def verify(self, **overrides):
         args = dict(plan=self.plan, schema=self.schema, instance='test-instance',
-                    context=self.context, receipt=self.receipt, bundle=self.bundle, now=self.now)
+                    context=self.context, receipt=self.receipt, bundle=self.bundle, now=self.now, database_identity=self.database_identity)
         b.verify(**dict(args, **overrides))
 
     def test_valid(self):
@@ -52,6 +57,41 @@ class BackupTests(unittest.TestCase):
         ]:
             with self.subTest(args=args), self.assertRaises(ValueError):
                 self.verify(**args)
+
+    def test_wrong_database_identity(self):
+        for key, value in [('system_identifier', '2'), ('database_oid', '6'), ('database_name', 'other')]:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                self.verify(database_identity=dict(self.database_identity, **{key: value}))
+
+    def test_wrong_source_identity_with_valid_checksums(self):
+        (self.bundle / 'database-identity.json').write_bytes(
+            b.p.canonical(dict(self.database_identity, database_oid='6')))
+        self.checksums()
+        with self.assertRaises(ValueError):
+            self.verify(receipt=dict(self.receipt, bundle_sha256=b.file_sha(self.bundle / 'SHA256SUMS')))
+
+    def test_invalid_identity(self):
+        for bad in [{}, dict(self.database_identity, database_oid=5),
+                    dict(self.database_identity, system_identifier='0'),
+                    dict(self.database_identity, database_oid='4294967296')]:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                b.identity.validate(bad)
+
+    def test_source_checker_cli(self):
+        args = [sys.executable, '-I', str(pathlib.Path(b.__file__).with_name('database-identity.py')),
+                str(self.bundle / 'migration-context.json'), str(self.bundle / 'database-identity.json')]
+        self.assertEqual(subprocess.run(args, capture_output=True).returncode, 0)
+        (self.bundle / 'database-identity.json').write_bytes(
+            b.p.canonical(dict(self.database_identity, database_name='other')))
+        failed = subprocess.run(args, capture_output=True)
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertEqual(failed.stdout, b'')
+
+    def test_old_context_rejected(self):
+        old = dict(self.context, version=1)
+        old.pop('database_identity')
+        with self.assertRaises(ValueError):
+            self.verify(context=old)
 
     def test_expired_or_future(self):
         for now in [self.now + timedelta(hours=5), self.now - timedelta(seconds=1)]:
@@ -95,7 +135,7 @@ class BackupTests(unittest.TestCase):
 
     def test_empty_plan(self):
         with self.assertRaises(ValueError):
-            b.request(dict(self.plan, pending=[]), self.schema, 'test-instance', self.now, '1' * 32)
+            b.request(dict(self.plan, pending=[]), self.schema, 'test-instance', self.now, '1' * 32, self.database_identity)
 
 
 if __name__ == '__main__':

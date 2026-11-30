@@ -19,11 +19,14 @@ p = s.p
 HEX = re.compile(r'[0-9a-f]{64}')
 INSTANCE = re.compile(r'[A-Za-z0-9_-]{1,64}')
 MAX_AGE = timedelta(hours=4)
+identity_spec = importlib.util.spec_from_file_location('identity', Path(__file__).with_name('database-identity.py'))
+identity = importlib.util.module_from_spec(identity_spec)
+identity_spec.loader.exec_module(identity)
 REQUIRED = {
     'postgres.dump', 'postgres-globals.sql', 'postgres-objects.txt', 'storage.tar',
     'host-config/supabase.env', 'host-config/panda.env', 'db-config/pgsodium_root.key',
     'panda-secrets/supabase-secret-key', 'panda-secrets/cron-secret', 'manifest.txt',
-    'migration-context.json',
+    'migration-context.json', 'database-identity.json',
 }
 
 
@@ -46,12 +49,13 @@ def load(path):
     return json.loads(p.admin_files.read(path), object_pairs_hook=s.unique_object)
 
 
-def request(plan, schema, instance, now, attempt):
+def request(plan, schema, instance, now, attempt, database_identity):
     p.require(bool(plan['pending']), 'no migration backup required for empty plan')
     s.verify_schema(schema, schema)
     p.require(bool(INSTANCE.fullmatch(instance)), 'invalid instance identifier')
     p.require(isinstance(attempt, str) and bool(re.fullmatch(r'[0-9a-f]{32}', attempt)), 'invalid attempt')
-    return {'version': 1, 'instance': instance, 'attempt': attempt,
+    return {'version': 2, 'instance': instance, 'attempt': attempt,
+            'database_identity': identity.validate(database_identity),
             'created_at': now.strftime('%Y-%m-%dT%H:%M:%SZ'),
             'installed': plan['baseline'], 'target': plan['target'],
             'plan_sha256': sha(p.canonical(plan)), 'schema_sha256': schema.decode().strip()}
@@ -83,6 +87,7 @@ def verify_bundle(bundle, context):
     p.require(all(paths[name].stat().st_size > 0 for name in REQUIRED), 'empty backup component')
     p.require(s.read_limited(paths['migration-context.json']) == p.canonical(context),
               'backup belongs to another migration attempt')
+    identity.verify(context['database_identity'], identity.read(paths['database-identity.json']))
     manifest = s.read_limited(paths['manifest.txt']).splitlines()
     p.require(b'PANDA_BACKUP_FORMAT=1' in manifest, 'unknown backup format')
     with paths['postgres.dump'].open('rb') as f:
@@ -90,11 +95,11 @@ def verify_bundle(bundle, context):
     return sha(checksums)
 
 
-def verify(plan, schema, instance, context, receipt, bundle, now):
+def verify(plan, schema, instance, context, receipt, bundle, now, database_identity):
     p.require(isinstance(context, dict) and 'created_at' in context and 'attempt' in context,
               'invalid backup context')
     created = utc(context['created_at'])
-    p.require(p.canonical(context) == p.canonical(request(plan, schema, instance, created, context['attempt'])),
+    p.require(p.canonical(context) == p.canonical(request(plan, schema, instance, created, context['attempt'], database_identity)),
               'migration backup context mismatch')
     p.require(created <= now <= created + MAX_AGE, 'backup attempt expired or in future')
     p.require(isinstance(receipt, dict) and set(receipt) == {
@@ -119,6 +124,7 @@ def main():
     parser.add_argument('--approval', type=Path, required=True)
     parser.add_argument('--schema', type=Path, required=True)
     parser.add_argument('--instance', required=True)
+    parser.add_argument('--identity', type=Path, required=True)
     parser.add_argument('--context', type=Path)
     parser.add_argument('--receipt', type=Path)
     parser.add_argument('--bundle', type=Path)
@@ -127,15 +133,16 @@ def main():
         plan = p.plan(args.repository, args.installed, args.target)
         p.check_approval_bytes(plan, p.admin_files.read(args.approval))
         schema = p.admin_files.read(args.schema)
+        database_identity = identity.validate(load(args.identity))
         now = datetime.now(timezone.utc)
         if args.action == 'request':
             p.require(not any((args.context, args.receipt, args.bundle)), 'unexpected verification arguments')
-            sys.stdout.buffer.write(p.canonical(request(plan, schema, args.instance, now, uuid.uuid4().hex)))
+            sys.stdout.buffer.write(p.canonical(request(plan, schema, args.instance, now, uuid.uuid4().hex, database_identity)))
         else:
             p.require(all((args.context, args.receipt, args.bundle)), 'missing verification arguments')
             p.admin_files.private_directory(args.bundle)
             context = load(args.context)
-            verify(plan, schema, args.instance, context, load(args.receipt), args.bundle, now)
+            verify(plan, schema, args.instance, context, load(args.receipt), args.bundle, now, database_identity)
             p.require(datetime.now(timezone.utc) <= utc(context['created_at']) + MAX_AGE,
                       'backup attempt expired during verification')
             print('PASS: migration backup context, bundle and administrative restore attestation verified')

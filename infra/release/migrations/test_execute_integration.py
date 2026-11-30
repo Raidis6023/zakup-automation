@@ -56,11 +56,13 @@ class ExecutionIntegration(unittest.TestCase):
                 db.execute(baseline.initialization_sql(baseline.manifest(repo, base)))
                 schema = subprocess.check_output(['bash', str(e.HERE / 'schema-digest.sh')])
 
-                def prepare(target):
+                live_identity = db.execute((e.HERE / 'read-identity.sql').read_text()).fetchone()[0]
+
+                def prepare(target, database_identity=live_identity):
                     plan = e.p.plan(repo, base, target)
                     approval = e.p.canonical(plan)
                     now = datetime.now(timezone.utc)
-                    context = b.request(plan, schema, 'ci-fixture', now, uuid.uuid4().hex)
+                    context = b.request(plan, schema, 'ci-fixture', now, uuid.uuid4().hex, database_identity)
                     bundle = root / context['attempt']
                     bundle.mkdir(mode=0o700)
                     # Synthetic attestation tests the executor interface, NOT an
@@ -72,6 +74,7 @@ class ExecutionIntegration(unittest.TestCase):
                     (bundle / 'postgres.dump').write_bytes(b'PGDMPfixture')
                     (bundle / 'manifest.txt').write_bytes(b'PANDA_BACKUP_FORMAT=1\n')
                     (bundle / 'migration-context.json').write_bytes(e.p.canonical(context))
+                    (bundle / 'database-identity.json').write_bytes(e.p.canonical(database_identity))
                     checksums = ''.join(f'{b.file_sha(bundle / name)}  ./{name}\n'
                                         for name in sorted(b.REQUIRED))
                     (bundle / 'SHA256SUMS').write_text(checksums)
@@ -80,7 +83,7 @@ class ExecutionIntegration(unittest.TestCase):
                                'verified_at': context['created_at'], 'restore_verified': True}
                     return dict(repo=repo, baseline=base, installed=base, target=target,
                                 approval=approval, schema=schema, instance='ci-fixture',
-                                context=context, receipt=receipt, bundle=bundle, attempts=attempts)
+                                context=context, receipt=receipt, bundle=bundle, attempts=attempts, database_identity=database_identity)
 
                 first = migrations / '20261102_first.sql'
                 second = migrations / '20261103_second.sql'
@@ -130,7 +133,14 @@ class ExecutionIntegration(unittest.TestCase):
                 self.assertIsNone(db.execute("SELECT to_regclass('public.created')").fetchone()[0])
 
                 second.write_text('INSERT INTO public.created VALUES (8);')
-                good = prepare(commit())
+                target = commit()
+                wrong_identity = dict(live_identity, system_identifier='1')
+                wrong = prepare(target, wrong_identity)
+                with self.assertRaises(ValueError):
+                    e.apply(**wrong)
+                self.assertFalse((attempts / wrong['context']['attempt']).exists())
+                self.assertIsNone(db.execute("SELECT to_regclass('public.created')").fetchone()[0])
+                good = prepare(target)
                 db.execute('SELECT pg_advisory_lock(183490217, 1)')
                 try:
                     with self.assertRaises(ValueError):

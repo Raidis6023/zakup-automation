@@ -118,12 +118,12 @@ def require_connection_environment():
 
 
 def apply(repo, baseline, installed, target, approval, schema, instance, context,
-          receipt, bundle, attempts):
+          receipt, bundle, attempts, database_identity):
     require_connection_environment()
     plan = p.plan(repo, installed, target)
     p.check_approval_bytes(plan, approval)
     sql = load_sql(repo, plan)
-    b.verify(plan, schema, instance, context, receipt, bundle, datetime.now(timezone.utc))
+    b.verify(plan, schema, instance, context, receipt, bundle, datetime.now(timezone.utc), database_identity)
     # Session lock acquired before taking the repeatable-read snapshot. Closing
     # the connection releases the lock, including on failure.
     with psycopg.connect('', autocommit=True, connect_timeout=5) as conn:
@@ -132,6 +132,9 @@ def apply(repo, baseline, installed, target, approval, schema, instance, context
         p.require(conn.execute(
             "SELECT current_user = 'postgres' AND pg_catalog.current_database() = %s",
             (os.environ['PGDATABASE'],)).fetchone()[0], 'unexpected database identity')
+        actual = conn.execute((HERE / 'read-identity.sql').read_text(encoding='utf-8')).fetchone()
+        p.require(actual is not None, 'primary administrative database required')
+        b.identity.verify(database_identity, actual[0])
         p.require(conn.execute('SELECT pg_catalog.pg_try_advisory_lock(183490217, 1)').fetchone()[0],
                   'another administrative migration is active')
         with conn.transaction():
@@ -187,7 +190,7 @@ def main():
     cli.add_argument('baseline')
     cli.add_argument('installed')
     cli.add_argument('target')
-    for name in ('approval', 'schema', 'context', 'receipt', 'bundle', 'attempts'):
+    for name in ('approval', 'schema', 'context', 'receipt', 'bundle', 'attempts', 'identity'):
         cli.add_argument('--' + name, type=Path, required=True)
     cli.add_argument('--instance', required=True)
     args = cli.parse_args()
@@ -196,7 +199,7 @@ def main():
         p.admin_files.private_directory(args.attempts)
         count = apply(args.repository, args.baseline, args.installed, args.target,
                       p.admin_files.read(args.approval), p.admin_files.read(args.schema), args.instance,
-                      b.load(args.context), b.load(args.receipt), args.bundle, args.attempts)
+                      b.load(args.context), b.load(args.receipt), args.bundle, args.attempts, b.load(args.identity))
     except (ValueError, OSError, subprocess.SubprocessError, psycopg.Error, parser.ParseError) as exc:
         cli.exit(1, f'MIGRATION EXECUTION STOPPED: {type(exc).__name__}; inspect state before retry\n')
     print(f'PASS: committed {count} migrations; application deployment not authorized')

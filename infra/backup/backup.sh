@@ -54,6 +54,12 @@ version="$(compose exec -T db psql -U postgres -d postgres -At -v ON_ERROR_STOP=
 # Full dump includes Auth, Storage metadata, Vault ciphertext and database functions.
 # Do NOT suppress owner/grants: Panda uses explicit database permissions.
 # The full backup must preserve role-specific privileges on restored data.
+if [[ -n "${PANDA_MIGRATION_CONTEXT:-}" ]]; then
+  compose exec -T db psql -X -U postgres -d postgres -qAt -v ON_ERROR_STOP=1 \
+    < "$policy_dir/read-identity.sql" > "$stage/database-identity.json"
+  python3 -I "$policy_dir/database-identity.py" "$stage/migration-context.json" "$stage/database-identity.json" ||
+    die "Backup source identity does not match approved database"
+fi
 compose exec -T db pg_dump -U postgres -d postgres --format=custom \
   > "$stage/postgres.dump"
 [[ -s "$stage/postgres.dump" ]] || die "Postgres dump is empty"
@@ -61,6 +67,13 @@ compose exec -T db pg_restore --list < "$stage/postgres.dump" > "$stage/postgres
 [[ -s "$stage/postgres-objects.txt" ]] || die "Postgres dump cannot be inspected"
 compose exec -T db pg_dumpall -U postgres --globals-only > "$stage/postgres-globals.sql"
 [[ -s "$stage/postgres-globals.sql" ]] || die "Roles dump is empty"
+if [[ -n "${PANDA_MIGRATION_CONTEXT:-}" ]]; then
+  compose exec -T db psql -X -U postgres -d postgres -qAt -v ON_ERROR_STOP=1 \
+    < "$policy_dir/read-identity.sql" > "$stage/database-identity-after.json"
+  python3 -I "$policy_dir/database-identity.py" "$stage/migration-context.json" "$stage/database-identity-after.json" ||
+    die "Backup source identity changed"
+  rm -- "$stage/database-identity-after.json"
+fi
 
 tar --create --file="$stage/storage.tar" -C "$root/volumes/storage" .
 mkdir -m 700 "$stage/db-config"
