@@ -1,6 +1,7 @@
 """Run only on an isolated CI PostgreSQL container with synthetic files."""
 from datetime import datetime, timezone
 import importlib.util
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -113,6 +114,17 @@ class ExecutionIntegration(unittest.TestCase):
                 self.assertEqual(subprocess.check_output(['bash', str(e.HERE / 'schema-digest.sh')]), schema)
 
                 self.assertEqual(e.apply(**good), 2)
+                gate_spec = importlib.util.spec_from_file_location('gate', e.HERE / 'migration-deploy-gate.py')
+                gate = importlib.util.module_from_spec(gate_spec)
+                gate_spec.loader.exec_module(gate)
+                capture = subprocess.check_output(
+                    ['docker', 'exec', '-i', os.environ['PANDA_CI_DB'], 'psql', '-X', '-U', 'postgres', '-d', 'postgres',
+                     '-qAt', '-v', 'ON_ERROR_STOP=1'], input=(e.HERE / 'read-registry.sql').read_bytes())
+                new_schema = subprocess.check_output(['bash', str(e.HERE / 'schema-digest.sh')])
+                ready = gate.ready_candidate(repo, base, good['target'], 'ci-fixture',
+                                             new_schema, new_schema, json.loads(capture))
+                self.assertEqual(gate.decide(repo, base, good['target'], 'ci-fixture', ready),
+                                 'SQL_ALREADY_APPLIED')
                 self.assertEqual(db.execute('SELECT id FROM public.created ORDER BY id').fetchall(), [(7,), (8,)])
                 self.assertEqual(db.execute('SELECT id FROM public.fixture').fetchall(), [(1,)])
                 self.assertEqual(db.execute(
