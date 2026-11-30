@@ -241,31 +241,10 @@ console.log(JSON.stringify({
   privateOrigin: origin.origin,
 }));
 let stopping = false;
-let coverPoll = null;
-function pollCoverTests() {
-  if (stopping || coverPoll) return;
-  coverPoll = (async () => {
-    try {
-      const response = await fetch(origin.origin + "/api/internal/marketplace-cover-cron", {
-        headers: { Authorization: "Bearer " + secret },
-        redirect: "error",
-        signal: AbortSignal.timeout(65_000),
-      });
-      if (!response.ok) console.error("Cover test scheduler HTTP", response.status);
-      await response.body?.cancel();
-    } catch (error) {
-      console.error("Cover test scheduler request failed", error instanceof Error ? error.name : "Unknown");
-    }
-  })().finally(() => { coverPoll = null; });
-}
-const coverTimer = setInterval(pollCoverTests, 60_000);
-pollCoverTests();
-
 const timer = setInterval(() => { void tick(); }, 10_000);
 function drain() {
   stopping = true;
   clearInterval(timer);
-  clearInterval(coverTimer);
 }
 process.on("SIGTERM", drain);
 process.on("SIGINT", drain);

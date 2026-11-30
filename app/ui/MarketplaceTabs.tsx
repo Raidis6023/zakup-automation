@@ -6,7 +6,6 @@ type Section = "overview" | "heatmap" | "ab-test" | "repricer";
 const sections = [
   ["overview", "Обзор"],
   ["heatmap", "Тепловая карта"],
-  ["ab-test", "А/Б тест"],
   ["repricer", "Репрайсер"],
 ] as const;
 
