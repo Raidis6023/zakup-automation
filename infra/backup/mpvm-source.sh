@@ -70,9 +70,6 @@ panda_source() {
     die "Caddy configuration volume is mounted from an unexpected source"
   [[ "$caddyfile_mount" == "bind||/mpvmproj/infra/lan/Caddyfile" ]] ||
     die "Unexpected Caddyfile bind mount"
-  [[ -s /mpvmproj/infra/lan/Caddyfile && ! -L /mpvmproj/infra/lan/Caddyfile &&
-     -s /mpvmproj/compose.lan.yaml && ! -L /mpvmproj/compose.lan.yaml ]] ||
-    die "Caddy source configuration is missing or symlinked"
 
   caddy_env=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$caddy")
   lan_line=$(printf '%s\n' "$caddy_env" | grep '^PANDA_LAN_IP=' || true)
