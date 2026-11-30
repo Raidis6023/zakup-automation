@@ -1,0 +1,146 @@
+#!/usr/bin/env python3
+"""Bind a quiesced backup and an administrative restore attestation to a migration."""
+import argparse
+from datetime import datetime, timedelta, timezone
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+import re
+import stat
+import subprocess
+import sys
+import uuid
+
+spec = importlib.util.spec_from_file_location('state', Path(__file__).with_name('migration-state.py'))
+s = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(s)
+p = s.p
+HEX = re.compile(r'[0-9a-f]{64}')
+INSTANCE = re.compile(r'[A-Za-z0-9_-]{1,64}')
+MAX_AGE = timedelta(hours=4)
+REQUIRED = {
+    'postgres.dump', 'postgres-globals.sql', 'postgres-objects.txt', 'storage.tar',
+    'host-config/supabase.env', 'host-config/panda.env', 'db-config/pgsodium_root.key',
+    'panda-secrets/supabase-secret-key', 'panda-secrets/cron-secret', 'manifest.txt',
+    'migration-context.json',
+}
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def file_sha(path):
+    with path.open('rb') as f:
+        return hashlib.file_digest(f, 'sha256').hexdigest()
+
+
+def utc(value):
+    p.require(isinstance(value, str) and bool(re.fullmatch(
+        r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z', value)), 'invalid UTC timestamp')
+    return datetime.strptime(value, '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=timezone.utc)
+
+
+def load(path):
+    return json.loads(s.read_limited(path), object_pairs_hook=s.unique_object)
+
+
+def request(plan, schema, instance, now, attempt):
+    p.require(bool(plan['pending']), 'no migration backup required for empty plan')
+    s.verify_schema(schema, schema)
+    p.require(bool(INSTANCE.fullmatch(instance)), 'invalid instance identifier')
+    p.require(isinstance(attempt, str) and bool(re.fullmatch(r'[0-9a-f]{32}', attempt)), 'invalid attempt')
+    return {'version': 1, 'instance': instance, 'attempt': attempt,
+            'created_at': now.strftime('%Y-%m-%dT%H:%M:%SZ'),
+            'installed': plan['baseline'], 'target': plan['target'],
+            'plan_sha256': sha(p.canonical(plan)), 'schema_sha256': schema.decode().strip()}
+
+
+def verify_bundle(bundle, context):
+    # The bundle must be restored into a private, trusted directory, with no
+    # concurrent modifications. Never follow symlinks or manifest-supplied paths.
+    p.require(bundle.is_absolute() and bundle.is_dir() and not bundle.is_symlink(),
+              'invalid extracted bundle')
+    paths = {}
+    for entry in bundle.rglob('*'):
+        mode = entry.lstat().st_mode
+        p.require(stat.S_ISDIR(mode) or stat.S_ISREG(mode), 'non-regular bundle entry')
+        if stat.S_ISREG(mode):
+            paths[entry.relative_to(bundle).as_posix()] = entry
+    p.require(REQUIRED | {'SHA256SUMS'} <= paths.keys(), 'incomplete backup bundle')
+    checksums = s.read_limited(paths.pop('SHA256SUMS'))
+    entries = {}
+    for line in checksums.decode('utf-8').splitlines():
+        match = re.fullmatch(r'([0-9a-f]{64}) [ *]\./(.+)', line)
+        p.require(match is not None, 'invalid checksum entry')
+        digest, name = match.groups()
+        p.require(name in paths and name not in entries, 'unknown or duplicate checksum path')
+        entries[name] = digest
+    p.require(set(entries) == set(paths), 'unchecked backup components')
+    for name, path in paths.items():
+        p.require(file_sha(path) == entries[name], 'backup checksum mismatch')
+    p.require(all(paths[name].stat().st_size > 0 for name in REQUIRED), 'empty backup component')
+    p.require(s.read_limited(paths['migration-context.json']) == p.canonical(context),
+              'backup belongs to another migration attempt')
+    manifest = s.read_limited(paths['manifest.txt']).splitlines()
+    p.require(b'PANDA_BACKUP_FORMAT=1' in manifest, 'unknown backup format')
+    with paths['postgres.dump'].open('rb') as f:
+        p.require(f.read(5) == b'PGDMP', 'invalid database archive')
+    return sha(checksums)
+
+
+def verify(plan, schema, instance, context, receipt, bundle, now):
+    p.require(isinstance(context, dict) and 'created_at' in context and 'attempt' in context,
+              'invalid backup context')
+    created = utc(context['created_at'])
+    p.require(p.canonical(context) == p.canonical(request(plan, schema, instance, created, context['attempt'])),
+              'migration backup context mismatch')
+    p.require(created <= now <= created + MAX_AGE, 'backup attempt expired or in future')
+    p.require(isinstance(receipt, dict) and set(receipt) == {
+        'version', 'context_sha256', 'snapshot_id', 'bundle_sha256', 'verified_at', 'restore_verified'},
+        'invalid restore attestation')
+    p.require(type(receipt['version']) is int and receipt['version'] == 1
+              and receipt['restore_verified'] is True, 'restore not confirmed')
+    p.require(isinstance(receipt['snapshot_id'], str) and bool(HEX.fullmatch(receipt['snapshot_id'])),
+              'full Restic snapshot ID required')
+    verified = utc(receipt['verified_at'])
+    p.require(created <= verified <= now, 'invalid verification time')
+    p.require(receipt['context_sha256'] == sha(p.canonical(context)), 'restore context mismatch')
+    p.require(receipt['bundle_sha256'] == verify_bundle(bundle, context), 'restored bundle mismatch')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('action', choices=['request', 'verify'])
+    parser.add_argument('repository', type=Path)
+    parser.add_argument('installed')
+    parser.add_argument('target')
+    parser.add_argument('--approval', type=Path, required=True)
+    parser.add_argument('--schema', type=Path, required=True)
+    parser.add_argument('--instance', required=True)
+    parser.add_argument('--context', type=Path)
+    parser.add_argument('--receipt', type=Path)
+    parser.add_argument('--bundle', type=Path)
+    args = parser.parse_args()
+    try:
+        plan = p.plan(args.repository, args.installed, args.target)
+        p.check_approval(plan, args.approval)
+        schema = s.read_limited(args.schema)
+        now = datetime.now(timezone.utc)
+        if args.action == 'request':
+            p.require(not any((args.context, args.receipt, args.bundle)), 'unexpected verification arguments')
+            sys.stdout.buffer.write(p.canonical(request(plan, schema, args.instance, now, uuid.uuid4().hex)))
+        else:
+            p.require(all((args.context, args.receipt, args.bundle)), 'missing verification arguments')
+            context = load(args.context)
+            verify(plan, schema, args.instance, context, load(args.receipt), args.bundle, now)
+            p.require(datetime.now(timezone.utc) <= utc(context['created_at']) + MAX_AGE,
+                      'backup attempt expired during verification')
+            print('PASS: migration backup context, bundle and administrative restore attestation verified')
+    except (ValueError, OSError, subprocess.SubprocessError) as exc:
+        parser.exit(1, f'MIGRATION BACKUP REJECTED: {type(exc).__name__}\n')
+
+
+if __name__ == '__main__':
+    main()

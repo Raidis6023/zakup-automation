@@ -4,7 +4,7 @@
 set -Eeuo pipefail
 umask 077
 die() { printf 'BACKUP BLOCKED: %s\n' "$*" >&2; exit 78; }
-for tool in docker restic tar sha256sum mktemp find cp tr; do
+for tool in docker restic tar sha256sum mktemp find cp tr stat; do
   command -v "$tool" >/dev/null 2>&1 || die "Missing dependency: $tool"
 done
 [[ "$(id -u)" == "0" ]] || die "Root required to read protected server keys"
@@ -34,6 +34,20 @@ temp_root="${PANDA_BACKUP_STAGE_DIR:-/var/tmp}"
 stage="$(mktemp -d "$temp_root/panda-backup.XXXXXXXX")"
 trap 'rm -rf -- "$stage"' EXIT
 chmod 700 "$stage"
+# Optional migration context comes from the protected administrative directory.
+# Never source it; include exact bytes in the encrypted bundle and tag.
+migration_tags=()
+if [[ -n "${PANDA_MIGRATION_CONTEXT:-}" ]]; then
+  context="$PANDA_MIGRATION_CONTEXT"
+  [[ "$context" == /* && -f "$context" && ! -L "$context" && -s "$context" ]] || die "Invalid migration context"
+  [[ "$(stat -c '%u:%g' "$context")" == 0:0 ]] || die "Migration context must be root-owned"
+  mode="$(stat -c '%a' "$context")"
+  [[ "$mode" == 400 || "$mode" == 600 ]] || die "Migration context must be private"
+  [[ "$(stat -c '%s' "$context")" -le 1048576 ]] || die "Migration context too large"
+  cp -- "$context" "$stage/migration-context.json"
+  context_hash="$(sha256sum "$stage/migration-context.json")"
+  migration_tags=(--tag "migration-${context_hash%% *}")
+fi
 
 compose() {
   (cd "$root"; docker compose -f docker-compose.yml -f docker-compose.panda.yml --env-file .env "$@")
@@ -62,8 +76,8 @@ cp -- "$PANDA_APP_DIR/.env.docker" "$stage/host-config/panda.env"
 cp -a -- "$PANDA_SECRETS_DIR/." "$stage/panda-secrets/"
 printf 'PANDA_BACKUP_FORMAT=1\nUTC=%s\nPOSTGRES=%s\n' \
   "$(date -u +%FT%TZ)" "$version" > "$stage/manifest.txt"
-(cd "$stage"; find . -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z |
+(cd "$stage"; find . -type f ! -path ./SHA256SUMS -print0 | LC_ALL=C sort -z |
   xargs -0 -r sha256sum > SHA256SUMS)
-restic backup --tag panda --tag full-quiesced "$stage" >/dev/null
+restic backup --tag panda --tag full-quiesced "${migration_tags[@]}" "$stage" >/dev/null
 printf 'PASS: encrypted bundle uploaded to the configured restic repository\n'
 printf 'NOTE: Restic snapshot still requires a separate full restore rehearsal\n'

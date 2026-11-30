@@ -1,0 +1,102 @@
+from datetime import datetime, timedelta, timezone
+import importlib.util
+import pathlib
+import tempfile
+import unittest
+
+spec = importlib.util.spec_from_file_location('backup', pathlib.Path(__file__).with_name('migration-backup.py'))
+b = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(b)
+
+
+class BackupTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.bundle = pathlib.Path(temp.name)
+        self.now = datetime(2026, 11, 30, 12, 0, tzinfo=timezone.utc)
+        self.plan = {'version': 1, 'baseline': 'a' * 40, 'target': 'b' * 40, 'pending': [{'name': 'new'}]}
+        self.schema = b'c' * 64 + b'\n'
+        self.context = b.request(self.plan, self.schema, 'test-instance', self.now, '1' * 32)
+        for name in b.REQUIRED:
+            path = self.bundle / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b'fixture')
+        (self.bundle / 'postgres.dump').write_bytes(b'PGDMPfixture')
+        (self.bundle / 'manifest.txt').write_bytes(b'PANDA_BACKUP_FORMAT=1\n')
+        (self.bundle / 'migration-context.json').write_bytes(b.p.canonical(self.context))
+        self.checksums()
+        self.receipt = {
+            'version': 1, 'context_sha256': b.sha(b.p.canonical(self.context)),
+            'snapshot_id': 'd' * 64, 'bundle_sha256': b.file_sha(self.bundle / 'SHA256SUMS'),
+            'verified_at': self.context['created_at'], 'restore_verified': True,
+        }
+
+    def checksums(self):
+        data = ''.join(f'{b.file_sha(self.bundle / name)}  ./{name}\n' for name in sorted(b.REQUIRED))
+        (self.bundle / 'SHA256SUMS').write_text(data)
+
+    def verify(self, **overrides):
+        args = dict(plan=self.plan, schema=self.schema, instance='test-instance',
+                    context=self.context, receipt=self.receipt, bundle=self.bundle, now=self.now)
+        b.verify(**dict(args, **overrides))
+
+    def test_valid(self):
+        self.verify()
+
+    def test_wrong_release_schema_instance_attempt(self):
+        for args in [
+            {'plan': dict(self.plan, target='e' * 40)}, {'schema': b'e' * 64 + b'\n'},
+            {'instance': 'other'}, {'context': dict(self.context, attempt='2' * 32)},
+            {'context': dict(self.context, version=True)},
+        ]:
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                self.verify(**args)
+
+    def test_expired_or_future(self):
+        for now in [self.now + timedelta(hours=5), self.now - timedelta(seconds=1)]:
+            with self.assertRaises(ValueError):
+                self.verify(now=now)
+
+    def test_bad_receipt(self):
+        for changes in [{'restore_verified': False}, {'snapshot_id': 'abcd'},
+                        {'context_sha256': '0' * 64}, {'bundle_sha256': '0' * 64},
+                        {'verified_at': '2026-11-30T12:01:00Z'}]:
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                self.verify(receipt=dict(self.receipt, **changes))
+
+    def test_changed_backup(self):
+        (self.bundle / 'postgres.dump').write_bytes(b'PGDMPchanged')
+        with self.assertRaises(ValueError):
+            self.verify()
+
+    def test_missing_component(self):
+        (self.bundle / 'storage.tar').unlink()
+        with self.assertRaises(ValueError):
+            self.verify()
+
+    def test_unchecked_extra_file(self):
+        (self.bundle / 'extra').write_text('not checksummed')
+        with self.assertRaises(ValueError):
+            self.verify()
+
+    def test_traversal_and_duplicate(self):
+        manifest = self.bundle / 'SHA256SUMS'
+        original = manifest.read_bytes()
+        for addition in [b'0' * 64 + b'  ./../outside\n', original.splitlines()[0] + b'\n']:
+            manifest.write_bytes(original + addition)
+            with self.assertRaises(ValueError):
+                self.verify()
+
+    def test_symlink(self):
+        (self.bundle / 'link').symlink_to(self.bundle / 'postgres.dump')
+        with self.assertRaises(ValueError):
+            self.verify()
+
+    def test_empty_plan(self):
+        with self.assertRaises(ValueError):
+            b.request(dict(self.plan, pending=[]), self.schema, 'test-instance', self.now, '1' * 32)
+
+
+if __name__ == '__main__':
+    unittest.main()

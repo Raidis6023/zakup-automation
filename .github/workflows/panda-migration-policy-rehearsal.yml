@@ -14,6 +14,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - run: python3 -m unittest discover -s infra/release/migrations -p 'test_*.py' -v
+      - name: Check backup shell syntax
+        run: bash -n infra/backup/backup.sh
       - name: Check actual release has no migration changes
         run: |
           set -Eeuo pipefail
