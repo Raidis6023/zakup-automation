@@ -124,7 +124,8 @@ try {
   await until(()=>requests.length===3);
   child.kill("SIGKILL"); await closed;
   await start();
-  await until(async()=>JSON.parse(await readFile(reportFile)).blocked);
+  await until(async()=>JSON.parse(await readFile(reportFile)).quarantined?.includes("ozon"));
+  assert.equal(JSON.parse(await readFile(reportFile)).blocked,false,"Ozon does not globally block independent tasks");
   await sleep(120);
   assert.equal(requests.length,3,"unknown outcome must not be replayed");
   assert.equal((await row()).state,"failed");

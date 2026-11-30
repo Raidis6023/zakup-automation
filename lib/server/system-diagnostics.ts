@@ -122,3 +122,9 @@ export async function observeRoute<T extends Response>(route:string,request:Requ
     return response;
   }catch(error){await recordTechnicalError(route,method,{error:error instanceof Error?error.message:"Unexpected error"},500,source,error).catch(()=>{});throw error}
 }
+
+/** A receipt means the authenticated handler returned, not necessarily success. */
+export async function markOzonSchedulerReceipt(attemptKey:string,targetDay:string,state:string,retryAt:string|null){
+  if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(attemptKey)||!dayPattern.test(targetDay)||!["complete","failed","waiting"].includes(state))return;
+  await append(event("/api/ozon/daily-sync","sync_terminal_receipt","success","Завершён запрос Ozon",{attempt_key:attemptKey,target_day:targetDay,state,retry_at:retryAt}));
+}

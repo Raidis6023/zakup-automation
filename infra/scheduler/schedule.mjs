@@ -137,3 +137,19 @@ export function hasUnconfirmedAttempt(ledger, now) {
     paths.includes(UNCONFIRMED_ATTEMPT) &&
     localDay(new Date(key + ":00Z")) === day);
 }
+
+/** Only the sales/stock Ozon route is isolated; other unknown outcomes fail closed.
+ * The marker immediately follows the dispatched route in the minute ledger.
+ * Retain Ozon uncertainty across cycles until there is durable evidence.
+ */
+export function uncertainOzonSlots(ledger) {
+  return Object.entries(ledger).filter(([,paths]) =>
+    paths.filter(p=>p===UNCONFIRMED_ATTEMPT).length===1 &&
+    paths[paths.indexOf(UNCONFIRMED_ATTEMPT)-1]==="/api/ozon/daily-sync"
+  ).map(([key])=>key);
+}
+export function queueSafety(ledger,now) {
+  const ozonSlots=uncertainOzonSlots(ledger);
+  const remaining=Object.fromEntries(Object.entries(ledger).filter(([key])=>!ozonSlots.includes(key)));
+  return {ozonSlots,blocked:hasUnconfirmedAttempt(remaining,now)};
+}

@@ -26,7 +26,7 @@ export function reportDay(now) {
   return new Date(now.getTime() + 175*60000).toISOString().slice(0,10);
 }
 export function createStatus(day) {
-  return { day, checkedAt: null, blocked: false, stages: Object.fromEntries(STAGES.map(([marketplace,path,label]) =>
+  return { day, checkedAt: null, blocked: false, quarantined: [], stages: Object.fromEntries(STAGES.map(([marketplace,path,label]) =>
     [path,{marketplace,label,state:"pending",detail:"",updatedAt:null,attempts:0}])) };
 }
 export function needsAttention({errors, blocked, online, overdue, recoveryClosed}) {

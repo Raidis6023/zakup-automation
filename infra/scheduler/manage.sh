@@ -135,8 +135,11 @@ if [[ $was_running == true && -s $state/current ]]; then
     # Keep the stable image tags on the actual running release for Compose.
     docker tag "$old_web" panda-web:local
     docker tag "$old_sched" panda-scheduler:local
-    check
-    exit
+    check_status=0
+    (check) || check_status=$?
+    if (( check_status != 0 && check_status != 2 )); then exit "$check_status"; fi
+    if (( check_status == 2 )); then echo "Release already installed; scheduler needs operator review" >&2; fi
+    exit 0
   fi
 fi
 printf '%s\n' "$project" "$config_files" "$old_web" "$old_sched" "$was_running" > "$state/previous.tmp"
@@ -154,4 +157,5 @@ release_record "$("${pair[@]}" ps -q panda-web)" "$("${pair[@]}" ps -q panda-sch
 mv "$state/current.tmp" "$state/current"
 rm -f "$state/pending"
 echo "Web and scheduler are running. Previous release saved for rollback."
-exit "$check_status"
+if (( check_status == 2 )); then echo "Deployment successful; scheduler needs operator review" >&2; fi
+exit 0

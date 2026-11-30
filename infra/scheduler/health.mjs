@@ -18,6 +18,10 @@ try {
     for (const [market, route, label] of STAGES) {
       console.log("%s | %s | %s", market, label, report.stages[route].state);
     }
+    if (Array.isArray(report.quarantined)&&report.quarantined.includes("ozon")) {
+      console.error("Ozon ожидает сверки; независимые задачи продолжаются");
+      process.exitCode = 2;
+    }
     if (report.blocked) {
       console.error("Очередь остановлена до сверки последнего запроса");
       process.exitCode = 2;
