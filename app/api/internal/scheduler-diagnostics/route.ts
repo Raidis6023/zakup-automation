@@ -4,6 +4,7 @@ import {diagnosticCodes,providerPaths,safeDiagnosticContext} from "@/infra/sched
 import {recordFacts,recover} from "@/lib/server/system-diagnostics";
 import {createAdminClient} from "@/lib/supabase/admin";
 import {exclusiveOperation} from "@/lib/server/operation-guard";
+import {classifyLegacyOzonRateLimit,LEGACY_OZON_EVIDENCE_WINDOW_MS,parseSchedulerAttemptKey} from "@/infra/scheduler/reconciliation.mjs";
 export const runtime="nodejs";
 const authorized=(r:NextRequest)=>!!process.env.CRON_SECRET?.trim()&&r.headers.get("authorization")==="Bearer "+process.env.CRON_SECRET.trim();
 const currentTarget=()=>new Date(Date.parse(reportDay(new Date())+"T00:00:00Z")-86400000).toISOString().slice(0,10);
@@ -19,9 +20,10 @@ export async function POST(request:NextRequest){
   const body=await request.json().catch(()=>null);
   if(body?.action==="reconcile_ozon"){
     const route="/api/ozon/daily-sync",key=body.attemptKey;
-    if(body.route!==route||typeof key!=="string"||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(key))return NextResponse.json({ok:false},{status:400});
-    const attempt=new Date(key+":00Z");
-    if(!Number.isFinite(attempt.getTime())||attempt.getTime()>Date.now())return NextResponse.json({ok:false},{status:400});
+    if(body.route!==route)return NextResponse.json({ok:false},{status:400});
+    const attemptAt=parseSchedulerAttemptKey(key);
+    if(attemptAt===null||attemptAt>Date.now())return NextResponse.json({ok:false},{status:400});
+    const attempt=new Date(attemptAt);
     const target=new Date(Date.parse(reportDay(attempt)+"T00:00:00Z")-86400000).toISOString().slice(0,10);
     if(body.targetDay!==target)return NextResponse.json({ok:false},{status:400});
     return exclusiveOperation(route,async()=>{
@@ -35,7 +37,20 @@ export async function POST(request:NextRequest){
       // synchronization after dispatch for this exact date is sufficient evidence.
       const proof=await db.from("app_audit_events").select("id").eq("module","system").eq("action","sync_verified").eq("result","success").eq("object_id",route).eq("details->>target_day",target).gte("created_at",attempt.toISOString()).limit(1).abortSignal(AbortSignal.timeout(2500));
       if(proof.error)return NextResponse.json({ok:false},{status:503});
-      return NextResponse.json({ok:true,verified:!!proof.data?.length,state:proof.data?.length?"complete":null});
+      if(proof.data?.length)return NextResponse.json({ok:true,verified:true,state:"complete"});
+
+      // Legacy releases lack attempt identifiers on system_error. Accept only
+      // one unambiguous scheduler 429 inside this Ozon slot's bounded window.
+      const legacy=await db.from("app_audit_events").select("module,object_id,action,result,created_at,details")
+        .eq("module","system").eq("object_id",route)
+        .gte("created_at",attempt.toISOString())
+        .lt("created_at",new Date(attemptAt+LEGACY_OZON_EVIDENCE_WINDOW_MS).toISOString())
+        .order("created_at",{ascending:true}).limit(2)
+        .abortSignal(AbortSignal.timeout(2500));
+      if(legacy.error)return NextResponse.json({ok:false},{status:503});
+      const legacyEvidence=classifyLegacyOzonRateLimit(legacy.data??[],key,Date.now());
+      if(legacyEvidence)return NextResponse.json({ok:true,verified:true,...legacyEvidence,evidence:"legacy_system_error"});
+      return NextResponse.json({ok:true,verified:false,state:null});
     },()=>NextResponse.json({ok:true,verified:false,busy:true}));
   }
   if(body?.action==="claim_retry"){
