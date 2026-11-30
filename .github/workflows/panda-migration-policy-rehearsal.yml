@@ -63,3 +63,23 @@ jobs:
             echo "Unexpected application role access" >&2
             exit 1
           fi
+          capture_registry() { psql_ci -qAt < infra/release/migrations/read-registry.sql; }
+          capture_schema() { docker exec -i -e PGUSER=postgres -e PGDATABASE=postgres "$db" bash -s < infra/release/migrations/schema-digest.sh; }
+          capture_registry > "$RUNNER_TEMP/registry.json"
+          capture_schema > "$RUNNER_TEMP/schema-approved.sha256"
+          capture_schema > "$RUNNER_TEMP/schema-actual.sha256"
+          base=5ef9d1b4390a15652a34633eca4d506c819b3d58
+          verify_state() {
+            python3 infra/release/migrations/migration-state.py . "$base" "$base" 20ebad02d06abaf5393c8a28a64dea05621d4ba1 --registry "$RUNNER_TEMP/registry.json" --approved-schema "$RUNNER_TEMP/schema-approved.sha256" --actual-schema "$RUNNER_TEMP/schema-actual.sha256"
+          }
+          verify_state > "$RUNNER_TEMP/verified-plan.json"
+          cmp "$RUNNER_TEMP/verified-plan.json" "$RUNNER_TEMP/plan.json"
+          psql_ci -c "UPDATE panda_migrations.migration_registry SET sha256=repeat('0',64) WHERE name=(SELECT min(name) FROM panda_migrations.migration_registry)"
+          capture_registry > "$RUNNER_TEMP/registry.json"
+          if verify_state; then echo 'Tampered registry accepted' >&2; exit 1; fi
+          psql_ci -c "ALTER TABLE public.existing_fixture ADD COLUMN changed text"
+          capture_schema > "$RUNNER_TEMP/schema-actual.sha256"
+          if cmp -s "$RUNNER_TEMP/schema-approved.sha256" "$RUNNER_TEMP/schema-actual.sha256"; then
+            echo 'Schema drift not detected' >&2
+            exit 1
+          fi
