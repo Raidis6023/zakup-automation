@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { parseDailySchedule, parseSchedule, validateJobs, minuteKey, dueJobs, workerKey, validateMorningJobs, eligibleJobs, localMinute, marketWindow, WINDOWS, HANDOFF_BUFFER_MINUTES, OZON_SCHEDULER_REQUEST_TIMEOUT_MS, UNCONFIRMED_ATTEMPT, hasUnconfirmedAttempt, queueSafety } from "../infra/scheduler/schedule.mjs";
+import { parseDailySchedule, parseSchedule, validateJobs, minuteKey, dueJobs, workerKey, validateMorningJobs, eligibleJobs, localMinute, marketWindow, WINDOWS, HANDOFF_BUFFER_MINUTES, SCHEDULER_REQUEST_TIMEOUT_MS, UNCONFIRMED_ATTEMPT, hasUnconfirmedAttempt, queueSafety } from "../infra/scheduler/schedule.mjs";
 
 import { STAGES, reportDay, needsAttention, createStatus, classifyResult, recoveryCandidates } from "../infra/scheduler/status.mjs";
 import { classifyLegacyOzonRateLimit, parseSchedulerAttemptKey, LEGACY_OZON_EVIDENCE_WINDOW_MS } from "../infra/scheduler/reconciliation.mjs";
@@ -211,8 +211,8 @@ assert.equal(diagnosticFacts({diagnostic_code:"WB_EMPTY_RESPONSE",provider_http_
 
 const schedulerRunner = readFileSync(new URL("../infra/scheduler/runner.mjs", import.meta.url), "utf8");
 const ozonRoute = readFileSync(new URL("../app/api/ozon/daily-sync/route.ts", import.meta.url), "utf8");
-assert.equal(OZON_SCHEDULER_REQUEST_TIMEOUT_MS, 330_000);
-assert.match(schedulerRunner, /AbortSignal\.timeout\(OZON_SCHEDULER_REQUEST_TIMEOUT_MS\)/);
+assert.equal(SCHEDULER_REQUEST_TIMEOUT_MS, 330_000);
+assert.match(schedulerRunner, /AbortSignal\.timeout\(SCHEDULER_REQUEST_TIMEOUT_MS\)/);
 assert.match(ozonRoute, /export const maxDuration\s*=\s*300/);
 
 const legacyAttemptKey="2026-11-27T21:05";
@@ -226,7 +226,7 @@ const legacyRateLimit={
     version:"5ef9d1b4390a15652a34633eca4d506c819b3d58"}
 };
 assert.equal(parseSchedulerAttemptKey(legacyAttemptKey),Date.parse("2026-11-27T21:05:00Z"));
-assert.ok((WINDOWS.ozon.end-HANDOFF_BUFFER_MINUTES-WINDOWS.ozon.start)*60*1000+OZON_SCHEDULER_REQUEST_TIMEOUT_MS<LEGACY_OZON_EVIDENCE_WINDOW_MS);
+assert.ok((WINDOWS.ozon.end-HANDOFF_BUFFER_MINUTES-WINDOWS.ozon.start)*60*1000+SCHEDULER_REQUEST_TIMEOUT_MS<LEGACY_OZON_EVIDENCE_WINDOW_MS);
 assert.equal(parseSchedulerAttemptKey("2026-02-31T21:05"),null);
 assert.deepEqual(classifyLegacyOzonRateLimit([legacyRateLimit],legacyAttemptKey,legacyNow),{state:"waiting",retryAt:null});
 assert.equal(classifyLegacyOzonRateLimit([legacyRateLimit,legacyRateLimit],legacyAttemptKey,legacyNow),null);
