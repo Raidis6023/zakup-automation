@@ -19,7 +19,7 @@ const ledgerFile = join(state, "ledger.json");
 const clock = join(state, "clock");
 const path = "/api/ozon/daily-sync";
 const requests = [];
-let child, closed, logs = "", held;
+let child, closed, logs = "", held, legacyReconciliation = false;
 const server = createServer((req, res) => {
   if(req.url==="/api/internal/scheduler-diagnostics"){
     if(req.method==="GET"){assert.equal(req.headers.authorization,"Bearer "+secret);res.writeHead(200,{"Content-Type":"application/json"});res.end('{"ok":true,"requests":[]}');return;}
@@ -27,8 +27,12 @@ const server = createServer((req, res) => {
     assert.equal(req.headers.authorization,"Bearer "+secret);
     let body="";req.on("data",chunk=>body+=chunk);req.on("end",()=>{
       assert.ok(!body.includes(secret),"diagnostics must not include provider secrets");
-      assert.equal(JSON.parse(body).route,path);
-      res.writeHead(200,{"Content-Type":"application/json"});res.end('{"ok":true}');
+      const payload=JSON.parse(body);
+      assert.equal(payload.route,path);
+      const result=payload.action==="reconcile_ozon"&&legacyReconciliation
+        ? {ok:true,verified:true,state:"waiting",retryAt:null,evidence:"legacy_system_error"}
+        : {ok:true};
+      res.writeHead(200,{"Content-Type":"application/json"});res.end(JSON.stringify(result));
     });return;
   }
   requests.push(req.url);
@@ -129,6 +133,19 @@ try {
   await sleep(120);
   assert.equal(requests.length,3,"unknown outcome must not be replayed");
   assert.equal((await row()).state,"failed");
+  child.kill("SIGTERM"); await closed;
+
+  // A single legacy 429 receipt can release only the Ozon quarantine, not replay the old request.
+  legacyReconciliation=true;
+  await start();
+  await until(async()=>{
+    const [savedReport,savedLedger]=await Promise.all([readFile(reportFile,"utf8"),readFile(ledgerFile,"utf8")]);
+    const status=JSON.parse(savedReport),ledger=JSON.parse(savedLedger);
+    return status.stages[path].state==="waiting"&&!status.quarantined?.includes("ozon")&&
+      !Object.values(ledger).flat().includes(UNCONFIRMED_ATTEMPT);
+  });
+  assert.equal(requests.length,3,"legacy reconciliation must not replay Ozon");
+  assert.ok(logs.includes('"event":"ozon_attempt_reconciled"'));
   child.kill("SIGTERM"); await closed;
 
   await writeFile(ledgerFile,"[]");

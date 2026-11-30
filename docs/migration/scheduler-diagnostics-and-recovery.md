@@ -7,6 +7,8 @@ The validation UI tests new credentials before replacing the current Vault value
 
 The confirmed daily operations can share a process-local lock and verified manual completion marker. This deployment assumes one panda-web process; the existing database leases remain in place for paged finance imports. External clients are not covered by that in-process throttle. Ozon cursor expiry restarts the unpublished generation and preserves prior publication. WB fullstats 204 leaves uncertain batches deferred; it is not proof of zero advertising. Do not mark coverage complete based on a 204. Temporary failures must not erase the existing financial data.
 
+Ozon daily-sync quarantine reconciliation prefers an exact `sync_terminal_receipt`, then a successful `sync_verified` record for the attempt's target day. Releases without terminal receipts may use only one unaggregated legacy `system_error` within the calculated Ozon dispatch window plus the scheduler HTTP request timeout (330 seconds; the Ozon route maxDuration is 300 seconds, and the rounded evidence window is currently two hours), with source `scheduler`, method `GET`, category `RATE_LIMIT`, internal and provider HTTP 429, and provider path `/v1/analytics/stocks`. The legacy event must not contain `attempt_key` or `target_day`; it proves only that the handler returned with a retryable limit response, never that synchronization completed. Multiple, aggregated, mismatched, or out-of-window events leave the Ozon attempt quarantined.
+
 Acceptance after CI and deployment:
 - check both services with the existing manage.sh check command
 - open Administration / Logs / System errors; verify normalized HTTP and diagnostic fields

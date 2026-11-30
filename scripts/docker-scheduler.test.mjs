@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { parseDailySchedule, parseSchedule, validateJobs, minuteKey, dueJobs, workerKey, validateMorningJobs, eligibleJobs, localMinute, marketWindow, UNCONFIRMED_ATTEMPT, hasUnconfirmedAttempt, queueSafety } from "../infra/scheduler/schedule.mjs";
+import { parseDailySchedule, parseSchedule, validateJobs, minuteKey, dueJobs, workerKey, validateMorningJobs, eligibleJobs, localMinute, marketWindow, WINDOWS, HANDOFF_BUFFER_MINUTES, SCHEDULER_REQUEST_TIMEOUT_MS, UNCONFIRMED_ATTEMPT, hasUnconfirmedAttempt, queueSafety } from "../infra/scheduler/schedule.mjs";
 
 import { STAGES, reportDay, needsAttention, createStatus, classifyResult, recoveryCandidates } from "../infra/scheduler/status.mjs";
+import { classifyLegacyOzonRateLimit, parseSchedulerAttemptKey, LEGACY_OZON_EVIDENCE_WINDOW_MS } from "../infra/scheduler/reconciliation.mjs";
 const original = JSON.parse(readFileSync(new URL("../vercel.json", import.meta.url), "utf8")).crons;
 const migrated = JSON.parse(readFileSync(new URL("../infra/scheduler/jobs.json", import.meta.url), "utf8"));
 assert.equal(original.length, 20);
@@ -207,6 +208,48 @@ assert.equal(decodeWbStatsResponse(200,"{").invalid,true);
 assert.deepEqual(decodeWbStatsResponse(200,"[]").body,[]);
 assert.equal(decodeWbStatsResponse(200,"[]").empty,false);
 assert.equal(diagnosticFacts({diagnostic_code:"WB_EMPTY_RESPONSE",provider_http_status:null}).providerStatus,null);
+
+const schedulerRunner = readFileSync(new URL("../infra/scheduler/runner.mjs", import.meta.url), "utf8");
+const ozonRoute = readFileSync(new URL("../app/api/ozon/daily-sync/route.ts", import.meta.url), "utf8");
+assert.equal(SCHEDULER_REQUEST_TIMEOUT_MS, 330_000);
+assert.match(schedulerRunner, /AbortSignal\.timeout\(SCHEDULER_REQUEST_TIMEOUT_MS\)/);
+assert.match(ozonRoute, /export const maxDuration\s*=\s*300/);
+
+const legacyAttemptKey="2026-11-27T21:05";
+const legacyCreatedAt="2026-11-27T21:14:23.525Z";
+const legacyNow=Date.parse("2026-11-30T00:00:00Z");
+const legacyRateLimit={
+  module:"system",object_id:"/api/ozon/daily-sync",action:"system_error",result:"warning",created_at:legacyCreatedAt,
+  details:{route:"/api/ozon/daily-sync",source:"scheduler",method:"GET",category:"RATE_LIMIT",
+    internal_http:429,provider_http:429,provider_path:"/v1/analytics/stocks",
+    first_seen:legacyCreatedAt,last_seen:legacyCreatedAt,occurrences:1,
+    version:"5ef9d1b4390a15652a34633eca4d506c819b3d58"}
+};
+assert.equal(parseSchedulerAttemptKey(legacyAttemptKey),Date.parse("2026-11-27T21:05:00Z"));
+assert.ok((WINDOWS.ozon.end-HANDOFF_BUFFER_MINUTES-WINDOWS.ozon.start)*60*1000+SCHEDULER_REQUEST_TIMEOUT_MS<LEGACY_OZON_EVIDENCE_WINDOW_MS);
+assert.equal(parseSchedulerAttemptKey("2026-02-31T21:05"),null);
+assert.deepEqual(classifyLegacyOzonRateLimit([legacyRateLimit],legacyAttemptKey,legacyNow),{state:"waiting",retryAt:null});
+assert.equal(classifyLegacyOzonRateLimit([legacyRateLimit,legacyRateLimit],legacyAttemptKey,legacyNow),null);
+assert.equal(classifyLegacyOzonRateLimit([{...legacyRateLimit,created_at:new Date(Date.parse(legacyAttemptKey+":00Z")+LEGACY_OZON_EVIDENCE_WINDOW_MS).toISOString()}],legacyAttemptKey,legacyNow),null);
+assert.equal(classifyLegacyOzonRateLimit([{...legacyRateLimit,created_at:"2026-11-27T21:04:59.999Z"}],legacyAttemptKey,legacyNow),null);
+assert.equal(classifyLegacyOzonRateLimit([legacyRateLimit],legacyAttemptKey,Date.parse(legacyCreatedAt)-1),null);
+for(const details of [
+  {...legacyRateLimit.details,source:"manual"},
+  {...legacyRateLimit.details,method:"POST"},
+  {...legacyRateLimit.details,category:"AUTH"},
+  {...legacyRateLimit.details,internal_http:500},
+  {...legacyRateLimit.details,provider_http:200},
+  {...legacyRateLimit.details,provider_path:"/v1/finance/accrual/by-day"},
+  {...legacyRateLimit.details,occurrences:2},
+  {...legacyRateLimit.details,target_day:"2026-11-27"},
+  {...legacyRateLimit.details,attempt_key:legacyAttemptKey},
+  {...legacyRateLimit.details,last_seen:"2026-11-27T21:15:00.000Z"}
+]) assert.equal(classifyLegacyOzonRateLimit([{...legacyRateLimit,details}],legacyAttemptKey,legacyNow),null);
+for(const row of [{...legacyRateLimit,result:"error"},{...legacyRateLimit,action:"system_recovered"},{...legacyRateLimit,object_id:"/api/ozon-sync-state"}])
+  assert.equal(classifyLegacyOzonRateLimit([row],legacyAttemptKey,legacyNow),null);
+const withRetry={...legacyRateLimit,details:{...legacyRateLimit.details,retry_at:"2026-11-30T01:00:00Z"}};
+assert.deepEqual(classifyLegacyOzonRateLimit([withRetry],legacyAttemptKey,legacyNow),{state:"waiting",retryAt:"2026-11-30T01:00:00.000Z"});
+console.log("PASS: legacy Ozon 429 reconciliation is unique, bounded, and fail-closed");
 
 const unresolvedKey="2026-11-19T21:05",checkNow=new Date("2026-11-20T01:00:00Z");
 const unresolvedOzon={[unresolvedKey]:["/api/ozon/daily-sync",UNCONFIRMED_ATTEMPT]};
