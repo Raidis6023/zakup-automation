@@ -68,3 +68,27 @@ assert.equal(verificationSummary(result(check(401,"Ключ не принят","
 assert.doesNotMatch(verificationSummary(result(check(403,"Не подтверждены методы: /v1/private"))).lines.join(" "),/private/);
 assert.match(operationError(500,"save","database internal secret"),/Не удалось подтвердить сохранение/);
 console.log("PASS integration cards: compact header, readable verification, partial results and safe error messages");
+
+const adminHome = read("app/admin/page.tsx");
+const apiPage = read("app/admin/api/page.tsx");
+const apiSections = read("app/admin/api/ApiSectionsClient.tsx");
+const oneC = read("app/admin/api/OneCConnectionCard.tsx");
+const oneCDocs = read("docs/1c-export-v1.md");
+assert.doesNotMatch(adminHome,/Интеграция с 1С|ONE_C_API_KEY_SHA256/);
+assert.match(apiPage,/process\.env\.ONE_C_API_KEY_SHA256\?\.trim\(\)/);
+assert.match(apiPage,/<ApiSectionsClient oneCConfigured=\{oneCConfigured\}/);
+assert.match(apiSections,/Наш API/);
+assert.match(apiSections,/Сторонний API/);
+assert.match(apiSections,/hidden=\{section !== "own"\}/);
+assert.match(apiSections,/hidden=\{section !== "external"\}/);
+assert.match(apiSections,/externalVisited && <ApiConnectionsClient/);
+assert.match(apiCss,/\.api-settings-section\[hidden\]\s*\{\s*display: none !important/);
+assert.match(oneC,/api-settings-card-head/);
+assert.match(oneC,/api-settings-verification/);
+assert.match(oneC,/Обмен не проверен/);
+assert.match(oneC,/navigator\.clipboard\.writeText\(new URL\(endpoint, window\.location\.origin\)\.href\)/);
+assert.match(oneC,/const endpoint = "\/api\/v1\/1c\/export"/);
+for (const code of ["finance","sales","products","stocks"]) assert.ok(oneC.includes('code: "'+code+'"'));
+assert.doesNotMatch(oneC,/process\.env|x-vercel-protection-bypass/);
+assert.doesNotMatch(oneCDocs,/x-vercel-protection-bypass|zakup-automation\.vercel\.app/);
+console.log("PASS own/external integrations: relocated 1C card, safe server status, shared styling and current deployment address");

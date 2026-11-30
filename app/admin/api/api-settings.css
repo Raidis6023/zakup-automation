@@ -415,3 +415,71 @@ html[data-theme="dark"] .api-settings-success { color: #6de1a2; }
   .api-settings-service, .api-settings-status-wrap, .api-settings-verification { grid-column: 1; grid-row: auto; }
   .api-settings-status-wrap { align-items: flex-start; text-align: left; }
 }
+
+/* The same pill geometry and live theme palette as the workspace switch. */
+.api-settings-switch {
+  display: inline-grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-self: flex-start;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--ws-border);
+  border-radius: 999px;
+  background: var(--ws-surface-soft);
+  max-width: 100%;
+}
+.api-settings-switch button {
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ws-text-muted);
+  min-height: 34px;
+  padding: 6px 18px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: normal;
+  transition: background-color .15s ease, color .15s ease, border-color .15s ease;
+}
+.api-settings-switch button:hover { color: var(--ws-text); background: var(--ws-surface-hover); }
+.api-settings-switch button[aria-pressed="true"] {
+  color: var(--ws-blue);
+  background: var(--ws-surface);
+  border-color: color-mix(in srgb, var(--ws-blue) 35%, var(--ws-border));
+  box-shadow: 0 1px 4px rgba(0,0,0,.1);
+}
+html[data-theme="dark"] .api-settings-switch button[aria-pressed="true"] {
+  color: var(--ws-icon);
+  background: color-mix(in srgb, var(--ws-icon) 13%, var(--ws-surface));
+  border-color: color-mix(in srgb, var(--ws-icon) 38%, var(--ws-border));
+}
+.api-settings-switch button:focus-visible, .api-own-technical summary:focus-visible {
+  outline: 2px solid var(--ws-blue);
+  outline-offset: 2px;
+}
+.api-settings-section[hidden] { display: none !important; }
+.api-own-content { display: grid; gap: 12px; padding-top: 14px; min-width: 0; }
+.api-own-address {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 12px;
+  background: var(--surface-soft);
+}
+.api-own-address-value { display: grid; gap: 5px; min-width: 0; }
+.api-own-address-value strong, .api-own-heading { font-size: 13px; color: var(--text); }
+.api-own-content code { font-size: 13px; color: var(--text); overflow-wrap: anywhere; user-select: all; }
+.api-own-copy-status { font-size: 13px; color: var(--text-secondary); }
+.api-own-datasets { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 12px; }
+.api-own-dataset { display: grid; align-content: start; gap: 5px; padding: 12px; border: 1px solid var(--border); border-radius: 9px; min-width: 0; }
+.api-own-dataset strong { font-size: 14px; color: var(--text); }
+.api-own-dataset span { font-size: 13px; color: var(--text-secondary); line-height: 1.4; }
+.api-own-technical { border: 1px solid var(--border); border-radius: 9px; padding: 12px; color: var(--text-secondary); font-size: 13px; line-height: 1.5; }
+.api-own-technical summary { cursor: pointer; color: var(--text); font-weight: 700; }
+.api-own-technical p { margin: 10px 0; }
+@media (prefers-reduced-motion: reduce) { .api-settings-switch button { transition: none; } }
