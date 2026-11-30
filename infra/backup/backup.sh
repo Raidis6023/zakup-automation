@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PANDA full quiesced backup to an external encrypted restic repository.
+# PANDA full quiesced backup to an encrypted restic repository. External is the default.
 # No working-system commands are executed unless the operator opts in.
 set -Eeuo pipefail
 umask 077
@@ -9,12 +9,19 @@ for tool in docker restic tar sha256sum mktemp find cp tr; do
 done
 [[ "$(id -u)" == "0" ]] || die "Root required to read protected server keys"
 [[ "${PANDA_WRITES_PAUSED:-}" == "YES" ]] || die "Pause ALL web, storage and scheduled writes before running"
-[[ -n "${RESTIC_REPOSITORY:-}" && -n "${RESTIC_PASSWORD_FILE:-}" ]] || die "Configure remote encrypted restic"
+[[ -n "${RESTIC_REPOSITORY:-}" && -n "${RESTIC_PASSWORD_FILE:-}" ]] || die "Configure encrypted restic"
 [[ -s "$RESTIC_PASSWORD_FILE" ]] || die "Missing restic encryption password"
-case "$RESTIC_REPOSITORY" in
-  sftp:*|s3:*|b2:*|gs:*|azure:*|rest:*|rclone:*) ;;
-  *) [[ "${GITHUB_ACTIONS:-}" == "true" && "${PANDA_CI_DISPOSABLE:-}" == "yes" ]] ||
-    die "Refusing backup to the same host; configure an external repository" ;;
+backup_scope="${PANDA_BACKUP_MODE:-external}"
+case "$backup_scope" in
+  external)
+    case "$RESTIC_REPOSITORY" in
+      sftp:*|s3:*|b2:*|gs:*|azure:*|rest:*|rclone:*) ;;
+      *) [[ "${GITHUB_ACTIONS:-}" == "true" && "${PANDA_CI_DISPOSABLE:-}" == "yes" ]] ||
+        die "Refusing same-host backup without explicit local mode"
+        backup_scope=disposable-ci ;;
+    esac ;;
+  local) ;;
+  *) die "Unknown backup mode" ;;
 esac
 for var in PANDA_SUPABASE_DIR PANDA_APP_DIR PANDA_SECRETS_DIR; do
   value="${!var:-}"
@@ -31,6 +38,13 @@ temp_root="${PANDA_BACKUP_STAGE_DIR:-/var/tmp}"
 [[ "$temp_root" == /* && -d "$temp_root" && ! -L "$temp_root" ]] ||
   die "Staging path must be an existing local directory"
 [[ "$temp_root" != "$RESTIC_REPOSITORY" ]] || die "Staging equals backup target"
+if [[ "$backup_scope" == local ]]; then
+  command -v python3 >/dev/null 2>&1 || die "Missing dependency: python3"
+  python3 -I "$(dirname -- "${BASH_SOURCE[0]}")/local-backup-policy.py" \
+    "$RESTIC_REPOSITORY" "$temp_root" "$RESTIC_PASSWORD_FILE" \
+    "$PANDA_SUPABASE_DIR" "$PANDA_APP_DIR" "$PANDA_SECRETS_DIR" ||
+    die "Unsafe local backup configuration"
+fi
 stage="$(mktemp -d "$temp_root/panda-backup.XXXXXXXX")"
 trap 'rm -rf -- "$stage"' EXIT
 chmod 700 "$stage"
@@ -84,10 +98,13 @@ mkdir -m 700 "$stage/host-config" "$stage/panda-secrets"
 cp -- "$root/.env" "$stage/host-config/supabase.env"
 cp -- "$PANDA_APP_DIR/.env.docker" "$stage/host-config/panda.env"
 cp -a -- "$PANDA_SECRETS_DIR/." "$stage/panda-secrets/"
-printf 'PANDA_BACKUP_FORMAT=1\nUTC=%s\nPOSTGRES=%s\n' \
-  "$(date -u +%FT%TZ)" "$version" > "$stage/manifest.txt"
+printf 'PANDA_BACKUP_FORMAT=1\nUTC=%s\nPOSTGRES=%s\nBACKUP_SCOPE=%s\n' \
+  "$(date -u +%FT%TZ)" "$version" "$backup_scope" > "$stage/manifest.txt"
 (cd "$stage"; find . -type f ! -path ./SHA256SUMS -print0 | LC_ALL=C sort -z |
   xargs -0 -r sha256sum > SHA256SUMS)
-restic backup --tag panda --tag full-quiesced "${migration_tags[@]}" "$stage" >/dev/null
-printf 'PASS: encrypted bundle uploaded to the configured restic repository\n'
+restic --repo "$RESTIC_REPOSITORY" --password-file "$RESTIC_PASSWORD_FILE" backup --tag panda --tag full-quiesced --tag "scope-$backup_scope" "${migration_tags[@]}" "$stage" >/dev/null
+printf 'PASS: encrypted bundle saved to the configured restic repository (scope=%s)\n' "$backup_scope"
+if [[ "$backup_scope" == local ]]; then
+  printf 'WARNING: same-host recovery only; loss of this server may destroy this backup\n'
+fi
 printf 'NOTE: Restic snapshot still requires a separate full restore rehearsal\n'

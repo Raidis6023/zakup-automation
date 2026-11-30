@@ -21,6 +21,33 @@ jobs:
       - run: python3 -m unittest discover -s infra/release/migrations -p 'test_*.py' -v
       - name: Check backup shell syntax
         run: bash -n infra/backup/backup.sh
+      - name: Check explicitly permitted local backup paths
+        run: |
+          set -Eeuo pipefail
+          sudo install -d -o root -g root -m 0700 /srv/panda/backup-local /srv/panda/backup-local/restic /srv/panda/backup-local/staging
+          sudo install -d -o root -g root -m 0755 /etc/panda
+          printf 'synthetic-only\n' | sudo tee /etc/panda/restic-password >/dev/null
+          sudo chmod 0600 /etc/panda/restic-password
+          check_local() {
+            sudo /usr/bin/python3 -I infra/backup/local-backup-policy.py "$@"
+          }
+          repo=/srv/panda/backup-local/restic
+          stage=/srv/panda/backup-local/staging
+          password=/etc/panda/restic-password
+          check_local "$repo" "$stage" "$password" "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE"
+          if check_local "$stage" "$repo" "$password" "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE"; then exit 1; fi
+          if check_local "$repo" "$stage" "$password" /srv/panda "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE"; then exit 1; fi
+          sudo chmod 0644 "$password"
+          if check_local "$repo" "$stage" "$password" "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE"; then exit 1; fi
+          sudo chmod 0600 "$password"
+          sudo chmod 0777 "$stage"
+          if check_local "$repo" "$stage" "$password" "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE"; then exit 1; fi
+          sudo chmod 0700 "$stage"
+          sudo rmdir "$repo"
+          sudo ln -s "$stage" "$repo"
+          if check_local "$repo" "$stage" "$password" "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE"; then exit 1; fi
+          sudo rm "$repo" "$password"
+          sudo rmdir "$stage" /srv/panda/backup-local /etc/panda
       - name: Check actual release has no migration changes
         run: |
           set -Eeuo pipefail
