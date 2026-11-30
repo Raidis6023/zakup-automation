@@ -34,7 +34,7 @@ export async function POST(request:NextRequest){
   if(!STAGES.some(row=>row[1]===route)||details?.source!=="scheduler"||details?.target_day!==target)return NextResponse.json({ok:false,error:"Повтор доступен только для текущего задания планировщика"},{status:409});
   try{
    const status=JSON.parse(await readFile(process.env.PANDA_SCHEDULER_STATUS_FILE??"/var/lib/panda-scheduler/marketplace-status.json","utf8"));
-   if(status.day!==day||status.blocked||!Number.isFinite(Date.parse(status.checkedAt))||Date.now()-Date.parse(status.checkedAt)>420000||!status.stages?.[route])return NextResponse.json({ok:false,error:"Планировщик недоступен или требует проверки"},{status:409});
+   if(status.day!==day||status.blocked||(Array.isArray(status.quarantined)&&status.quarantined.includes(status.stages?.[route]?.marketplace))||!Number.isFinite(Date.parse(status.checkedAt))||Date.now()-Date.parse(status.checkedAt)>420000||!status.stages?.[route])return NextResponse.json({ok:false,error:"Планировщик недоступен или требует проверки"},{status:409});
    if(status.stages[route].state==="complete")return NextResponse.json({ok:false,error:"Этап уже завершён"},{status:409});
   }catch{return NextResponse.json({ok:false,error:"Не удалось подтвердить состояние планировщика"},{status:503});}
   const local=(new Date().getUTCHours()*60+new Date().getUTCMinutes()+420)%1440;

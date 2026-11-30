@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { parseDailySchedule, parseSchedule, validateJobs, minuteKey, dueJobs, workerKey, validateMorningJobs, eligibleJobs, localMinute, marketWindow, UNCONFIRMED_ATTEMPT, hasUnconfirmedAttempt } from "../infra/scheduler/schedule.mjs";
+import { parseDailySchedule, parseSchedule, validateJobs, minuteKey, dueJobs, workerKey, validateMorningJobs, eligibleJobs, localMinute, marketWindow, UNCONFIRMED_ATTEMPT, hasUnconfirmedAttempt, queueSafety } from "../infra/scheduler/schedule.mjs";
 
 import { STAGES, reportDay, needsAttention, createStatus, classifyResult, recoveryCandidates } from "../infra/scheduler/status.mjs";
 const original = JSON.parse(readFileSync(new URL("../vercel.json", import.meta.url), "utf8")).crons;
@@ -98,7 +98,7 @@ assert.equal(workerKey("/api/agents/yandex-finance-retry"), "/api/agents/yandex-
 const runner = readFileSync(new URL("infra/scheduler/runner.mjs", rootDir), "utf8");
 assert.match(runner, /running\.has\(worker\)/);
 assert.match(runner, /if \(running\.size > 0\) return;/);
-assert.match(runner, /hasUnconfirmedAttempt\(ledger, now\)/);
+assert.match(runner, /queueSafety\(ledger,now\)/);
 assert.match(runner, /ledger\[key\]\?\.some\(path => workerKey\(path\) === worker\)/);
 assert.match(runner, /running\.delete\(workerKey\(job\.path\)\)/);
 console.log("PASS: 20 daily + 3 recovery UTC schedules, protected GET routes and shared local network");
@@ -207,3 +207,12 @@ assert.equal(decodeWbStatsResponse(200,"{").invalid,true);
 assert.deepEqual(decodeWbStatsResponse(200,"[]").body,[]);
 assert.equal(decodeWbStatsResponse(200,"[]").empty,false);
 assert.equal(diagnosticFacts({diagnostic_code:"WB_EMPTY_RESPONSE",provider_http_status:null}).providerStatus,null);
+
+const unresolvedKey="2026-11-19T21:05",checkNow=new Date("2026-11-20T01:00:00Z");
+const unresolvedOzon={[unresolvedKey]:["/api/ozon/daily-sync",UNCONFIRMED_ATTEMPT]};
+assert.deepEqual(queueSafety(unresolvedOzon,checkNow),{ozonSlots:[unresolvedKey],blocked:false});
+assert.deepEqual(queueSafety(unresolvedOzon,new Date("2026-11-21T01:00:00Z")),{ozonSlots:[unresolvedKey],blocked:false});
+assert.equal(queueSafety({"2026-11-19T23:00":["/api/wb/daily-sync",UNCONFIRMED_ATTEMPT]},checkNow).blocked,true);
+assert.equal(queueSafety({[unresolvedKey]:[UNCONFIRMED_ATTEMPT]},checkNow).blocked,true);
+assert.equal(queueSafety({[unresolvedKey]:["/api/ozon/daily-sync",UNCONFIRMED_ATTEMPT,UNCONFIRMED_ATTEMPT]},checkNow).blocked,true);
+console.log("PASS: Ozon-only quarantine, persistent evidence requirement, other unknown outcomes fail closed");

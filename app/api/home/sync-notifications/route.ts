@@ -7,7 +7,7 @@ import { MARKETPLACES, STAGES, reportDay, needsAttention } from "@/infra/schedul
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 type Stage = {state:"pending"|"running"|"waiting"|"failed"|"complete";detail?:string;updatedAt?:string|null};
-type Report = {day:string;checkedAt?:string|null;blocked?:boolean;stages:Record<string,Stage>};
+type Report = {day:string;checkedAt?:string|null;blocked?:boolean;quarantined?:string[];stages:Record<string,Stage>};
 const zone="Asia/Krasnoyarsk";
 const formatDate=(iso:string)=>new Intl.DateTimeFormat("ru-RU",{timeZone:zone,day:"2-digit",month:"2-digit"}).format(new Date(iso));
 const formatTime=(iso:string)=>new Intl.DateTimeFormat("ru-RU",{timeZone:zone,hour:"2-digit",minute:"2-digit",hour12:false}).format(new Date(iso));
@@ -41,9 +41,10 @@ export async function GET(){
   const errors=incomplete.filter(x=>x.stage.state==="failed");
   const active=incomplete.filter(x=>x.stage.state==="running"&&safeTime(x.stage.updatedAt)&&now.getTime()-Date.parse(x.stage.updatedAt)<7*60000);
   const waiting=incomplete.filter(x=>x.stage.state==="waiting");
-  const green=incomplete.length===0;
-  const blocked=!online||!!report?.blocked;
-  const red=!green&&needsAttention({errors:errors.length,blocked:!!report?.blocked,online,overdue,
+  const isolated=Array.isArray(report?.quarantined)&&report.quarantined.includes(mp.id);
+  const green=incomplete.length===0&&!isolated;
+  const blocked=!online||!!report?.blocked||isolated;
+  const red=!green&&needsAttention({errors:errors.length,blocked:!!report?.blocked||isolated,online,overdue,
    recoveryClosed:localMinute>=1430||day!==currentDay});
   const kind=green?"sync_success":red?"sync_failure":"sync_progress";
   const title=mp.label+(green?" — данные обновлены":red?" — обновление не завершено":" — обновление продолжается");
@@ -56,7 +57,7 @@ export async function GET(){
    if(waiting.length)parts.push("Ожидание: "+labels(waiting)+".");
    const pending=incomplete.filter(x=>!active.includes(x)&&!errors.includes(x)&&!waiting.includes(x));
    if(pending.length)parts.push("Не завершено: "+labels(pending)+".");
-   if(blocked)parts.push(report?.blocked?"Очередь остановлена до проверки предыдущего запроса.":"Нет актуальной связи с планировщиком.");
+   if(blocked)parts.push(!online?"Нет актуальной связи с планировщиком.":report?.blocked?"Очередь остановлена до проверки предыдущего запроса.":"Этапы Ozon ожидают подтверждения предыдущего запроса; остальные площадки не блокируются.");
    else if(!red&&active.length===0)parts.push("Ожидает очереди или повторной попытки.");
   }
   const description=parts.join(" ");

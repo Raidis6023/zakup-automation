@@ -1,7 +1,7 @@
 import { diagnosticFacts } from "./diagnostics.mjs";
 import { readFile, writeFile, rename, mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { validateJobs, validateMorningJobs, eligibleJobs, workerKey, UNCONFIRMED_ATTEMPT, hasUnconfirmedAttempt, localMinute } from "./schedule.mjs";
+import { validateJobs, validateMorningJobs, eligibleJobs, workerKey, UNCONFIRMED_ATTEMPT, queueSafety, uncertainOzonSlots, localMinute } from "./schedule.mjs";
 
 import { reportDay, createStatus, classifyResult, recoveryCandidates } from "./status.mjs";
 
@@ -94,8 +94,9 @@ const running = new Set();
 
 async function persist() {
   const cutoff = new Date(Date.now() - 14 * 86400000).toISOString().slice(0, 16);
+  const unresolved=new Set(uncertainOzonSlots(ledger));
   for (const key of Object.keys(ledger)) {
-    if (key < cutoff) delete ledger[key];
+    if (key < cutoff && !unresolved.has(key)) delete ledger[key];
   }
   const temp = statePath + ".tmp";
   await writeFile(temp, JSON.stringify(ledger), { mode: 0o600 });
@@ -128,7 +129,7 @@ async function callJob(job, key, attemptKey) {
     const response = await fetch(origin.origin + job.path, {
       method: "GET",
       redirect: "error",
-      headers: { Authorization: "Bearer " + secret, Accept: "application/json" },
+      headers: { Authorization: "Bearer " + secret, Accept: "application/json", "X-Panda-Scheduler-Attempt": attemptKey },
       signal: AbortSignal.timeout(330_000),
     });
     let logicalSuccess = response.ok;
@@ -177,8 +178,10 @@ async function callJob(job, key, attemptKey) {
       durationMs: Date.now() - start,
     }));
   } catch (error) {
-    report.blocked=true;
-    updateStage(job,"failed","Ответ не подтверждён; требуется проверка");
+    const isOzon=workerKey(job.path)==="/api/ozon/daily-sync";
+    if(isOzon)report.quarantined=["ozon"];else report.blocked=true;
+    const reason=error instanceof Error && error.name==="TimeoutError"?"Превышено время ожидания (330 с)":"Ответ не подтверждён";
+    updateStage(job,"failed",reason+"; требуется сверка");
     await saveReport().catch(()=>{});
     console.error(JSON.stringify({
       event: "job_error", minute: key, path: job.path,
@@ -190,6 +193,36 @@ async function callJob(job, key, attemptKey) {
   }
 }
 
+let lastReconcile=0;
+async function reconcileOzon(slots,now){
+  if(!slots.length||now.getTime()-lastReconcile<60000)return;
+  lastReconcile=now.getTime();
+  const route="/api/ozon/daily-sync";
+  for(const key of slots){
+    try{
+      const cycle=reportDay(new Date(key+":00Z"));
+      const targetDay=new Date(Date.parse(cycle+"T00:00:00Z")-86400000).toISOString().slice(0,10);
+      const response=await fetch(origin.origin+"/api/internal/scheduler-diagnostics",{
+        method:"POST",headers:{Authorization:"Bearer "+secret,"Content-Type":"application/json"},
+        body:JSON.stringify({action:"reconcile_ozon",route,attemptKey:key,targetDay}),
+        redirect:"error",signal:AbortSignal.timeout(6000),
+      });
+      if(!response.ok)continue;
+      const evidence=await response.json();
+      if(evidence?.verified!==true||!["complete","failed","waiting"].includes(evidence.state))continue;
+      if(cycle===report.day){
+        const job=jobs.find(j=>j.path===route);
+        updateStage(job,evidence.state,evidence.state==="complete"?"Результат подтверждён по журналу":"Предыдущий запрос завершён; разрешено штатное восстановление");
+        if(Date.parse(evidence.retryAt)>now.getTime())report.stages[route].retryAt=evidence.retryAt;
+        await saveReport();
+      }
+      const previous=ledger[key];
+      ledger[key]=previous.filter(p=>p!==UNCONFIRMED_ATTEMPT);
+      try{await persist();}catch{ledger[key]=previous;throw Error("Cannot persist reconciliation");}
+      console.log(JSON.stringify({event:"ozon_attempt_reconciled",minute:key,state:evidence.state}));
+    }catch{/* No durable proof: retain quarantine, do not repeat Ozon. */}
+  }
+}
 async function tick() {
   if (stopping || ticking) return;
   ticking = true;
@@ -199,14 +232,19 @@ async function tick() {
     if (running.size > 0) return;
     const now=new Date();
     if(report.day!==reportDay(now)) {report=newCycle(now, report);await saveReport();}
-    const blocked=hasUnconfirmedAttempt(ledger, now);
-    if(report.blocked!==blocked || !report.checkedAt || now.getTime()-Date.parse(report.checkedAt)>60000){report.blocked=blocked;await saveReport();}
+    let safety=queueSafety(ledger,now);
+    if(safety.ozonSlots.length){await reconcileOzon(safety.ozonSlots,now);safety=queueSafety(ledger,now);}
+    const blocked=safety.blocked, quarantined=safety.ozonSlots.length?["ozon"]:[];
+    if(report.blocked!==blocked || JSON.stringify(report.quarantined)!==JSON.stringify(quarantined) || !report.checkedAt || now.getTime()-Date.parse(report.checkedAt)>60000){
+      report.blocked=blocked;report.quarantined=quarantined;await saveReport();
+    }
     if (blocked) return;
     const matches = [...eligibleJobs(jobs, now),...recoveryCandidates(jobs,report,now)];
     const targetDay=new Date(Date.parse(report.day+"T00:00:00Z")-86400000).toISOString().slice(0,10);
     if(localMinute(now)>=480&&localMinute(now)<1430&&matches.length){await pollRetries(now);matches.sort((a,b)=>Number(retryRequests.some(r=>r.targetDay===targetDay&&r.route===workerKey(b.job.path)))-Number(retryRequests.some(r=>r.targetDay===targetDay&&r.route===workerKey(a.job.path))));}
     for (const {job, key} of matches) {
       const worker = workerKey(job.path);
+      if(quarantined.includes(report.stages[worker]?.marketplace))continue;
       if(report.stages[worker]?.state==="complete")continue;
       if (Date.parse(report.stages[worker]?.retryAt) > now.getTime()) continue;
       // Do not run ledger import ahead of its required planning step.
@@ -215,6 +253,8 @@ async function tick() {
       // A recovery invocation of this worker in the same current minute
       // must not repeat an already executed daily slot (and vice versa).
       const currentKey = new Date().toISOString().slice(0, 16);
+      // Do not mix an unresolved marker with another dispatch in the same slot.
+      if(ledger[currentKey]?.includes(UNCONFIRMED_ATTEMPT))continue;
       if (key !== currentKey && ledger[currentKey]?.some(path => workerKey(path) === worker)) continue;
       const requested=retryRequests.find(r=>r.targetDay===targetDay&&r.route===worker);
       ledger[key] = [...(ledger[key] ?? []), job.path];
