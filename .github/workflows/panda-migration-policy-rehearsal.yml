@@ -296,6 +296,39 @@ jobs:
           python3 infra/release/migrations/test_auth_lifecycle_fixture.py
           docker exec -i "$db" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < infra/release/migrations/test-auth-lifecycle-rehearsal.sql
           docker exec -i "$db" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < infra/release/migrations/test-new-user-registration.sql
+          # Catalogue-only exposure audit: no inventoried routine is invoked.
+          docker exec -i "$db" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE TABLE public.ci_exposure_target (id integer);
+          CREATE FUNCTION public.ci_exposure_writer() RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path=public,pg_temp AS $$ UPDATE public.ci_exposure_target SET id=id; $$;
+          CREATE FUNCTION public.ci_exposure_trigger() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$ BEGIN RETURN NEW; END; $$;
+          CREATE TRIGGER ci_exposure_attach AFTER INSERT ON public.ci_exposure_target FOR EACH ROW EXECUTE FUNCTION public.ci_exposure_trigger();
+          GRANT TRIGGER ON public.ci_exposure_target TO anon;
+          CREATE SCHEMA ci_hidden;
+          CREATE FUNCTION ci_hidden.ci_hidden_reader() RETURNS integer LANGUAGE sql SECURITY DEFINER AS $$ SELECT 1; $$;
+          SQL
+          docker exec -i "$db" psql -X -qAt -U postgres -d postgres -v ON_ERROR_STOP=1 < infra/release/migrations/read-definer-exposure.sql > "$RUNNER_TEMP/definer-exposure.json"
+          python3 - "$RUNNER_TEMP/definer-exposure.json" <<'PY'
+          import json, sys
+          with open(sys.argv[1]) as f:
+              v = json.load(f)
+          rows = {x["signature"]: x for x in v["functions"]}
+          writer = rows["public.ci_exposure_writer()"]
+          assert writer["possible_write"] and writer["public_execute"]
+          assert writer["roles"]["anon"]["execute"] and writer["roles"]["anon"]["schema_usage"]
+          assert not writer["roles"]["anon"]["temp_trigger_candidate"]
+          trigger = rows["public.ci_exposure_trigger()"]
+          assert trigger["is_trigger"] and trigger["roles"]["anon"]["temp_trigger_candidate"]
+          assert trigger["triggers"][0]["name"] == "ci_exposure_attach"
+          assert "anon" in trigger["triggers"][0]["table_trigger_roles"]
+          assert rows["ci_hidden.ci_hidden_reader()"]["roles"]["anon"]["execute"]
+          assert not rows["ci_hidden.ci_hidden_reader()"]["roles"]["anon"]["schema_usage"]
+          assert not rows["public.app_handle_new_auth_user()"]["roles"]["anon"]["execute"]
+          assert not rows["public.app_sync_auth_email()"]["public_execute"]
+          assert not rows["public.app_finalize_self_registration(uuid,uuid,text)"]["roles"]["anon"]["execute"]
+          assert v["counts"]["anon_temp_trigger_candidates"] >= 1
+          assert v["counts"]["anon_public_write_candidates"] >= 1
+          assert "UPDATE public.ci_exposure_target SET id=id" not in json.dumps(v)
+          PY
   docker-archive:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
