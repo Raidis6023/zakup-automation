@@ -37,6 +37,7 @@ if [[ "$scope_count" == 1 ]]; then
   scope="$(sed -n 's/^BACKUP_SCOPE=//p' "$bundle/manifest.txt")"
   case "$scope" in
     local|external) ;;
+    disposable-ci) [[ "$format" == 2 ]] || exit 2 ;;
     *) echo "Unsupported backup scope" >&2; exit 2 ;;
   esac
 elif [[ "$scope_count" != 0 ]]; then
@@ -104,28 +105,12 @@ if [[ "$format" == 3 ]]; then
   grep -q 'tls internal' "$bundle/host-config/Caddyfile" || exit 2
   grep -q 'panda_lan_certs' "$bundle/host-config/compose.lan.yaml" || exit 2
   grep -q 'panda_lan_config' "$bundle/host-config/compose.lan.yaml" || exit 2
-  tar -tf "$bundle/caddy-certs.tar" >/dev/null
-  tar -tf "$bundle/caddy-config.tar" >/dev/null
   tar -tf "$bundle/caddy-image.tar" | grep -Fx 'manifest.json' >/dev/null || {
     echo "Caddy image archive has no Docker manifest" >&2
     exit 2
   }
   tar -xOf "$bundle/caddy-image.tar" manifest.json | grep -F '"caddy:2.10-alpine"' >/dev/null || {
     echo "Caddy image archive does not retain the Compose image tag" >&2
-    exit 2
-  }
-  for path in \
-    ./caddy/pki/authorities/local/root.key \
-    ./caddy/pki/authorities/local/root.crt \
-    ./caddy/pki/authorities/local/intermediate.key \
-    ./caddy/pki/authorities/local/intermediate.crt; do
-    tar -tf "$bundle/caddy-certs.tar" | grep -Fx "$path" >/dev/null || {
-      echo "Caddy CA archive is missing $path" >&2
-      exit 2
-    }
-  done
-  tar -tf "$bundle/caddy-config.tar" | grep -Fx './caddy/autosave.json' >/dev/null || {
-    echo "Caddy config archive is missing autosave.json" >&2
     exit 2
   }
 fi
@@ -140,7 +125,7 @@ fi
   echo "Postgres dump is not a custom-format archive" >&2
   exit 2
 }
-tar -tf "$bundle/storage.tar" >/dev/null
+python3 -B -I "$(dirname -- "${BASH_SOURCE[0]}")/restore-file-policy.py" verify-volumes "$bundle" "$format"
 printf 'PASS: all required backup components and checksums verified (format=%s)\n' "$format"
 if [[ "$format" == 1 ]]; then
   printf 'WARNING: legacy format 1 has no orphaned-extension ACL sidecars\n'

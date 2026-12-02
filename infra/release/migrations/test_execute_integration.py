@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import tarfile
 import unittest
 import uuid
 
@@ -72,6 +73,9 @@ class ExecutionIntegration(unittest.TestCase):
                         path.parent.mkdir(parents=True, exist_ok=True)
                         path.write_bytes(b'fixture')
                     (bundle / 'postgres.dump').write_bytes(b'PGDMPfixture')
+                    # Empty Storage is valid, but the archive itself must be a TAR.
+                    with tarfile.open(bundle / 'storage.tar', 'w'):
+                        pass
                     (bundle / 'manifest.txt').write_bytes(b'PANDA_BACKUP_FORMAT=1\n')
                     (bundle / 'migration-context.json').write_bytes(e.p.canonical(context))
                     (bundle / 'database-identity.json').write_bytes(e.p.canonical(database_identity))

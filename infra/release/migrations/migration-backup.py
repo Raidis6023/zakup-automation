@@ -24,6 +24,10 @@ MAX_AGE = timedelta(hours=4)
 identity_spec = importlib.util.spec_from_file_location('identity', Path(__file__).with_name('database-identity.py'))
 identity = importlib.util.module_from_spec(identity_spec)
 identity_spec.loader.exec_module(identity)
+volume_spec = importlib.util.spec_from_file_location(
+    'restore_file_policy', Path(__file__).resolve().parents[2] / 'backup/restore-file-policy.py')
+volumes = importlib.util.module_from_spec(volume_spec)
+volume_spec.loader.exec_module(volumes)
 REQUIRED = {
     'postgres.dump', 'postgres-globals.sql', 'postgres-objects.txt', 'storage.tar',
     'host-config/supabase.env', 'host-config/panda.env', 'db-config/pgsodium_root.key',
@@ -128,13 +132,6 @@ def verify_format3_bundle(paths):
     p.require(b'panda_lan_certs' in compose and b'panda_lan_config' in compose,
               'LAN Compose configuration does not retain both Caddy volumes')
 
-    verify_tar(paths['caddy-certs.tar'], {
-        'caddy/pki/authorities/local/root.key',
-        'caddy/pki/authorities/local/root.crt',
-        'caddy/pki/authorities/local/intermediate.key',
-        'caddy/pki/authorities/local/intermediate.crt',
-    })
-    verify_tar(paths['caddy-config.tar'], {'caddy/autosave.json'})
     verify_tar(paths['caddy-image.tar'], {'manifest.json'},
                manifest_member='manifest.json', manifest_fragment=b'"caddy:2.10-alpine"')
 
@@ -201,6 +198,7 @@ def verify_bundle(bundle, context):
     if format_version == b'3':
         p.require(FORMAT3_REQUIRED <= paths.keys(), 'incomplete format-3 Caddy backup')
         verify_format3_bundle(paths)
+    volumes.verify_volumes(bundle, format_version == b'3')
     if 'postgres-state-reference.json' in paths or any(
             line.startswith(b'POSTGRES_STATE_FORMAT=') for line in manifest):
         ref_spec = importlib.util.spec_from_file_location(

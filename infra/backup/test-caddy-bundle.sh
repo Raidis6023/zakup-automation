@@ -92,10 +92,32 @@ bash "$script_dir/verify-bundle.sh" "$bundle"
 printf 'BACKUP_SCOPE=external\n' >> "$bundle/manifest.txt"
 make_sums
 bash "$script_dir/verify-bundle.sh" "$bundle"
-sed -i 's/^BACKUP_SCOPE=external$/BACKUP_SCOPE=unknown/' "$bundle/manifest.txt"
+sed -i 's/^BACKUP_SCOPE=external$/BACKUP_SCOPE=disposable-ci/' "$bundle/manifest.txt"
+make_sums
+bash "$script_dir/verify-bundle.sh" "$bundle"
+sed -i 's/^BACKUP_SCOPE=disposable-ci$/BACKUP_SCOPE=unknown/' "$bundle/manifest.txt"
 make_sums
 expect_reject 'unknown legacy scope'
 cp "$tmp/scope-manifest.txt" "$bundle/manifest.txt"
+make_sums
+
+# Fresh checksums do not make an unsafe volume archive acceptable.
+cp "$bundle/storage.tar" "$tmp/storage.tar"
+printf 'not a tar\n' > "$bundle/storage.tar"
+make_sums
+expect_reject 'malformed Storage tar'
+ln -s /etc/passwd "$tmp/unsafe-link"
+tar -cf "$bundle/storage.tar" -C "$tmp" unsafe-link
+make_sums
+expect_reject 'symlink inside Storage tar'
+cp "$tmp/storage.tar" "$bundle/storage.tar"
+cp "$bundle/caddy-config.tar" "$tmp/config.tar"
+: > "$bundle/caddy-config/caddy/autosave.json"
+tar -cf "$bundle/caddy-config.tar" -C "$bundle/caddy-config" .
+make_sums
+expect_reject 'empty Caddy autosave'
+printf '{"apps":{}}\n' > "$bundle/caddy-config/caddy/autosave.json"
+cp "$tmp/config.tar" "$bundle/caddy-config.tar"
 make_sums
 
 # A marked reference must be complete, checksummed and semantically valid.

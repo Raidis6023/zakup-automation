@@ -30,6 +30,10 @@ class BackupTests(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b'fixture')
         (self.bundle / 'postgres.dump').write_bytes(b'PGDMPfixture')
+        with tarfile.open(self.bundle / 'storage.tar', 'w') as archive:
+            info = tarfile.TarInfo('file')
+            info.size = 7
+            archive.addfile(info, io.BytesIO(b'fixture'))
         (self.bundle / 'orphaned-extension-acls.sql').write_text(
             '-- generated fixture\nSET search_path = pg_catalog;\nBEGIN;\nCOMMIT;\n')
         (self.bundle / 'manifest.txt').write_bytes(b'PANDA_BACKUP_FORMAT=2\n')
@@ -143,7 +147,7 @@ class BackupTests(unittest.TestCase):
                 self.checksums()
                 self.verify(receipt=dict(self.receipt, bundle_sha256=b.file_sha(self.bundle / 'SHA256SUMS')))
         for markers in (b'BACKUP_SCOPE=unknown\n', b'BACKUP_SCOPE=\n',
-                        b'BACKUP_SCOPE=external\nBACKUP_SCOPE=external\n',
+                        b'BACKUP_SCOPE=external\nBACKUP_SCOPE=external\n', b'BACKUP_SCOPE=disposable-ci\n',
                         b'BACKUP_SCOPE=local\nBACKUP_SCOPE=external\n'):
             with self.subTest(invalid=markers), self.assertRaises(ValueError):
                 manifest.write_bytes(b'PANDA_BACKUP_FORMAT=2\n' + markers)
@@ -334,6 +338,33 @@ class BackupTests(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             self.verify()
+
+    def test_storage_rejects_malformed_and_unsafe_tar_with_valid_checksums(self):
+        def check():
+            self.checksums()
+            with self.assertRaises(ValueError):
+                self.verify(receipt=dict(self.receipt, bundle_sha256=b.file_sha(self.bundle / 'SHA256SUMS')))
+
+        path = self.bundle / 'storage.tar'
+        path.write_bytes(b'not a tar')
+        check()
+        for name, kind in (('../outside', tarfile.REGTYPE), ('link', tarfile.SYMTYPE),
+                           ('link', tarfile.LNKTYPE), ('fifo', tarfile.FIFOTYPE)):
+            with self.subTest(name=name, kind=kind):
+                with tarfile.open(path, 'w') as archive:
+                    info = tarfile.TarInfo(name)
+                    info.type = kind
+                    info.linkname = 'file'
+                    archive.addfile(info)
+                check()
+
+    def test_format3_rejects_empty_required_caddy_file(self):
+        self.make_format3_bundle()
+        with tarfile.open(self.bundle / 'caddy-config.tar', 'w') as archive:
+            archive.addfile(tarfile.TarInfo('caddy/autosave.json'))
+        self.checksums()
+        with self.assertRaises(ValueError):
+            self.verify(receipt=dict(self.receipt, bundle_sha256=b.file_sha(self.bundle / 'SHA256SUMS')))
 
     def test_missing_component(self):
         (self.bundle / 'storage.tar').unlink()

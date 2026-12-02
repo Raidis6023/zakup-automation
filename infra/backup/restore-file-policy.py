@@ -54,6 +54,18 @@ def inspect_volume(path, required=()):
         return sum(entry.size for entry in entries.values() if entry.isfile())
 
 
+def verify_volumes(bundle, format3):
+    """Apply the extraction policy before accepting a backup or migration."""
+    try:
+        size = inspect_volume(bundle / 'storage.tar')
+        if format3:
+            size += inspect_volume(bundle / 'caddy-certs.tar', CA_FILES)
+            size += inspect_volume(bundle / 'caddy-config.tar', {'caddy/autosave.json'})
+        return size
+    except (OSError, tarfile.TarError, EOFError) as exc:
+        raise ValueError('invalid volume archive') from exc
+
+
 def metadata(path):
     fields = {}
     for line in path.read_text().splitlines():
@@ -105,12 +117,13 @@ def image_payload(path, require_tag):
 
 
 def main(args):
-    if len(args) == 2 and args[0] == 'plan':
+    if len(args) == 3 and args[0] == 'verify-volumes':
+        require(args[2] in {'1', '2', '3'}, 'invalid backup format')
+        verify_volumes(Path(args[1]), args[2] == '3')
+    elif len(args) == 2 and args[0] == 'plan':
         bundle = Path(args[1])
         image, lan = metadata(bundle / 'caddy-image.txt')
-        size = inspect_volume(bundle / 'storage.tar')
-        size += inspect_volume(bundle / 'caddy-certs.tar', CA_FILES)
-        size += inspect_volume(bundle / 'caddy-config.tar', {'caddy/autosave.json'})
+        size = verify_volumes(bundle, True)
         image_payload(bundle / 'caddy-image.tar', True)
         size += (bundle / 'caddy-image.tar').stat().st_size
         print(image, lan, size)
