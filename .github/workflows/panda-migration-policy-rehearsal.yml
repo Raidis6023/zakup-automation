@@ -279,6 +279,22 @@ jobs:
           export PANDA_ACTIVE_SENIOR_CI=yes
           python3 infra/release/migrations/test_active_senior_guard_integration.py -v
           docker exec -i "$db" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < infra/release/migrations/test-active-senior-rehearsal.sql
+      - name: Rehearse imported Auth lifecycle on disposable PostgreSQL 17
+        run: |
+          set -Eeuo pipefail
+          db=$(docker run -d -p 127.0.0.1::5432 -e POSTGRES_PASSWORD=ci-only-unused postgres:17)
+          trap 'docker rm -f "$db" >/dev/null' EXIT
+          for i in $(seq 1 60); do
+            if docker exec "$db" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+          export PGHOST=127.0.0.1 PGUSER=postgres PGDATABASE=postgres PGPASSWORD=ci-only-unused
+          export PGPORT="$(docker port "$db" 5432/tcp | cut -d: -f2)"
+          export PANDA_AUTH_LIFECYCLE_CI=yes
+          python3 infra/release/migrations/test_auth_lifecycle_fixture.py
+          docker exec -i "$db" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < infra/release/migrations/test-auth-lifecycle-rehearsal.sql
   docker-archive:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
