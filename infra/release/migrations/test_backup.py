@@ -199,7 +199,8 @@ class BackupTests(unittest.TestCase):
         })
         make_tar(self.bundle / 'caddy-image.tar', {
             'manifest.json': b'[{"Config":"config.json","RepoTags":["caddy:2.10-alpine"],"Layers":["layer.tar"]}]',
-            'config.json': b'{"architecture":"amd64"}',
+            'config.json': json.dumps({'architecture': 'amd64', 'rootfs': {'type': 'layers',
+                'diff_ids': ['sha256:' + b.sha(b'synthetic layer')]}}).encode(),
             'layer.tar': b'synthetic layer',
         })
         (self.bundle / 'caddy-image.txt').write_text(
@@ -302,8 +303,25 @@ class BackupTests(unittest.TestCase):
         with tarfile.open(self.bundle / 'caddy-image.tar', 'w') as archive:
             for name, data in {
                 'manifest.json': b'[{"Config":"config.json","RepoTags":["caddy:2.10-alpine"],"Layers":["missing"]}]',
-                'config.json': b'{}',
+                'config.json': json.dumps({'rootfs': {'type': 'layers',
+                    'diff_ids': ['sha256:' + b.sha(b'missing')]}}).encode(),
             }.items():
+                info = tarfile.TarInfo(name)
+                info.size = len(data)
+                archive.addfile(info, io.BytesIO(data))
+        self.checksums()
+        with self.assertRaises(ValueError):
+            self.verify(receipt=dict(self.receipt, bundle_sha256=b.file_sha(self.bundle / 'SHA256SUMS')))
+
+    def test_format3_rejects_layer_diff_id_mismatch(self):
+        self.make_format3_bundle()
+        path = self.bundle / 'caddy-image.tar'
+        with tarfile.open(path, 'r:') as archive:
+            entries = {name: archive.extractfile(name).read()
+                       for name in ('manifest.json', 'config.json', 'layer.tar')}
+        entries['layer.tar'] = b'changed layer'
+        with tarfile.open(path, 'w') as archive:
+            for name, data in entries.items():
                 info = tarfile.TarInfo(name)
                 info.size = len(data)
                 archive.addfile(info, io.BytesIO(data))

@@ -1,4 +1,6 @@
 """Synthetic archive tests; no Docker, real CA or working files."""
+import gzip
+import hashlib
 import importlib.util
 import io
 import json
@@ -55,7 +57,9 @@ class ArchiveTests(unittest.TestCase):
             with self.subTest(entries=entries), self.assertRaises(ValueError):
                 policy.inspect_volume(self.archive('bad.tar', entries))
 
-    def image(self, name, prefix, tags, config=b'{"architecture":"amd64"}', layers=(b'layer-a', b'layer-b')):
+    def image(self, name, prefix, tags, config=None, layers=(b'layer-a', b'layer-b')):
+        if config is None:
+            config = self.config(layers)
         config_path = prefix + '/config'
         layer_paths = [prefix + '/layer-' + str(i) for i in range(len(layers))]
         manifest = [{'Config': config_path, 'RepoTags': tags, 'Layers': layer_paths}]
@@ -64,28 +68,57 @@ class ArchiveTests(unittest.TestCase):
         entries.extend((p, tarfile.REGTYPE, data) for p, data in zip(layer_paths, layers))
         return self.archive(name, entries)
 
+    @staticmethod
+    def config(layers, architecture='amd64'):
+        return json.dumps({'architecture': architecture, 'rootfs': {'type': 'layers',
+            'diff_ids': ['sha256:' + hashlib.sha256(layer).hexdigest() for layer in layers]}}).encode()
+
     def test_image_payload_comparison(self):
-        source = self.image('archived.tar', 'blobs', [policy.TAG])
+        source = self.image('archived.tar', 'legacy', [policy.TAG])
         exported = self.image('local.tar', 'other', None)
         self.assertEqual(policy.image_payload(source, True), policy.image_payload(exported, False))
-        for kwargs in ({'config': b'{"architecture":"arm64"}'}, {'layers': (b'layer-a', b'changed')},
+        for kwargs in ({'config': self.config((b'layer-a', b'layer-b'), 'arm64')}, {'layers': (b'layer-a', b'changed')},
                        {'layers': (b'layer-b', b'layer-a')}):
             bad = self.image('bad.tar', 'local', None, **kwargs)
             self.assertNotEqual(policy.image_payload(source, True), policy.image_payload(bad, False))
         with self.assertRaises(ValueError):
             policy.image_payload(exported, True)
 
+    def test_layer_diff_ids_and_oci_blob_names(self):
+        raw = b'layer contents'
+        compressed = gzip.compress(raw, mtime=0)
+        config = self.config((raw,))
+        plain = self.image('plain.tar', 'legacy', [policy.TAG], config=config, layers=(raw,))
+        zipped = self.image('gzip.tar', 'legacy', [policy.TAG], config=config, layers=(compressed,))
+        self.assertEqual(policy.image_payload(plain, True)[0], policy.image_payload(zipped, True)[0])
+        for layers in ((b'changed',), (compressed[:-4],), (b'\x28\xb5\x2f\xfdinvalid',)):
+            with self.subTest(layers=layers), self.assertRaises(ValueError):
+                policy.image_payload(self.image('bad.tar', 'legacy', [policy.TAG], config=config, layers=layers), True)
+        config_path = 'blobs/sha256/' + hashlib.sha256(config).hexdigest()
+        layer_path = 'blobs/sha256/' + hashlib.sha256(compressed).hexdigest()
+        for name in (layer_path, 'blobs/sha256/' + '0' * 64):
+            manifest = [{'Config': config_path, 'RepoTags': [policy.TAG], 'Layers': [name]}]
+            archive = self.archive('oci.tar', [
+                ('manifest.json', tarfile.REGTYPE, json.dumps(manifest).encode()),
+                (config_path, tarfile.REGTYPE, config), (name, tarfile.REGTYPE, compressed),
+            ])
+            if name == layer_path:
+                policy.image_payload(archive, True)
+            else:
+                with self.assertRaises(ValueError):
+                    policy.image_payload(archive, True)
+
     def test_missing_image_layer(self):
         manifest = [{'Config': 'config', 'RepoTags': [policy.TAG], 'Layers': ['missing']}]
         path = self.archive('image.tar', [('manifest.json', tarfile.REGTYPE, json.dumps(manifest).encode()),
-                                        ('config', tarfile.REGTYPE, b'{}')])
+                                        ('config', tarfile.REGTYPE, self.config((b'missing',)))])
         with self.assertRaises(ValueError):
             policy.image_payload(path, True)
 
     def test_image_rejects_malformed_config_and_ambiguous_manifest(self):
         for config in (b'not JSON', b'[]', b'{"a":1,"a":2}'):
             with self.subTest(config=config), self.assertRaises(ValueError):
-                policy.image_payload(self.image('bad.tar', 'blobs', [policy.TAG], config=config), True)
+                policy.image_payload(self.image('bad.tar', 'legacy', [policy.TAG], config=config), True)
         for manifest in (
             b'[{"Config":"config","Config":"config","RepoTags":["caddy:2.10-alpine"],"Layers":["layer"]}]',
             b'[{"Config":"config","RepoTags":["caddy:2.10-alpine"],"Layers":["config"]}]',
@@ -93,7 +126,7 @@ class ArchiveTests(unittest.TestCase):
         ):
             path = self.archive('bad.tar', [
                 ('manifest.json', tarfile.REGTYPE, manifest),
-                ('config', tarfile.REGTYPE, b'{}'), ('layer', tarfile.REGTYPE, b'layer'),
+                ('config', tarfile.REGTYPE, self.config((b'layer',))), ('layer', tarfile.REGTYPE, b'layer'),
             ])
             with self.subTest(manifest=manifest), self.assertRaises(ValueError):
                 policy.image_payload(path, True)

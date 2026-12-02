@@ -1,4 +1,5 @@
 """Validate file archives and compare Docker save payloads without extraction."""
+import gzip
 import hashlib
 import ipaddress
 import json
@@ -6,6 +7,7 @@ from pathlib import Path, PurePosixPath
 import re
 import sys
 import tarfile
+import zlib
 
 CA_FILES = {
     f'caddy/pki/authorities/local/{name}'
@@ -96,6 +98,30 @@ def unique_object(pairs):
     return result
 
 
+def verify_blob_name(name, digest):
+    path = normalized(name)
+    if path.startswith('blobs/'):
+        require(path == 'blobs/sha256/' + digest, 'OCI blob digest mismatch')
+
+
+def layer_payload(stream):
+    """Return stored SHA256 and the uncompressed layer DiffID."""
+    prefix = stream.read(4)
+    stream.seek(0)
+    stored = hashlib.file_digest(stream, 'sha256').hexdigest()
+    if prefix.startswith(b'\x1f\x8b'):
+        stream.seek(0)
+        try:
+            with gzip.GzipFile(fileobj=stream) as unpacked:
+                diff = hashlib.file_digest(unpacked, 'sha256').hexdigest()
+        except (OSError, EOFError, zlib.error) as exc:
+            raise ValueError('invalid gzip image layer') from exc
+    else:
+        require(prefix != b'\x28\xb5\x2f\xfd', 'zstd image layer is not supported')
+        diff = stored
+    return stored, 'sha256:' + diff
+
+
 def image_payload(path, require_tag):
     with tarfile.open(path, 'r:') as archive:
         entries = members(archive)
@@ -124,13 +150,23 @@ def image_payload(path, require_tag):
         with file(config) as stream:
             raw_config = stream.read(4 * 1024 * 1024 + 1)
         require(len(raw_config) <= 4 * 1024 * 1024, 'oversized image configuration')
-        require(isinstance(json.loads(raw_config, object_pairs_hook=unique_object), dict),
-                'invalid image configuration')
+        configuration = json.loads(raw_config, object_pairs_hook=unique_object)
+        require(isinstance(configuration, dict), 'invalid image configuration')
+        rootfs = configuration.get('rootfs')
+        require(isinstance(rootfs, dict) and rootfs.get('type') == 'layers', 'invalid image rootfs')
+        diff_ids = rootfs.get('diff_ids')
+        require(isinstance(diff_ids, list) and len(diff_ids) == len(layers) and
+                all(isinstance(d, str) and re.fullmatch(r'sha256:[0-9a-f]{64}', d) for d in diff_ids),
+                'invalid image layer DiffID list')
         config_digest = hashlib.sha256(raw_config).hexdigest()
+        verify_blob_name(config, config_digest)
         layer_digests = []
-        for layer in layers:
+        for layer, expected_diff in zip(layers, diff_ids):
             with file(layer) as stream:
-                layer_digests.append(hashlib.file_digest(stream, 'sha256').hexdigest())
+                stored, diff = layer_payload(stream)
+            verify_blob_name(layer, stored)
+            require(diff == expected_diff, 'image layer DiffID mismatch')
+            layer_digests.append(stored)
         return config_digest, tuple(layer_digests)
 
 

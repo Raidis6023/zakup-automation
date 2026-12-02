@@ -34,8 +34,9 @@ printf 'synthetic intermediate key\n' > "$bundle/caddy-certs/caddy/pki/authoriti
 printf 'synthetic intermediate certificate\n' > "$bundle/caddy-certs/caddy/pki/authorities/local/intermediate.crt"
 printf '{"apps":{}}\n' > "$bundle/caddy-config/caddy/autosave.json"
 printf '[{"Config":"config.json","RepoTags":["caddy:2.10-alpine"],"Layers":["layer.tar"]}]\n' > "$bundle/caddy-image/manifest.json"
-printf '{"architecture":"amd64"}\n' > "$bundle/caddy-image/config.json"
 printf 'synthetic layer\n' > "$bundle/caddy-image/layer.tar"
+layer_digest=$(sha256sum "$bundle/caddy-image/layer.tar" | cut -d ' ' -f 1)
+printf '{"architecture":"amd64","rootfs":{"type":"layers","diff_ids":["sha256:%s"]}}\n' "$layer_digest" > "$bundle/caddy-image/config.json"
 tar -cf "$bundle/caddy-certs.tar" -C "$bundle/caddy-certs" .
 tar -cf "$bundle/caddy-config.tar" -C "$bundle/caddy-config" .
 tar -cf "$bundle/caddy-image.tar" -C "$bundle/caddy-image" manifest.json config.json layer.tar
@@ -167,6 +168,11 @@ cp "$bundle/caddy-image.tar" "$tmp/image.tar"
 tar -cf "$bundle/caddy-image.tar" -C "$bundle/caddy-image" manifest.json config.json
 make_sums
 expect_reject 'missing referenced image layer'
+printf 'changed layer\n' >> "$bundle/caddy-image/layer.tar"
+tar -cf "$bundle/caddy-image.tar" -C "$bundle/caddy-image" manifest.json config.json layer.tar
+make_sums
+expect_reject 'layer DiffID mismatch'
+printf 'synthetic layer\n' > "$bundle/caddy-image/layer.tar"
 cp "$tmp/image.tar" "$bundle/caddy-image.tar"
 printf 'PANDA_LAN_IP=10.0.0.1\n' >> "$bundle/caddy-image.txt"
 make_sums
