@@ -74,7 +74,16 @@ if [[ "$backup_scope" == local ]]; then
   panda_source
   dump_role=supabase_admin
 fi
+# Only explicit dump/SQL streams may consume stdin. In particular, a caller
+# running bash -s must not lose the rest of its maintenance script.
 db_exec() {
+  if [[ "$backup_scope" == local ]]; then
+    docker exec "$db_id" "$@" </dev/null
+  else
+    compose exec -T db "$@" </dev/null
+  fi
+}
+db_exec_input() {
   if [[ "$backup_scope" == local ]]; then
     docker exec -i "$db_id" "$@"
   else
@@ -93,7 +102,7 @@ fi
 # Do NOT suppress owner/grants: Panda uses explicit database permissions.
 # The full backup must preserve role-specific privileges on restored data.
 if [[ -n "${PANDA_MIGRATION_CONTEXT:-}" ]]; then
-  db_exec psql -w -X -U postgres -d postgres -qAt -v ON_ERROR_STOP=1 \
+  db_exec_input psql -w -X -U postgres -d postgres -qAt -v ON_ERROR_STOP=1 \
     < "$policy_dir/read-identity.sql" > "$stage/database-identity.json"
   python3 -I "$policy_dir/database-identity.py" "$stage/migration-context.json" "$stage/database-identity.json" ||
     die "Backup source identity does not match approved database"
@@ -101,7 +110,7 @@ fi
 db_exec pg_dump -w -U "$dump_role" -d postgres --format=custom \
   > "$stage/postgres.dump"
 [[ -s "$stage/postgres.dump" ]] || die "Postgres dump is empty"
-db_exec pg_restore --list < "$stage/postgres.dump" > "$stage/postgres-objects.txt"
+db_exec_input pg_restore --list < "$stage/postgres.dump" > "$stage/postgres-objects.txt"
 [[ -s "$stage/postgres-objects.txt" ]] || die "Postgres dump cannot be inspected"
 db_exec pg_dumpall -w -U "$dump_role" --globals-only > "$stage/postgres-globals.sql"
 [[ -s "$stage/postgres-globals.sql" ]] || die "Roles dump is empty"
@@ -111,21 +120,21 @@ db_exec pg_dumpall -w -U "$dump_role" --globals-only > "$stage/postgres-globals.
 # recreate those privileges during a normal restore.
 acl_export="$(dirname -- "${BASH_SOURCE[0]}")/export-orphaned-extension-acls.sql"
 [[ -f "$acl_export" && ! -L "$acl_export" ]] || die "Missing trusted orphaned ACL export policy"
-db_exec psql -w -X -qAt -U "$dump_role" -d postgres -v ON_ERROR_STOP=1 \
+db_exec_input psql -w -X -qAt -U "$dump_role" -d postgres -v ON_ERROR_STOP=1 \
   < "$acl_export" > "$stage/orphaned-extension-acls.sql"
 [[ -s "$stage/orphaned-extension-acls.sql" ]] || die "Orphaned ACL export is empty"
 if [[ "$backup_scope" == local ]]; then
   db_exec pg_dump -w -U "$dump_role" -d _supabase --format=custom > "$stage/supabase-internal.dump"
-  db_exec pg_restore --list < "$stage/supabase-internal.dump" > "$stage/supabase-internal-objects.txt"
+  db_exec_input pg_restore --list < "$stage/supabase-internal.dump" > "$stage/supabase-internal-objects.txt"
   [[ -s "$stage/supabase-internal.dump" && -s "$stage/supabase-internal-objects.txt" ]] ||
     die "Internal database dump is incomplete"
-  db_exec psql -w -X -qAt -U "$dump_role" -d _supabase -v ON_ERROR_STOP=1 \
+  db_exec_input psql -w -X -qAt -U "$dump_role" -d _supabase -v ON_ERROR_STOP=1 \
     < "$acl_export" > "$stage/supabase-internal-orphaned-extension-acls.sql"
   [[ -s "$stage/supabase-internal-orphaned-extension-acls.sql" ]] ||
     die "Internal orphaned ACL export is empty"
 fi
 if [[ -n "${PANDA_MIGRATION_CONTEXT:-}" ]]; then
-  db_exec psql -w -X -U postgres -d postgres -qAt -v ON_ERROR_STOP=1 \
+  db_exec_input psql -w -X -U postgres -d postgres -qAt -v ON_ERROR_STOP=1 \
     < "$policy_dir/read-identity.sql" > "$stage/database-identity-after.json"
   python3 -I "$policy_dir/database-identity.py" "$stage/migration-context.json" "$stage/database-identity-after.json" ||
     die "Backup source identity changed"
