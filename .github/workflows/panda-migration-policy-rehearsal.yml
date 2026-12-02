@@ -220,3 +220,51 @@ jobs:
           export PATH="$RUNNER_TEMP/panda-pg-bin:$PATH"
           export PANDA_WRITES_PAUSED=YES PANDA_EXECUTOR_CI=yes
           python3 infra/release/migrations/test_execute_integration.py -v
+  docker-archive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        store: [classic, containerd]
+    env:
+      PANDA_CI_DISPOSABLE: "yes"
+      PANDA_CI_IMAGE_STORE: ${{ matrix.store }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Select Docker image store on disposable runner
+        run: |
+          set -Eeuo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$PANDA_CI_DISPOSABLE" = yes
+          sudo python3 - "$PANDA_CI_IMAGE_STORE" <<'PY'
+          import json
+          from pathlib import Path
+          import sys
+          store = sys.argv[1]
+          assert store in ('classic', 'containerd')
+          path = Path('/etc/docker/daemon.json')
+          config = json.loads(path.read_text()) if path.exists() else {}
+          config.setdefault('features', {})['containerd-snapshotter'] = store == 'containerd'
+          path.write_text(json.dumps(config) + '\n')
+          PY
+          sudo systemctl restart docker
+          for i in $(seq 1 30); do
+            if docker --host unix:///var/run/docker.sock info >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          docker --host unix:///var/run/docker.sock info --format '{{.Driver}} {{json .DriverStatus}}'
+          status=$(docker --host unix:///var/run/docker.sock info --format '{{json .DriverStatus}}')
+          if [[ "$PANDA_CI_IMAGE_STORE" == containerd ]]; then
+            grep -Fq 'io.containerd.snapshotter.v1' <<< "$status"
+          else
+            if grep -Fq 'io.containerd.snapshotter.v1' <<< "$status"; then exit 1; fi
+            test "$(docker --host unix:///var/run/docker.sock info --format '{{.Driver}}')" = overlay2
+          fi
+      - name: Rehearse real Docker save and immutable-ID comparison
+        run: |
+          bash -n infra/backup/test-docker-image-archive.sh
+          bash infra/backup/test-docker-image-archive.sh
