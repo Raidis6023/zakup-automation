@@ -27,24 +27,29 @@ class ActiveSeniorGuardIntegration(unittest.TestCase):
                 CREATE ROLE service_role BYPASSRLS;
                 CREATE ROLE supabase_auth_admin;
                 CREATE SCHEMA auth AUTHORIZATION supabase_auth_admin;
-                CREATE TABLE auth.users (id uuid PRIMARY KEY);
+                CREATE TABLE auth.users (
+                    id uuid PRIMARY KEY, email text, aud text, role text,
+                    created_at timestamptz, updated_at timestamptz
+                );
                 ALTER TABLE auth.users OWNER TO supabase_auth_admin;
                 CREATE TABLE public.app_profiles (
-                    id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE
+                    id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+                    email text, first_name text, last_name text
                 );
                 CREATE TABLE public.app_user_access (
                     user_id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
                     admin_level text NOT NULL CHECK (admin_level IN ('none','admin','senior_admin')),
-                    is_blocked boolean NOT NULL
+                    is_blocked boolean NOT NULL,
+                    system_role text, must_change_password boolean
                 );
                 GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON public.app_user_access TO service_role;
                 ALTER DEFAULT PRIVILEGES IN SCHEMA public
                     GRANT EXECUTE ON FUNCTIONS TO anon, authenticated, service_role;
             """)
             for uid, level in [(first, "senior_admin"), (second, "none"), (third, "none")]:
-                db.execute("INSERT INTO auth.users VALUES (%s)", (uid,))
-                db.execute("INSERT INTO public.app_profiles VALUES (%s)", (uid,))
-                db.execute("INSERT INTO public.app_user_access VALUES (%s,%s,false)", (uid, level))
+                db.execute("INSERT INTO auth.users (id) VALUES (%s)", (uid,))
+                db.execute("INSERT INTO public.app_profiles (id) VALUES (%s)", (uid,))
+                db.execute("INSERT INTO public.app_user_access (user_id,admin_level,is_blocked) VALUES (%s,%s,false)", (uid, level))
 
             db.execute(Path(__file__).with_name("preserve-active-senior.sql").read_text())
             self.assertEqual(db.execute("""
