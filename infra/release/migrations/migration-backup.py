@@ -4,14 +4,12 @@ import argparse
 from datetime import datetime, timedelta, timezone
 import hashlib
 import importlib.util
-import ipaddress
 import json
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 import re
 import stat
 import subprocess
 import sys
-import tarfile
 import uuid
 
 spec = importlib.util.spec_from_file_location('state', Path(__file__).with_name('migration-state.py'))
@@ -73,67 +71,13 @@ def request(plan, schema, instance, now, attempt, database_identity):
             'plan_sha256': sha(p.canonical(plan)), 'schema_sha256': schema.decode().strip()}
 
 
-def verify_tar(path, required, manifest_member=None, manifest_fragment=None):
-    try:
-        with tarfile.open(path, 'r:*') as archive:
-            members = {}
-            for member in archive.getmembers():
-                name = PurePosixPath(member.name)
-                p.require(not name.is_absolute() and '..' not in name.parts,
-                          'unsafe Caddy archive path')
-                p.require(member.isfile() or member.isdir(),
-                          'unsupported Caddy archive member type')
-                normalized = name.as_posix()
-                p.require(normalized not in members, 'duplicate normalized Caddy archive path')
-                p.require(normalized not in {'', '.'} or member.isdir(),
-                          'invalid Caddy archive file path')
-                members[normalized] = member
-            p.require(required <= members.keys(), 'incomplete Caddy archive')
-            if manifest_member is not None:
-                member = members[manifest_member]
-                p.require(member.isfile(), 'Caddy image manifest is not a regular file')
-                stream = archive.extractfile(member)
-                p.require(stream is not None, 'Caddy image manifest cannot be read')
-                data = stream.read(1024 * 1024 + 1)
-                p.require(len(data) <= 1024 * 1024, 'Caddy image manifest is too large')
-                p.require(manifest_fragment in data, 'Caddy image archive has an unexpected tag')
-    except (tarfile.TarError, OSError, EOFError) as exc:
-        raise ValueError('invalid Caddy archive') from exc
-
-
 def verify_format3_bundle(paths):
-    metadata = s.read_limited(paths['caddy-image.txt']).decode('utf-8')
-    fields = {}
-    for line in metadata.splitlines():
-        key, separator, value = line.partition('=')
-        p.require(bool(separator) and key not in fields, 'invalid Caddy image metadata')
-        fields[key] = value
-    expected = {
-        'CADDY_CONTAINER_ID', 'CADDY_IMAGE_REF', 'CADDY_IMAGE_ID',
-        'CADDY_REPO_DIGEST', 'PANDA_LAN_IP',
-    }
-    p.require(set(fields) == expected, 'incomplete Caddy image metadata')
-    p.require(bool(re.fullmatch(r'[0-9a-f]{64}', fields['CADDY_CONTAINER_ID'])),
-              'invalid Caddy container identity')
-    p.require(fields['CADDY_IMAGE_REF'] == 'caddy:2.10-alpine',
-              'unexpected Caddy image reference')
-    p.require(bool(re.fullmatch(r'sha256:[0-9a-f]{64}', fields['CADDY_IMAGE_ID'])),
-              'invalid Caddy image identity')
-    p.require(bool(re.fullmatch(r'caddy@sha256:[0-9a-f]{64}', fields['CADDY_REPO_DIGEST'])),
-              'invalid Caddy repository digest')
-    try:
-        ipaddress.IPv4Address(fields['PANDA_LAN_IP'])
-    except ipaddress.AddressValueError as exc:
-        raise ValueError('invalid Caddy LAN address') from exc
-
     caddyfile = s.read_limited(paths['host-config/Caddyfile'])
     compose = s.read_limited(paths['host-config/compose.lan.yaml'])
     p.require(b'tls internal' in caddyfile, 'Caddyfile does not enable the internal TLS CA')
     p.require(b'panda_lan_certs' in compose and b'panda_lan_config' in compose,
               'LAN Compose configuration does not retain both Caddy volumes')
-
-    verify_tar(paths['caddy-image.tar'], {'manifest.json'},
-               manifest_member='manifest.json', manifest_fragment=b'"caddy:2.10-alpine"')
+    volumes.verify_image(paths['caddy-image.txt'].parent)
 
 
 def verify_bundle(bundle, context):

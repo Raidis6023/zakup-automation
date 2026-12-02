@@ -68,7 +68,10 @@ def verify_volumes(bundle, format3):
 
 def metadata(path):
     fields = {}
-    for line in path.read_text().splitlines():
+    with path.open('rb') as stream:
+        raw = stream.read(65537)
+    require(len(raw) <= 65536, 'oversized image metadata')
+    for line in raw.decode('utf-8').splitlines():
         key, sep, value = line.partition('=')
         require(sep and key not in fields, 'invalid image metadata')
         fields[key] = value
@@ -85,6 +88,14 @@ def metadata(path):
     return fields['CADDY_IMAGE_ID'], str(lan)
 
 
+def unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        require(key not in result, 'duplicate image JSON field')
+        result[key] = value
+    return result
+
+
 def image_payload(path, require_tag):
     with tarfile.open(path, 'r:') as archive:
         entries = members(archive)
@@ -98,7 +109,7 @@ def image_payload(path, require_tag):
         with file('manifest.json') as stream:
             raw = stream.read(1024 * 1024 + 1)
         require(len(raw) <= 1024 * 1024, 'oversized image manifest')
-        manifest = json.loads(raw)
+        manifest = json.loads(raw, object_pairs_hook=unique_object)
         require(isinstance(manifest, list) and len(manifest) == 1 and
                 isinstance(manifest[0], dict), 'expected exactly one image')
         record = manifest[0]
@@ -107,8 +118,15 @@ def image_payload(path, require_tag):
         config, layers = record.get('Config'), record.get('Layers')
         require(isinstance(config, str) and isinstance(layers, list) and layers and
                 all(isinstance(layer, str) for layer in layers), 'invalid image payload list')
+        require(normalized(config) != 'manifest.json' and
+                all(normalized(layer) not in {normalized(config), 'manifest.json'} for layer in layers),
+                'overlapping image payload references')
         with file(config) as stream:
-            config_digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+            raw_config = stream.read(4 * 1024 * 1024 + 1)
+        require(len(raw_config) <= 4 * 1024 * 1024, 'oversized image configuration')
+        require(isinstance(json.loads(raw_config, object_pairs_hook=unique_object), dict),
+                'invalid image configuration')
+        config_digest = hashlib.sha256(raw_config).hexdigest()
         layer_digests = []
         for layer in layers:
             with file(layer) as stream:
@@ -116,15 +134,26 @@ def image_payload(path, require_tag):
         return config_digest, tuple(layer_digests)
 
 
+def verify_image(bundle):
+    """Validate metadata and referenced Docker save payloads without loading."""
+    try:
+        image, lan = metadata(bundle / 'caddy-image.txt')
+        image_payload(bundle / 'caddy-image.tar', True)
+        return image, lan
+    except (OSError, tarfile.TarError, EOFError, TypeError) as exc:
+        raise ValueError('invalid Caddy image archive or metadata') from exc
+
+
 def main(args):
     if len(args) == 3 and args[0] == 'verify-volumes':
         require(args[2] in {'1', '2', '3'}, 'invalid backup format')
         verify_volumes(Path(args[1]), args[2] == '3')
+    elif len(args) == 2 and args[0] == 'verify-image':
+        verify_image(Path(args[1]))
     elif len(args) == 2 and args[0] == 'plan':
         bundle = Path(args[1])
-        image, lan = metadata(bundle / 'caddy-image.txt')
+        image, lan = verify_image(bundle)
         size = verify_volumes(bundle, True)
-        image_payload(bundle / 'caddy-image.tar', True)
         size += (bundle / 'caddy-image.tar').stat().st_size
         print(image, lan, size)
     elif len(args) == 3 and args[0] == 'compare-images':

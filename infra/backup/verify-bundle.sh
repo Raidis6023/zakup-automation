@@ -97,22 +97,10 @@ if [[ "$format" == 3 ]]; then
       exit 2
     }
   done
-  grep -qx 'CADDY_IMAGE_REF=caddy:2.10-alpine' "$bundle/caddy-image.txt" || exit 2
-  grep -Eq '^CADDY_CONTAINER_ID=[0-9a-f]{64}$' "$bundle/caddy-image.txt" || exit 2
-  grep -Eq '^CADDY_IMAGE_ID=sha256:[0-9a-f]{64}$' "$bundle/caddy-image.txt" || exit 2
-  grep -Eq '^CADDY_REPO_DIGEST=caddy@sha256:[0-9a-f]{64}$' "$bundle/caddy-image.txt" || exit 2
-  grep -Eq '^PANDA_LAN_IP=([0-9]{1,3}\.){3}[0-9]{1,3}$' "$bundle/caddy-image.txt" || exit 2
   grep -q 'tls internal' "$bundle/host-config/Caddyfile" || exit 2
   grep -q 'panda_lan_certs' "$bundle/host-config/compose.lan.yaml" || exit 2
   grep -q 'panda_lan_config' "$bundle/host-config/compose.lan.yaml" || exit 2
-  tar -tf "$bundle/caddy-image.tar" | grep -Fx 'manifest.json' >/dev/null || {
-    echo "Caddy image archive has no Docker manifest" >&2
-    exit 2
-  }
-  tar -xOf "$bundle/caddy-image.tar" manifest.json | grep -F '"caddy:2.10-alpine"' >/dev/null || {
-    echo "Caddy image archive does not retain the Compose image tag" >&2
-    exit 2
-  }
+  python3 -B -I "$(dirname -- "${BASH_SOURCE[0]}")/restore-file-policy.py" verify-image "$bundle"
 fi
 
 # The optional versioned reference is mandatory when advertised; legacy

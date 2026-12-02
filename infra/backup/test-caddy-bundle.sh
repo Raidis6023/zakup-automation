@@ -33,10 +33,12 @@ printf 'synthetic root certificate\n' > "$bundle/caddy-certs/caddy/pki/authoriti
 printf 'synthetic intermediate key\n' > "$bundle/caddy-certs/caddy/pki/authorities/local/intermediate.key"
 printf 'synthetic intermediate certificate\n' > "$bundle/caddy-certs/caddy/pki/authorities/local/intermediate.crt"
 printf '{"apps":{}}\n' > "$bundle/caddy-config/caddy/autosave.json"
-printf '[{"Config":"synthetic","RepoTags":["caddy:2.10-alpine"]}]\n' > "$bundle/caddy-image/manifest.json"
+printf '[{"Config":"config.json","RepoTags":["caddy:2.10-alpine"],"Layers":["layer.tar"]}]\n' > "$bundle/caddy-image/manifest.json"
+printf '{"architecture":"amd64"}\n' > "$bundle/caddy-image/config.json"
+printf 'synthetic layer\n' > "$bundle/caddy-image/layer.tar"
 tar -cf "$bundle/caddy-certs.tar" -C "$bundle/caddy-certs" .
 tar -cf "$bundle/caddy-config.tar" -C "$bundle/caddy-config" .
-tar -cf "$bundle/caddy-image.tar" -C "$bundle/caddy-image" manifest.json
+tar -cf "$bundle/caddy-image.tar" -C "$bundle/caddy-image" manifest.json config.json layer.tar
 printf 'CADDY_CONTAINER_ID=%064d\n' 1 > "$bundle/caddy-image.txt"
 printf 'CADDY_IMAGE_REF=caddy:2.10-alpine\n' >> "$bundle/caddy-image.txt"
 printf 'CADDY_IMAGE_ID=sha256:%064d\n' 2 >> "$bundle/caddy-image.txt"
@@ -156,6 +158,22 @@ tar -cf "$bundle/caddy-certs.tar" -C "$bundle/caddy-certs" \
   --exclude='./caddy/pki/authorities/local/root.key' .
 make_sums
 expect_reject 'missing Caddy root private key'
+tar -cf "$bundle/caddy-certs.tar" -C "$bundle/caddy-certs" .
+make_sums
+bash "$script_dir/verify-bundle.sh" "$bundle"
+
+# Valid checksums do not prove that the declared Docker payload is present.
+cp "$bundle/caddy-image.tar" "$tmp/image.tar"
+tar -cf "$bundle/caddy-image.tar" -C "$bundle/caddy-image" manifest.json config.json
+make_sums
+expect_reject 'missing referenced image layer'
+cp "$tmp/image.tar" "$bundle/caddy-image.tar"
+printf 'PANDA_LAN_IP=10.0.0.1\n' >> "$bundle/caddy-image.txt"
+make_sums
+expect_reject 'duplicate image metadata'
+cp "$tmp/caddy-image.txt" "$bundle/caddy-image.txt"
+make_sums
+bash "$script_dir/verify-bundle.sh" "$bundle"
 
 # The Docker image archive is a required offline recovery component.
 tar -cf "$bundle/caddy-certs.tar" -C "$bundle/caddy-certs" .

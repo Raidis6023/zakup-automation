@@ -198,7 +198,9 @@ class BackupTests(unittest.TestCase):
             './caddy/autosave.json': b'{"apps":{}}',
         })
         make_tar(self.bundle / 'caddy-image.tar', {
-            'manifest.json': b'[{"Config":"config.json","RepoTags":["caddy:2.10-alpine"],"Layers":[]}]',
+            'manifest.json': b'[{"Config":"config.json","RepoTags":["caddy:2.10-alpine"],"Layers":["layer.tar"]}]',
+            'config.json': b'{"architecture":"amd64"}',
+            'layer.tar': b'synthetic layer',
         })
         (self.bundle / 'caddy-image.txt').write_text(
             'CADDY_CONTAINER_ID=' + '1' * 64 + '\n'
@@ -294,6 +296,28 @@ class BackupTests(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             self.verify()
+
+    def test_format3_rejects_missing_image_layer(self):
+        self.make_format3_bundle()
+        with tarfile.open(self.bundle / 'caddy-image.tar', 'w') as archive:
+            for name, data in {
+                'manifest.json': b'[{"Config":"config.json","RepoTags":["caddy:2.10-alpine"],"Layers":["missing"]}]',
+                'config.json': b'{}',
+            }.items():
+                info = tarfile.TarInfo(name)
+                info.size = len(data)
+                archive.addfile(info, io.BytesIO(data))
+        self.checksums()
+        with self.assertRaises(ValueError):
+            self.verify(receipt=dict(self.receipt, bundle_sha256=b.file_sha(self.bundle / 'SHA256SUMS')))
+
+    def test_format3_rejects_non_private_lan_address(self):
+        self.make_format3_bundle()
+        path = self.bundle / 'caddy-image.txt'
+        path.write_text(path.read_text().replace('10.24.13.231', '8.8.8.8'))
+        self.checksums()
+        with self.assertRaises(ValueError):
+            self.verify(receipt=dict(self.receipt, bundle_sha256=b.file_sha(self.bundle / 'SHA256SUMS')))
 
     def test_format3_rejects_unsafe_tar_paths(self):
         self.make_format3_bundle()
