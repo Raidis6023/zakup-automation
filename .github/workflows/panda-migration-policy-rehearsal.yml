@@ -29,6 +29,14 @@ jobs:
           bash -n infra/backup/test-caddy-bundle.sh
           bash infra/backup/test-mpvm-source.sh
           bash infra/backup/test-caddy-bundle.sh
+          bash -n infra/backup/restore-local-postgres.sh
+          bash -n infra/backup/test-restore-local-postgres.sh
+          bash -n infra/backup/test-restore-db-metadata.sh
+          bash infra/backup/test-backup-stdin.sh
+      - name: Check isolated PostgreSQL restore guards
+        run: sudo bash infra/backup/test-restore-local-postgres.sh
+      - name: Rehearse database metadata restoration on PostgreSQL 17
+        run: bash infra/backup/test-restore-db-metadata.sh
       - name: Rehearse orphaned extension ACL preservation
         run: bash infra/backup/test-orphaned-extension-acls.sh
       - name: Check explicitly permitted local backup paths
