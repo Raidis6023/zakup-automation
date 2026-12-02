@@ -32,6 +32,9 @@ jobs:
           bash -n infra/backup/restore-local-postgres.sh
           bash -n infra/backup/test-restore-local-postgres.sh
           bash -n infra/backup/test-restore-db-metadata.sh
+          bash -n infra/backup/compare-local-postgres.sh
+          bash -n infra/backup/test-compare-local-postgres.sh
+          bash infra/backup/test-compare-local-postgres.sh
           bash infra/backup/test-backup-stdin.sh
       - name: Check isolated PostgreSQL restore guards
         run: sudo bash infra/backup/test-restore-local-postgres.sh
