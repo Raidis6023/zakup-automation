@@ -195,6 +195,11 @@ if [[ "$backup_scope" == local ]]; then
 fi
 (cd "$stage"; find . -type f ! -path ./SHA256SUMS -print0 | LC_ALL=C sort -z |
   xargs -0 -r sha256sum > SHA256SUMS)
+# Never publish a locally generated bundle rejected by its own verifier.
+if [[ "$backup_scope" == local ]]; then
+  bash "$(dirname -- "${BASH_SOURCE[0]}")/verify-bundle.sh" "$stage" >/dev/null ||
+    die "Local backup bundle verification failed"
+fi
 restic --repo "$RESTIC_REPOSITORY" --password-file "$RESTIC_PASSWORD_FILE" backup --tag panda --tag full-quiesced --tag "scope-$backup_scope" "${migration_tags[@]}" "$stage" >/dev/null
 printf 'PASS: encrypted bundle saved to the configured restic repository (scope=%s, format=%s)\n' "$backup_scope" "$backup_format"
 if [[ "$backup_scope" == local ]]; then

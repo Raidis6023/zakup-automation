@@ -42,9 +42,8 @@ cleanup() {
 # Root-private tree, no symlinks/traversal, all required inputs checksummed.
 validate_bundle() {
   local bundle="$1" script_dir="$2"
-  python3 -B -I - "$ROOT" "$bundle" "$script_dir" <<'PY'
+  python3 -B -I - "$ROOT" "$bundle" "$script_dir" <<'PY' || return 78
 import importlib.util
-import re
 import sys
 from pathlib import Path
 root, bundle, scripts = map(Path, sys.argv[1:])
@@ -53,31 +52,9 @@ admin = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(admin)
 admin.private_directory(root)
 admin.require(bundle.is_absolute() and root in bundle.parents and '..' not in bundle.parts, 'bundle must be beneath restore root')
-with admin.directory_fd(bundle, {0}):
-    pass
-admin.require(not (bundle / 'SHA256SUMS').is_symlink() and (bundle / 'SHA256SUMS').is_file(), 'invalid checksum file')
-required = {
-    'manifest.txt', 'postgres.dump', 'postgres-globals.sql', 'postgres-objects.txt',
-    'supabase-internal.dump', 'supabase-internal-objects.txt',
-    'orphaned-extension-acls.sql', 'supabase-internal-orphaned-extension-acls.sql',
-    'db-config/pgsodium_root.key', 'storage.tar', 'host-config/supabase.env',
-    'host-config/panda.env', 'panda-secrets/supabase-secret-key', 'panda-secrets/cron-secret',
-    'caddy-certs.tar', 'caddy-config.tar', 'caddy-image.tar', 'caddy-image.txt',
-    'host-config/Caddyfile', 'host-config/compose.lan.yaml',
-}
-seen = set()
-for line in (bundle / 'SHA256SUMS').read_text().splitlines():
-    match = re.fullmatch(r'[0-9a-f]{64}  \./([A-Za-z0-9._/-]+)', line)
-    admin.require(match is not None, 'invalid checksum entry')
-    name = match[1]
-    path = Path(name)
-    admin.require(not path.is_absolute() and '..' not in path.parts and path.as_posix() == name and name not in seen, 'invalid checksum path')
-    for component in (bundle / path, *(bundle / p for p in path.parents)):
-        admin.require(not component.is_symlink(), 'symlinked checksum path')
-    admin.require((bundle / path).is_file(), 'missing checksum file')
-    seen.add(name)
-admin.require(required <= seen, 'missing checksummed restore inputs')
+admin.private_directory(bundle)
 PY
+  python3 -B -I "$script_dir/bundle-inventory.py" "$bundle"
 }
 main() {
   [[ $# == 2 && $(id -u) == 0 ]] || die 'Usage (root): restore-local-postgres.sh ABSOLUTE_BUNDLE sha256:IMAGE_ID'

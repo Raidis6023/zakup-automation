@@ -7,6 +7,9 @@ bundle="${1:-}"
   echo "Provide an absolute extracted backup directory" >&2
   exit 64
 }
+# Inventory must match every regular file before any manifest or archive is parsed.
+python3 -B -I "$(dirname -- "${BASH_SOURCE[0]}")/bundle-inventory.py" "$bundle"
+(cd "$bundle" && sha256sum --check --quiet SHA256SUMS)
 for path in postgres.dump postgres-globals.sql postgres-objects.txt storage.tar \
   host-config/supabase.env host-config/panda.env \
   db-config/pgsodium_root.key panda-secrets/supabase-secret-key \
@@ -113,8 +116,6 @@ if [[ "$format" == 3 ]]; then
   }
 fi
 
-# SHA256 checks every protected component without printing its contents.
-(cd "$bundle" && sha256sum --check --quiet SHA256SUMS)
 # The optional versioned reference is mandatory when advertised; legacy
 # snapshots without either marker or file remain readable.
 if grep -q '^POSTGRES_STATE_FORMAT=' "$bundle/manifest.txt" ||

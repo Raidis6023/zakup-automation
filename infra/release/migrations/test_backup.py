@@ -335,6 +335,12 @@ class BackupTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.verify()
 
+    def test_hardlinked_component(self):
+        (self.bundle / 'linked').hardlink_to(self.bundle / 'postgres.dump')
+        self.checksums()
+        with self.assertRaises(ValueError):
+            self.verify(receipt=dict(self.receipt, bundle_sha256=b.file_sha(self.bundle / 'SHA256SUMS')))
+
     def test_empty_plan(self):
         with self.assertRaises(ValueError):
             b.request(dict(self.plan, pending=[]), self.schema, 'test-instance', self.now, '1' * 32, self.database_identity)

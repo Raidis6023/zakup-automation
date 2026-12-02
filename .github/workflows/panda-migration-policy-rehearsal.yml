@@ -29,6 +29,7 @@ jobs:
           bash -n infra/backup/test-caddy-bundle.sh
           bash infra/backup/test-mpvm-source.sh
           bash infra/backup/test-caddy-bundle.sh
+          python3 -B -m unittest discover -s infra/backup -p 'test_bundle_inventory.py' -v
           bash -n infra/backup/restore-local-postgres.sh
           bash -n infra/backup/test-restore-local-postgres.sh
           bash -n infra/backup/test-restore-db-metadata.sh

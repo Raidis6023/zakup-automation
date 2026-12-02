@@ -146,8 +146,10 @@ def verify_bundle(bundle, context):
               'invalid extracted bundle')
     paths = {}
     for entry in bundle.rglob('*'):
-        mode = entry.lstat().st_mode
-        p.require(stat.S_ISDIR(mode) or stat.S_ISREG(mode), 'non-regular bundle entry')
+        info = entry.lstat()
+        mode = info.st_mode
+        p.require(stat.S_ISDIR(mode) or (stat.S_ISREG(mode) and info.st_nlink == 1),
+                  'non-regular or hard-linked bundle entry')
         if stat.S_ISREG(mode):
             paths[entry.relative_to(bundle).as_posix()] = entry
     p.require(REQUIRED | {'SHA256SUMS'} <= paths.keys(), 'incomplete backup bundle')

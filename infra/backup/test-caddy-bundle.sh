@@ -59,6 +59,22 @@ expect_reject() {
 make_sums
 bash "$script_dir/verify-bundle.sh" "$bundle"
 
+# Omitting a required file from the manifest must fail even if all listed
+# hashes are valid. Check inventory before consuming any archive metadata.
+for omitted in manifest.txt postgres.dump postgres-globals.sql; do
+  make_sums
+  sed -i "\\|  ./${omitted}$|d" "$bundle/SHA256SUMS"
+  expect_reject "unchecked required component: $omitted"
+done
+make_sums
+printf 'unexpected\n' > "$bundle/unlisted"
+expect_reject 'unchecked extra component'
+rm "$bundle/unlisted"
+ln -s postgres.dump "$bundle/unlisted"
+expect_reject 'unlisted symlink'
+rm "$bundle/unlisted"
+make_sums
+
 # A marked reference must be complete, checksummed and semantically valid.
 cp "$bundle/manifest.txt" "$tmp/manifest.txt"
 printf 'POSTGRES_STATE_FORMAT=1\n' >> "$bundle/manifest.txt"
