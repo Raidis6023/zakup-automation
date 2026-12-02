@@ -295,6 +295,7 @@ jobs:
           export PANDA_AUTH_LIFECYCLE_CI=yes
           python3 infra/release/migrations/test_auth_lifecycle_fixture.py
           docker exec -i "$db" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < infra/release/migrations/test-auth-lifecycle-rehearsal.sql
+          docker exec -i "$db" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < infra/release/migrations/test-new-user-registration.sql
   docker-archive:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
