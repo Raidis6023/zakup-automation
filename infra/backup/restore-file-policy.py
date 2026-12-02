@@ -1,0 +1,129 @@
+"""Validate file archives and compare Docker save payloads without extraction."""
+import hashlib
+import ipaddress
+import json
+from pathlib import Path, PurePosixPath
+import re
+import sys
+import tarfile
+
+CA_FILES = {
+    f'caddy/pki/authorities/local/{name}'
+    for name in ('root.key', 'root.crt', 'intermediate.key', 'intermediate.crt')
+}
+TAG = 'caddy:2.10-alpine'
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def normalized(name):
+    path = PurePosixPath(name)
+    require(name and not path.is_absolute() and '..' not in path.parts,
+            'unsafe archive path')
+    return path.as_posix()
+
+
+def members(archive):
+    result = {}
+    for entry in archive:
+        name = normalized(entry.name)
+        require(name not in result, 'duplicate archive path')
+        require(entry.isdir() or (entry.isfile() and not entry.issparse()),
+                'unsupported archive member type')
+        require(name != '.' or entry.isdir(), 'invalid root entry')
+        require(not entry.isfile() or not entry.mode & 0o6000,
+                'unsafe privileged file mode')
+        result[name] = entry
+    for name in result:
+        for parent in PurePosixPath(name).parents:
+            ancestor = result.get(parent.as_posix())
+            require(ancestor is None or ancestor.isdir(), 'file used as directory')
+    return result
+
+
+def inspect_volume(path, required=()):
+    with tarfile.open(path, 'r:') as archive:
+        entries = members(archive)
+        for name in required:
+            entry = entries.get(name)
+            require(entry is not None and entry.isfile() and entry.size > 0,
+                    'missing or empty required volume file')
+        return sum(entry.size for entry in entries.values() if entry.isfile())
+
+
+def metadata(path):
+    fields = {}
+    for line in path.read_text().splitlines():
+        key, sep, value = line.partition('=')
+        require(sep and key not in fields, 'invalid image metadata')
+        fields[key] = value
+    require(set(fields) == {'CADDY_CONTAINER_ID', 'CADDY_IMAGE_REF', 'CADDY_IMAGE_ID',
+                           'CADDY_REPO_DIGEST', 'PANDA_LAN_IP'}, 'unexpected image metadata')
+    require(re.fullmatch(r'[0-9a-f]{64}', fields['CADDY_CONTAINER_ID']), 'invalid container ID')
+    require(fields['CADDY_IMAGE_REF'] == TAG, 'unexpected image tag')
+    require(re.fullmatch(r'sha256:[0-9a-f]{64}', fields['CADDY_IMAGE_ID']), 'invalid image ID')
+    require(re.fullmatch(r'caddy@sha256:[0-9a-f]{64}', fields['CADDY_REPO_DIGEST']), 'invalid repo digest')
+    lan = ipaddress.IPv4Address(fields['PANDA_LAN_IP'])
+    require(lan in ipaddress.IPv4Network('10.0.0.0/8') or
+            lan in ipaddress.IPv4Network('172.16.0.0/12') or
+            lan in ipaddress.IPv4Network('192.168.0.0/16'), 'LAN address must be RFC1918')
+    return fields['CADDY_IMAGE_ID'], str(lan)
+
+
+def image_payload(path, require_tag):
+    with tarfile.open(path, 'r:') as archive:
+        entries = members(archive)
+
+        def file(name):
+            entry = entries.get(normalized(name))
+            require(entry is not None and entry.isfile() and entry.size > 0,
+                    'missing image payload')
+            return archive.extractfile(entry)
+
+        with file('manifest.json') as stream:
+            raw = stream.read(1024 * 1024 + 1)
+        require(len(raw) <= 1024 * 1024, 'oversized image manifest')
+        manifest = json.loads(raw)
+        require(isinstance(manifest, list) and len(manifest) == 1 and
+                isinstance(manifest[0], dict), 'expected exactly one image')
+        record = manifest[0]
+        if require_tag:
+            require(record.get('RepoTags') == [TAG], 'unexpected archived image tags')
+        config, layers = record.get('Config'), record.get('Layers')
+        require(isinstance(config, str) and isinstance(layers, list) and layers and
+                all(isinstance(layer, str) for layer in layers), 'invalid image payload list')
+        with file(config) as stream:
+            config_digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+        layer_digests = []
+        for layer in layers:
+            with file(layer) as stream:
+                layer_digests.append(hashlib.file_digest(stream, 'sha256').hexdigest())
+        return config_digest, tuple(layer_digests)
+
+
+def main(args):
+    if len(args) == 2 and args[0] == 'plan':
+        bundle = Path(args[1])
+        image, lan = metadata(bundle / 'caddy-image.txt')
+        size = inspect_volume(bundle / 'storage.tar')
+        size += inspect_volume(bundle / 'caddy-certs.tar', CA_FILES)
+        size += inspect_volume(bundle / 'caddy-config.tar', {'caddy/autosave.json'})
+        image_payload(bundle / 'caddy-image.tar', True)
+        size += (bundle / 'caddy-image.tar').stat().st_size
+        print(image, lan, size)
+    elif len(args) == 3 and args[0] == 'compare-images':
+        require(image_payload(args[1], True) == image_payload(args[2], False),
+                'Docker image payload differs from local export')
+        print('PASS: image configuration and ordered layer payloads match')
+    else:
+        raise ValueError('invalid command')
+
+
+if __name__ == '__main__':
+    try:
+        main(sys.argv[1:])
+    except (ValueError, OSError, tarfile.TarError, EOFError, TypeError) as exc:
+        sys.exit(f'FILE RESTORE BLOCKED: {type(exc).__name__}')

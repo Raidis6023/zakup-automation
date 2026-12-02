@@ -36,6 +36,10 @@ jobs:
           bash -n infra/backup/test-compare-local-postgres.sh
           bash infra/backup/test-compare-local-postgres.sh
           bash infra/backup/test-backup-stdin.sh
+          bash -n infra/backup/restore-local-files.sh
+          bash -n infra/backup/test-restore-local-files.sh
+          bash infra/backup/test-restore-local-files.sh
+          python3 -B -m unittest discover -s infra/backup -p 'test_restore_file_policy.py' -v
       - name: Check isolated PostgreSQL restore guards
         run: sudo bash infra/backup/test-restore-local-postgres.sh
       - name: Rehearse database metadata restoration on PostgreSQL 17
