@@ -1,8 +1,10 @@
 from datetime import datetime, timedelta, timezone
+import io
 import importlib.util
 import pathlib
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 
@@ -149,6 +151,118 @@ class BackupTests(unittest.TestCase):
         (self.bundle / 'manifest.txt').write_bytes(b'PANDA_BACKUP_FORMAT=1\n')
         self.checksums()
         self.verify(receipt=dict(self.receipt, bundle_sha256=b.file_sha(self.bundle / 'SHA256SUMS')))
+
+    def make_format3_bundle(self):
+        for name, data in [
+            ('supabase-internal.dump', b'PGDMPsynthetic-internal-dump'),
+            ('supabase-internal-objects.txt', b'Internal TOC'),
+            ('supabase-internal-orphaned-extension-acls.sql', b'BEGIN;\nCOMMIT;\n'),
+        ]:
+            (self.bundle / name).write_bytes(data)
+
+        def make_tar(path, entries):
+            with tarfile.open(path, 'w') as archive:
+                for name, data in entries.items():
+                    info = tarfile.TarInfo(name)
+                    info.size = len(data)
+                    archive.addfile(info, io.BytesIO(data))
+
+        certs = {
+            './caddy/pki/authorities/local/root.key': b'root-private-key',
+            './caddy/pki/authorities/local/root.crt': b'root-certificate',
+            './caddy/pki/authorities/local/intermediate.key': b'intermediate-private-key',
+            './caddy/pki/authorities/local/intermediate.crt': b'intermediate-certificate',
+        }
+        make_tar(self.bundle / 'caddy-certs.tar', certs)
+        make_tar(self.bundle / 'caddy-config.tar', {
+            './caddy/autosave.json': b'{"apps":{}}',
+        })
+        make_tar(self.bundle / 'caddy-image.tar', {
+            'manifest.json': b'[{"Config":"config.json","RepoTags":["caddy:2.10-alpine"],"Layers":[]}]',
+        })
+        (self.bundle / 'caddy-image.txt').write_text(
+            'CADDY_CONTAINER_ID=' + '1' * 64 + '\n'
+            'CADDY_IMAGE_REF=caddy:2.10-alpine\n'
+            'CADDY_IMAGE_ID=sha256:' + '2' * 64 + '\n'
+            'CADDY_REPO_DIGEST=caddy@sha256:' + '3' * 64 + '\n'
+            'PANDA_LAN_IP=10.24.13.231\n'
+        )
+        (self.bundle / 'host-config/Caddyfile').write_text('tls internal\n')
+        (self.bundle / 'host-config/compose.lan.yaml').write_text(
+            'volumes:\n  panda_lan_certs:\n  panda_lan_config:\n'
+        )
+        (self.bundle / 'manifest.txt').write_bytes(
+            b'PANDA_BACKUP_FORMAT=3\nBACKUP_SCOPE=local\n'
+        )
+        self.checksums()
+        self.receipt = dict(
+            self.receipt,
+            bundle_sha256=b.file_sha(self.bundle / 'SHA256SUMS'),
+        )
+
+    def test_format3_local_bundle_valid(self):
+        self.make_format3_bundle()
+        self.verify()
+
+    def test_format3_requires_all_caddy_components(self):
+        self.make_format3_bundle()
+        (self.bundle / 'caddy-image.tar').unlink()
+        self.checksums()
+        self.receipt = dict(
+            self.receipt,
+            bundle_sha256=b.file_sha(self.bundle / 'SHA256SUMS'),
+        )
+        with self.assertRaises(ValueError):
+            self.verify()
+
+    def test_format3_rejects_non_local_scope(self):
+        self.make_format3_bundle()
+        (self.bundle / 'manifest.txt').write_bytes(
+            b'PANDA_BACKUP_FORMAT=3\nBACKUP_SCOPE=external\n'
+        )
+        self.checksums()
+        self.receipt = dict(
+            self.receipt,
+            bundle_sha256=b.file_sha(self.bundle / 'SHA256SUMS'),
+        )
+        with self.assertRaises(ValueError):
+            self.verify()
+
+    def test_format3_rejects_invalid_image_metadata(self):
+        self.make_format3_bundle()
+        metadata = self.bundle / 'caddy-image.txt'
+        metadata.write_text(metadata.read_text().replace(
+            'CADDY_REPO_DIGEST=caddy@sha256:', 'CADDY_REPO_DIGEST=invalid:'
+        ))
+        self.checksums()
+        self.receipt = dict(
+            self.receipt,
+            bundle_sha256=b.file_sha(self.bundle / 'SHA256SUMS'),
+        )
+        with self.assertRaises(ValueError):
+            self.verify()
+
+    def test_format3_rejects_unsafe_tar_paths(self):
+        self.make_format3_bundle()
+        with tarfile.open(self.bundle / 'caddy-certs.tar', 'w') as archive:
+            for name in [
+                './caddy/pki/authorities/local/root.key',
+                './caddy/pki/authorities/local/root.crt',
+                './caddy/pki/authorities/local/intermediate.key',
+                './caddy/pki/authorities/local/intermediate.crt',
+                '../outside',
+            ]:
+                info = tarfile.TarInfo(name)
+                data = b'fixture'
+                info.size = len(data)
+                archive.addfile(info, io.BytesIO(data))
+        self.checksums()
+        self.receipt = dict(
+            self.receipt,
+            bundle_sha256=b.file_sha(self.bundle / 'SHA256SUMS'),
+        )
+        with self.assertRaises(ValueError):
+            self.verify()
 
     def test_missing_component(self):
         (self.bundle / 'storage.tar').unlink()

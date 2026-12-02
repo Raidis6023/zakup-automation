@@ -4,12 +4,14 @@ import argparse
 from datetime import datetime, timedelta, timezone
 import hashlib
 import importlib.util
+import ipaddress
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import stat
 import subprocess
 import sys
+import tarfile
 import uuid
 
 spec = importlib.util.spec_from_file_location('state', Path(__file__).with_name('migration-state.py'))
@@ -27,6 +29,10 @@ REQUIRED = {
     'host-config/supabase.env', 'host-config/panda.env', 'db-config/pgsodium_root.key',
     'panda-secrets/supabase-secret-key', 'panda-secrets/cron-secret', 'manifest.txt',
     'migration-context.json', 'database-identity.json',
+}
+FORMAT3_REQUIRED = {
+    'caddy-certs.tar', 'caddy-config.tar', 'caddy-image.tar', 'caddy-image.txt',
+    'host-config/Caddyfile', 'host-config/compose.lan.yaml',
 }
 ACL_SIDECAR = 'orphaned-extension-acls.sql'
 INTERNAL_ACL_SIDECAR = 'supabase-internal-orphaned-extension-acls.sql'
@@ -63,6 +69,73 @@ def request(plan, schema, instance, now, attempt, database_identity):
             'plan_sha256': sha(p.canonical(plan)), 'schema_sha256': schema.decode().strip()}
 
 
+def verify_tar(path, required, manifest_member=None, manifest_fragment=None):
+    try:
+        with tarfile.open(path, 'r:*') as archive:
+            members = {}
+            for member in archive.getmembers():
+                name = PurePosixPath(member.name)
+                p.require(not name.is_absolute() and '..' not in name.parts,
+                          'unsafe Caddy archive path')
+                p.require(member.isfile() or member.isdir(),
+                          'unsupported Caddy archive member type')
+                p.require(member.name not in members, 'duplicate Caddy archive member')
+                members[member.name] = member
+            p.require(required <= members.keys(), 'incomplete Caddy archive')
+            if manifest_member is not None:
+                member = members[manifest_member]
+                p.require(member.isfile(), 'Caddy image manifest is not a regular file')
+                stream = archive.extractfile(member)
+                p.require(stream is not None, 'Caddy image manifest cannot be read')
+                data = stream.read(1024 * 1024 + 1)
+                p.require(len(data) <= 1024 * 1024, 'Caddy image manifest is too large')
+                p.require(manifest_fragment in data, 'Caddy image archive has an unexpected tag')
+    except (tarfile.TarError, OSError) as exc:
+        raise ValueError('invalid Caddy archive') from exc
+
+
+def verify_format3_bundle(paths):
+    metadata = p.read_limited(paths['caddy-image.txt']).decode('utf-8')
+    fields = {}
+    for line in metadata.splitlines():
+        key, separator, value = line.partition('=')
+        p.require(bool(separator) and key not in fields, 'invalid Caddy image metadata')
+        fields[key] = value
+    expected = {
+        'CADDY_CONTAINER_ID', 'CADDY_IMAGE_REF', 'CADDY_IMAGE_ID',
+        'CADDY_REPO_DIGEST', 'PANDA_LAN_IP',
+    }
+    p.require(set(fields) == expected, 'incomplete Caddy image metadata')
+    p.require(bool(re.fullmatch(r'[0-9a-f]{64}', fields['CADDY_CONTAINER_ID'])),
+              'invalid Caddy container identity')
+    p.require(fields['CADDY_IMAGE_REF'] == 'caddy:2.10-alpine',
+              'unexpected Caddy image reference')
+    p.require(bool(re.fullmatch(r'sha256:[0-9a-f]{64}', fields['CADDY_IMAGE_ID'])),
+              'invalid Caddy image identity')
+    p.require(bool(re.fullmatch(r'caddy@sha256:[0-9a-f]{64}', fields['CADDY_REPO_DIGEST'])),
+              'invalid Caddy repository digest')
+    try:
+        ipaddress.IPv4Address(fields['PANDA_LAN_IP'])
+    except ipaddress.AddressValueError as exc:
+        raise ValueError('invalid Caddy LAN address') from exc
+
+    caddyfile = p.read_limited(paths['host-config/Caddyfile'])
+    compose = p.read_limited(paths['host-config/compose.lan.yaml'])
+    p.require(b'tls internal' in caddyfile, 'Caddyfile does not enable the internal TLS CA')
+    p.require(b'panda_lan_certs' in compose and b'panda_lan_config' in compose,
+              'LAN Compose configuration does not retain both Caddy volumes')
+
+    verify_tar(paths['caddy-certs.tar'], {
+        './caddy/pki/authorities/local/root.key',
+        './caddy/pki/authorities/local/root.crt',
+        './caddy/pki/authorities/local/intermediate.key',
+        './caddy/pki/authorities/local/intermediate.crt',
+    })
+    verify_tar(paths['caddy-config.tar'], {'./caddy/autosave.json'})
+    verify_tar(paths['caddy-image.tar'], {'manifest.json'},
+               manifest_member='manifest.json', manifest_fragment=b'"caddy:2.10-alpine"')
+
+
 def verify_bundle(bundle, context):
     # The bundle must be restored into a private, trusted directory, with no
     # concurrent modifications. Never follow symlinks or manifest-supplied paths.
@@ -93,9 +166,14 @@ def verify_bundle(bundle, context):
     manifest = s.read_limited(paths['manifest.txt']).splitlines()
     formats = [line.partition(b'=')[2] for line in manifest
                if line.startswith(b'PANDA_BACKUP_FORMAT=')]
-    p.require(len(formats) == 1 and formats[0] in {b'1', b'2'}, 'unknown backup format')
+    p.require(len(formats) == 1 and formats[0] in {b'1', b'2', b'3'}, 'unknown backup format')
     format_version = formats[0]
-    if format_version == b'2':
+    scopes = [line.partition(b'=')[2] for line in manifest
+              if line.startswith(b'BACKUP_SCOPE=')]
+    p.require(len(scopes) <= 1, 'duplicate backup scope')
+    if format_version == b'3':
+        p.require(scopes == [b'local'], 'format 3 is reserved for local backups')
+    if format_version in {b'2', b'3'}:
         p.require(ACL_SIDECAR in paths and paths[ACL_SIDECAR].stat().st_size > 0,
                   'missing orphaned extension ACL sidecar')
         acl_text = s.read_limited(paths[ACL_SIDECAR]).decode('utf-8')
@@ -103,17 +181,20 @@ def verify_bundle(bundle, context):
                   'invalid orphaned extension ACL sidecar')
     if b'BACKUP_SCOPE=local' in manifest:
         internal = {'supabase-internal.dump', 'supabase-internal-objects.txt'}
-        if format_version == b'2':
+        if format_version in {b'2', b'3'}:
             internal.add(INTERNAL_ACL_SIDECAR)
         p.require(internal <= paths.keys() and all(paths[n].stat().st_size > 0 for n in internal),
                   'incomplete internal database backup')
-        if format_version == b'2':
+        if format_version in {b'2', b'3'}:
             internal_acl_text = s.read_limited(paths[INTERNAL_ACL_SIDECAR]).decode('utf-8')
             p.require('BEGIN;' in internal_acl_text.splitlines()
                       and 'COMMIT;' in internal_acl_text.splitlines(),
                       'invalid internal orphaned extension ACL sidecar')
         with paths['supabase-internal.dump'].open('rb') as f:
             p.require(f.read(5) == b'PGDMP', 'invalid internal database archive')
+    if format_version == b'3':
+        p.require(FORMAT3_REQUIRED <= paths.keys(), 'incomplete format-3 Caddy backup')
+        verify_format3_bundle(paths)
     with paths['postgres.dump'].open('rb') as f:
         p.require(f.read(5) == b'PGDMP', 'invalid database archive')
     return sha(checksums)
