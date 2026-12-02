@@ -79,8 +79,11 @@ def verify_tar(path, required, manifest_member=None, manifest_fragment=None):
                           'unsafe Caddy archive path')
                 p.require(member.isfile() or member.isdir(),
                           'unsupported Caddy archive member type')
-                p.require(member.name not in members, 'duplicate Caddy archive member')
-                members[member.name] = member
+                normalized = name.as_posix()
+                p.require(normalized not in members, 'duplicate normalized Caddy archive path')
+                p.require(normalized not in {'', '.'} or member.isdir(),
+                          'invalid Caddy archive file path')
+                members[normalized] = member
             p.require(required <= members.keys(), 'incomplete Caddy archive')
             if manifest_member is not None:
                 member = members[manifest_member]
@@ -90,12 +93,12 @@ def verify_tar(path, required, manifest_member=None, manifest_fragment=None):
                 data = stream.read(1024 * 1024 + 1)
                 p.require(len(data) <= 1024 * 1024, 'Caddy image manifest is too large')
                 p.require(manifest_fragment in data, 'Caddy image archive has an unexpected tag')
-    except (tarfile.TarError, OSError) as exc:
+    except (tarfile.TarError, OSError, EOFError) as exc:
         raise ValueError('invalid Caddy archive') from exc
 
 
 def verify_format3_bundle(paths):
-    metadata = p.read_limited(paths['caddy-image.txt']).decode('utf-8')
+    metadata = s.read_limited(paths['caddy-image.txt']).decode('utf-8')
     fields = {}
     for line in metadata.splitlines():
         key, separator, value = line.partition('=')
@@ -119,19 +122,19 @@ def verify_format3_bundle(paths):
     except ipaddress.AddressValueError as exc:
         raise ValueError('invalid Caddy LAN address') from exc
 
-    caddyfile = p.read_limited(paths['host-config/Caddyfile'])
-    compose = p.read_limited(paths['host-config/compose.lan.yaml'])
+    caddyfile = s.read_limited(paths['host-config/Caddyfile'])
+    compose = s.read_limited(paths['host-config/compose.lan.yaml'])
     p.require(b'tls internal' in caddyfile, 'Caddyfile does not enable the internal TLS CA')
     p.require(b'panda_lan_certs' in compose and b'panda_lan_config' in compose,
               'LAN Compose configuration does not retain both Caddy volumes')
 
     verify_tar(paths['caddy-certs.tar'], {
-        './caddy/pki/authorities/local/root.key',
-        './caddy/pki/authorities/local/root.crt',
-        './caddy/pki/authorities/local/intermediate.key',
-        './caddy/pki/authorities/local/intermediate.crt',
+        'caddy/pki/authorities/local/root.key',
+        'caddy/pki/authorities/local/root.crt',
+        'caddy/pki/authorities/local/intermediate.key',
+        'caddy/pki/authorities/local/intermediate.crt',
     })
-    verify_tar(paths['caddy-config.tar'], {'./caddy/autosave.json'})
+    verify_tar(paths['caddy-config.tar'], {'caddy/autosave.json'})
     verify_tar(paths['caddy-image.tar'], {'manifest.json'},
                manifest_member='manifest.json', manifest_fragment=b'"caddy:2.10-alpine"')
 

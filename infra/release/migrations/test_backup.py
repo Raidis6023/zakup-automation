@@ -264,6 +264,28 @@ class BackupTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.verify()
 
+    def test_format3_rejects_duplicate_normalized_tar_paths(self):
+        self.make_format3_bundle()
+        with tarfile.open(self.bundle / 'caddy-certs.tar', 'w') as archive:
+            for name in [
+                './caddy/pki/authorities/local/root.key',
+                'caddy/pki/authorities/local/root.key',
+                'caddy/pki/authorities/local/root.crt',
+                'caddy/pki/authorities/local/intermediate.key',
+                'caddy/pki/authorities/local/intermediate.crt',
+            ]:
+                info = tarfile.TarInfo(name)
+                data = b'fixture'
+                info.size = len(data)
+                archive.addfile(info, io.BytesIO(data))
+        self.checksums()
+        self.receipt = dict(
+            self.receipt,
+            bundle_sha256=b.file_sha(self.bundle / 'SHA256SUMS'),
+        )
+        with self.assertRaises(ValueError):
+            self.verify()
+
     def test_missing_component(self):
         (self.bundle / 'storage.tar').unlink()
         with self.assertRaises(ValueError):
