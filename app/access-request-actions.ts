@@ -207,7 +207,7 @@ Promise<
         "app_user_access"
       )
       .select(
-        "admin_level"
+        "admin_level,is_blocked"
       )
       .eq(
         "user_id",
@@ -237,6 +237,8 @@ Promise<
 
   if (
     !access
+    ||
+    access.is_blocked !== false
     ||
     (
       access.admin_level !==
@@ -306,6 +308,11 @@ export async function approveAccessRequest(input: ApproveAccessRequestInput): Pr
     return { ok: false, error: "Неверный пароль Администратора" };
   }
   await verifier.auth.signOut({ scope: "local" });
+
+  // The credential check can take time; revalidate the session and active role.
+  const latestAdmin = await getCurrentAdminUserId();
+  if (!latestAdmin.ok) return latestAdmin;
+  if (latestAdmin.userId !== user.id) return { ok: false, error: "Не удалось подтвердить личность Администратора" };
 
   const admin = createAdminClient();
   // Atomic conditional update: two admins cannot both approve one pending request.

@@ -5,6 +5,20 @@ on:
 permissions:
   contents: read
 jobs:
+  admin-authorization:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node --test scripts/admin-server-authorization.test.cjs scripts/auth-rate-limit.test.cjs
+      - run: npx tsc --noEmit --pretty false
   policy:
     runs-on: ubuntu-24.04
     timeout-minutes: 10

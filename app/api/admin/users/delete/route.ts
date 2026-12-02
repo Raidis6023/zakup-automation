@@ -63,11 +63,9 @@ export async function POST(
 
 
   const targetUserId =
-    String(
-      body.targetUserId
-      ??
-      ""
-    ).trim();
+    typeof body?.targetUserId === "string"
+      ? body.targetUserId.trim().toLowerCase()
+      : "";
 
 
   if (
@@ -128,7 +126,7 @@ export async function POST(
 
 
   if (
-    currentUser.id ===
+    currentUser.id.toLowerCase() ===
       targetUserId
   ) {
 
@@ -161,7 +159,7 @@ export async function POST(
         "app_user_access"
       )
       .select(
-        "admin_level"
+        "admin_level,is_blocked"
       )
       .eq(
         "user_id",
@@ -176,6 +174,8 @@ export async function POST(
     currentAccess
       ?.admin_level !==
       "senior_admin"
+    ||
+    currentAccess?.is_blocked !== false
   ) {
 
     return NextResponse.json(
@@ -318,6 +318,17 @@ export async function POST(
 
   }
 
+
+  // Recheck after the target and Storage lookups, immediately before Auth deletion.
+  // This is not an atomic authorization/delete transaction across GoTrue and PostgreSQL.
+  const { data: latestAccess, error: latestAccessError } = await admin
+    .from("app_user_access")
+    .select("admin_level,is_blocked")
+    .eq("user_id", currentUser.id)
+    .maybeSingle();
+  if (latestAccessError || latestAccess?.admin_level !== "senior_admin" || latestAccess.is_blocked !== false) {
+    return NextResponse.json({ ok: false, error: "Недостаточно прав" }, { status: 403 });
+  }
 
   const {
     error:
