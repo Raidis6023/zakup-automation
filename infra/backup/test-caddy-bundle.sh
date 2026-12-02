@@ -59,6 +59,30 @@ expect_reject() {
 make_sums
 bash "$script_dir/verify-bundle.sh" "$bundle"
 
+# A marked reference must be complete, checksummed and semantically valid.
+cp "$bundle/manifest.txt" "$tmp/manifest.txt"
+printf 'POSTGRES_STATE_FORMAT=1\n' >> "$bundle/manifest.txt"
+make_sums
+expect_reject 'missing marked PostgreSQL reference'
+python3 - "$bundle/postgres-state-reference.json" <<'PY'
+import json
+import sys
+with open(sys.argv[1], 'w') as stream:
+    json.dump({'version': 1, 'query_sha256': 'a' * 64, 'image_id': 'sha256:' + 'b' * 64,
+               'databases': {db: {'sha256': 'c' * 64, 'records': 10}
+                             for db in ('postgres', '_supabase')}}, stream)
+PY
+make_sums
+bash "$script_dir/verify-bundle.sh" "$bundle"
+printf '{}\n' > "$bundle/postgres-state-reference.json"
+make_sums
+expect_reject 'invalid marked PostgreSQL reference'
+cp "$tmp/manifest.txt" "$bundle/manifest.txt"
+make_sums
+expect_reject 'unmarked PostgreSQL reference'
+rm "$bundle/postgres-state-reference.json"
+make_sums
+
 # Metadata with a freshly updated checksum must still fail semantic validation.
 cp "$bundle/caddy-image.txt" "$tmp/caddy-image.txt"
 sed -i 's/^CADDY_REPO_DIGEST=.*/CADDY_REPO_DIGEST=not-a-digest/' "$bundle/caddy-image.txt"

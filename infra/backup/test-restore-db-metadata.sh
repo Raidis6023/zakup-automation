@@ -45,6 +45,9 @@ for db in postgres _supabase; do
   sql "$db" -c 'GRANT USAGE ON SCHEMA acl_fixture TO fixture_reader;'
   capture_state "$db" "$log/$db.source" pg_input psql -h "$WORK" -p 55432
 done
+# Capture an archived fingerprint using the actual PostgreSQL report query.
+reference_image=$(docker_local inspect -f '{{.Image}}' "$id")
+capture_reference "$reference_image" "$log/reference-before.json" pg_input psql -h "$WORK" -p 55432
 for db in postgres _supabase; do
   sql template1 -c "DROP DATABASE $db;"
   restore_db "$db" "$log/$db.dump" "$log/$db.sql"
@@ -58,9 +61,14 @@ for db in postgres _supabase; do
   compare_reports "$log/$db.source" "$log/$db.restored"
   echo "PASS: $db database metadata, table and sidecar restored"
 done
+capture_reference "$reference_image" "$log/reference-after.json" pg_input psql -h "$WORK" -p 55432
+cmp "$log/reference-before.json" "$log/reference-after.json"
+echo 'PASS: archived fingerprint matches after both database restores'
 sql postgres -c 'REVOKE CREATE ON DATABASE postgres FROM fixture_reader;'
 capture_state postgres "$log/acl-drift" pg_input psql -h "$WORK" -p 55432
 if compare_reports "$log/postgres.source" "$log/acl-drift"; then exit 1; fi
+capture_reference "$reference_image" "$log/reference-drift.json" pg_input psql -h "$WORK" -p 55432
+if cmp -s "$log/reference-before.json" "$log/reference-drift.json"; then exit 1; fi
 sql postgres -c 'GRANT CREATE ON DATABASE postgres TO fixture_reader;'
 sql postgres -c "UPDATE auth.users SET label='changed';"
 capture_state postgres "$log/data-drift" pg_input psql -h "$WORK" -p 55432

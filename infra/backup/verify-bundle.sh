@@ -115,6 +115,12 @@ fi
 
 # SHA256 checks every protected component without printing its contents.
 (cd "$bundle" && sha256sum --check --quiet SHA256SUMS)
+# The optional versioned reference is mandatory when advertised; legacy
+# snapshots without either marker or file remain readable.
+if grep -q '^POSTGRES_STATE_FORMAT=' "$bundle/manifest.txt" ||
+   [[ -e "$bundle/postgres-state-reference.json" || -L "$bundle/postgres-state-reference.json" ]]; then
+  python3 -B -I "$(dirname -- "${BASH_SOURCE[0]}")/restore-state-reference.py" verify-bundle "$bundle"
+fi
 [[ "$(head -c 5 "$bundle/postgres.dump")" == "PGDMP" ]] || {
   echo "Postgres dump is not a custom-format archive" >&2
   exit 2

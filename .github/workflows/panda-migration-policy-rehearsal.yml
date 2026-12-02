@@ -35,6 +35,10 @@ jobs:
           bash -n infra/backup/compare-local-postgres.sh
           bash -n infra/backup/test-compare-local-postgres.sh
           bash infra/backup/test-compare-local-postgres.sh
+          bash -n infra/backup/restore-state-report.sh
+          bash -n infra/backup/test-state-reference-capture.sh
+          bash infra/backup/test-state-reference-capture.sh
+          python3 -B -m unittest discover -s infra/backup -p 'test_restore_state_reference.py' -v
           bash infra/backup/test-backup-stdin.sh
           bash -n infra/backup/restore-local-files.sh
           bash -n infra/backup/test-restore-local-files.sh

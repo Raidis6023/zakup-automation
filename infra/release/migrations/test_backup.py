@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
 import io
+import json
 import importlib.util
 import pathlib
 import subprocess
@@ -203,6 +204,31 @@ class BackupTests(unittest.TestCase):
     def test_format3_local_bundle_valid(self):
         self.make_format3_bundle()
         self.verify()
+
+    def test_format3_optional_state_reference(self):
+        self.make_format3_bundle()
+        manifest = self.bundle / 'manifest.txt'
+        manifest.write_text(manifest.read_text() + 'POSTGRES_STATE_FORMAT=1\n')
+
+        def check():
+            self.checksums()
+            self.verify(receipt=dict(self.receipt, bundle_sha256=b.file_sha(self.bundle / 'SHA256SUMS')))
+
+        with self.assertRaises(ValueError):
+            check()
+        ref = {'version': 1, 'query_sha256': 'a' * 64, 'image_id': 'sha256:' + 'b' * 64,
+               'databases': {db: {'sha256': 'c' * 64, 'records': 10}
+                             for db in ('postgres', '_supabase')}}
+        path = self.bundle / 'postgres-state-reference.json'
+        path.write_text(json.dumps(ref))
+        check()
+        ref['databases'].pop('_supabase')
+        path.write_text(json.dumps(ref))
+        with self.assertRaises(ValueError):
+            check()
+        manifest.write_text('PANDA_BACKUP_FORMAT=3\nBACKUP_SCOPE=local\n')
+        with self.assertRaises(ValueError):
+            check()
 
     def test_format3_requires_all_caddy_components(self):
         self.make_format3_bundle()

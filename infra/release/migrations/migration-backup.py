@@ -198,6 +198,13 @@ def verify_bundle(bundle, context):
     if format_version == b'3':
         p.require(FORMAT3_REQUIRED <= paths.keys(), 'incomplete format-3 Caddy backup')
         verify_format3_bundle(paths)
+    if 'postgres-state-reference.json' in paths or any(
+            line.startswith(b'POSTGRES_STATE_FORMAT=') for line in manifest):
+        ref_spec = importlib.util.spec_from_file_location(
+            'restore_state_reference', Path(__file__).resolve().parents[2] / 'backup/restore-state-reference.py')
+        reference = importlib.util.module_from_spec(ref_spec)
+        ref_spec.loader.exec_module(reference)
+        reference.verify_bundle_reference(bundle)
     with paths['postgres.dump'].open('rb') as f:
         p.require(f.read(5) == b'PGDMP', 'invalid database archive')
     return sha(checksums)

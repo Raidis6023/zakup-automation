@@ -4,7 +4,7 @@
 set -Eeuo pipefail
 umask 077
 die() { printf 'BACKUP BLOCKED: %s\n' "$*" >&2; exit 78; }
-for tool in docker restic tar sha256sum mktemp find cp tr grep sort; do
+for tool in docker restic tar sha256sum mktemp find cp tr grep sort cmp; do
   command -v "$tool" >/dev/null 2>&1 || die "Missing dependency: $tool"
 done
 [[ "$(id -u)" == "0" ]] || die "Root required to read protected server keys"
@@ -107,6 +107,14 @@ if [[ -n "${PANDA_MIGRATION_CONTEXT:-}" ]]; then
   python3 -I "$policy_dir/database-identity.py" "$stage/migration-context.json" "$stage/database-identity.json" ||
     die "Backup source identity does not match approved database"
 fi
+# Capture the same versioned report before and after the entire quiesced backup.
+# This detects drift in the covered state, not arbitrary concurrent writes.
+if [[ "$backup_scope" == local ]]; then
+  source "$(dirname -- "${BASH_SOURCE[0]}")/restore-state-report.sh"
+  state_image=$(docker inspect -f '{{.Image}}' "$db_id")
+  [[ "$state_image" =~ ^sha256:[0-9a-f]{64}$ ]] || die "Invalid PostgreSQL image ID"
+  capture_reference "$state_image" "$stage/postgres-state-reference.json" db_exec_input psql
+fi
 db_exec pg_dump -w -U "$dump_role" -d postgres --format=custom \
   > "$stage/postgres.dump"
 [[ -s "$stage/postgres.dump" ]] || die "Postgres dump is empty"
@@ -174,7 +182,17 @@ fi
 
 printf 'PANDA_BACKUP_FORMAT=%s\nUTC=%s\nPOSTGRES=%s\nBACKUP_SCOPE=%s\n' \
   "$backup_format" "$(date -u +%FT%TZ)" "$version" "$backup_scope" > "$stage/manifest.txt"
-if [[ "$backup_scope" == local ]]; then panda_source; fi
+if [[ "$backup_scope" == local ]]; then
+  panda_source
+  [[ $(docker inspect -f '{{.Image}}' "$db_id") == "$state_image" ]] || die "PostgreSQL image changed"
+  capture_reference "$state_image" "$stage/postgres-state-after.json" db_exec_input psql
+  cmp -s "$stage/postgres-state-reference.json" "$stage/postgres-state-after.json" ||
+    die "Covered PostgreSQL state changed during backup"
+  rm -- "$stage/postgres-state-after.json"
+  panda_source
+  [[ $(docker inspect -f '{{.Image}}' "$db_id") == "$state_image" ]] || die "PostgreSQL image changed"
+  printf 'POSTGRES_STATE_FORMAT=1\n' >> "$stage/manifest.txt"
+fi
 (cd "$stage"; find . -type f ! -path ./SHA256SUMS -print0 | LC_ALL=C sort -z |
   xargs -0 -r sha256sum > SHA256SUMS)
 restic --repo "$RESTIC_REPOSITORY" --password-file "$RESTIC_PASSWORD_FILE" backup --tag panda --tag full-quiesced --tag "scope-$backup_scope" "${migration_tags[@]}" "$stage" >/dev/null
