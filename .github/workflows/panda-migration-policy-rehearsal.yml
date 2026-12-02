@@ -209,6 +209,35 @@ jobs:
             echo 'Schema drift not detected' >&2
             exit 1
           fi
+          # Reuse the disposable registry database only after its gate tests.
+          psql_ci <<'SQL'
+          CREATE SCHEMA auth;
+          CREATE TABLE auth.users (id uuid PRIMARY KEY, deleted_at timestamptz);
+          CREATE TABLE public.app_profiles (id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE);
+          CREATE TABLE public.app_user_access (user_id uuid PRIMARY KEY REFERENCES public.app_profiles(id) ON DELETE CASCADE, admin_level text, is_blocked boolean);
+          INSERT INTO auth.users VALUES ('00000000-0000-4000-8000-000000000001', NULL), ('00000000-0000-4000-8000-000000000002', NULL);
+          INSERT INTO public.app_profiles VALUES ('00000000-0000-4000-8000-000000000001');
+          INSERT INTO public.app_user_access VALUES ('00000000-0000-4000-8000-000000000001','senior_admin',false);
+          CREATE FUNCTION public.ci_access_guard() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN OLD; END; $$;
+          CREATE TRIGGER ci_access_guard BEFORE DELETE ON public.app_user_access FOR EACH ROW EXECUTE FUNCTION public.ci_access_guard();
+          CREATE FUNCTION public.ci_access_writer(p_id uuid) RETURNS void LANGUAGE sql AS $$ DELETE FROM public.app_user_access WHERE user_id=p_id; $$;
+          GRANT DELETE ON public.app_user_access TO service_role;
+          SQL
+          psql_ci -qAt < infra/release/migrations/read-user-deletion-state.sql > "$RUNNER_TEMP/user-deletion-state.json"
+          python3 - "$RUNNER_TEMP/user-deletion-state.json" <<'PY'
+          import json, sys
+          with open(sys.argv[1]) as f:
+              v = json.load(f)
+          assert v["counts"]["active_seniors"] == 1
+          assert v["counts"]["auth_without_access"] == 1
+          assert v["counts"]["active_senior_without_auth"] == 0
+          assert any(x["relation"] == "public.app_profiles" and x["referenced"] == "auth.users" and "ON DELETE CASCADE" in x["definition"] for x in v["constraints"])
+          assert any(x["name"] == "ci_access_guard" for x in v["triggers"])
+          assert any(x["function"].startswith("public.ci_access_writer(") for x in v["candidate_writers"])
+          assert any(x["relation"] == "public.app_user_access" and x["role"] == "service_role" and x["delete_table"] for x in v["privileges"])
+          assert "00000000-0000-4000-8000-000000000001" not in json.dumps(v)
+          PY
+          test "$(psql_ci -qAtc "SELECT count(*) FROM public.app_user_access")" = 1
       - name: Rehearse transactional executor on disposable PostgreSQL 17
         run: |
           set -Eeuo pipefail
