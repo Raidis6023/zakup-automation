@@ -135,6 +135,21 @@ class BackupTests(unittest.TestCase):
         self.checksums()
         self.verify(receipt=dict(self.receipt, bundle_sha256=b.file_sha(self.bundle / 'SHA256SUMS')))
 
+    def test_legacy_scope_validation(self):
+        manifest = self.bundle / 'manifest.txt'
+        for markers in (b'', b'BACKUP_SCOPE=external\n'):
+            with self.subTest(valid=markers):
+                manifest.write_bytes(b'PANDA_BACKUP_FORMAT=2\n' + markers)
+                self.checksums()
+                self.verify(receipt=dict(self.receipt, bundle_sha256=b.file_sha(self.bundle / 'SHA256SUMS')))
+        for markers in (b'BACKUP_SCOPE=unknown\n', b'BACKUP_SCOPE=\n',
+                        b'BACKUP_SCOPE=external\nBACKUP_SCOPE=external\n',
+                        b'BACKUP_SCOPE=local\nBACKUP_SCOPE=external\n'):
+            with self.subTest(invalid=markers), self.assertRaises(ValueError):
+                manifest.write_bytes(b'PANDA_BACKUP_FORMAT=2\n' + markers)
+                self.checksums()
+                self.verify(receipt=dict(self.receipt, bundle_sha256=b.file_sha(self.bundle / 'SHA256SUMS')))
+
     def test_format2_requires_orphaned_acl_sidecar(self):
         (self.bundle / 'orphaned-extension-acls.sql').unlink()
         self.checksums()
@@ -253,6 +268,14 @@ class BackupTests(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             self.verify()
+
+    def test_format3_rejects_duplicate_scope(self):
+        self.make_format3_bundle()
+        manifest = self.bundle / 'manifest.txt'
+        manifest.write_bytes(manifest.read_bytes() + b'BACKUP_SCOPE=local\n')
+        self.checksums()
+        with self.assertRaises(ValueError):
+            self.verify(receipt=dict(self.receipt, bundle_sha256=b.file_sha(self.bundle / 'SHA256SUMS')))
 
     def test_format3_rejects_invalid_image_metadata(self):
         self.make_format3_bundle()

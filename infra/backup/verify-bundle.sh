@@ -30,6 +30,20 @@ case "$format" in
   *) echo "Unsupported backup format" >&2; exit 2 ;;
 esac
 
+# Older bundles may lack a scope marker. If present, it must be unambiguous.
+scope_count="$(grep -c '^BACKUP_SCOPE=' "$bundle/manifest.txt" || true)"
+scope=""
+if [[ "$scope_count" == 1 ]]; then
+  scope="$(sed -n 's/^BACKUP_SCOPE=//p' "$bundle/manifest.txt")"
+  case "$scope" in
+    local|external) ;;
+    *) echo "Unsupported backup scope" >&2; exit 2 ;;
+  esac
+elif [[ "$scope_count" != 0 ]]; then
+  echo "Duplicate backup scope marker" >&2
+  exit 2
+fi
+
 verify_acl_sidecar() {
   local path="$1"
   [[ -s "$bundle/$path" && ! -L "$bundle/$path" ]] || {
@@ -53,7 +67,7 @@ verify_acl_sidecar() {
 if [[ "$format" == 2 || "$format" == 3 ]]; then
   verify_acl_sidecar orphaned-extension-acls.sql
 fi
-if grep -qx 'BACKUP_SCOPE=local' "$bundle/manifest.txt"; then
+if [[ "$scope" == local ]]; then
   for path in supabase-internal.dump supabase-internal-objects.txt; do
     [[ -s "$bundle/$path" && ! -L "$bundle/$path" ]] || {
       echo "INCOMPLETE: missing internal database component $path" >&2
@@ -131,6 +145,6 @@ printf 'PASS: all required backup components and checksums verified (format=%s)\
 if [[ "$format" == 1 ]]; then
   printf 'WARNING: legacy format 1 has no orphaned-extension ACL sidecars\n'
 fi
-if [[ "$format" == 1 || "$format" == 2 ]] && grep -qx 'BACKUP_SCOPE=local' "$bundle/manifest.txt"; then
+if [[ "$format" == 1 || "$format" == 2 ]] && [[ "$scope" == local ]]; then
   printf 'WARNING: legacy local format has no Caddy CA and HTTPS state\n'
 fi

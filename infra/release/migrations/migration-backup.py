@@ -176,6 +176,7 @@ def verify_bundle(bundle, context):
     scopes = [line.partition(b'=')[2] for line in manifest
               if line.startswith(b'BACKUP_SCOPE=')]
     p.require(len(scopes) <= 1, 'duplicate backup scope')
+    p.require(not scopes or scopes[0] in {b'local', b'external'}, 'unknown backup scope')
     if format_version == b'3':
         p.require(scopes == [b'local'], 'format 3 is reserved for local backups')
     if format_version in {b'2', b'3'}:
@@ -184,7 +185,7 @@ def verify_bundle(bundle, context):
         acl_text = s.read_limited(paths[ACL_SIDECAR]).decode('utf-8')
         p.require('BEGIN;' in acl_text.splitlines() and 'COMMIT;' in acl_text.splitlines(),
                   'invalid orphaned extension ACL sidecar')
-    if b'BACKUP_SCOPE=local' in manifest:
+    if scopes == [b'local']:
         internal = {'supabase-internal.dump', 'supabase-internal-objects.txt'}
         if format_version in {b'2', b'3'}:
             internal.add(INTERNAL_ACL_SIDECAR)

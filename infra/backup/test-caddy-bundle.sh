@@ -75,6 +75,29 @@ expect_reject 'unlisted symlink'
 rm "$bundle/unlisted"
 make_sums
 
+# Scope is a single known value, not just the presence of a local line.
+cp "$bundle/manifest.txt" "$tmp/scope-manifest.txt"
+for markers in $'BACKUP_SCOPE=local\nBACKUP_SCOPE=local' $'BACKUP_SCOPE=local\nBACKUP_SCOPE=external' 'BACKUP_SCOPE=unknown' 'BACKUP_SCOPE=' ''; do
+  sed '/^BACKUP_SCOPE=/d' "$tmp/scope-manifest.txt" > "$bundle/manifest.txt"
+  if [[ -n "$markers" ]]; then printf '%s\n' "$markers" >> "$bundle/manifest.txt"; fi
+  make_sums
+  expect_reject "invalid format-3 scope: $markers"
+done
+# Legacy external bundles with no scope are still readable, but a present
+# unknown marker must not silently bypass the local-component checks.
+sed -e 's/^PANDA_BACKUP_FORMAT=3$/PANDA_BACKUP_FORMAT=2/' -e '/^BACKUP_SCOPE=/d' \
+  "$tmp/scope-manifest.txt" > "$bundle/manifest.txt"
+make_sums
+bash "$script_dir/verify-bundle.sh" "$bundle"
+printf 'BACKUP_SCOPE=external\n' >> "$bundle/manifest.txt"
+make_sums
+bash "$script_dir/verify-bundle.sh" "$bundle"
+sed -i 's/^BACKUP_SCOPE=external$/BACKUP_SCOPE=unknown/' "$bundle/manifest.txt"
+make_sums
+expect_reject 'unknown legacy scope'
+cp "$tmp/scope-manifest.txt" "$bundle/manifest.txt"
+make_sums
+
 # A marked reference must be complete, checksummed and semantically valid.
 cp "$bundle/manifest.txt" "$tmp/manifest.txt"
 printf 'POSTGRES_STATE_FORMAT=1\n' >> "$bundle/manifest.txt"
