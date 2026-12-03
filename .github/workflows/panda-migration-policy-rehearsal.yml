@@ -522,6 +522,40 @@ jobs:
           psql_ozon < infra/release/migrations/test-server-rpc-rehearsal.sql
           if psql_ozon < "$RUNNER_TEMP/server-fixture-acl.sql" > "$RUNNER_TEMP/server-repeat.log" 2>&1; then exit 1; fi
           grep -q 'Unexpected RPC ACL at stage 0' "$RUNNER_TEMP/server-repeat.log"
+          # Inspect supply tables on the same disposable fixture after RPC restriction.
+          psql_ozon <<'SQL'
+          GRANT ALL ON public.ozon_fbo_supply_runs,public.ozon_fbo_supply_requests TO anon,authenticated,service_role;
+          GRANT SELECT(id) ON public.ozon_fbo_supply_runs TO authenticated;
+          CREATE VIEW public.ci_supply_view AS SELECT id FROM public.ozon_fbo_supply_runs;
+          CREATE VIEW public.ci_supply_nested AS SELECT id FROM public.ci_supply_view;
+          GRANT SELECT ON public.ci_supply_nested TO authenticated;
+          SQL
+          psql_ozon -qAt < infra/release/migrations/read-ozon-supply-table-access.sql > "$RUNNER_TEMP/supply-table-access.json"
+          python3 - "$RUNNER_TEMP/supply-table-access.json" <<'PY'
+          import json, sys
+          with open(sys.argv[1]) as f:
+              v = json.load(f)
+          runs = "public.ozon_fbo_supply_runs"
+          requests = "public.ozon_fbo_supply_requests"
+          rel = {x["relation"]: x for x in v["relations"]}
+          assert rel[runs]["rls"] and rel[runs]["policy_count"] == 0
+          assert rel[requests]["rls"] and rel[requests]["policy_count"] == 0
+          assert "public.ci_supply_nested" in rel
+          rights = {(x["relation"],x["role"]):x for x in v["rights"]}
+          assert {"TRUNCATE","TRIGGER","MAINTAIN"} <= set(rights[requests,"anon"]["privileges"])
+          assert "SELECT" in rights["public.ci_supply_nested","authenticated"]["privileges"]
+          assert any(x["relation"] == runs and x["column_name"] == "id" and x["grantee"] == "authenticated" for x in v["column_acl"])
+          assert any(x["relation"] == requests and x["referenced"] == runs for x in v["foreign_keys"])
+          assert any(x["relation"] == runs and x["name"] == "id" and x["type"] == "uuid" for x in v["columns"])
+          assert any(x["relation"] == requests and x["internal"] for x in v["triggers"])
+          assert v["sequence_acl"] == [] and v["sequence_rights"] == []
+          rpc = {x["signature"]:x for x in v["routine_candidates"]}
+          claim = rpc["public.claim_next_ozon_fbo_supply_request(uuid)"]
+          assert claim["security_definer"] and len(claim["digest"]) == 32
+          assert not claim["rights"]["anon"] and claim["rights"]["service_role"]
+          assert "public.create_ozon_fbo_supply_run(uuid,bigint,bigint,text,text,text,date,date,date,date,jsonb)" in rpc
+          print("PASS: supply table ACL, nested views, columns, FK, triggers and RPC metadata audited")
+          PY
   docker-archive:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
