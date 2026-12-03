@@ -79,6 +79,8 @@ echo.
 echo === Reading latest main commit ===
 gh api "repos/%REPO%/commits/%BRANCH%" --jq ".sha" > "%SHA_FILE%" 2>nul
 if errorlevel 1 goto github_api_failed
+findstr /r /x /c:"[0-9a-f][0-9a-f]*" "%SHA_FILE%" >nul
+if errorlevel 1 goto invalid_sha
 set "TARGET_SHA="
 set /p TARGET_SHA=<"%SHA_FILE%"
 if not defined TARGET_SHA goto github_api_failed
@@ -88,33 +90,11 @@ echo Target SHA: %TARGET_SHA%
 
 echo.
 echo === Checking CI for this exact commit ===
-call :get_run_field "panda-deployment.yml" "headSha"
-if errorlevel 1 goto docker_ci_missing
-set "DOCKER_SHA=%RUN_VALUE%"
-call :get_run_field "panda-deployment.yml" "status"
-if errorlevel 1 goto docker_ci_missing
-set "DOCKER_STATUS=%RUN_VALUE%"
-call :get_run_field "panda-deployment.yml" "conclusion"
-if errorlevel 1 goto docker_ci_missing
-set "DOCKER_CONCLUSION=%RUN_VALUE%"
+call :check_run "panda-deployment.yml"
+if errorlevel 1 goto docker_ci_failed
 
-if not "%DOCKER_SHA%"=="%TARGET_SHA%" goto docker_ci_failed
-if /i not "%DOCKER_STATUS%"=="completed" goto docker_ci_failed
-if /i not "%DOCKER_CONCLUSION%"=="success" goto docker_ci_failed
-
-call :get_run_field "main-typecheck.yml" "headSha"
-if errorlevel 1 goto typecheck_ci_missing
-set "TYPECHECK_SHA=%RUN_VALUE%"
-call :get_run_field "main-typecheck.yml" "status"
-if errorlevel 1 goto typecheck_ci_missing
-set "TYPECHECK_STATUS=%RUN_VALUE%"
-call :get_run_field "main-typecheck.yml" "conclusion"
-if errorlevel 1 goto typecheck_ci_missing
-set "TYPECHECK_CONCLUSION=%RUN_VALUE%"
-
-if not "%TYPECHECK_SHA%"=="%TARGET_SHA%" goto typecheck_ci_failed
-if /i not "%TYPECHECK_STATUS%"=="completed" goto typecheck_ci_failed
-if /i not "%TYPECHECK_CONCLUSION%"=="success" goto typecheck_ci_failed
+call :check_run "main-typecheck.yml"
+if errorlevel 1 goto typecheck_ci_failed
 
 echo Docker CI: success
 echo TypeScript CI: success
@@ -123,6 +103,8 @@ echo.
 echo === Rechecking main before SSH ===
 gh api "repos/%REPO%/commits/%BRANCH%" --jq ".sha" > "%VERIFY_SHA_FILE%" 2>nul
 if errorlevel 1 goto github_api_failed
+findstr /r /x /c:"[0-9a-f][0-9a-f]*" "%VERIFY_SHA_FILE%" >nul
+if errorlevel 1 goto invalid_sha
 set "VERIFY_SHA="
 set /p VERIFY_SHA=<"%VERIFY_SHA_FILE%"
 if not "%VERIFY_SHA%"=="%TARGET_SHA%" goto main_moved
@@ -130,9 +112,9 @@ if not "%VERIFY_SHA%"=="%TARGET_SHA%" goto main_moved
 echo.
 echo === Starting restricted server update ===
 echo SSH target: %PANDA_SSH_TARGET%
-echo The server wrapper fetches main and performs its own guarded update.
+echo The server wrapper must match the CI-checked SHA before updating.
 echo.
-ssh -T -o BatchMode=yes -o PreferredAuthentications=publickey -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=2 "%PANDA_SSH_TARGET%" "sudo -n /usr/local/sbin/panda-update"
+ssh -T -o BatchMode=yes -o PreferredAuthentications=publickey -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=2 "%PANDA_SSH_TARGET%" "sudo -n /usr/local/sbin/panda-update" < "%SHA_FILE%"
 set "DEPLOY_RC=%ERRORLEVEL%"
 
 if "%DEPLOY_RC%"=="0" goto deployment_success
@@ -242,19 +224,9 @@ echo ERROR: GitHub returned an invalid main commit SHA.
 set "EXIT_CODE=13"
 goto finish
 
-:docker_ci_missing
-echo ERROR: no readable Panda deployment workflow run exists for the target main SHA.
-set "EXIT_CODE=20"
-goto finish
-
 :docker_ci_failed
 echo ERROR: Panda deployment CI has not completed successfully for the target main SHA.
 set "EXIT_CODE=20"
-goto finish
-
-:typecheck_ci_missing
-echo ERROR: no readable TypeScript workflow run exists for the target main SHA.
-set "EXIT_CODE=21"
 goto finish
 
 :typecheck_ci_failed
@@ -271,10 +243,18 @@ goto finish
 for %%F in ("%PR_REQUIRED_FILE%" "%ADMIN_ENFORCED_FILE%" "%STRICT_FILE%" "%FORCE_PUSH_FILE%" "%DELETION_FILE%" "%CHECKS_FILE%" "%SHA_FILE%" "%VERIFY_SHA_FILE%" "%RUN_FIELD_FILE%") do if exist "%%~F" del /q "%%~F" >nul 2>&1
 endlocal & exit /b %EXIT_CODE%
 
-:get_run_field
-set "RUN_VALUE="
-gh run list --repo "%REPO%" --branch "%BRANCH%" --event push --commit "%TARGET_SHA%" --workflow "%~1" --limit 1 --json "%~2" --jq ".[0].%~2" > "%RUN_FIELD_FILE%" 2>nul
+:check_run
+set "RUN_SHA="
+set "RUN_STATUS="
+set "RUN_CONCLUSION="
+gh run list --repo "%REPO%" --branch "%BRANCH%" --event push --commit "%TARGET_SHA%" --workflow "%~1" --limit 1 --json headSha,status,conclusion --jq ".[0] | [.headSha,.status,.conclusion] | @tsv" > "%RUN_FIELD_FILE%" 2>nul
 if errorlevel 1 exit /b 1
-set /p RUN_VALUE=<"%RUN_FIELD_FILE%"
-if not defined RUN_VALUE exit /b 1
+for /f "usebackq tokens=1,2,3" %%A in ("%RUN_FIELD_FILE%") do (
+    set "RUN_SHA=%%A"
+    set "RUN_STATUS=%%B"
+    set "RUN_CONCLUSION=%%C"
+)
+if not "%RUN_SHA%"=="%TARGET_SHA%" exit /b 1
+if /i not "%RUN_STATUS%"=="completed" exit /b 1
+if /i not "%RUN_CONCLUSION%"=="success" exit /b 1
 exit /b 0
