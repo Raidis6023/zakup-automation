@@ -1,3 +1,4 @@
+import { getOzonSupplyAccess, ozonSupplyDenied } from "@/lib/ozon/supply-access";
 import { getOzonCredentials } from "@/lib/integrations/secrets";
 export const runtime =
   "nodejs";
@@ -313,6 +314,9 @@ export async function GET(
   request:
     Request
 ) {
+  const access = await getOzonSupplyAccess();
+  if (!access.ok) return ozonSupplyDenied(access);
+
 
   const startedAt =
     Date.now();

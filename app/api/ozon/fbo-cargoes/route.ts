@@ -1,3 +1,4 @@
+import { getOzonSupplyAccess, ozonSupplyDenied } from "@/lib/ozon/supply-access";
 import { getOzonCredentials } from "@/lib/integrations/secrets";
 export const runtime =
   "nodejs";
@@ -1842,11 +1843,17 @@ export async function POST(
   request:
     Request
 ) {
+  const access = await getOzonSupplyAccess();
+  if (!access.ok) return ozonSupplyDenied(access);
+
 
   try {
 
-    const body =
-      await request.json() as {
+    const raw: unknown = await request.json().catch(() => null);
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      return Response.json({ ok: false, error: "Некорректное тело запроса" }, { status: 400 });
+    }
+    const body = raw as {
         action?:
           string;
 
@@ -1862,6 +1869,12 @@ export async function POST(
       normalizeKey(
         body.action
       );
+
+    // Reject unknown actions and unauthorized creation before lookup or planning.
+    if (action !== "preview" && action !== "create") {
+      return Response.json({ ok: false, error: "Неизвестное действие" }, { status: 400 });
+    }
+    if (action === "create" && !access.canManage) return ozonSupplyDenied();
 
     const requestId =
       normalizeKey(
@@ -1912,35 +1925,7 @@ export async function POST(
     }
 
 
-    if (
-      action ===
-        "create"
-    ) {
-
-      return Response.json(
-        await createCargoes(
-          plan,
-          body.replace_existing ===
-            true
-        )
-      );
-
-    }
-
-
-    return Response.json(
-      {
-        ok:
-          false,
-
-        error:
-          "Неизвестное действие",
-      },
-      {
-        status:
-          400,
-      }
-    );
+    return Response.json(await createCargoes(plan, body.replace_existing === true));
 
   } catch (
     error

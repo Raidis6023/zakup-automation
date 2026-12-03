@@ -1,3 +1,4 @@
+import { getOzonSupplyAccess, ozonSupplyDenied } from "@/lib/ozon/supply-access";
 import {
   buildCargoPlan,
 } from "@/lib/ozon-fbo-cargo-auto";
@@ -161,6 +162,9 @@ export async function GET(
   request:
     Request
 ) {
+  const access = await getOzonSupplyAccess();
+  if (!access.ok) return ozonSupplyDenied(access);
+
 
   try {
 

@@ -17,7 +17,7 @@ jobs:
           node-version: "24"
           cache: npm
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: node --test scripts/admin-server-authorization.test.cjs scripts/auth-rate-limit.test.cjs
+      - run: node --test scripts/admin-server-authorization.test.cjs scripts/auth-rate-limit.test.cjs scripts/ozon-supply-authorization.test.cjs
       - run: npx tsc --noEmit --pretty false
   policy:
     runs-on: ubuntu-24.04

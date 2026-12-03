@@ -646,11 +646,13 @@ function FboNestedDisclosure({
 
 
 export default function OzonFboSupplyClient({
+  canManage,
   calculationRunId,
   calculationCreatedAt,
   pairsWithNeed,
   totalNeedUnits,
 }: {
+  canManage: boolean;
   calculationRunId:
     string
     |
@@ -1024,6 +1026,8 @@ export default function OzonFboSupplyClient({
       =
       []
   ) {
+    if (!canManage) return;
+
 
     if (
       loopRef.current
@@ -1360,6 +1364,8 @@ export default function OzonFboSupplyClient({
     clusterIds:
       number[]
   ) {
+    if (!canManage) return;
+
 
     if (
       starting
@@ -1496,6 +1502,8 @@ export default function OzonFboSupplyClient({
     clusterName:
       string
   ) {
+    if (!canManage) return;
+
 
     if (
       cancelingRequestId
@@ -1630,6 +1638,8 @@ export default function OzonFboSupplyClient({
     clusterName:
       string
   ) {
+    if (!canManage) return;
+
 
     if (
       cancelingRequestId
@@ -1765,6 +1775,8 @@ export default function OzonFboSupplyClient({
       |
       "create"
   ) {
+    if (action === "create" && !canManage) return;
+
 
     if (
       cargoLoadingId
@@ -2913,7 +2925,7 @@ export default function OzonFboSupplyClient({
                                     "primary-button"
 
                                   disabled={
-                                    clusterButtonDisabled
+                                    !canManage || clusterButtonDisabled
                                   }
 
                                   onClick={
@@ -3268,7 +3280,7 @@ export default function OzonFboSupplyClient({
                           "primary-button"
 
                         disabled={
-                          !canStartAll
+                          !canManage || !canStartAll
                         }
 
                         onClick={
@@ -4129,7 +4141,7 @@ export default function OzonFboSupplyClient({
                         "secondary-button"
 
                       disabled={
-                        processing
+                        !canManage || processing
                       }
 
                       onClick={
@@ -4238,7 +4250,7 @@ export default function OzonFboSupplyClient({
                           }}
 
                           disabled={
-                            starting
+                            !canManage || starting
                             ||
                             processing
                           }
@@ -4437,7 +4449,7 @@ export default function OzonFboSupplyClient({
                                   }}
 
                                   disabled={
-                                    cancelingRequestId ===
+                                    !canManage || cancelingRequestId ===
                                       row.id
                                   }
 
@@ -4637,7 +4649,7 @@ export default function OzonFboSupplyClient({
                                           }}
 
                                           disabled={
-                                            cargoLoading
+                                            !canManage || cargoLoading
                                           }
 
                                           onClick={

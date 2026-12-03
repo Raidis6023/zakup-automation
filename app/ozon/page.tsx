@@ -1,3 +1,4 @@
+import { getOzonSupplyAccess } from "@/lib/ozon/supply-access";
 import MarketplaceTabs from "../ui/MarketplaceTabs";
 import PageHeader from "../ui/PageHeader";
 import type {
@@ -1151,6 +1152,7 @@ function buildClusterRowsByMasterCode(
 // ============================================================
 
 export default async function OzonPage() {
+  const supplyAccess = await getOzonSupplyAccess();
 
   let dashboard:
     DashboardData
@@ -1553,7 +1555,8 @@ export default async function OzonPage() {
             АВТОСОЗДАНИЕ ПОСТАВОК FBO
             =================================== */}
 
-        <OzonFboSupplyClient
+        {supplyAccess.ok && <OzonFboSupplyClient
+          canManage={supplyAccess.canManage}
           calculationRunId={
             replenishment.run
               ?.id
@@ -1585,18 +1588,21 @@ export default async function OzonPage() {
               0
             )
           }
-        />
+        />}
 
 
         {/* ===================================
             УПРАВЛЕНИЕ ПОСТАВКАМИ
             =================================== */}
 
-        <MarketplaceSuppliesPanel
+        {supplyAccess.ok && <MarketplaceSuppliesPanel
           marketplace="ozon"
           endpoint="/api/ozon/supplies"
           title="Поставки Ozon"
-        />
+        />}
+        {!supplyAccess.ok && supplyAccess.status === 503 && (
+          <p>Не удалось проверить доступ к поставкам Ozon. Обновите страницу позднее.</p>
+        )}
 
 
         {/* ===================================

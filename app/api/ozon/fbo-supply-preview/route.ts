@@ -1,3 +1,4 @@
+import { getOzonSupplyAccess, ozonSupplyDenied } from "@/lib/ozon/supply-access";
 import { getSupabaseServerUrl,getSupabaseServerSecretKey } from "@/lib/supabase/server-credentials";
 import { getOzonCredentials } from "../../../../lib/integrations/secrets";
 export const runtime = "nodejs";
@@ -1494,6 +1495,9 @@ async function POSTImpl() {
 }
 
 export async function POST() {
+  const access = await getOzonSupplyAccess();
+  if (!access.ok) return ozonSupplyDenied(access);
+
   try {
     return await POSTImpl();
   } catch (error) {
@@ -1510,6 +1514,9 @@ export async function POST() {
 }
 
 export async function GET() {
+  const access = await getOzonSupplyAccess();
+  if (!access.ok) return ozonSupplyDenied(access);
+
   return Response.json({
     ok: true,
     mode: "preview_only",

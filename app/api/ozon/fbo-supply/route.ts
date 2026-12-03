@@ -1,3 +1,4 @@
+import { getOzonSupplyAccess, ozonSupplyDenied } from "@/lib/ozon/supply-access";
 import { getOzonCredentials } from "@/lib/integrations/secrets";
 import {
   createNextAutomaticCargoBatch,
@@ -3233,7 +3234,8 @@ async function getSupplyRequests(
 
 async function refreshAndSerializeRun(
   runId:
-    string
+    string,
+  persist = true
 ):
 Promise<StatusPayload> {
 
@@ -3380,18 +3382,20 @@ Promise<StatusPayload> {
   }
 
 
-  await supabasePatch(
-    `ozon_fbo_supply_runs?id=eq.${encodeURIComponent(
-      runId
-    )}`,
-    updates
-  );
+  if (persist) {
+    await supabasePatch(
+      `ozon_fbo_supply_runs?id=eq.${encodeURIComponent(
+        runId
+      )}`,
+      updates
+    );
 
 
-  run = {
-    ...run,
-    ...updates,
-  } as SupplyRunRow;
+    run = {
+      ...run,
+      ...updates,
+    } as SupplyRunRow;
+  }
 
 
   const candidateDates =
@@ -8751,6 +8755,9 @@ export async function GET(
   request:
     Request
 ) {
+  const access = await getOzonSupplyAccess();
+  if (!access.ok) return ozonSupplyDenied(access);
+
 
   try {
 
@@ -8812,29 +8819,32 @@ export async function GET(
     }
 
 
-    try {
+    if (access.canManage) {
+      try {
 
-      await syncOrdersWithOzon(
-        run.id
-      );
+        await syncOrdersWithOzon(
+          run.id
+        );
 
-    } catch (
-      syncError
-    ) {
-
-      // Не превращаем временный сбой Ozon в ложное удаление заявки.
-      // Возвращаем последнее известное состояние из Supabase.
-      console.error(
-        "Ozon FBO order sync failed",
+      } catch (
         syncError
-      );
+      ) {
+
+        // Не превращаем временный сбой Ozon в ложное удаление заявки.
+        // Возвращаем последнее известное состояние из Supabase.
+        console.error(
+          "Ozon FBO order sync failed",
+          syncError
+        );
+
+      }
 
     }
 
-
     return Response.json(
       await refreshAndSerializeRun(
-        run.id
+        run.id,
+        access.canManage
       )
     );
 
@@ -8867,15 +8877,18 @@ export async function POST(
   request:
     Request
 ) {
+  const access = await getOzonSupplyAccess();
+  if (!access.ok) return ozonSupplyDenied(access);
+  if (!access.canManage) return ozonSupplyDenied();
+
 
   try {
 
-    const body =
-      await request
-        .json()
-        .catch(
-          () => ({})
-        ) as {
+    const raw: unknown = await request.json().catch(() => null);
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      return Response.json({ ok: false, error: "Некорректное тело запроса" }, { status: 400 });
+    }
+    const body = raw as {
           action?:
             string;
 
