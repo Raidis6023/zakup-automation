@@ -497,6 +497,9 @@ jobs:
           from pathlib import Path
           source = Path("infra/release/migrations/restrict-server-rpc-execute.sql").read_text()
           with psycopg.connect("") as db:
+              # pg_get_functiondef renders composite return types relative to search_path.
+              # Use the same path as the administrative guard (including pg_temp).
+              db.execute("SET LOCAL search_path=pg_catalog,pg_temp")
               for signature, original in (
                   ("public.app_emit_due_reminders()", "f7ba42a16b35802cb6430f4e55bb7da5"),
                   ("public.claim_next_ozon_fbo_supply_request(uuid)", "eed4ea13f9ac3d7bab2b0b17d8281282"),
