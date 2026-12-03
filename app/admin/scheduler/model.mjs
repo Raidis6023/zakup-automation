@@ -24,6 +24,52 @@ export function priorityWindow(now) {
   const local = (now.getUTCHours()*60 + now.getUTCMinutes() + 420) % 1440;
   return local >= 480 && local < 1430;
 }
+export function queueAcceptanceWindow(now) {
+  const local = (now.getUTCHours()*60 + now.getUTCMinutes() + 420) % 1440;
+  return local >= 245 && local < 1430;
+}
+/** An HTTP acceptance is separate from the runner's durable acknowledgement. */
+export function commandAcknowledgement(id, control) {
+  if (!/^\d{1,20}$/.test(id ?? "") || !/^\d{1,20}$/.test(control?.lastCommandId ?? "")) return "pending";
+  if (control.lastCommandId === id) return "applied";
+  return BigInt(control.lastCommandId) > BigInt(id) ? "superseded" : "pending";
+}
+/** Capabilities gate controls; queue safety never prevents an intentional pause. */
+export function schedulerControls(data, {busy=false, failed=false, awaiting=false}={}) {
+  const ready = !!data?.online && !!data.controlReady && !!data.queueAvailable;
+  const idle = ready && !busy && !failed && !awaiting && !data.pendingControl;
+  const pending = data?.groups?.flatMap(group => group.stages).filter(stage => stage.canQueue && !stage.queued) ?? [];
+  const queue = idle && !data.blocked;
+  return {
+    queue,
+    start: queue && data.capabilities?.start === true && (pending.length > 0 || data.paused === true),
+    pause: idle && data.capabilities?.pause === true && data.paused === false,
+    resume: idle && data.capabilities?.resume === true && data.paused === true,
+    retry: queue && pending.some(stage => stage.canRetry),
+  };
+}
+/** A reason for waiting, without predicting that the next attempt will succeed. */
+export function stageWait(data, group, stage, nowMs=Date.now()) {
+  if (["complete", "running", "unknown"].includes(stage.state)) return null;
+  if (!data.online) return {kind:"offline"};
+  if (data.blocked) return {kind:"blocked"};
+  if (group.isolated) return {kind:"isolated"};
+  if (data.paused) return {kind:"paused"};
+  if (!data.controlReady || !data.control?.available) return {kind:"control"};
+  if (validTime(stage.retryAt) && Date.parse(stage.retryAt) > nowMs) return {kind:"provider", at:stage.retryAt};
+  if (data.groups.some(row => row.stages.some(item => item.state === "running"))) return {kind:"busy"};
+  const now = new Date(nowMs);
+  if (!queueAcceptanceWindow(now)) return {kind:"closed"};
+  if (priorityWindow(now)) {
+    const retryAt = validTime(stage.updatedAt) ? Date.parse(stage.updatedAt) + 900000 : 0;
+    return retryAt > nowMs ? {kind:"interval", at:new Date(retryAt).toISOString()} : {kind:"queue"};
+  }
+  // Morning starts remain governed by the stage's own schedule and handoff.
+  const windows = {ozon:[245,354],wildberries:[360,404],yandex_market:[410,474]};
+  const window = windows[group.id];
+  const local = (now.getUTCHours()*60 + now.getUTCMinutes() + 420) % 1440;
+  return window && (local < window[0] || local >= window[1]) ? {kind:"window"} : {kind:"schedule"};
+}
 /**
  * Select only eligible canonical stages. The existing runner remains the sole
  * executor and enforces provider limits, dependencies and its durable ledger.

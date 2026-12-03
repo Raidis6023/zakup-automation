@@ -4,6 +4,7 @@ import {diagnosticCodes,providerPaths,safeDiagnosticContext} from "@/infra/sched
 import {recordFacts,recover} from "@/lib/server/system-diagnostics";
 import {createAdminClient} from "@/lib/supabase/admin";
 import {exclusiveOperation} from "@/lib/server/operation-guard";
+import {CONTROL_PROTOCOL,CONTROL_ACTION,commandId,controlCommand,readSchedulerCommand} from "@/lib/server/scheduler-commands";
 import {classifyLegacyOzonRateLimit,LEGACY_OZON_EVIDENCE_WINDOW_MS,parseSchedulerAttemptKey} from "@/infra/scheduler/reconciliation.mjs";
 export const runtime="nodejs";
 const authorized=(r:NextRequest)=>!!process.env.CRON_SECRET?.trim()&&r.headers.get("authorization")==="Bearer "+process.env.CRON_SECRET.trim();
@@ -11,13 +12,30 @@ const currentTarget=()=>new Date(Date.parse(reportDay(new Date())+"T00:00:00Z")-
 export async function GET(request:NextRequest){
   if(!authorized(request))return NextResponse.json({ok:false},{status:401});
   const db=createAdminClient(),target=currentTarget();
-  const r=await db.from("app_audit_events").select("id,object_id,details").eq("module","system").eq("action","sync_retry_requested").eq("result","pending").eq("details->>target_day",target).order("created_at",{ascending:true}).limit(50);
-  if(r.error)return NextResponse.json({ok:false},{status:503});
-  return NextResponse.json({ok:true,requests:(r.data??[]).filter(x=>STAGES.some(row=>row[1]===x.object_id)).map(x=>({id:String(x.id),route:x.object_id,targetDay:target}))},{headers:{"Cache-Control":"no-store"}});
+  try{
+    const [r,control]=await Promise.all([
+      db.from("app_audit_events").select("id,object_id,details").eq("module","system").eq("action","sync_retry_requested").eq("result","pending").eq("details->>target_day",target).in("object_id",STAGES.map(row=>row[1])).order("id",{ascending:true}).limit(50).abortSignal(AbortSignal.timeout(2500)),
+      readSchedulerCommand()
+    ]);
+    if(r.error||!control.ok)return NextResponse.json({ok:false},{status:503});
+    return NextResponse.json({ok:true,controlProtocol:CONTROL_PROTOCOL,control:control.command,
+      requests:(r.data??[]).filter(x=>commandId(x.id)&&STAGES.some(row=>row[1]===x.object_id)).map(x=>({id:commandId(x.id),route:x.object_id,targetDay:target}))},{headers:{"Cache-Control":"no-store"}});
+  }catch{return NextResponse.json({ok:false},{status:503});}
 }
 export async function POST(request:NextRequest){
   if(!authorized(request))return NextResponse.json({ok:false},{status:401});
   const body=await request.json().catch(()=>null);
+  if(body?.action==="ack_control"){
+    const id=commandId(body.id);
+    if(!id||!controlCommand(body.command))return NextResponse.json({ok:false},{status:400});
+    try{
+      const r=await createAdminClient().from("app_audit_events").update({result:"success",title:body.command==="pause"?"Планировщик подтвердил паузу очереди":"Планировщик подтвердил продолжение очереди"})
+        .eq("id",id).eq("module","system").eq("action",CONTROL_ACTION).eq("object_id","scheduler")
+        .eq("details->>command",body.command).in("result",["pending","success"])
+        .select("id").abortSignal(AbortSignal.timeout(2500)).maybeSingle();
+      return NextResponse.json({ok:!!r.data&&!r.error},{status:r.error?503:r.data?200:409});
+    }catch{return NextResponse.json({ok:false},{status:503});}
+  }
   if(body?.action==="reconcile_ozon"){
     const route="/api/ozon/daily-sync",key=body.attemptKey;
     if(body.route!==route)return NextResponse.json({ok:false},{status:400});
@@ -54,9 +72,12 @@ export async function POST(request:NextRequest){
     },()=>NextResponse.json({ok:true,verified:false,busy:true}));
   }
   if(body?.action==="claim_retry"){
-    if(!/^\d{1,20}$/.test(String(body.id))||body.targetDay!==currentTarget()||!STAGES.some(row=>row[1]===body.route))return NextResponse.json({ok:false},{status:400});
-    const r=await createAdminClient().from("app_audit_events").update({result:"success",title:"Запрос повторного запуска принят планировщиком"}).eq("id",body.id).eq("module","system").eq("action","sync_retry_requested").eq("result","pending").eq("object_id",body.route).eq("details->>target_day",body.targetDay).select("id").maybeSingle();
-    return NextResponse.json({ok:!!r.data&&!r.error},{status:r.error?503:r.data?200:409});
+    const id=commandId(body.id);
+    if(!id||body.targetDay!==currentTarget()||!STAGES.some(row=>row[1]===body.route))return NextResponse.json({ok:false},{status:400});
+    try{
+      const r=await createAdminClient().from("app_audit_events").update({result:"success",title:"Запрос повторного запуска принят планировщиком"}).eq("id",id).eq("module","system").eq("action","sync_retry_requested").eq("result","pending").eq("object_id",body.route).eq("details->>target_day",body.targetDay).select("id").abortSignal(AbortSignal.timeout(2500)).maybeSingle();
+      return NextResponse.json({ok:!!r.data&&!r.error},{status:r.error?503:r.data?200:409});
+    }catch{return NextResponse.json({ok:false},{status:503});}
   }
   if(!body||!STAGES.some(row=>row[1]===body.route)||!["failed","waiting","complete"].includes(body.state)||!diagnosticCodes.includes(body.category)||!Number.isInteger(body.httpStatus)||body.httpStatus<100||body.httpStatus>599)return NextResponse.json({ok:false},{status:400});
   if(body.state==="complete"){

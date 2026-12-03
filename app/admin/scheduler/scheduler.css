@@ -24,6 +24,11 @@ html[data-theme="dark"] .scheduler-root{--scheduler-gold:#d3ad73;--scheduler-gol
 .scheduler-root .scheduler-control--compact{min-height:26px;padding:3px 12px;gap:7px;border-width:1px;border-radius:8px;font-size:11px}
 .scheduler-control--compact svg{height:14px;width:14px;flex-basis:14px}
 .scheduler-command-caption{margin:-5px 0 0;color:var(--text-muted);font-size:11px;line-height:1.4}
+.scheduler-queue-state{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:7px 16px;padding:10px 13px;border:1px solid var(--border);border-radius:9px;background:var(--surface);font-size:12px;line-height:1.5}
+.scheduler-queue-state strong{display:inline-flex;align-items:center;gap:8px;font-weight:650}
+.scheduler-queue-state i{width:7px;height:7px;border-radius:50%;background:var(--scheduler-gold);flex:0 0 7px}
+.scheduler-queue-state>span{color:var(--text-muted)}
+.scheduler-queue-state--paused{border-color:color-mix(in srgb,var(--scheduler-gold) 55%,var(--border));background:color-mix(in srgb,var(--scheduler-gold) 5%,var(--surface))}
 .scheduler-group-head h2{margin:0;font-size:16px}
 .scheduler-group-head>span,.scheduler-group-actions>span{font-size:12px;color:var(--text-muted)}
 .scheduler-group progress{display:block;width:100%;height:4px;margin:10px 0 13px;border:1px solid color-mix(in srgb,var(--scheduler-gold) 45%,var(--border));border-radius:3px;appearance:none;background:var(--surface-soft);overflow:hidden}
@@ -36,6 +41,7 @@ html[data-theme="dark"] .scheduler-root{--scheduler-gold:#d3ad73;--scheduler-gol
 .scheduler-group th,.scheduler-diagnostics th{color:var(--text-muted);font-size:11px;background:var(--surface-soft);font-weight:600}
 .scheduler-group tbody tr:last-child td,.scheduler-diagnostics tbody tr:last-child td{border-bottom:0}
 .scheduler-group td small,.scheduler-diagnostics td small{display:block;color:var(--text-muted);margin-top:5px;line-height:1.4;font-size:11px}
+.scheduler-group td .scheduler-wait-reason{color:var(--scheduler-gold-text)}
 .scheduler-group td+td,.scheduler-group th+th{border-left:1px solid var(--border-soft,var(--border))}
 .scheduler-col-stage{width:44%}.scheduler-col-status{width:15%}.scheduler-col-time{width:20%}.scheduler-col-attempts{width:9%}.scheduler-col-action{width:12%}
 .scheduler-group td:last-child .scheduler-control{min-width:100px;max-width:100%}

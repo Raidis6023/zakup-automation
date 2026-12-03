@@ -59,7 +59,8 @@ async function append(row:Row){
     await flush(row);
     if(Date.now()-q.lastPrune>86400000){
       q.lastPrune=Date.now();
-      try{await createAdminClient().from("app_audit_events").delete().eq("module","system").lt("created_at",new Date(Date.now()-90*86400000).toISOString()).abortSignal(AbortSignal.timeout(2000))}catch{}
+      // Queue desired state must survive the diagnostic history retention period.
+      try{await createAdminClient().from("app_audit_events").delete().eq("module","system").neq("action","scheduler_control_requested").lt("created_at",new Date(Date.now()-90*86400000).toISOString()).abortSignal(AbortSignal.timeout(2000))}catch{}
     }
   });
 }

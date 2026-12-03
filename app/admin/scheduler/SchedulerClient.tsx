@@ -2,16 +2,20 @@
 import {useCallback,useEffect,useRef,useState} from "react";
 import type {ReactNode} from "react";
 import Link from "next/link";
+import {commandAcknowledgement,schedulerControls,stageWait} from "./model.mjs";
 
 type Evidence={at:string;day:string;source:string};
 type Stage={route:string;label:string;state:string;lastState:string;detail:string;updatedAt:string|null;retryAt:string|null;attempts:number|null;canQueue:boolean;canRetry:boolean;queued:boolean;confirmed:Evidence|null};
 type Group={id:string;label:string;isolated:boolean;stages:Stage[]};
 type Coverage={route:string;label:string;from:string;to:string;expected:number;available:boolean;present:number|null;missing:string[]};
-type Snapshot={ok:true;day:string;targetDay:string;reportDay:string|null;reportTargetDay:string|null;checkedAt:string|null;online:boolean;currentReport:boolean;blocked:boolean;quarantined:string[];queueWindowOpen:boolean;queueAvailable:boolean;auditAvailable:boolean;journalCode:string;journalConfigured:boolean;capabilities:{pause:boolean;resume:boolean;containerStart:boolean};groups:Group[];coverage:Coverage[]|null};
-type Command="start_all"|"start_market"|"start_stage"|"retry_failed"|"retry";
+type ControlCommand="start_all"|"pause"|"resume";
+type Control={protocol:number;paused:boolean;lastCommandId:string|null;lastCommandAction:string|null;lastCommandAppliedAt:string|null;checkedAt:string|null;available:boolean};
+type Snapshot={ok:true;day:string;targetDay:string;reportDay:string|null;reportTargetDay:string|null;checkedAt:string|null;online:boolean;currentReport:boolean;blocked:boolean;quarantined:string[];queueWindowOpen:boolean;queueAccepting:boolean;queueAvailable:boolean;auditAvailable:boolean;journalCode:string;journalConfigured:boolean;control:Control|null;controlReady:boolean;paused:boolean;pendingControl:{id:string;action:ControlCommand;requestedAt:string}|null;capabilities:{pause:boolean;resume:boolean;start:boolean;containerStart:boolean};groups:Group[];coverage:Coverage[]|null};
+type Command=ControlCommand|"start_market"|"start_stage"|"retry_failed"|"retry";
 type Glyph="play"|"pause"|"retry"|"diagnostics"|"check";
 const endpoint="/api/admin/scheduler";
 const labels:Record<string,string>={complete:"Завершено",running:"Выполняется",waiting:"Ожидает повтор",failed:"Ошибка",pending:"В очереди",unknown:"Нет данных"};
+const commandLabels:Record<string,string>={start_all:"Запустить планировщик",pause:"Приостановить очередь",resume:"Продолжить очередь"};
 const causes:Record<string,string>={
   fresh:"Свежий журнал текущего цикла получен.",
   missing:"Файл журнала не найден в веб-контейнере. Возможны остановка планировщика или отсутствие подключённого тома.",
@@ -25,6 +29,13 @@ const causes:Record<string,string>={
 };
 const time=(v:string|null)=>v?new Intl.DateTimeFormat("ru-RU",{timeZone:"Asia/Krasnoyarsk",day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit"}).format(new Date(v)):"—";
 const day=(v:string|null)=>v?v.split("-").reverse().join("."):"—";
+function waitingText(reason:ReturnType<typeof stageWait>){
+  if(!reason)return "";
+  if(reason.kind==="provider")return "Лимит маркетплейса до "+time(reason.at??null);
+  if(reason.kind==="interval")return "Следующая попытка — не раньше "+time(reason.at??null);
+  const text:Record<string,string>={offline:"Ожидает восстановления связи",blocked:"Ожидает сверки предыдущей операции",isolated:"Ожидает сверки Ozon",paused:"Ожидает продолжения очереди",control:"Ожидает связи с каналом команд",busy:"Ожидает завершения текущего этапа",closed:"Приём заданий закрыт до 04:05",window:"Ожидает разрешённого окна маркетплейса",schedule:"Ожидает планового времени и свободного обработчика",queue:"Ожидает свободного обработчика"};
+  return text[reason.kind]??"";
+}
 function GlyphIcon({kind}:{kind:Glyph}){
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     {kind==="play"&&<path d="M7 4.5 19 12 7 19.5Z"/>}
@@ -41,7 +52,11 @@ function Action({children,icon,primary=false,compact=false,disabled=false,title,
 export default function SchedulerClient(){
   const [data,setData]=useState<Snapshot|null>(null),[error,setError]=useState(""),[message,setMessage]=useState(""),[busy,setBusy]=useState<string|null>(null),[refreshing,setRefreshing]=useState(false);
   const [diagnostics,setDiagnostics]=useState(false),[coverage,setCoverage]=useState<Coverage[]|null>(null),[diagnosticBusy,setDiagnosticBusy]=useState(false),[diagnosticError,setDiagnosticError]=useState("");
+  const [submittedControl,setSubmittedControl]=useState<{id:string;action:ControlCommand}|null>(null);
   const latest=useRef(0),commandLock=useRef(false);
+  const acknowledgement=submittedControl?commandAcknowledgement(submittedControl.id,data?.control):null;
+  const awaitingControl=!!data?.pendingControl||!!submittedControl&&acknowledgement==="pending";
+  const controls=schedulerControls(data,{busy:!!busy,failed:!!error,awaiting:awaitingControl});
   const refresh=useCallback(async(signal?:AbortSignal)=>{
     const seq=++latest.current;
     try{
@@ -53,10 +68,14 @@ export default function SchedulerClient(){
   },[]);
   useEffect(()=>{
     const controller=new AbortController();
-    void refresh(controller.signal);
-    const timer=setInterval(()=>void refresh(controller.signal),15000);
-    return ()=>{clearInterval(timer);controller.abort();};
-  },[refresh]);
+    let timer:ReturnType<typeof setTimeout>|undefined;
+    const poll=async()=>{
+      await refresh(controller.signal);
+      if(!controller.signal.aborted)timer=setTimeout(()=>void poll(),awaitingControl?2000:15000);
+    };
+    void poll();
+    return ()=>{clearTimeout(timer);controller.abort();};
+  },[refresh,awaitingControl]);
   async function diagnose(){
     if(diagnosticBusy)return;
     setDiagnostics(true);setDiagnosticBusy(true);setDiagnosticError("");
@@ -71,13 +90,18 @@ export default function SchedulerClient(){
     }catch{setDiagnosticError("Не удалось проверить покрытие данных.");}finally{setDiagnosticBusy(false);}
   }
   async function command(action:Command,selector=""){
-    if(!data||error||!data.online||!data.queueAvailable||!data.queueWindowOpen||data.blocked||commandLock.current)return;
-    commandLock.current=true;setBusy(action+selector);setMessage("");
+    if(!data||commandLock.current||
+      (action==="pause"?!controls.pause:action==="resume"?!controls.resume:action==="start_all"?!controls.start:!controls.queue))return;
+    commandLock.current=true;setBusy(action+selector);setMessage("");setSubmittedControl(null);
     try{
-      const res=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},
+      const res=await fetch(endpoint,{method:"POST",signal:AbortSignal.timeout(15000),headers:{"Content-Type":"application/json"},
         body:JSON.stringify({action,targetDay:data.targetDay,...(action==="start_market"?{marketplace:selector}:selector?{route:selector}:{})})});
       const body=await res.json();
-      setMessage(res.ok&&body.ok?body.message:body.error||"Команда не поставлена в очередь.");
+      if(res.ok&&body.ok){
+        setMessage(body.message||"Команда сохранена. Ожидаем подтверждения планировщика.");
+        if(["start_all","pause","resume"].includes(action)&&/^\d{1,20}$/.test(String(body.controlCommandId??"")))
+          setSubmittedControl({id:String(body.controlCommandId),action:action as ControlCommand});
+      }else setMessage(body.error||"Команда не поставлена в очередь.");
       await refresh();
     }catch{setMessage("Ответ на команду не получен. Проверьте очередь перед повтором.");await refresh();}
     finally{commandLock.current=false;setBusy(null);}
@@ -85,11 +109,15 @@ export default function SchedulerClient(){
   const stages=data?.groups.flatMap(g=>g.stages)??[];
   const known=stages.filter(s=>s.state!=="unknown").length;
   const completed=stages.filter(s=>s.state==="complete").length,failed=stages.filter(s=>s.state==="failed").length;
-  const pending=stages.filter(s=>s.canQueue&&!s.queued);
-  const retryable=pending.filter(s=>s.canRetry);
-  const queueDisabled=!!busy||!!error||!data?.online||!data.queueAvailable||!data.queueWindowOpen||data.blocked;
-  const queueReason=!data?.online?"Нет актуальной связи с планировщиком. Контейнер из приложения не запускается.":data.blocked?"Требуется сверка предыдущей операции.":!data.queueAvailable?"Не удалось подтвердить состояние очереди.":!data.queueWindowOpen?"Приоритетные команды принимаются с 08:00 до 23:50 (Красноярск).":"Выполняются только доступные незавершённые этапы с учётом расписания и лимитов.";
-  const unsupported="Команда не поддерживается действующим серверным планировщиком.";
+  const running=stages.find(stage=>stage.state==="running");
+  const queueDisabled=!controls.queue;
+  const controlReason=!data?.online?"Нет актуальной связи с планировщиком.":!data.controlReady?"Обновлённый планировщик ещё не подтвердил готовность управления.":!data.queueAvailable?"Не удалось подтвердить состояние команд в БД.":awaitingControl?"Ожидаем подтверждения предыдущей команды.":"Команда будет сохранена и применена планировщиком.";
+  const queueReason=!data?.controlReady||!data?.queueAvailable||awaitingControl?controlReason:data.blocked?"Требуется сверка предыдущей операции.":!data.queueAccepting?"Приём заданий — с 04:05 до 23:50 (Красноярск).":data.paused?"Задание будет сохранено; выполнение начнётся после продолжения очереди.":"Планировщик выполнит незавершённые этапы по расписанию с учётом лимитов.";
+  const queueState=!data?.online||error?"Нет актуальной связи":!data.controlReady?"Ожидает обновления":data.blocked?"Требует сверки":data.paused?"Приостановлена":!data.control?.available?"Ожидает канала команд":running?"Выполняется":"Работает по расписанию";
+  const commandMessage=submittedControl?
+    acknowledgement==="applied"?"Команда «"+commandLabels[submittedControl.action]+"» подтверждена планировщиком: "+time(data?.control?.lastCommandAppliedAt??null)+".":
+    acknowledgement==="superseded"?"После вашей команды планировщик применил более новую. Текущее состояние очереди показано выше.":
+    "Команда «"+commandLabels[submittedControl.action]+"» сохранена. Ожидаем подтверждения планировщика.":message;
   return <section className="scheduler-root">
     <div className="scheduler-toolbar"><div><strong>{data?"Данные за "+day(data.targetDay):"Состояние загрузки"}</strong><p>Последняя связь: {time(data?.checkedAt??null)} (Красноярск)</p></div><div className="scheduler-actions"><Link href="/admin/logs">История логов</Link><button type="button" disabled={refreshing} onClick={async()=>{setRefreshing(true);try{await refresh()}finally{setRefreshing(false)}}}>{refreshing?"Обновление…":"Обновить состояние"}</button></div></div>
     {error&&<div className="scheduler-alert" role="alert">{error} Последние полученные данные могут быть устаревшими.</div>}
@@ -102,20 +130,31 @@ export default function SchedulerClient(){
         <div><span>Связь</span><strong className="scheduler-connection">{data.online&&!error?"Есть":"Нет актуальной связи"}</strong></div>
       </div>
       <div className="scheduler-command-bar" role="group" aria-label="Управление планировщиком">
-        <Action primary icon="play" disabled={queueDisabled||!pending.length} title={"Приоритетный запуск через действующую очередь. "+queueReason} onClick={()=>void command("start_all")}>Запустить планировщик</Action>
-        <Action icon="pause" disabled title={unsupported}>Приостановить очередь</Action>
-        <Action icon="play" disabled title={unsupported}>Продолжить очередь</Action>
-        <Action icon="retry" disabled={queueDisabled||!retryable.length} title={queueReason} onClick={()=>void command("retry_failed")}>Повторить неуспешные</Action>
+        <Action primary icon="play" disabled={!controls.start} title={controls.start?"Продолжить очередь и запустить доступные незавершённые этапы через планировщик.":queueReason} onClick={()=>void command("start_all")}>Запустить планировщик</Action>
+        <Action icon="pause" disabled={!controls.pause} title={controls.pause?"Текущий этап завершится; новые этапы не будут запускаться.":data.controlReady&&data.paused&&!awaitingControl?"Очередь уже приостановлена.":controlReason} onClick={()=>void command("pause")}>Приостановить очередь</Action>
+        <Action icon="play" disabled={!controls.resume} title={controls.resume?"Продолжить очередь с сохранением лимитов и проверок безопасности.":data.controlReady&&!data.paused&&!awaitingControl?"Очередь уже включена.":controlReason} onClick={()=>void command("resume")}>Продолжить очередь</Action>
+        <Action icon="retry" disabled={!controls.retry} title={queueReason} onClick={()=>void command("retry_failed")}>Повторить неуспешные</Action>
         <Action icon="diagnostics" disabled={diagnosticBusy} expanded={diagnostics} title="Проверить журнал и покрытие данных в базе" onClick={()=>diagnostics?setDiagnostics(false):void diagnose()}>{diagnosticBusy?"Проверяем…":"Диагностика"}</Action>
       </div>
+      <div className={"scheduler-queue-state"+(data.paused?" scheduler-queue-state--paused":"")} role="status">
+        <strong><i/>Очередь: {queueState}</strong>
+        {!data.online||error||!data.controlReady?<span>Текущее состояние очереди требует подтверждения.</span>:
+          data.paused&&running?<span>Завершается: {running.label}. Новые этапы не запускаются.</span>:
+          data.paused?<span>Продолжите очередь или нажмите «Запустить планировщик».</span>:
+          running?<span>Текущий этап: {running.label}</span>:<span>Этапы выполняются последовательно.</span>}
+      </div>
       {!data.online&&<div className="scheduler-alert" role="alert">{causes[data.journalCode]??"Нет актуального журнала."} Запуск недоступен до восстановления связи.</div>}
+      {data.online&&!data.controlReady&&<div className="scheduler-alert" role="alert">Планировщик ещё не подтвердил поддержку команд. После развёртывания обновлённого сервиса кнопки станут доступны автоматически.</div>}
       {data.blocked&&<div className="scheduler-alert" role="alert">Очередь остановлена: предыдущий запрос не подтверждён. Повтор недоступен до сверки.</div>}
       {!data.queueAvailable&&<div className="scheduler-alert">Не удалось подтвердить состояние очереди в БД. Команды заблокированы.</div>}
-      {data.online&&!data.queueWindowOpen&&<div className="scheduler-note">Приоритетные команды доступны с 08:00 до 23:50 по Красноярску. Утреннее расписание не меняется.</div>}
+      {data.controlReady&&!data.control?.available&&<div className="scheduler-note">Планировщик временно не получает команды. Сохранённые команды будут применены после восстановления связи; новые этапы пока не запускаются.</div>}
+      {data.online&&!data.queueAccepting&&<div className="scheduler-note">Приём заданий текущего цикла закрыт. Новый цикл начинается в 04:05 по Красноярску; пауза и продолжение очереди доступны круглосуточно.</div>}
+      {data.online&&data.queueAccepting&&!data.queueWindowOpen&&<div className="scheduler-note">Команды принимаются. Утренние задания выполняются в окне своего маркетплейса; с 08:00 начинается общая очередь восстановления.</div>}
       {data.reportTargetDay&&!data.currentReport&&<div className="scheduler-note">Последний доступный журнал относится к данным за {day(data.reportTargetDay)}. Его результаты не считаются результатами текущего цикла.</div>}
       {data.currentReport&&!data.online&&<div className="scheduler-note">Ниже отображено последнее известное состояние текущего цикла. Оно может быть устаревшим.</div>}
-      <p className="scheduler-command-caption">Запуск ставит незавершённые этапы в штатную очередь. Пауза и продолжение всей очереди недоступны в текущей версии планировщика.</p>
-      {message&&<div className="scheduler-note" role="status">{message}</div>}
+      <p className="scheduler-command-caption">Запуск всего планировщика продолжает очередь и добавляет незавершённые этапы. Запуск маркетплейса или этапа сохраняет задание; пауза остаётся до команды продолжения. Выполнение учитывает расписание и лимиты.</p>
+      {commandMessage&&<div className="scheduler-note" role="status">{commandMessage}</div>}
+      {!submittedControl&&data.pendingControl&&<div className="scheduler-note" role="status">Команда «{commandLabels[data.pendingControl.action]??data.pendingControl.action}» сохранена {time(data.pendingControl.requestedAt)}. Ожидаем подтверждения планировщика.</div>}
       {diagnostics&&<section className="scheduler-diagnostics" aria-label="Диагностика планировщика">
         <div className="scheduler-group-head"><h2>Диагностика</h2><button type="button" disabled={diagnosticBusy} onClick={()=>void diagnose()}>Проверить повторно</button></div>
         <dl><dt>Журнал</dt><dd>{causes[data.journalCode]??"Неизвестное состояние"}</dd>
@@ -123,7 +162,10 @@ export default function SchedulerClient(){
           <dt>Дата последнего журнала</dt><dd>{day(data.reportTargetDay)}</dd>
           <dt>Очередь в БД</dt><dd>{data.queueAvailable?"Доступна":"Не подтверждена"}</dd>
           <dt>Аудит завершений</dt><dd>{data.auditAvailable?"Доступен":"Не подтверждён"}</dd>
-          <dt>Управление контейнером</dt><dd>Не предусмотрено текущими правами приложения. Отсутствие связи не доказывает остановку контейнера.</dd>
+          <dt>Управление очередью</dt><dd>{data.controlReady?"Поддерживается":"Готовность обновлённого планировщика не подтверждена"}</dd>
+          <dt>Последнее чтение команд</dt><dd>{time(data.control?.checkedAt??null)} · {data.control?.available?"Связь есть":"Связь не подтверждена"}</dd>
+          <dt>Последняя применённая команда</dt><dd>{data.control?.lastCommandId?<>{commandLabels[data.control.lastCommandAction??""]??"Команда"} · № {data.control.lastCommandId} · {time(data.control.lastCommandAppliedAt)}</>:"Нет подтверждённых команд"}</dd>
+          <dt>Сервис планировщика</dt><dd>Кнопки управляют очередью работающего сервиса. При отсутствии связи проверьте состояние panda-scheduler на сервере и подключение журнала.</dd>
         </dl>
         <h3>Фактическое покрытие данных</h3><p className="scheduler-muted">Проверяются сохранённые отметки покрытия. Это не заменяет подтверждение всех операций этапа. Отсутствие записи не означает нулевые продажи.</p>
         {diagnosticBusy&&<p role="status">Читаем сведения из БД…</p>}
@@ -141,8 +183,9 @@ export default function SchedulerClient(){
           <div className="scheduler-table-scroll"><table><colgroup><col className="scheduler-col-stage"/><col className="scheduler-col-status"/><col className="scheduler-col-time"/><col className="scheduler-col-attempts"/><col className="scheduler-col-action"/></colgroup><thead><tr><th>Этап</th><th>Статус</th><th>Последнее изменение</th><th>Попытки</th><th>Действие</th></tr></thead><tbody>
             {group.stages.map(stage=>{
               const retry=stage.state==="failed"||stage.state==="waiting",historical=!data.currentReport&&stage.lastState!=="unknown";
-              return <tr key={stage.route}><td><strong>{stage.label}</strong>{stage.detail&&<small>{historical?"Последний журнал: ":""}{stage.detail}</small>}{stage.retryAt&&Date.parse(stage.retryAt)>Date.now()&&<small>Ожидание лимита до {time(stage.retryAt)}</small>}{stage.confirmed&&<small>Подтверждено за {day(stage.confirmed.day)} · {stage.confirmed.source==="manual"?"ручная загрузка":"планировщик"}</small>}</td>
-              <td><span className={"scheduler-status scheduler-"+stage.state}><i/>{labels[stage.state]??"Нет данных"}</span>{historical&&<small>Ранее: {labels[stage.lastState]}</small>}{stage.queued&&<small>Запрошен приоритет</small>}</td>
+              const waiting=waitingText(stageWait(data,group,stage));
+              return <tr key={stage.route}><td><strong>{stage.label}</strong>{stage.detail&&<small>{historical?"Последний журнал: ":""}{stage.detail}</small>}{waiting&&<small className="scheduler-wait-reason">{waiting}</small>}{stage.confirmed&&<small>Подтверждено за {day(stage.confirmed.day)} · {stage.confirmed.source==="manual"?"ручная загрузка":"планировщик"}</small>}</td>
+              <td><span className={"scheduler-status scheduler-"+stage.state}><i/>{labels[stage.state]??"Нет данных"}</span>{historical&&<small>Ранее: {labels[stage.lastState]}</small>}{stage.queued&&<small>Запрос сохранён</small>}</td>
               <td>{time(stage.updatedAt)}{historical&&<small>Предыдущий цикл</small>}{stage.confirmed&&<small>Подтверждение: {time(stage.confirmed.at)}</small>}</td><td>{stage.attempts??"—"}</td>
               <td><Action compact icon={stage.state==="complete"?"check":retry?"retry":"play"} disabled={queueDisabled||!stage.canQueue||stage.queued} title={stage.queued?"Запрос уже в очереди":stage.state==="complete"?"Этап завершён":group.isolated?"Требуется сверка Ozon":queueReason} onClick={()=>void command(retry?"retry":"start_stage",stage.route)}>{stage.state==="complete"?"Завершено":stage.queued?"Запрошено":stage.state==="running"?"Выполняется":retry?"Повторить":"Запустить"}</Action></td></tr>;
             })}

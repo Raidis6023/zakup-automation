@@ -15,6 +15,11 @@ try {
   }
   if (process.argv.includes("--operator")) {
     console.log("Цикл %s, связь %s UTC", report.day, report.checkedAt.slice(11,19));
+    if(report.control?.paused)console.log("Очередь приостановлена пользователем; выполнявшийся запрос завершается штатно");
+    if(report.control?.available===false){
+      console.error("Канал управления недоступен; новые задания не запускаются");
+      process.exitCode=2;
+    }
     for (const [market, route, label] of STAGES) {
       console.log("%s | %s | %s", market, label, report.stages[route].state);
     }
