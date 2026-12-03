@@ -487,6 +487,38 @@ jobs:
           psql_ozon < infra/release/migrations/test-ozon-replenishment-table-access.sql
           if psql_ozon < "$table_sql" > "$RUNNER_TEMP/table-repeat.log" 2>&1; then exit 1; fi
           grep -q 'Unexpected ACL at stage 0' "$RUNNER_TEMP/table-repeat.log"
+          # Server-only RPC guard and functional fixture (never a production target).
+          psql_ozon < infra/release/migrations/test-server-rpc-fixture.sql
+          server_sql=infra/release/migrations/restrict-server-rpc-execute.sql
+          if psql_ozon < "$server_sql" > "$RUNNER_TEMP/server-digest.log" 2>&1; then exit 1; fi
+          grep -q 'Unexpected RPC definition' "$RUNNER_TEMP/server-digest.log"
+          python3 - "$RUNNER_TEMP/server-fixture-acl.sql" <<'PY'
+          import sys, psycopg
+          from pathlib import Path
+          source = Path("infra/release/migrations/restrict-server-rpc-execute.sql").read_text()
+          with psycopg.connect("") as db:
+              for signature, original in (
+                  ("public.app_emit_due_reminders()", "f7ba42a16b35802cb6430f4e55bb7da5"),
+                  ("public.claim_next_ozon_fbo_supply_request(uuid)", "eed4ea13f9ac3d7bab2b0b17d8281282"),
+                  ("public.create_ozon_fbo_supply_run(uuid,bigint,bigint,text,text,text,date,date,date,date,jsonb)", "34e4c5225c0780602eb8794c5688fda3"),
+              ):
+                  digest = db.execute("SELECT md5(pg_get_functiondef(to_regprocedure(%s)))",(signature,)).fetchone()[0]
+                  assert len(digest)==32 and source.count(original)==1
+                  source=source.replace(original,digest)
+          Path(sys.argv[1]).write_text(source)
+          PY
+          psql_ozon -c "INSERT INTO cron.job VALUES('app-personal-notes-v1','select public.app_emit_due_reminders()')"
+          if psql_ozon < "$RUNNER_TEMP/server-fixture-acl.sql" > "$RUNNER_TEMP/server-cron.log" 2>&1; then exit 1; fi
+          grep -q 'Unexpected reminder cron job' "$RUNNER_TEMP/server-cron.log"
+          psql_ozon -c 'DELETE FROM cron.job'
+          psql_ozon -c 'GRANT EXECUTE ON FUNCTION public.app_emit_due_reminders() TO PUBLIC'
+          if psql_ozon < "$RUNNER_TEMP/server-fixture-acl.sql" > "$RUNNER_TEMP/server-acl.log" 2>&1; then exit 1; fi
+          grep -q 'Unexpected RPC ACL at stage 0' "$RUNNER_TEMP/server-acl.log"
+          psql_ozon -c 'REVOKE EXECUTE ON FUNCTION public.app_emit_due_reminders() FROM PUBLIC'
+          psql_ozon < "$RUNNER_TEMP/server-fixture-acl.sql"
+          psql_ozon < infra/release/migrations/test-server-rpc-rehearsal.sql
+          if psql_ozon < "$RUNNER_TEMP/server-fixture-acl.sql" > "$RUNNER_TEMP/server-repeat.log" 2>&1; then exit 1; fi
+          grep -q 'Unexpected RPC ACL at stage 0' "$RUNNER_TEMP/server-repeat.log"
   docker-archive:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
