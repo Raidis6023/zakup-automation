@@ -330,6 +330,7 @@ jobs:
           assert "UPDATE public.ci_exposure_target SET id=id" not in json.dumps(v)
           PY
           python3 infra/release/migrations/test_audit_trigger_execute.py
+          docker exec -i "$db" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < infra/release/migrations/test-audit-trigger-rehearsal.sql
   docker-archive:
     runs-on: ubuntu-24.04
     timeout-minutes: 10

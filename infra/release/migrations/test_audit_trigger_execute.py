@@ -28,11 +28,12 @@ def main():
             ALTER TABLE public.app_user_access ADD COLUMN updated_at timestamptz NOT NULL DEFAULT now();
             CREATE TABLE public.workspace_tasks (
                 id uuid PRIMARY KEY, title text NOT NULL, urgency text NOT NULL,
-                created_by uuid NOT NULL, target_department text NOT NULL,
+                created_by uuid NOT NULL, created_department text NOT NULL DEFAULT 'admin', target_department text NOT NULL,
                 status text NOT NULL, cancelled_at timestamptz, comment text NOT NULL DEFAULT ''
             );
             CREATE TABLE public.marketplace_daily_sync_runs (
-                id uuid PRIMARY KEY, status text NOT NULL, marketplace text, failed_step text
+                id uuid PRIMARY KEY DEFAULT gen_random_uuid(), status text NOT NULL, marketplace text, failed_step text,
+                details jsonb NOT NULL DEFAULT '{}'::jsonb, finished_at timestamptz, duration_ms bigint
             );
             GRANT SELECT,INSERT,UPDATE,DELETE ON public.app_user_access,
               public.app_access_requests,public.workspace_tasks,public.marketplace_daily_sync_runs TO service_role;
