@@ -1,21 +1,28 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { PilotReport } from "@/lib/ozon/repricer-pilot";
+import styles from "./repricer.module.css";
 
 const rubles = new Intl.NumberFormat("ru-RU", { style: "currency", currency: "RUB", maximumFractionDigits: 2, minimumFractionDigits: 0 });
 const moscowTime = new Intl.DateTimeFormat("ru-RU", {
   timeZone: "Europe/Moscow", dateStyle: "short", timeStyle: "medium",
 });
 
-export default function RepricerPilot({ canRun, offers, ceiling }: {
+export default function RepricerPilot({ canRun, offers }: {
   canRun: boolean;
   offers: readonly { sku: string; offerId: string; target: number }[];
-  ceiling: number;
 }) {
   const [report, setReport] = useState<PilotReport>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  const [retryAt, setRetryAt] = useState(0);
+
+  useEffect(() => {
+    if (!retryAt) return;
+    const timeout = window.setTimeout(() => setRetryAt(0), Math.max(0, retryAt - Date.now()));
+    return () => window.clearTimeout(timeout);
+  }, [retryAt]);
 
   async function measure() {
     setPending(true);
@@ -25,6 +32,8 @@ export default function RepricerPilot({ canRun, offers, ceiling }: {
         method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
       });
       const body = await response.json();
+      if (body.retryAt) setRetryAt(Date.parse(body.retryAt));
+      if (body.last) setReport(body.last);
       if (!response.ok) throw new Error(body.error ?? "Проверка уже выполняется или недоступна");
       setReport(body);
     } catch (failure) {
@@ -35,14 +44,16 @@ export default function RepricerPilot({ canRun, offers, ceiling }: {
   }
 
   return (
-    <section className="section">
-      <p>Контрольный режим. Предельная цена в расчёте ограничена {rubles.format(ceiling)}.</p>
+    <section className={styles.panel}>
+      <div className={styles.toolbar}><div><h2>Контроль цен</h2><p>Замер и расчёт повышения по каждому товару</p></div>
       {canRun ? (
-        <button type="button" disabled={pending} onClick={measure}>
-          {pending ? "Ozon формирует отчёт…" : "Снять замер"}
+        <button type="button" className={styles.button} disabled={pending || Boolean(retryAt)} onClick={measure}>
+          {pending ? "Ozon формирует отчёт…" : "Обновить цены"}
         </button>
       ) : <p>Запуск замера доступен администратору.</p>}
-      {error && <p role="alert">{error}</p>}
+      </div>
+      {retryAt > 0 && <p className={styles.note}>Следующий замер после {moscowTime.format(new Date(retryAt))} МСК.</p>}
+      {error && <p role="alert" className={styles.alert}>{error}</p>}
       {report && (
         <p role="status">
           Запрос от {moscowTime.format(new Date(report.requestedAt))} МСК. Отчёт получен за {Math.ceil(report.durationMs / 1000)} с.
@@ -50,8 +61,8 @@ export default function RepricerPilot({ canRun, offers, ceiling }: {
       )}
       {report?.rows.some((row) => row.buyerColumn === "Цена на сайте") &&
         <p>Для столбца «Цена на сайте» сверяем зелёную цену с московской витриной.</p>}
-      <div className="ozon-daily-table-shell">
-        <table className="ozon-daily-table">
+      <div className={styles.scroll}>
+        <table className={styles.table}>
           <thead>
             <tr>
               <th>Артикул</th><th>SKU</th><th>Цель</th><th>Порог повышения</th>
@@ -73,7 +84,7 @@ export default function RepricerPilot({ canRun, offers, ceiling }: {
                   <td>{rubles.format(offer.target * 0.99)}</td>
                   <td>{row ? rubles.format(row.buyerPrice) + " · " + row.buyerColumn : "—"}</td>
                   <td>{row?.sellerPrice != null ? rubles.format(row.sellerPrice) + " · " + row.sellerColumn : "—"}</td>
-                  <td>{decision}</td>
+                  <td><span className={styles.decision} data-raise={row?.belowTarget || undefined}>{decision}</span></td>
                 </tr>
               );
             })}

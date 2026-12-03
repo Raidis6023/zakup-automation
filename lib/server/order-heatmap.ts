@@ -15,8 +15,26 @@ type Query = {
 };
 
 type Product = { offer_id?: string; sku?: number };
-type Posting = { order_id?: number; posting_number?: string; created_at?: string; products?: Product[] };
+type Posting = { status?: string; cancelled_at?: string; cancellation?: { cancelled_at?: string }; order_id?: number; posting_number?: string; created_at?: string; products?: Product[] };
 type PostingPage = { postings?: Posting[]; cursor?: string; has_next?: boolean };
+function emptySeries() {
+  return { orders: new Map<string, number>(), cancellations: new Map<string, number>(),
+    undated: new Set<string>() };
+}
+
+function emptyResult() {
+  return { overall: emptySeries(), selected: emptySeries() };
+}
+
+function cancel(series: ReturnType<typeof emptySeries>, id: unknown, date: unknown, moscow = false) {
+  if (typeof date === "string" && !date.startsWith("0001-") && Number.isFinite(parseTimestamp(date, moscow))) {
+    record(series.cancellations, id, date, moscow);
+    series.undated.delete(String(id));
+  } else if (id && !series.cancellations.has(String(id))) {
+    series.undated.add(String(id));
+  }
+}
+
 const tooLarge = "Слишком много заказов за период. Выберите более короткий период.";
 
 function record(orders: Map<string, number>, id: unknown, value: unknown, moscow = false) {
@@ -30,20 +48,33 @@ function record(orders: Map<string, number>, id: unknown, value: unknown, moscow
 
 async function readWb(q: Query) {
   const db = createAdminClient();
-  const orders = new Map<string, number>();
+  const result = emptyResult();
   const nmId = Number(q.article);
   const numeric = /^\d+$/.test(q.article) && Number.isSafeInteger(nmId) && nmId > 0;
-  for (let offset = 0; offset < 50_000; offset += 1000) {
-    const rows = db.from("wb_orders").select("srid,order_date,source_date:raw->>date")
-      .gte("order_date", new Date(q.start - 86_400_000).toISOString())
-      .lt("order_date", new Date(q.end + 86_400_000).toISOString())
-      .order("srid").range(offset, offset + 999).abortSignal(q.signal);
-    const { data, error } = await (numeric ? rows.eq("nm_id", nmId) : rows.eq("supplier_article", q.article));
-    if (error) throw new Error("Не удалось прочитать сохранённые заказы Wildberries.");
-    for (const row of data ?? []) record(orders, row.srid, row.source_date ?? row.order_date, true);
-    if (!data || data.length < 1000) return orders;
+  const from = new Date(q.start - 86_400_000).toISOString();
+  const to = new Date(q.end + 86_400_000).toISOString();
+  async function load(onlyCancelled: boolean) {
+    for (let offset = 0; offset < 50_000; offset += 1000) {
+      const field = onlyCancelled ? "cancel_date" : "order_date";
+      const query = db.from("wb_orders")
+        .select("srid,nm_id,supplier_article,is_cancel,order_date,cancel_date,source_date:raw->>date,source_cancel:raw->>cancelDate")
+        .gte(field, from).lt(field, to).order("srid").range(offset, offset + 999).abortSignal(q.signal);
+      const { data, error } = await (onlyCancelled ? query.eq("is_cancel", true) : query);
+      if (error) throw new Error("Не удалось прочитать сохранённые заказы Wildberries.");
+      for (const row of data ?? []) {
+        const matches = numeric ? Number(row.nm_id) === nmId : row.supplier_article === q.article;
+        for (const series of matches ? [result.overall, result.selected] : [result.overall]) {
+          if (!onlyCancelled) record(series.orders, row.srid, row.source_date ?? row.order_date, true);
+          if (row.is_cancel) cancel(series, row.srid, row.source_cancel || row.cancel_date, true);
+        }
+      }
+      if (!data || data.length < 1000) return;
+    }
+    throw new Error(tooLarge);
   }
-  throw new Error(tooLarge);
+  await load(false);
+  await load(true);
+  return result;
 }
 
 async function readOzon(q: Query) {
@@ -69,7 +100,7 @@ async function readOzon(q: Query) {
   }
 
   async function list(path: string, fbs: boolean) {
-    const orders = new Map<string, number>();
+    const result = emptyResult();
     const matched = new Set<string>();
     const cursors = new Set<string>();
     let cursor = "";
@@ -84,7 +115,7 @@ async function readOzon(q: Query) {
       }
       for (const posting of packet.postings) {
         if (!Array.isArray(posting.products)) throw new Error("Ozon не вернул состав отправления.");
-        if (!posting.products.some(p => p.offer_id === q.article || String(p.sku) === q.article)) continue;
+        const matches = posting.products.some(p => p.offer_id === q.article || String(p.sku) === q.article);
         if (posting.posting_number && matched.has(posting.posting_number)) continue;
         if (posting.posting_number) matched.add(posting.posting_number);
         const detail = !posting.created_at && posting.posting_number
@@ -92,9 +123,15 @@ async function readOzon(q: Query) {
               posting_number: posting.posting_number,
             })).result as Posting | undefined
           : posting;
-        record(orders, posting.order_id, detail?.created_at);
+        for (const series of matches ? [result.overall, result.selected] : [result.overall]) {
+          record(series.orders, posting.order_id, posting.created_at ?? detail?.created_at);
+          if (posting.status === "cancelled") {
+            cancel(series, posting.posting_number ?? posting.order_id,
+              posting.cancelled_at ?? posting.cancellation?.cancelled_at ?? detail?.cancelled_at ?? detail?.cancellation?.cancelled_at);
+          }
+        }
       }
-      if (!packet.has_next) return orders;
+      if (!packet.has_next) return result;
       if (!packet.cursor || cursors.has(packet.cursor)) throw new Error("Ozon не вернул следующий курсор.");
       cursor = packet.cursor;
       cursors.add(cursor);
@@ -106,7 +143,16 @@ async function readOzon(q: Query) {
     list("/v3/posting/fbo/list", false),
     list("/v4/posting/fbs/list", true),
   ]);
-  for (const [id, time] of fbs) fbo.set(id, Math.min(time, fbo.get(id) ?? Infinity));
+  for (const key of ["overall", "selected"] as const) {
+    for (const [id, time] of fbs[key].orders) fbo[key].orders.set(id, Math.min(time, fbo[key].orders.get(id) ?? Infinity));
+    for (const [id, time] of fbs[key].cancellations) {
+      fbo[key].cancellations.set(id, Math.min(time, fbo[key].cancellations.get(id) ?? Infinity));
+      fbo[key].undated.delete(id);
+    }
+    for (const id of fbs[key].undated) {
+      if (!fbo[key].cancellations.has(id)) fbo[key].undated.add(id);
+    }
+  }
   return fbo;
 }
 
@@ -129,7 +175,7 @@ async function readYandex(q: Query) {
   const store = await request("/v2/campaigns/" + campaign);
   const business = store.campaign?.business?.id;
   if (!Number.isSafeInteger(business) || business <= 0) throw new Error("Яндекс Маркет не вернул ID бизнеса.");
-  const orders = new Map<string, number>();
+  const result = emptyResult();
   const cursors = new Set<string>();
   // Ask for the neighboring dates as well, then apply exact hour boundaries locally.
   const from = shiftDay(q.from, -1);
@@ -149,8 +195,10 @@ async function readYandex(q: Query) {
         paging?: { nextPageToken?: string } };
       if (!Array.isArray(packet.orders)) throw new Error("Яндекс Маркет вернул неизвестный формат заказов.");
       for (const order of packet.orders) {
-        if (!order.fake && order.items?.some(item => item.offerId === q.article)) {
-          record(orders, order.orderId, order.creationDate);
+        if (order.fake) continue;
+        record(result.overall.orders, order.orderId, order.creationDate);
+        if (order.items?.some(item => item.offerId === q.article)) {
+          record(result.selected.orders, order.orderId, order.creationDate);
         }
       }
       cursor = packet.paging?.nextPageToken ?? "";
@@ -161,7 +209,35 @@ async function readYandex(q: Query) {
     } while (cursor);
     day = to;
   }
-  return orders;
+  const statuses = ["CANCELLED_BEFORE_PROCESSING", "CANCELLED_IN_DELIVERY", "CANCELLED_IN_PROCESSING"];
+  for (let day = from; day < end;) {
+    const next = [shiftDay(day, 28), end].sort()[0];
+    const seen = new Set<string>();
+    let cursor = "";
+    do {
+      if (++pages > 150) throw new Error(tooLarge);
+      const query = new URLSearchParams({ limit: "200" });
+      if (cursor) query.set("pageToken", cursor);
+      const packet = await request("/v2/campaigns/" + campaign + "/stats/orders?" + query, {
+        updateFrom: day, updateTo: shiftDay(next, -1), statuses,
+      }) as { result?: { orders?: Array<{ id: number; status: string; statusUpdateDate?: string;
+        fake?: boolean; items?: { shopSku: string }[]; initialItems?: { shopSku: string }[] }>;
+        paging?: { nextPageToken?: string } } };
+      if (!Array.isArray(packet.result?.orders)) throw new Error("Яндекс Маркет не вернул сведения об отменах.");
+      for (const order of packet.result.orders) {
+        if (order.fake || !statuses.includes(order.status)) continue;
+        cancel(result.overall, order.id, order.statusUpdateDate, true);
+        if ([...(order.items ?? []), ...(order.initialItems ?? [])].some(item => item.shopSku === q.article)) {
+          cancel(result.selected, order.id, order.statusUpdateDate, true);
+        }
+      }
+      cursor = packet.result.paging?.nextPageToken ?? "";
+      if (cursor && seen.has(cursor)) throw new Error("Яндекс Маркет повторил курсор.");
+      if (cursor) seen.add(cursor);
+    } while (cursor);
+    day = next;
+  }
+  return result;
 }
 
 export function readHourlyOrders(query: Query) {

@@ -120,3 +120,9 @@
   .home-shell .home-sidebar .home-ved-nav-toggle,
   .home-shell .home-sidebar .home-ved-subnav-link { transition: none; }
 }
+
+.home-market-theme { margin: auto .75rem .75rem; padding-top: .75rem; }
+.home-shell--sidebar-collapsed .home-market-theme { display: none; }
+@media (max-width: 700px) {
+  .home-shell--sidebar-collapsed .home-market-theme { display: block; }
+}

@@ -1,89 +1,136 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { maxDays, type Market } from "@/lib/order-heatmap";
 import styles from "./heatmap.module.css";
 
-type Result = { hours: number[]; article: string; from: string; to: string; zone: string };
+type Series = { hours: number[]; cancelled: number[]; cancellationTimes: number[]; undated: number };
+type Selection = { from: string; to: string; zone: string; article: string };
+type Result = { overall: Series; selected: Series | null };
+const format = (n: number) => n.toLocaleString("ru-RU");
+
+function HourlyChart({ title, data, selection, label }: {
+  title: string; data: Series; selection: Selection; label: string;
+}) {
+  const peak = Math.max(1, ...data.hours, ...data.cancelled);
+  const orders = data.hours.reduce((sum, count) => sum + count, 0);
+  const cancellations = data.cancelled.reduce((sum, count) => sum + count, 0);
+  const timestamp = new Intl.DateTimeFormat("ru-RU", {
+    timeZone: selection.zone === "msk" ? "Europe/Moscow" : "Asia/Krasnoyarsk",
+    dateStyle: "short", timeStyle: "medium",
+  });
+
+  return (
+    <section className={styles.panel}>
+      <div className={styles.chartHeader}>
+        <div><h2>{title}</h2><p>{selection.from} — {selection.to} · {selection.zone === "msk" ? "Москва" : "Красноярск"}</p></div>
+        <div className={styles.legend}><span>{label} <strong>{format(orders)}</strong></span>
+          <span>{label === "Заказано, шт." ? "Отменено, шт." : "Отмены"} <strong>{format(cancellations)}</strong></span></div>
+      </div>
+      <div className={styles.scroll}>
+        <ol className={styles.chart} aria-label={title + " по часам"}>
+          {data.hours.map((count, hour) => {
+            const time = String(hour).padStart(2, "0") + ":00";
+            const cancelled = data.cancelled[hour];
+            const caption = time + " · " + label + ": " + count + " · Отмены: " + cancelled;
+            return (
+              <li key={hour} className={styles.column} title={caption} aria-label={caption}>
+                <div className={styles.track}>
+                  <span className={styles.bar} style={{ height: 100 * count / peak + "%" }} />
+                  <span className={styles.redBar} style={{ height: 100 * cancelled / peak + "%" }} />
+                </div>
+                <span className={styles.hour}>{time}</span>
+                <span className={styles.counts}>{count}<span> / {cancelled}</span></span>
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+      {data.undated > 0 && <p className={styles.note}>Отмены без времени в источнике: {format(data.undated)}.</p>}
+      {cancellations > 0 && (
+        <details className={styles.events}>
+          <summary>Время каждой отмены</summary>
+          <ol>{data.cancellationTimes.map((time, index) => <li key={index}>{timestamp.format(time)}</li>)}</ol>
+        </details>
+      )}
+    </section>
+  );
+}
 
 export default function HeatmapChart({ market, label, articleLabel, source, from, to }: {
   market: Market; label: string; articleLabel: string; source: string; from: string; to: string;
 }) {
-  const [loading, setLoading] = useState(false);
+  const [selection, setSelection] = useState<Selection>({ from, to, zone: "krsk", article: "" });
+  const [job, setJob] = useState(0);
+  const [result, setResult] = useState<{ data: Result; selection: Selection }>();
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [result, setResult] = useState<Result | null>(null);
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (loading) return;
-    const form = new FormData(event.currentTarget);
-    const selection = {
-      article: String(form.get("article") ?? "").trim(),
-      from: String(form.get("from") ?? ""),
-      to: String(form.get("to") ?? ""),
-      zone: String(form.get("zone") ?? ""),
-    };
-    setLoading(true);
-    setResult(null);
-    setError("");
-    try {
-      const query = new URLSearchParams({ market, ...selection });
-      const response = await fetch("/api/marketplace-heatmap?" + query);
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error ?? "Не удалось загрузить заказы.");
-      if (!Array.isArray(data.hours) || data.hours.length !== 24) throw new Error("Получен неполный почасовой отчёт.");
-      setResult({ hours: data.hours, ...selection });
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "Не удалось загрузить заказы.");
-    } finally {
-      setLoading(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    async function read() {
+      try {
+        const query = new URLSearchParams({ market, ...selection });
+        const response = await fetch("/api/marketplace-heatmap?" + query, { signal: controller.signal });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error ?? "Не удалось загрузить заказы.");
+        if (data.overall?.hours?.length !== 24 || data.overall?.cancelled?.length !== 24) {
+          throw new Error("Получен неполный почасовой отчёт.");
+        }
+        if (!controller.signal.aborted) setResult({ data, selection });
+      } catch (failure) {
+        if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "Не удалось загрузить заказы.");
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
     }
+    void read();
+    return () => controller.abort();
+  }, [market, selection, job]);
+
+  function load(next: Selection) {
+    setLoading(true);
+    setError("");
+    setSelection(next);
+    setJob(value => value + 1);
   }
 
-  const total = result?.hours.reduce((sum, count) => sum + count, 0) ?? 0;
-  const peak = Math.max(1, ...(result?.hours ?? []));
+  function changeDates(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    load({ article: selection.article, from: String(form.get("from")), to: String(form.get("to")), zone: String(form.get("zone")) });
+  }
+
+  function search(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const article = String(new FormData(event.currentTarget).get("article") ?? "").trim();
+    if (article) load({ ...selection, article });
+  }
+
   return (
-    <section className={"card " + styles.card} aria-label="Заказы по часам">
-      <form onSubmit={submit}>
+    <div className={styles.stack}>
+      <form className={styles.panel} onSubmit={changeDates}>
         <fieldset className={styles.filters} disabled={loading}>
-          <label>{articleLabel}<input name="article" type="text" maxLength={160} required /></label>
           <label>С даты<input name="from" type="date" defaultValue={from} required /></label>
           <label>По дату<input name="to" type="date" defaultValue={to} required /></label>
           <label>Часовой пояс<select name="zone" defaultValue="krsk">
-            <option value="krsk">Красноярск (UTC+7)</option>
-            <option value="msk">Москва (UTC+3)</option>
+            <option value="krsk">Красноярск (UTC+7)</option><option value="msk">Москва (UTC+3)</option>
           </select></label>
-          <button type="submit" className={styles.submit}>Показать</button>
+          <button type="submit" className={styles.submit}>Обновить графики</button>
+        </fieldset>
+        <p className={styles.note}>До {maxDays} дней. {source}</p>
+      </form>
+      {loading && <p role="status">Загружаем заказы и отмены…</p>}
+      {error && <p role="alert" className={styles.alert}>{error}</p>}
+      {result && <HourlyChart title="Все артикулы" data={result.data.overall} selection={result.selection} label={label} />}
+      <form className={styles.panel} onSubmit={search}>
+        <fieldset className={styles.filters} disabled={loading}>
+          <label className={styles.article}>{articleLabel}<input name="article" type="search" maxLength={160} required /></label>
+          <button type="submit" className={styles.submit}>Найти артикул</button>
         </fieldset>
       </form>
-      <p className={styles.note}>До {maxDays} дней за запрос. {source}</p>
-      {loading && <p role="status">Загружаем заказы…</p>}
-      {error && <p role="alert">{error}</p>}
-      {result && (
-        <>
-          <h2>{label} · {total.toLocaleString("ru-RU")}</h2>
-          <p className={styles.note}>
-            {result.article} · {result.from} — {result.to} · {result.zone === "msk" ? "МСК" : "Красноярск"}
-          </p>
-          {total === 0 && <p role="status">За выбранный период по этому артикулу записи не найдены.</p>}
-          <div className={styles.scroll}>
-            <ol className={styles.chart} aria-label={label + " по часам"}>
-              {result.hours.map((count, hour) => {
-                const time = String(hour).padStart(2, "0") + ":00";
-                return (
-                  <li key={hour} className={styles.column} aria-label={time + " — " + count}>
-                    <div className={styles.track} title={time + " — " + count}>
-                      <span className={styles.bar} style={{ height: (100 * count / peak) + "%" }} />
-                      <span className={styles.value}>{count.toLocaleString("ru-RU")}</span>
-                    </div>
-                    <span className={styles.hour}>{time}</span>
-                  </li>
-                );
-              })}
-            </ol>
-          </div>
-        </>
-      )}
-    </section>
+      {result?.data.selected && <HourlyChart title={result.selection.article} data={result.data.selected}
+        selection={result.selection} label={label} />}
+    </div>
   );
 }

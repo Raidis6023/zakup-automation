@@ -53,6 +53,7 @@ import "./workspace-reference-components.css";
 import "./workspace-theme-polish.css";
 import "./sidebar-emerald.css";
 import "./ved-nav.css";
+import ThemeToggle from "./ThemeToggle";
 import "./home-champagne-theme.css";
 import "./workspace-unified-champagne.css";
 import "./workspace-unified-tables.css";
@@ -231,6 +232,7 @@ export default function WorkspaceShell({
     );
 
 
+  const [marketplaceMenus, setMarketplaceMenus] = useState<Partial<Record<"ozon" | "wildberries" | "yandex-market", boolean>>>({});
   const [vedMenuExpanded, setVedMenuExpanded] = useState(false);
 
   const [
@@ -1019,139 +1021,54 @@ export default function WorkspaceShell({
                   <span className="home-workspace-label">Юнит-экономика</span>
                 </Link>
 
-                <Link
-                  href="/ozon"
-                  data-marketplace="ozon"
-
-                  onClick={
-                    event =>
-                      handleNavClick(
-                        event,
-                        "ozon"
-                      )
-                  }
-
-                  className={
-                    navClass(
-                      "ozon"
-                    )
-                  }
-
-                  aria-current={
-                    isNavActive(
-                      "ozon"
-                    )
-
-                      ? "page"
-
-                      : undefined
-                  }
-
-                  aria-label="Ozon"
-                  title="Ozon"
-                >
-
-                  <span className="home-brand-icon"><EmeraldSidebarIcon kind="ozon" /></span>
-
-
-                  <span
-                    className=
-                      "home-workspace-label"
-                  >
-                    Ozon
-                  </span>
-
-                </Link>
-
-
-                <Link
-                  href="/wildberries"
-                  data-marketplace="wildberries"
-
-                  onClick={
-                    event =>
-                      handleNavClick(
-                        event,
-                        "wildberries"
-                      )
-                  }
-
-                  className={
-                    navClass(
-                      "wildberries"
-                    )
-                  }
-
-                  aria-current={
-                    isNavActive(
-                      "wildberries"
-                    )
-
-                      ? "page"
-
-                      : undefined
-                  }
-
-                  aria-label="Wildberries"
-                  title="Wildberries"
-                >
-
-                  <span className="home-brand-icon"><EmeraldSidebarIcon kind="wb" /></span>
-
-
-                  <span
-                    className=
-                      "home-workspace-label"
-                  >
-                    Wildberries
-                  </span>
-
-                </Link>
-
-
-                <Link
-                  href="/yandex-market"
-                  data-marketplace="yandex-market"
-
-                  onClick={
-                    event =>
-                      handleNavClick(
-                        event,
-                        "yandex-market"
-                      )
-                  }
-
-                  className={
-                    navClass(
-                      "yandex-market"
-                    )
-                  }
-
-                  aria-current={
-                    isNavActive(
-                      "yandex-market"
-                    )
-
-                      ? "page"
-
-                      : undefined
-                  }
-
-                  aria-label="Яндекс Маркет"
-                  title="Яндекс Маркет"
-                >
-
-                  <span className="home-brand-icon"><EmeraldSidebarIcon kind="ym" /></span>
-
-
-                  <span
-                    className=
-                      "home-workspace-label"
-                  >
-                    Яндекс Маркет
-                  </span>
-
-                </Link>
+                {([
+                  ["ozon", "Ozon", "ozon"],
+                  ["wildberries", "Wildberries", "wb"],
+                  ["yandex-market", "Яндекс Маркет", "ym"],
+                ] as const).map(([market, label, icon]) => {
+                  const active = isNavActive(market);
+                  const expanded = marketplaceMenus[market] ?? active;
+                  const sections = [
+                    { path: "heatmap", label: "Тепловая карта", icon: "registry" },
+                    ...(market === "ozon" ? [{ path: "repricer", label: "Репрайсер", icon: "calculator" } as const] : []),
+                  ] as const;
+                  return (
+                    <div className="home-ved-nav-group" key={market}>
+                      <div className="home-ved-nav-parent">
+                        <Link href={"/" + market} data-marketplace={market}
+                          onClick={event => {
+                            setMarketplaceMenus(previous => ({ ...previous, [market]: true }));
+                            handleNavClick(event, market);
+                          }}
+                          className={navClass(market)}
+                          aria-current={pathname === "/" + market ? "page" : undefined}
+                          aria-label={label} title={label}>
+                          <span className="home-brand-icon"><EmeraldSidebarIcon kind={icon} /></span>
+                          <span className="home-workspace-label">{label}</span>
+                        </Link>
+                        <button type="button" className="home-ved-nav-toggle" aria-label={"Подразделы " + label}
+                          aria-expanded={expanded} aria-controls={"workspace-market-" + market}
+                          onClick={() => setMarketplaceMenus(previous => ({ ...previous, [market]: !expanded }))}>
+                          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>
+                        </button>
+                      </div>
+                      <div id={"workspace-market-" + market}
+                        className={`home-ved-subnav${expanded ? "" : " home-ved-subnav--hidden"}`}>
+                        {sections.map(section => {
+                          const href = "/" + market + "/" + section.path;
+                          const current = pathname === href;
+                          return (
+                            <Link key={section.path} href={href} aria-current={current ? "page" : undefined}
+                              className={`home-ved-subnav-link${current ? " home-ved-subnav-link--active" : ""}`}>
+                              <span className="home-ved-subnav-icon home-brand-icon"><EmeraldSidebarIcon kind={section.icon} /></span>
+                              <span className="home-ved-subnav-label">{section.label}</span>
+                            </Link>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
 
               </nav>
 
@@ -1253,6 +1170,9 @@ export default function WorkspaceShell({
             )
         }
 
+        {(/\/(?:heatmap|repricer)$/.test(pathname)) && (
+          <div className="home-market-theme"><ThemeToggle /></div>
+        )}
       </aside>
 
 
