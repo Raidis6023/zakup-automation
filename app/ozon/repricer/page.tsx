@@ -1,8 +1,7 @@
-import MarketplaceTabs from "../../ui/MarketplaceTabs";
 import { redirect } from "next/navigation";
 import PageHeader from "../../ui/PageHeader";
 import { createClient } from "@/lib/supabase/server";
-import { pilotOffers, priceCeiling } from "@/lib/ozon/repricer-pilot";
+import { pilotOffers } from "@/lib/ozon/repricer-pilot";
 import RepricerPilot from "./RepricerPilot";
 import "../ozon-reference.css";
 
@@ -16,12 +15,11 @@ export default async function OzonRepricerPage() {
   const canRun = !error && Boolean(profile?.has_admin_access);
 
   return (
-    <div className="container">
-      <PageHeader variant="ozon" title="Репрайсер"
+    <main className="page workspace-ui"><div className="container">
+      <PageHeader variant="ozon" title="Репрайсер" showThemeToggle={false}
         description="ХоумУют · Москва · цена с Ozon Картой"
       />
-      <MarketplaceTabs market="ozon" active="repricer" />
-      <RepricerPilot canRun={canRun} offers={pilotOffers} ceiling={priceCeiling} />
-    </div>
+      <RepricerPilot canRun={canRun} offers={pilotOffers} />
+    </div></main>
   );
 }

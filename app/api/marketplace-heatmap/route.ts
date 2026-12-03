@@ -19,11 +19,11 @@ export async function GET(request: Request) {
   const to = params.get("to") ?? "";
   const zone = params.get("zone");
   const offset = zone === "msk" ? 3 : 7;
-  if (!markets.includes(market) || !article || article.length > 160
+  if (!markets.includes(market) || article.length > 160
     || !validDay(from) || !validDay(to) || from > to
     || to > localDay(Date.now(), offset) || to > shiftDay(from, maxDays - 1)
     || (zone !== "msk" && zone !== "krsk")) {
-    return Response.json({ error: "Укажите артикул и период до 30 дней." }, { status: 400 });
+    return Response.json({ error: "Проверьте артикул и период (до 30 дней)." }, { status: 400 });
   }
 
   const suffix = offset === 3 ? "T00:00:00+03:00" : "T00:00:00+07:00";
@@ -31,8 +31,19 @@ export async function GET(request: Request) {
   const end = Date.parse(shiftDay(to, 1) + suffix);
   const signal = AbortSignal.any([request.signal, AbortSignal.timeout(53_000)]);
   try {
-    const orders = await readHourlyOrders({ market, article, from, to, start, end, signal });
-    return Response.json({ hours: histogram(orders, start, end, offset) }, {
+    const result = await readHourlyOrders({ market, article, from, to, start, end, signal });
+    function series(data: typeof result.overall) {
+      return {
+        hours: histogram(data.orders, start, end, offset),
+        cancelled: histogram(data.cancellations, start, end, offset),
+        cancellationTimes: [...data.cancellations.values()]
+          .filter(time => time >= start && time < end).sort((a, b) => a - b),
+        undated: data.undated.size,
+      };
+    }
+    const overall = series(result.overall);
+    const selected = article ? series(result.selected) : null;
+    return Response.json({ hours: (selected ?? overall).hours, overall, selected }, {
       headers: { "Cache-Control": "private, no-store" },
     });
   } catch (error) {

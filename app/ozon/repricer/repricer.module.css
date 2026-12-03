@@ -1,0 +1,13 @@
+.panel { border: 1px solid color-mix(in srgb, currentColor 15%, transparent); border-radius: 1rem; padding: clamp(1rem, 3vw, 2rem); background: color-mix(in srgb, currentColor 5%, transparent); }
+.toolbar { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
+.toolbar h2 { margin: 0; font-size: 1.35rem; }
+.toolbar p, .note { margin: .4rem 0 0; opacity: .8; font-size: .86rem; }
+.button { background: #d3b88a; color: #24211d; border: 0; padding: .7rem 1rem; border-radius: .65rem; font: inherit; font-weight: 700; cursor: pointer; }
+.button:disabled { opacity: .6; cursor: default; }
+.alert { border-left: 3px solid #e26a6a; padding: .5rem .75rem; }
+.scroll { overflow-x: auto; margin-top: 1.25rem; }
+.table { width: 100%; border-collapse: collapse; text-align: left; font-variant-numeric: tabular-nums; min-width: 760px; }
+.table :is(th,td) { padding: .75rem; border-bottom: 1px solid color-mix(in srgb, currentColor 13%, transparent); }
+.table th { font-size: .82rem; background: color-mix(in srgb, currentColor 6%, transparent); }
+.decision { display: inline-block; border-radius: .5rem; padding: .3rem .55rem; background: color-mix(in srgb, currentColor 8%, transparent); }
+.decision[data-raise] { background: color-mix(in srgb, #d3b88a 26%, transparent); }
