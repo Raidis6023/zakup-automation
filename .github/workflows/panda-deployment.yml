@@ -1,0 +1,121 @@
+name: Panda deployment checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: panda-deployment-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docker-release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Create isolated, non-production configuration
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p .ci-secrets
+          printf 'ci-only-supabase-key\n' > .ci-secrets/supabase-secret-key
+          printf 'ci-only-cron-secret-value-long-enough-for-validation\n' > .ci-secrets/cron-secret
+          sudo chgrp 1000 .ci-secrets
+          chmod 750 .ci-secrets
+          sudo chgrp 1000 .ci-secrets/*
+          chmod 640 .ci-secrets/*
+          cat > .env.docker <<ENV
+          NEXT_PUBLIC_SUPABASE_URL=https://supabase-ci.invalid
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_ci_placeholder
+          PANDA_SECRETS_DIR=$GITHUB_WORKSPACE/.ci-secrets
+          SCHEDULER_ENABLED=false
+          ENV
+          chmod 600 .env.docker
+          echo "PANDA_RELEASE_SHA=$GITHUB_SHA" >> "$GITHUB_ENV"
+
+      - name: Validate production Compose overlays
+        run: |
+          docker compose -f compose.yaml -f compose.server.yaml -f compose.scheduler.yaml \
+            --profile cutover --env-file .env.docker config --quiet
+
+      - name: Check deployment and container security invariants
+        run: |
+          node scripts/docker-migration-regression.test.cjs
+          node scripts/docker-infra-regression.test.cjs
+          node scripts/deploy-batch-regression.test.cjs
+
+      - name: Build the exact release images
+        run: |
+          docker compose -f compose.yaml -f compose.server.yaml -f compose.scheduler.yaml \
+            --profile cutover --env-file .env.docker build --progress plain panda-web panda-scheduler
+
+      - name: Start the web image in an isolated Compose project
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          docker network create panda_shared
+          docker compose -f compose.yaml -f compose.server.yaml --env-file .env.docker \
+            up -d --no-build --wait --wait-timeout 180 panda-web
+
+      - name: Smoke-check the running release
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          healthy=0
+          for attempt in $(seq 1 40); do
+            if curl --fail --silent --show-error --output /dev/null --max-time 5 \
+              http://127.0.0.1:3000/login; then
+              healthy=1
+              break
+            fi
+            sleep 3
+          done
+          if [[ $healthy != 1 ]]; then
+            docker compose -f compose.yaml -f compose.server.yaml --env-file .env.docker \
+              logs --tail=120 panda-web
+            exit 1
+          fi
+          docker compose -f compose.yaml -f compose.server.yaml --env-file .env.docker ps
+
+      - name: Collect diagnostics on failure
+        if: failure()
+        run: |
+          docker compose -f compose.yaml -f compose.server.yaml --env-file .env.docker \
+            logs --tail=120 panda-web || true
+          docker compose -f compose.yaml -f compose.server.yaml -f compose.scheduler.yaml \
+            --profile cutover --env-file .env.docker ps -a || true
+
+      - name: Remove isolated CI resources
+        if: always()
+        shell: bash
+        run: |
+          docker compose -f compose.yaml -f compose.server.yaml --env-file .env.docker \
+            down --volumes --remove-orphans || true
+          docker network rm panda_shared >/dev/null 2>&1 || true
+
+  windows-launcher:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Validate batch parsing and argument guard
+        shell: cmd
+        run: |
+          call deploy.bat unexpected
+          if not "%ERRORLEVEL%"=="64" exit /b 1
+          exit /b 0
