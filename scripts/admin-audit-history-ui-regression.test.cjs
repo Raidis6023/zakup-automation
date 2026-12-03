@@ -40,3 +40,5 @@ assert.ok(nav.includes("every unselected navigation glyph inherits"), "Both mode
 assert.ok(nav.includes("var(--ws-utility-icon)"), "Icon tint must track selected workspace theme");
 assert.ok(nav.includes('html[data-theme="dark"] .home-shell[data-accent-area]'), "Dark theme icon color must be supported");
 console.log("PASS PANDA audit UI: readable events, fixed 6-column details, Ozon/WB sources, themed sidebar icons");
+
+require("./admin-scheduler-regression.test.cjs");
