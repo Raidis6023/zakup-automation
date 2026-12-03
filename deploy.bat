@@ -56,13 +56,13 @@ gh api "repos/%REPO%/branches/%BRANCH%/protection" --jq ".allow_force_pushes.ena
 if errorlevel 1 goto branch_protection_unavailable
 set "FORCE_PUSH_ALLOWED="
 set /p FORCE_PUSH_ALLOWED=<"%FORCE_PUSH_FILE%"
-if /i "%FORCE_PUSH_ALLOWED%"=="true" goto force_pushes_allowed
+if /i not "%FORCE_PUSH_ALLOWED%"=="false" goto force_pushes_allowed
 
 gh api "repos/%REPO%/branches/%BRANCH%/protection" --jq ".allow_deletions.enabled" > "%DELETION_FILE%" 2>nul
 if errorlevel 1 goto branch_protection_unavailable
 set "DELETION_ALLOWED="
 set /p DELETION_ALLOWED=<"%DELETION_FILE%"
-if /i "%DELETION_ALLOWED%"=="true" goto deletions_allowed
+if /i not "%DELETION_ALLOWED%"=="false" goto deletions_allowed
 
 gh api "repos/%REPO%/branches/%BRANCH%/protection/required_status_checks" --jq ".checks[]? | select(.app_id == 15368) | .context" > "%CHECKS_FILE%" 2>nul
 if errorlevel 1 goto required_checks_missing
@@ -273,7 +273,7 @@ endlocal & exit /b %EXIT_CODE%
 
 :get_run_field
 set "RUN_VALUE="
-gh run list --repo "%REPO%" --branch "%BRANCH%" --commit "%TARGET_SHA%" --workflow "%~1" --limit 1 --json "%~2" --jq ".[0].%~2" > "%RUN_FIELD_FILE%" 2>nul
+gh run list --repo "%REPO%" --branch "%BRANCH%" --event push --commit "%TARGET_SHA%" --workflow "%~1" --limit 1 --json "%~2" --jq ".[0].%~2" > "%RUN_FIELD_FILE%" 2>nul
 if errorlevel 1 exit /b 1
 set /p RUN_VALUE=<"%RUN_FIELD_FILE%"
 if not defined RUN_VALUE exit /b 1

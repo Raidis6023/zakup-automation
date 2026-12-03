@@ -54,6 +54,7 @@ jobs:
           node scripts/docker-migration-regression.test.cjs
           node scripts/docker-infra-regression.test.cjs
           node scripts/deploy-batch-regression.test.cjs
+          python3 -m unittest discover -s scripts/deploy -p 'test_*.py'
 
       - name: Build the exact release images
         run: |
