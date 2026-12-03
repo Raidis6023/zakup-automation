@@ -362,6 +362,39 @@ jobs:
           PY
           docker exec -i "$db" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < "$RUNNER_TEMP/ozon-fixture-acl.sql"
           docker exec -i "$db" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < infra/release/migrations/test-ozon-trigger-execute.sql
+          # Catalogue-only audit fixture: the RPC must never be invoked.
+          docker exec -i "$db" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE FUNCTION public.run_ozon_fbo_replenishment() RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$ BEGIN RAISE EXCEPTION 'RPC must not be invoked'; END $$;
+          CREATE FUNCTION public.run_ozon_fbo_replenishment(text) RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$ BEGIN RAISE EXCEPTION 'RPC must not be invoked'; END $$;
+          REVOKE ALL ON FUNCTION public.run_ozon_fbo_replenishment(text) FROM PUBLIC, anon, authenticated, authenticator, service_role;
+          GRANT EXECUTE ON FUNCTION public.run_ozon_fbo_replenishment(text) TO service_role;
+          ALTER TABLE public.products ENABLE ROW LEVEL SECURITY;
+          CREATE POLICY ci_product_read ON public.products FOR SELECT TO authenticated USING (true);
+          GRANT SELECT (id) ON public.products TO authenticated;
+          GRANT TRUNCATE, TRIGGER ON public.products TO anon;
+          CREATE TABLE public.ci_supply_ref (id uuid REFERENCES public.ozon_fbo_replenishment_runs(id) ON DELETE RESTRICT);
+          SQL
+          docker exec -i "$db" psql -X -qAt -U postgres -d postgres -v ON_ERROR_STOP=1 < infra/release/migrations/read-ozon-replenishment-state.sql > "$RUNNER_TEMP/ozon-replenishment-state.json"
+          python3 - "$RUNNER_TEMP/ozon-replenishment-state.json" <<'PY'
+          import json, sys
+          with open(sys.argv[1]) as f:
+              v = json.load(f)
+          rpc = {x["signature"]: x for x in v["rpc"]}
+          assert set(rpc) == {"public.run_ozon_fbo_replenishment()", "public.run_ozon_fbo_replenishment(text)"}
+          assert rpc["public.run_ozon_fbo_replenishment()"]["rights"]["anon"]["execute"]
+          assert not rpc["public.run_ozon_fbo_replenishment(text)"]["rights"]["anon"]["execute"]
+          assert rpc["public.run_ozon_fbo_replenishment(text)"]["rights"]["service_role"]["execute"]
+          assert all(x["security_definer"] and len(x["digest"]) == 32 for x in rpc.values())
+          assert len(v["relations"]) == 3 and len(v["table_rights"]) == 12
+          rights = {(x["relation"], x["role"]): x for x in v["table_rights"]}
+          assert {"TRUNCATE", "TRIGGER"} <= set(rights["public.products", "anon"]["privileges"])
+          assert "SELECT" not in rights["public.products", "authenticated"]["privileges"]
+          assert any(x["relation"] == "public.products" and x["name"] == "id" and x["role"] == "authenticated" and "SELECT" in x["column_only_privileges"] for x in v["column_only_rights"])
+          assert any(x["name"] == "ci_product_read" for x in v["policies"])
+          assert any(x["relation"] == "public.ci_supply_ref" and "ON DELETE RESTRICT" in x["definition"] for x in v["constraints"])
+          assert len(v["triggers"]) == 2
+          print("PASS: replenishment RPC overloads, table and column rights, RLS, incoming FK and triggers inventoried without invoking RPC")
+          PY
   docker-archive:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
