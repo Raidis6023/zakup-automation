@@ -421,6 +421,37 @@ jobs:
           test "$(psql_ozon -qAtc "SELECT md5(pg_get_functiondef('public.run_ozon_fbo_replenishment()'::regprocedure))")" = "$digest"
           if psql_ozon < "$RUNNER_TEMP/rpc-fixture-acl.sql" > "$RUNNER_TEMP/rpc-repeat.log" 2>&1; then exit 1; fi
           grep -q 'Unexpected original replenishment ACL' "$RUNNER_TEMP/rpc-repeat.log"
+          # Catalogue-only table access audit, with transitive views and identity.
+          psql_ozon <<'SQL'
+          ALTER TABLE public.ozon_fbo_replenishment_items ADD COLUMN audit_identity bigint GENERATED ALWAYS AS IDENTITY;
+          ALTER TABLE public.ozon_fbo_replenishment_items ENABLE ROW LEVEL SECURITY;
+          GRANT TRUNCATE, TRIGGER, MAINTAIN ON public.ozon_fbo_replenishment_items TO anon;
+          GRANT SELECT (id) ON public.ozon_fbo_replenishment_items TO authenticated;
+          GRANT USAGE ON SEQUENCE public.ozon_fbo_replenishment_items_audit_identity_seq TO anon;
+          CREATE VIEW public.ci_replenishment_view AS SELECT id FROM public.ozon_fbo_replenishment_items;
+          CREATE VIEW public.ci_replenishment_nested_view AS SELECT id FROM public.ci_replenishment_view;
+          GRANT SELECT ON public.ci_replenishment_nested_view TO authenticated;
+          CREATE PUBLICATION ci_replenishment_pub FOR TABLE public.ozon_fbo_replenishment_items;
+          SQL
+          psql_ozon -qAt < infra/release/migrations/read-ozon-replenishment-table-access.sql > "$RUNNER_TEMP/ozon-table-access.json"
+          python3 - "$RUNNER_TEMP/ozon-table-access.json" <<'PY'
+          import json, sys
+          with open(sys.argv[1]) as f:
+              v = json.load(f)
+          items = "public.ozon_fbo_replenishment_items"
+          rel = {x["relation"]: x for x in v["relations"]}
+          assert rel[items]["rls"] and rel[items]["policy_count"] == 0
+          assert "public.ci_replenishment_nested_view" in rel
+          rights = {(x["relation"], x["role"]): x for x in v["rights"]}
+          assert {"TRUNCATE", "TRIGGER", "MAINTAIN"} <= set(rights[items, "anon"]["privileges"])
+          assert "SELECT" in rights["public.ci_replenishment_nested_view", "authenticated"]["privileges"]
+          assert any(x["relation"] == items and x["column_name"] == "id" and x["grantee"] == "authenticated" for x in v["column_acl"])
+          assert any(x["relation"] == items and x["grantee"] == "anon" and x["privilege_type"] == "TRUNCATE" for x in v["table_acl"])
+          assert any(x["relation"] == items and x["column_name"] == "audit_identity" and x["role"] == "anon" and "USAGE" in x["privileges"] for x in v["sequence_rights"])
+          assert any(x["pubname"] == "ci_replenishment_pub" for x in v["publications"])
+          assert any(x["relation"] == "public.ci_supply_ref" for x in v["foreign_keys"])
+          print("PASS: raw and effective table/column grants, nested views, identity, publication and FK audited")
+          PY
   docker-archive:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
