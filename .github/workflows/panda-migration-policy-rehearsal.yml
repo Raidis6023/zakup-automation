@@ -282,8 +282,8 @@ jobs:
       - name: Rehearse imported Auth lifecycle on disposable PostgreSQL 17
         run: |
           set -Eeuo pipefail
-          db=$(docker run -d -p 127.0.0.1::5432 -e POSTGRES_PASSWORD=ci-only-unused postgres:17)
-          trap 'docker rm -f "$db" >/dev/null' EXIT
+          db=$(docker run -d --label "panda.supply-ci=$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT" -p 127.0.0.1::5432 -e POSTGRES_PASSWORD=ci-only-unused postgres:17)
+          trap 'docker rm -fv "$db" >/dev/null' EXIT
           for i in $(seq 1 60); do
             if docker exec "$db" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; then
               break
@@ -577,6 +577,23 @@ jobs:
           psql_ozon < infra/release/migrations/test-server-rpc-rehearsal.sql
           if psql_ozon < "$supply_sql" > "$RUNNER_TEMP/supply-repeat.log" 2>&1; then exit 1; fi
           grep -q 'Unexpected ACL at stage 0' "$RUNNER_TEMP/supply-repeat.log"
+          # Concurrent create: reproduce the original unique violation, then verify both commit/rollback races.
+          python3 infra/release/migrations/test-ozon-supply-concurrency.py "$db" --expect-conflict
+          create_sql=infra/release/migrations/fix-ozon-supply-create-concurrency.sql
+          # CI uses the same historical create body. The normalized fixture digest is
+          # substituted only in a temporary copy if the fixture differs from production.
+          create_digest=$(psql_ozon -qAtc "SET search_path=pg_catalog,pg_temp; SELECT md5(pg_get_functiondef('public.create_ozon_fbo_supply_run(uuid,bigint,bigint,text,text,text,date,date,date,date,jsonb)'::regprocedure))")
+          test "${#create_digest}" = 32
+          sed "s/34e4c5225c0780602eb8794c5688fda3/$create_digest/" "$create_sql" > "$RUNNER_TEMP/supply-create-fixture.sql"
+          psql_ozon -c 'GRANT EXECUTE ON FUNCTION public.create_ozon_fbo_supply_run(uuid,bigint,bigint,text,text,text,date,date,date,date,jsonb) TO anon'
+          if psql_ozon < "$RUNNER_TEMP/supply-create-fixture.sql" > "$RUNNER_TEMP/create-acl.log" 2>&1; then exit 1; fi
+          grep -q 'Unexpected supply create ACL' "$RUNNER_TEMP/create-acl.log"
+          psql_ozon -c 'REVOKE EXECUTE ON FUNCTION public.create_ozon_fbo_supply_run(uuid,bigint,bigint,text,text,text,date,date,date,date,jsonb) FROM anon'
+          psql_ozon < "$RUNNER_TEMP/supply-create-fixture.sql"
+          python3 infra/release/migrations/test-ozon-supply-concurrency.py "$db"
+          psql_ozon < infra/release/migrations/test-server-rpc-rehearsal.sql
+          if psql_ozon < "$RUNNER_TEMP/supply-create-fixture.sql" > "$RUNNER_TEMP/create-repeat.log" 2>&1; then exit 1; fi
+          grep -q 'Unexpected supply create definition' "$RUNNER_TEMP/create-repeat.log"
   docker-archive:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
