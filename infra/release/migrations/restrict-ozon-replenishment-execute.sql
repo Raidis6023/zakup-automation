@@ -82,7 +82,7 @@ BEGIN
            AND p.prosecdef AND pg_get_userbyid(p.proowner)='postgres'
            AND p.proconfig=ARRAY['search_path=public']
            AND md5(pg_get_functiondef(p.oid))=
-               (SELECT digest FROM pg_temp.panda_reviewed_ozon_rpc WHERE oid=v_oid)))
+               (SELECT digest FROM pg_temp.panda_reviewed_ozon_rpc WHERE oid=v_oid))
     THEN RAISE EXCEPTION 'Replenishment ACL postcondition failed'; END IF;
     RAISE NOTICE 'PASS: replenishment RPC restricted to owner and service_role';
 END
