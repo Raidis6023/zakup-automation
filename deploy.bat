@@ -61,35 +61,18 @@ function Show-Enrollment($PublicKey) {
     Write-Host ''
     Write-Host 'Send this PUBLIC key line to the server administrator:'
     Write-Host ('restrict,command="/usr/bin/sudo -n /usr/local/sbin/panda-update" ' + $public)
-    Write-Host 'Never send the private key. Ask the administrator for the server ED25519 SHA256 fingerprint.'
+    Write-Host 'Never send the private key.'
     Write-Host 'Run deploy.bat again after the administrator has added your public key.'
 }
 
-function Initialize-HostTrust($Scan, $Keygen, $KnownHosts) {
-    if (Test-Path -LiteralPath $KnownHosts) {
-        if (-not (Test-Path -LiteralPath $KnownHosts -PathType Leaf)) { throw 'Invalid known_hosts path.' }
-        return
-    }
-    $expected = (Read-Host 'Enter server ED25519 SHA256 fingerprint received from administrator').Trim()
-    if ($expected -cnotmatch '^SHA256:[A-Za-z0-9+/]{43}$') { throw 'Invalid fingerprint. Ask the administrator.' }
-    $ErrorActionPreference = 'Continue'
-    $lines = @(& $Scan -T 10 -t ed25519 mpvm.gctitan.net 2>$null)
-    $scanRc = $LASTEXITCODE
-    $ErrorActionPreference = 'Stop'
-    $keys = @($lines | Where-Object { $_ -cmatch '^mpvm\.gctitan\.net ssh-ed25519 [A-Za-z0-9+/=]+$' } | Sort-Object -Unique)
-    if ($scanRc -ne 0 -or $keys.Count -ne 1) { throw 'Unable to obtain one unique ED25519 server key.' }
-    $tmp = [IO.Path]::GetTempFileName()
-    try {
-        Set-Content -LiteralPath $tmp -Value $keys[0] -Encoding Ascii
-        $fingerprint = & $Keygen -lf $tmp -E sha256
-        if ($LASTEXITCODE -ne 0 -or $fingerprint -cnotmatch ('^256 ' + [regex]::Escape($expected) + ' ')) {
-            throw 'Server fingerprint mismatch. Connection refused.'
-        }
-        Move-Item -LiteralPath $tmp -Destination $KnownHosts
-        Write-Host 'PASS: server identity verified.'
-    } finally {
-        if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force }
-    }
+function Initialize-HostTrust($KnownHosts) {
+    # Administrator-verified ED25519 public key. Never learn trust from the network.
+    # Fingerprint: SHA256:yUwg4/pbPXTo85dHvhB1vWvUBAvZKXoaOMKZwEb/cqw
+    $pinned = 'mpvm.gctitan.net ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIG4cnauoMA1Is8TYqsfx4gU4Y74JBJMVozsWXfSFzSKO'
+    # This file belongs exclusively to this launcher. Recreate it from the shipped pin
+    # rather than trusting a previous local entry.
+    [IO.File]::WriteAllText($KnownHosts, $pinned + [Environment]::NewLine, [Text.Encoding]::ASCII)
+    Write-Host 'Using pinned server ED25519 key.'
 }
 
 function Invoke-PandaDeployment {
@@ -98,8 +81,7 @@ function Invoke-PandaDeployment {
         $openssh = Join-Path $env:SystemRoot 'System32\OpenSSH'
         $ssh = Join-Path $openssh 'ssh.exe'
         $keygen = Join-Path $openssh 'ssh-keygen.exe'
-        $scan = Join-Path $openssh 'ssh-keyscan.exe'
-        foreach ($tool in @($ssh,$keygen,$scan)) {
+        foreach ($tool in @($ssh,$keygen)) {
             if (-not (Test-Path -LiteralPath $tool -PathType Leaf)) {
                 throw 'Windows OpenSSH Client is required. Ask IT to enable it in Optional Features.'
             }
@@ -124,7 +106,7 @@ function Invoke-PandaDeployment {
             throw 'Incomplete SSH key pair. Ask the administrator; do not overwrite existing keys.'
         }
 
-        Initialize-HostTrust $scan $keygen $known
+        Initialize-HostTrust $known
         # Dedicated config avoids modifying or depending on the user's global SSH configuration.
         $keyPath = $key.Replace('\','/')
         $hostsPath = $known.Replace('\','/')

@@ -76,23 +76,15 @@ try {
     $public = (Get-Content -LiteralPath $pub -Raw).Trim()
     if ($public -notmatch '^ssh-ed25519 [A-Za-z0-9+/=]+ panda-deploy$') { throw 'Invalid generated public key.' }
     $before = (Get-FileHash -LiteralPath $key -Algorithm SHA256).Hash
-    $fingerprintLine = & $keygen -lf $pub -E sha256
-    if ($LASTEXITCODE -ne 0 -or $fingerprintLine -cnotmatch '^256 (SHA256:[A-Za-z0-9+/]{43}) ') { throw 'Cannot read test fingerprint.' }
-    $script:expectedFingerprint = $Matches[1]
-    $script:scanLine = 'mpvm.gctitan.net ' + (($public -split ' ')[0..1] -join ' ')
-    function Test-Keyscan {
-        $global:LASTEXITCODE = 0
-        $script:scanLine
-    }
-    function Read-Host { $script:providedFingerprint }
     $known = Join-Path $testRoot 'known_hosts'
-    $script:providedFingerprint = 'SHA256:' + ('A' * 43)
-    $denied = $false
-    try { Initialize-HostTrust 'Test-Keyscan' $keygen $known } catch { $denied = $true }
-    if (-not $denied -or (Test-Path -LiteralPath $known)) { throw 'Host fingerprint mismatch accepted.' }
-    $script:providedFingerprint = $script:expectedFingerprint
-    Initialize-HostTrust 'Test-Keyscan' $keygen $known
-    if ((Get-Content -LiteralPath $known -Raw).Trim() -cne $script:scanLine) { throw 'Unexpected pinned host key.' }
+    $expectedPin = 'mpvm.gctitan.net ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIG4cnauoMA1Is8TYqsfx4gU4Y74JBJMVozsWXfSFzSKO'
+    Initialize-HostTrust $known
+    if ((Get-Content -LiteralPath $known -Raw).Trim() -cne $expectedPin) { throw 'Unexpected pinned host key.' }
+    $fingerprintLine = & $keygen -lf $known -E sha256
+    if ($LASTEXITCODE -ne 0 -or $fingerprintLine -cnotmatch '^256 SHA256:yUwg4/pbPXTo85dHvhB1vWvUBAvZKXoaOMKZwEb/cqw ') { throw 'Pinned fingerprint mismatch.' }
+    Set-Content -LiteralPath $known -Value 'untrusted previous entry' -Encoding Ascii
+    Initialize-HostTrust $known
+    if ((Get-Content -LiteralPath $known -Raw).Trim() -cne $expectedPin) { throw 'Previous host key entry was trusted.' }
     if ((Get-FileHash -LiteralPath $key -Algorithm SHA256).Hash -cne $before) { throw 'Private key unexpectedly changed.' }
     Write-Host 'PASS: standalone batch first launch and fingerprint pinning'
 } finally {
