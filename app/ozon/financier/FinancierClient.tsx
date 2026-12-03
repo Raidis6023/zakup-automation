@@ -45,7 +45,8 @@ const API = "/api/agents/ozon-finance";
 const currency = (v: number | null | undefined) =>
   v == null ? "Нет данных" : (Math.sign(v)*Math.round(Math.abs(v))||0).toLocaleString("ru-RU", { style: "currency", currency: "RUB", minimumFractionDigits: 0, maximumFractionDigits: 0 });
 function isoShift(delta: number): string {
-  const d = new Date(); d.setUTCDate(d.getUTCDate() + delta);
+  const d = new Date(Date.now() + 7 * 3_600_000);
+  d.setUTCDate(d.getUTCDate() + delta);
   return d.toISOString().slice(0, 10);
 }
 function listDays(from: string, to: string) {
@@ -423,8 +424,8 @@ export default function FinancierClient() {
   return (
     <section className="ozf-layout">
       <div className="ozf-panel ozf-filters">
-        <label>С даты<DateField  value={from} onChange={e=>setFrom(e.target.value)} disabled={busy}/></label>
-        <label>По дату (включительно)<DateField  value={to} onChange={e=>setTo(e.target.value)} disabled={busy}/></label>
+        <label>С даты<DateField max={isoShift(-1)} value={from} onChange={e=>setFrom(e.target.value)} disabled={busy}/></label>
+        <label>По дату (включительно)<DateField max={isoShift(-1)} value={to} onChange={e=>setTo(e.target.value)} disabled={busy}/></label>
         <label>КМ<select disabled={busy||loading} value={pendingManager} onChange={e=>setPendingManager(e.target.value)}>
           {managers.map(m=><option key={m} value={m}>{m}</option>)}
         </select></label>

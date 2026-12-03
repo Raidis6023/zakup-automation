@@ -1,5 +1,6 @@
 import "server-only";
 import {createAdminClient} from "@/lib/supabase/admin";
+import {recoveryStart,recoveryEnd,financeDays} from "@/lib/server/november-finance-recovery";
 import {shiftDay} from "@/app/admin/scheduler/model.mjs";
 
 type Spec={route:string;label:string;table:string;column:string;days:number;account?:boolean;from?:string;to?:string;kind?:boolean;sku?:boolean};
@@ -15,11 +16,13 @@ const specs:Spec[]=[
   {route:"/api/agents/yandex-finance-cron",label:"Финансовые дни",table:"yandex_finance_daily_snapshots",column:"snapshot_day",days:28},
   {route:"/api/agents/yandex-finance-campaigns-cron",label:"Рекламные отчёты (продажи и показы)",table:"yandex_promotion_jobs",column:"day",days:28,kind:true},
 ];
+const recoverySpecs=specs.filter(spec=>!spec.sku&&!spec.from&&spec.route!=="/api/agents/wb-finance-ads-cron")
+  .map(spec=>({...spec,label:spec.label+" · восстановление ноября",from:recoveryStart,to:recoveryEnd}));
 /** Read-only, on-demand component checks. Coverage is not a full-stage completion receipt. */
 export async function readSchedulerCoverage(target:string){
-  return Promise.all(specs.map(async s=>{
-    const from=s.from??shiftDay(target,1-s.days),to=s.to??target;
-    const days=Array.from({length:s.days},(_,i)=>shiftDay(from,i));
+  return Promise.all([...specs,...recoverySpecs].map(async s=>{
+    const from=s.from??shiftDay(target,1-s.days),to=s.to&&s.to<target?s.to:target;
+    const days=financeDays(from,to);
     const expected=s.kind?days.flatMap(day=>[day+"|sales",day+"|shows"]):days;
     const info={route:s.route,label:s.label,from,to,expected:expected.length};
     try{
