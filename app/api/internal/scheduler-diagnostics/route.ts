@@ -60,6 +60,17 @@ export async function POST(request:NextRequest){
   }
   if(!body||!STAGES.some(row=>row[1]===body.route)||!["failed","waiting","complete"].includes(body.state)||!diagnosticCodes.includes(body.category)||!Number.isInteger(body.httpStatus)||body.httpStatus<100||body.httpStatus>599)return NextResponse.json({ok:false},{status:400});
   if(body.state==="complete"){
+    // Persist the runner's already classified terminal result. This is not a
+    // new execution request and does not change legacy Ozon reconciliation.
+    if(body.targetDay===currentTarget()){
+      try{
+        await createAdminClient().from("app_audit_events").insert({
+          module:"system",action:"scheduler_stage_completed",result:"success",
+          object_type:"system_route",object_id:body.route,title:"Этап планировщика завершён",
+          details:{target_day:body.targetDay,source:"scheduler"}
+        }).abortSignal(AbortSignal.timeout(2000));
+      }catch{/* The runner's file remains the authoritative state. */}
+    }
     await recover(body.route);
     if(body.targetDay===currentTarget())await createAdminClient().from("app_audit_events").update({result:"success",title:"Этап завершён, дополнительный повтор не нужен"}).eq("module","system").eq("action","sync_retry_requested").eq("result","pending").eq("object_id",body.route).eq("details->>target_day",body.targetDay);
   }
