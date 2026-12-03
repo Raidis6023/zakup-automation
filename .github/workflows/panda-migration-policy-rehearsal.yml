@@ -556,6 +556,27 @@ jobs:
           assert "public.create_ozon_fbo_supply_run(uuid,bigint,bigint,text,text,text,date,date,date,date,jsonb)" in rpc
           print("PASS: supply table ACL, nested views, columns, FK, triggers and RPC metadata audited")
           PY
+          # Same disposable schema: reject drift before the exact ACL correction.
+          supply_sql=infra/release/migrations/restrict-ozon-supply-table-access.sql
+          if psql_ozon < "$supply_sql" > "$RUNNER_TEMP/supply-column.log" 2>&1; then exit 1; fi
+          grep -q 'Unexpected table security metadata' "$RUNNER_TEMP/supply-column.log"
+          psql_ozon -c 'REVOKE SELECT(id) ON public.ozon_fbo_supply_runs FROM authenticated'
+          if psql_ozon < "$supply_sql" > "$RUNNER_TEMP/supply-view.log" 2>&1; then exit 1; fi
+          grep -q 'Unexpected view or publication' "$RUNNER_TEMP/supply-view.log"
+          psql_ozon -c 'DROP VIEW public.ci_supply_nested; DROP VIEW public.ci_supply_view'
+          psql_ozon -c 'GRANT SELECT ON public.ozon_fbo_supply_runs TO PUBLIC'
+          if psql_ozon < "$supply_sql" > "$RUNNER_TEMP/supply-acl.log" 2>&1; then exit 1; fi
+          grep -q 'Unexpected ACL at stage 0' "$RUNNER_TEMP/supply-acl.log"
+          psql_ozon -c 'REVOKE SELECT ON public.ozon_fbo_supply_runs FROM PUBLIC'
+          psql_ozon -c 'GRANT EXECUTE ON FUNCTION public.claim_next_ozon_fbo_supply_request(uuid) TO anon'
+          if psql_ozon < "$supply_sql" > "$RUNNER_TEMP/supply-rpc.log" 2>&1; then exit 1; fi
+          grep -q 'Unexpected supply RPC rights' "$RUNNER_TEMP/supply-rpc.log"
+          psql_ozon -c 'REVOKE EXECUTE ON FUNCTION public.claim_next_ozon_fbo_supply_request(uuid) FROM anon'
+          psql_ozon < "$supply_sql"
+          psql_ozon < infra/release/migrations/test-ozon-supply-table-access.sql
+          psql_ozon < infra/release/migrations/test-server-rpc-rehearsal.sql
+          if psql_ozon < "$supply_sql" > "$RUNNER_TEMP/supply-repeat.log" 2>&1; then exit 1; fi
+          grep -q 'Unexpected ACL at stage 0' "$RUNNER_TEMP/supply-repeat.log"
   docker-archive:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
