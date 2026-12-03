@@ -13,6 +13,7 @@ const required = [
   [".required_pull_request_reviews != null", "main requires pull requests"],
   [".enforce_admins.enabled", "branch protection applies to administrators"],
   [".strict", "required checks require an up-to-date branch"],
+  ["select(.app_id == 15368)", "required checks are bound to GitHub Actions"],
   [".allow_force_pushes.enabled", "force pushes are disabled"],
   [".allow_deletions.enabled", "main cannot be deleted"],
   ["docker-release", "Docker CI is required"],

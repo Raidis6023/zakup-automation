@@ -64,7 +64,7 @@ set "DELETION_ALLOWED="
 set /p DELETION_ALLOWED=<"%DELETION_FILE%"
 if /i "%DELETION_ALLOWED%"=="true" goto deletions_allowed
 
-gh api "repos/%REPO%/branches/%BRANCH%/protection/required_status_checks" --jq ".contexts[]?, .checks[]?.context" > "%CHECKS_FILE%" 2>nul
+gh api "repos/%REPO%/branches/%BRANCH%/protection/required_status_checks" --jq ".checks[]? | select(.app_id == 15368) | .context" > "%CHECKS_FILE%" 2>nul
 if errorlevel 1 goto required_checks_missing
 findstr /x /c:"docker-release" "%CHECKS_FILE%" >nul
 if errorlevel 1 goto required_checks_missing
@@ -228,7 +228,7 @@ set "EXIT_CODE=12"
 goto finish
 
 :required_checks_missing
-echo ERROR: main must require all status checks: docker-release, windows-launcher and typecheck.
+echo ERROR: main must require docker-release, windows-launcher and typecheck from the GitHub Actions app (app_id 15368).
 set "EXIT_CODE=12"
 goto finish
 
