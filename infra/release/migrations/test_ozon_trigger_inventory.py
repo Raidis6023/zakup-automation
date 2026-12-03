@@ -50,8 +50,13 @@ def main() -> None:
                 FOR EACH ROW EXECUTE FUNCTION public.panda_ci_inventory_source_match();
                 INSERT INTO public.panda_ci_ozon_sales_runs VALUES (1,'DO_NOT_EXPORT_TABLE_ROWS');
             """)
+            container = os.environ.get("PANDA_CI_DB_CONTAINER")
+            if not container:
+                raise RuntimeError("Missing disposable PostgreSQL container")
             result = subprocess.run(
-                ["psql", "-X", "-qAt", "-v", "ON_ERROR_STOP=1", "-f", str(SQL)],
+                ["docker", "exec", "-i", container, "psql", "-X", "-qAt",
+                 "-U", "postgres", "-d", "postgres", "-v", "ON_ERROR_STOP=1"],
+                input=SQL.read_text(),
                 check=True,
                 capture_output=True,
                 text=True,

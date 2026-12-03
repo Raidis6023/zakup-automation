@@ -331,7 +331,7 @@ jobs:
           PY
           python3 infra/release/migrations/test_audit_trigger_execute.py
           docker exec -i "$db" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < infra/release/migrations/test-audit-trigger-rehearsal.sql
-          export PANDA_OZON_TRIGGER_CI=yes
+          export PANDA_OZON_TRIGGER_CI=yes PANDA_CI_DB_CONTAINER="$db"
           python3 infra/release/migrations/test_ozon_trigger_inventory.py
   docker-archive:
     runs-on: ubuntu-24.04
