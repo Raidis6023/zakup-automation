@@ -395,6 +395,32 @@ jobs:
           assert len(v["triggers"]) == 2
           print("PASS: replenishment RPC overloads, table and column rights, RLS, incoming FK and triggers inventoried without invoking RPC")
           PY
+          # Reuse the disposable RPC fixture. No production calculation body is loaded.
+          rpc_sql=infra/release/migrations/restrict-ozon-replenishment-execute.sql
+          psql_ozon() { docker exec -i "$db" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 "$@"; }
+          if psql_ozon < "$rpc_sql" > "$RUNNER_TEMP/rpc-overload.log" 2>&1; then exit 1; fi
+          grep -q 'Unexpected replenishment overloads' "$RUNNER_TEMP/rpc-overload.log"
+          psql_ozon -c 'DROP FUNCTION public.run_ozon_fbo_replenishment(text)'
+          if psql_ozon < "$rpc_sql" > "$RUNNER_TEMP/rpc-digest.log" 2>&1; then exit 1; fi
+          grep -q 'Unexpected replenishment definition' "$RUNNER_TEMP/rpc-digest.log"
+          digest=$(psql_ozon -qAtc "SELECT md5(pg_get_functiondef('public.run_ozon_fbo_replenishment()'::regprocedure))")
+          test "${#digest}" = 32
+          sed "s/bb09690ee19a1fb75b017a0000cff625/$digest/" "$rpc_sql" > "$RUNNER_TEMP/rpc-fixture-acl.sql"
+          # The exact ACL must also match; an extra grant must block the change.
+          psql_ozon -c 'GRANT EXECUTE ON FUNCTION public.run_ozon_fbo_replenishment() TO authenticator'
+          if psql_ozon < "$RUNNER_TEMP/rpc-fixture-acl.sql" > "$RUNNER_TEMP/rpc-acl.log" 2>&1; then exit 1; fi
+          grep -q 'Unexpected original replenishment ACL' "$RUNNER_TEMP/rpc-acl.log"
+          psql_ozon -c 'REVOKE EXECUTE ON FUNCTION public.run_ozon_fbo_replenishment() FROM authenticator'
+          psql_ozon < "$RUNNER_TEMP/rpc-fixture-acl.sql"
+          for role in anon authenticated authenticator; do
+            if psql_ozon -c "SET ROLE $role; SELECT public.run_ozon_fbo_replenishment()" > "$RUNNER_TEMP/rpc-role.log" 2>&1; then exit 1; fi
+            grep -q 'permission denied for function run_ozon_fbo_replenishment' "$RUNNER_TEMP/rpc-role.log"
+          done
+          if psql_ozon -c 'SET ROLE service_role; SELECT public.run_ozon_fbo_replenishment()' > "$RUNNER_TEMP/rpc-service.log" 2>&1; then exit 1; fi
+          grep -q 'RPC must not be invoked' "$RUNNER_TEMP/rpc-service.log"
+          test "$(psql_ozon -qAtc "SELECT md5(pg_get_functiondef('public.run_ozon_fbo_replenishment()'::regprocedure))")" = "$digest"
+          if psql_ozon < "$RUNNER_TEMP/rpc-fixture-acl.sql" > "$RUNNER_TEMP/rpc-repeat.log" 2>&1; then exit 1; fi
+          grep -q 'Unexpected original replenishment ACL' "$RUNNER_TEMP/rpc-repeat.log"
   docker-archive:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
