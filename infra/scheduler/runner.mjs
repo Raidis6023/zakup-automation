@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { validateJobs, validateMorningJobs, eligibleJobs, workerKey, UNCONFIRMED_ATTEMPT, queueSafety, uncertainOzonSlots, localMinute, SCHEDULER_REQUEST_TIMEOUT_MS } from "./schedule.mjs";
 
 import { reportDay, createStatus, classifyResult, recoveryCandidates } from "./status.mjs";
+import { initialControl, parseSavedControl, parseControlReply, applyControlCommand, controlSnapshot } from "./control.mjs";
 
 const ENABLE_VALUE = "CUTOVER_CONFIRMED";
 const schedulerVersion=/^[0-9a-f]{7,40}$/.test(process.env.PANDA_RELEASE_SHA??"")?process.env.PANDA_RELEASE_SHA:null;
@@ -30,6 +31,16 @@ const jobs = validateMorningJobs(validateJobs([...dailyJobs, ...recoveryJobs]));
 const stateDir = process.env.SCHEDULER_STATE_DIR || "/state";
 const statePath = join(stateDir, "ledger.json");
 await mkdir(stateDir, { recursive: true });
+const controlPath = join(stateDir, "control.json");
+let control = initialControl();
+try {
+  control = parseSavedControl(JSON.parse(await readFile(controlPath, "utf8")));
+} catch (error) {
+  if (error.code !== "ENOENT") throw new Error("Cannot load scheduler control state");
+}
+let controlCheckedAt = null;
+let controlAvailable = false;
+let retryRequests = [];
 let ledger = {};
 try {
   const saved = JSON.parse(await readFile(statePath, "utf8"));
@@ -67,11 +78,22 @@ try {
     }
   }
 } catch(e) { if(e.code!=="ENOENT") throw new Error("Cannot load scheduler status"); }
-async function saveReport() {
+let reportWrites = Promise.resolve();
+function saveReport() {
   report.checkedAt=new Date().toISOString();
-  const temp=reportPath+".tmp";
-  await writeFile(temp,JSON.stringify(report),{mode:0o600});
-  await rename(temp,reportPath);
+  report.control=controlSnapshot(control,controlCheckedAt,controlAvailable);
+  const targetDay=new Date(Date.parse(report.day+"T00:00:00Z")-86400000).toISOString().slice(0,10);
+  report.queuedRoutes=[...new Set(retryRequests.filter(r=>r.targetDay===targetDay).map(r=>r.route))];
+  const snapshot=JSON.stringify(report);
+  // Heartbeats and a finishing HTTP request can save concurrently. Serialize
+  // atomic replacements so neither writer can remove the other's temp file.
+  const writing=reportWrites.then(async()=>{
+    const temp=reportPath+".tmp";
+    await writeFile(temp,snapshot,{mode:0o600});
+    await rename(temp,reportPath);
+  });
+  reportWrites=writing.catch(()=>{});
+  return writing;
 }
 function updateStage(job,state,detail="") {
   const row=report.stages[workerKey(job.path)];
@@ -80,15 +102,40 @@ function updateStage(job,state,detail="") {
   if(state==="running")row.attempts++;
 }
 let ticking = false;
-let lastRetryPoll=0;
-let retryRequests=[];
-async function pollRetries(now){
-  if(now.getTime()-lastRetryPoll<60000)return;
-  lastRetryPoll=now.getTime();
-  try{const r=await fetch(origin.origin+"/api/internal/scheduler-diagnostics",{headers:{Authorization:"Bearer "+secret},redirect:"error",signal:AbortSignal.timeout(3000)});if(r.ok){const data=await r.json();retryRequests=Array.isArray(data.requests)?data.requests:[];}}catch{/* Normal recovery remains available. */}
+async function pollControl(now){
+  try{
+    const r=await fetch(origin.origin+"/api/internal/scheduler-diagnostics",{
+      headers:{Authorization:"Bearer "+secret},redirect:"error",signal:AbortSignal.timeout(3000),
+    });
+    if(!r.ok)throw Error("Scheduler command channel unavailable");
+    const data=parseControlReply(await r.json());
+    const next=applyControlCommand(control,data.control,now);
+    if(next!==control){
+      const temp=controlPath+".tmp";
+      await writeFile(temp,JSON.stringify(next),{mode:0o600});
+      await rename(temp,controlPath);
+      control=next;
+    }
+    retryRequests=data.requests;
+    controlCheckedAt=new Date().toISOString();
+    controlAvailable=true;
+    // ACK is repeatable. A lost response must not revert a durable pause or
+    // make an already applied command run twice after a process restart.
+    if(data.control && data.control.id===control.lastCommandId && !data.control.acknowledged){
+      try{await fetch(origin.origin+"/api/internal/scheduler-diagnostics",{
+        method:"POST",headers:{Authorization:"Bearer "+secret,"Content-Type":"application/json"},
+        body:JSON.stringify({action:"ack_control",id:data.control.id,command:data.control.action}),
+        redirect:"error",signal:AbortSignal.timeout(3000),
+      });}catch{/* The applied state remains durable; retry ACK on the next poll. */}
+    }
+  }catch{
+    // Keep the last durable pause, but require a new successful read before
+    // dispatching anything after a transport, protocol or persistence failure.
+    controlAvailable=false;
+  }
 }
 async function claimRetry(request,route,targetDay){
-  try{const r=await fetch(origin.origin+"/api/internal/scheduler-diagnostics",{method:"POST",headers:{Authorization:"Bearer "+secret,"Content-Type":"application/json"},body:JSON.stringify({action:"claim_retry",id:request.id,route,targetDay}),redirect:"error",signal:AbortSignal.timeout(3000)});return r.ok;}catch{return false;}
+  try{const r=await fetch(origin.origin+"/api/internal/scheduler-diagnostics",{method:"POST",headers:{Authorization:"Bearer "+secret,"Content-Type":"application/json"},body:JSON.stringify({action:"claim_retry",id:request.id,route,targetDay}),redirect:"error",signal:AbortSignal.timeout(3000)});return r.ok && (await r.json()).ok===true;}catch{return false;}
 }
 const running = new Set();
 
@@ -227,21 +274,29 @@ async function tick() {
   if (stopping || ticking) return;
   ticking = true;
   try {
+    // This poll and heartbeat stay alive while a marketplace request drains.
+    // A user pause never interrupts that request or clears its ledger marker.
+    await pollControl(new Date());
+    await saveReport();
+    if(stopping)return;
     // One HTTP request in flight across ALL marketplaces. Daily tasks
     // delayed by a preceding task remain eligible within their own window.
     if (running.size > 0) return;
-    const now=new Date();
+    let now=new Date();
     if(report.day!==reportDay(now)) {report=newCycle(now, report);await saveReport();}
     let safety=queueSafety(ledger,now);
-    if(safety.ozonSlots.length){await reconcileOzon(safety.ozonSlots,now);safety=queueSafety(ledger,now);}
+    if(safety.ozonSlots.length)await reconcileOzon(safety.ozonSlots,now);
+    now=new Date();
+    if(report.day!==reportDay(now)){report=newCycle(now,report);await saveReport();}
+    safety=queueSafety(ledger,now);
     const blocked=safety.blocked, quarantined=safety.ozonSlots.length?["ozon"]:[];
     if(report.blocked!==blocked || JSON.stringify(report.quarantined)!==JSON.stringify(quarantined) || !report.checkedAt || now.getTime()-Date.parse(report.checkedAt)>60000){
       report.blocked=blocked;report.quarantined=quarantined;await saveReport();
     }
-    if (blocked) return;
+    if (stopping || blocked || control.paused || !controlAvailable) return;
     const matches = [...eligibleJobs(jobs, now),...recoveryCandidates(jobs,report,now)];
     const targetDay=new Date(Date.parse(report.day+"T00:00:00Z")-86400000).toISOString().slice(0,10);
-    if(localMinute(now)>=480&&localMinute(now)<1430&&matches.length){await pollRetries(now);matches.sort((a,b)=>Number(retryRequests.some(r=>r.targetDay===targetDay&&r.route===workerKey(b.job.path)))-Number(retryRequests.some(r=>r.targetDay===targetDay&&r.route===workerKey(a.job.path))));}
+    matches.sort((a,b)=>Number(retryRequests.some(r=>r.targetDay===targetDay&&r.route===workerKey(b.job.path)))-Number(retryRequests.some(r=>r.targetDay===targetDay&&r.route===workerKey(a.job.path))));
     for (const {job, key} of matches) {
       const worker = workerKey(job.path);
       if(quarantined.includes(report.stages[worker]?.marketplace))continue;
@@ -252,11 +307,26 @@ async function tick() {
       if (running.has(worker) || ledger[key]?.some(path => workerKey(path) === worker)) continue;
       // A recovery invocation of this worker in the same current minute
       // must not repeat an already executed daily slot (and vice versa).
-      const currentKey = new Date().toISOString().slice(0, 16);
+      let currentKey = new Date().toISOString().slice(0, 16);
       // Do not mix an unresolved marker with another dispatch in the same slot.
       if(ledger[currentKey]?.includes(UNCONFIRMED_ATTEMPT))continue;
       if (key !== currentKey && ledger[currentKey]?.some(path => workerKey(path) === worker)) continue;
       const requested=retryRequests.find(r=>r.targetDay===targetDay&&r.route===worker);
+      // Claim before writing an uncertainty marker. A refused/lost claim is
+      // not a dispatched HTTP request and must not quarantine this worker.
+      if(requested && !await claimRetry(requested,worker,targetDay))continue;
+      if(requested)retryRequests=retryRequests.filter(r=>r.id!==requested.id);
+      // Reading/claiming a command can cross a schedule boundary. Recheck
+      // the live window before persisting a dispatch, including on SIGTERM.
+      const dispatchNow=new Date();
+      if(stopping || reportDay(dispatchNow)!==report.day)break;
+      if(![...eligibleJobs(jobs,dispatchNow),...recoveryCandidates(jobs,report,dispatchNow)]
+        .some(match=>match.job.path===job.path && match.key===key))continue;
+      currentKey=dispatchNow.toISOString().slice(0,16);
+      if(ledger[currentKey]?.includes(UNCONFIRMED_ATTEMPT))continue;
+      if(key!==currentKey && ledger[currentKey]?.some(path=>workerKey(path)===worker))continue;
+      const previousSlots=new Map([...new Set([key,currentKey])].map(slot=>[slot,ledger[slot]]));
+      const previousStage={...report.stages[worker]};
       ledger[key] = [...(ledger[key] ?? []), job.path];
       if (currentKey !== key) ledger[currentKey] = [...(ledger[currentKey] ?? []), job.path];
       ledger[currentKey] = [...(ledger[currentKey] ?? []), UNCONFIRMED_ATTEMPT];
@@ -264,9 +334,26 @@ async function tick() {
       await persist();
       updateStage(job,"running");
       await saveReport();
+      const sendNow=new Date();
+      const beforeDispatch={...report,stages:{...report.stages,[worker]:previousStage}};
+      const stillEligible=reportDay(sendNow)===report.day &&
+        [...eligibleJobs(jobs,sendNow),...recoveryCandidates(jobs,beforeDispatch,sendNow)]
+          .some(match=>match.job.path===job.path && match.key===key);
+      if(stopping || !stillEligible){
+        // No HTTP request has been sent yet. Remove only this reservation;
+        // never clear a marker belonging to an already dispatched attempt.
+        // A slow state-volume write must not overrun the handoff window.
+        const reservedSlots=new Map([...previousSlots.keys()].map(slot=>[slot,ledger[slot]]));
+        for(const [slot,paths] of previousSlots){if(paths===undefined)delete ledger[slot];else ledger[slot]=paths;}
+        try{await persist();}catch(error){for(const [slot,paths] of reservedSlots)ledger[slot]=paths;throw error;}
+        report.stages[worker]=previousStage;
+        await saveReport();
+        return;
+      }
       running.add(worker);
-      if(requested){await claimRetry(requested,worker,targetDay);retryRequests=retryRequests.filter(r=>r.id!==requested.id);}
-      await callJob(job, key, currentKey);
+      // Do not hold the tick lock across a 330-second marketplace request:
+      // control commands and heartbeat must still be processed every tick.
+      void callJob(job, key, currentKey);
       break;
     }
   } catch (error) {

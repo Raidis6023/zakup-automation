@@ -150,6 +150,7 @@ assert.equal(classifyResult("/api/china/wb-operational-sales-sync", true,
   {ok:true, complete:true, reused:true, dateTo:"2026-11-11"}, "2026-11-12", 200).state, "waiting");
 
 await import("./docker-scheduler-runtime.test.mjs");
+await import("./docker-scheduler-controls.test.mjs");
 // The existing PR build runs this suite on a disposable Docker-capable host.
 // Web image builds and developer workstations only run the process-level tests.
 if (process.env.GITHUB_WORKFLOW === "Main TypeScript Check" &&

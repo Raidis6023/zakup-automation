@@ -27,6 +27,10 @@ DOCKER
 cat > web.cjs <<'NODE'
 require("http").createServer((req,res)=>{
   res.setHeader("Content-Type","application/json");
+  if(req.url==="/api/internal/scheduler-diagnostics"&&req.method==="GET"){
+    res.end(JSON.stringify({ok:true,requests:[],controlProtocol:1,control:null}));
+    return;
+  }
   res.end(JSON.stringify({ok:true,writes_to_database:true,replenishment:{succeeded:true}}));
 }).listen(3000);
 NODE
@@ -52,6 +56,21 @@ old_web=$(docker inspect -f '{{.Image}}' "$("${base[@]}" ps -q panda-web)")
 echo '// paired build' >> web.cjs
 bash infra/scheduler/manage.sh deploy
 bash infra/scheduler/manage.sh check
+# The built runner must complete the new control handshake through the existing
+# private web route. A fresh legacy report alone is not enough for UI controls.
+"${pair[@]}" exec -T panda-web node -e '
+  const fs=require("fs");
+  (async()=>{
+    for(let attempt=0;attempt<30;attempt++){
+      try{
+        const r=JSON.parse(fs.readFileSync(process.env.PANDA_SCHEDULER_STATUS_FILE,"utf8"));
+        if(r.control?.protocol===1&&r.control.available===true&&typeof r.control.paused==="boolean"&&
+          Number.isFinite(Date.parse(r.control.checkedAt))&&Array.isArray(r.queuedRoutes))return;
+      }catch{}
+      await new Promise(resolve=>setTimeout(resolve,500));
+    }
+    throw Error("Built scheduler did not confirm the command protocol");
+  })().catch(error=>{console.error(error.message);process.exit(1);});'
 docker inspect --type image -f 'PANDA_SCHEDULER_IMAGE_BYTES={{.Size}} OS={{.Os}} ARCH={{.Architecture}}' panda-scheduler:local
 before=$(sha256sum .panda-local/scheduler-release/previous)
 first=$("${pair[@]}" ps -q panda-scheduler)
