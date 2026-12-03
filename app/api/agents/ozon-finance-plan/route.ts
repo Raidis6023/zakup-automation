@@ -1,3 +1,4 @@
+import { recoveryStart, earlierRecoveryEnd, financeDays } from "@/lib/server/november-finance-recovery";
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "../../../../lib/supabase/admin";
 
@@ -32,18 +33,19 @@ export async function GET(request: NextRequest) {
     const currentTo=yesterday.toISOString().slice(0,10);
     // Recover missing advertising coverage throughout the rolling finance window.
     const recentFrom=new Date(yesterday.getTime()-27*86400000).toISOString().slice(0,10);
+    const olderDays = financeDays(recoveryStart, earlierRecoveryEnd(recentFrom));
+    const days = [...olderDays, ...financeDays(recentFrom, currentTo)];
     const {data:alreadyCovered,error:coverageError}=await db.from('ozon_finance_ad_coverage')
-      .select('day').eq('account_key','main').gte('day',recentFrom).lte('day',currentTo);
+      .select('day').eq('account_key','main').in('day',days);
     if(coverageError)throw coverageError;
     const covered=new Set((alreadyCovered??[]).map(x=>x.day));
     const {data:existing,error:jobsError}=await db.from('ozon_finance_ad_sync_jobs')
       .select('date_from,date_to,status').eq('account_key','main')
-      .gte('date_to',recentFrom).lte('date_from',currentTo);
+      .in('date_from',days);
     if(jobsError)throw jobsError;
     const existingSingles=new Set((existing??[]).filter(x=>x.date_from===x.date_to).map(x=>x.date_from));
     const newDays:string[]=[];
-    for(let t=Date.parse(recentFrom+'T00:00:00Z');t<=Date.parse(currentTo+'T00:00:00Z');t+=86400000){
-      const day=new Date(t).toISOString().slice(0,10);
+    for (const day of days) {
       if(covered.has(day)||existingSingles.has(day))continue;
       const insert=await db.from('ozon_finance_ad_sync_jobs').upsert({
        account_key:'main',date_from:day,date_to:day,status:'pending',last_error:null

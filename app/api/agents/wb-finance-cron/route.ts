@@ -1,3 +1,4 @@
+import { financeDays, recoveryEnd, recoveryStart } from "@/lib/server/november-finance-recovery";
 import { getIntegrationSecret } from "@/lib/integrations/secrets";
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "../../../../lib/supabase/admin";
@@ -30,6 +31,10 @@ async function work(req:NextRequest,attempt:number,started:number,history?:{run_
 
  const {data:existing,error:existingError}=await db.from("wb_finance_cache_jobs").select("*").eq("run_day",day).maybeSingle();
  if(existingError)return reply({ok:false,error:existingError.message},503);
+ if(history?.from && history.from>=recoveryStart && existing &&
+    (existing.date_from!==from||existing.date_to!==to)){
+  return reply({ok:false,error:"Ключ исторической выгрузки WB уже занят другим периодом"},409);
+ }
  if(!existing){
   const {error:createError}=await db.from("wb_finance_cache_jobs").insert({run_day:day,date_from:from,date_to:to,status:"pending",next_offset:0,rows_saved:0});
   if(createError)return reply({ok:false,error:createError.message},503);
@@ -85,6 +90,11 @@ async function work(req:NextRequest,attempt:number,started:number,history?:{run_
    return reply({ok:true,status:"rate_limited",retryAt});
   }
   if(response.status!==204&&!response.ok)throw new Error("WB Finance HTTP "+response.status+" "+(await response.text()).slice(0,250));
+  if(response.status===204 && job.next_offset===0 && job.date_from<=recoveryEnd && job.date_to>=recoveryStart){
+   await db.from("wb_finance_cache_jobs").update({status:"waiting",retry_at:reserve,
+    last_error:"WB 204: отчёт за период ещё не подтверждён",updated_at:new Date().toISOString()}).eq("run_day",job.run_day);
+   return reply({ok:false,status:"unconfirmed_empty",retryAt:reserve,from:job.date_from,to:job.date_to},503);
+  }
   const raw=response.status===204?[]:await response.json();
   if(!Array.isArray(raw))throw new Error("Unexpected WB financial response format");
   for(let p=0;p<raw.length;p+=BATCH){
@@ -127,10 +137,23 @@ async function runAll(req:NextRequest){
   return Array.from({length:count},(_,i)=>shift(to,i+1-count)).filter(day=>!days.has(day));
  }
  const [financeCoverage,adsCoverage,storageCoverage]=await Promise.all([covered('wb_finance_daily_snapshots',31),covered('wb_finance_ad_snapshots',28),covered('wb_finance_storage_snapshots',28)]);
- return reply({ok,finance,auxiliary,finance_coverage_complete:financeCoverage.length===0,finance_missing_days:financeCoverage,ads_coverage_complete:adsCoverage.length===0,ads_missing_days:adsCoverage,storage_coverage_complete:storageCoverage.length===0,storage_missing_days:storageCoverage,backfill:{status:'separate_daily_job',period:'2026-10-01 – 2026-10-02'}},ok?200:503);
+ return reply({ok,finance,auxiliary,finance_coverage_complete:financeCoverage.length===0,finance_missing_days:financeCoverage,ads_coverage_complete:adsCoverage.length===0,ads_missing_days:adsCoverage,storage_coverage_complete:storageCoverage.length===0,storage_missing_days:storageCoverage,backfill:{status:'separate_daily_job',period:recoveryStart+' – '+recoveryEnd}},ok?200:503);
 }
 async function runHistoricalWbFinance(req:NextRequest){
- const db=createAdminClient(),target=['2026-10-01','2026-10-02'];
+ const db=createAdminClient();
+ const periods=[
+  {run_day:'2026-01-01',from:recoveryStart,to:'2026-11-16'},
+  {run_day:'2026-01-02',from:'2026-11-17',to:recoveryEnd},
+ ];
+ for(const period of periods){
+  if(period.to>=todayKras())continue;
+  const {data,error}=await db.from('wb_finance_daily_snapshots').select('snapshot_day')
+   .gte('snapshot_day',period.from).lte('snapshot_day',period.to);
+  if(error)return reply({ok:false,error:error.message},503);
+  if(new Set((data??[]).map(row=>row.snapshot_day)).size<financeDays(period.from,period.to).length)
+   return work(req,0,Date.now(),period);
+ }
+ const target=['2026-10-01','2026-10-02'];
  const snapshots=await db.from('wb_finance_daily_snapshots').select('snapshot_day').in('snapshot_day',target);
  if(snapshots.error)return reply({ok:false,error:snapshots.error.message},503);
  if((snapshots.data??[]).length===2)return reply({ok:true,status:'complete',period:target});

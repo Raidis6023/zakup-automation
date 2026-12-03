@@ -1,3 +1,4 @@
+import { recoveryStart, earlierRecoveryEnd, financeDays } from "@/lib/server/november-finance-recovery";
 import { exclusiveOperation } from "@/lib/server/operation-guard";
 import {RECENT_KEY,HISTORY_KEY,chooseAdvertisingWindow,batchSize,missingCampaigns,readAdvertisingCharges,activityEvidence,classifyMissingStats,advertisingReconciliation} from '@/lib/wb/advertising-recovery.mjs';
 import { decodeWbStatsResponse,safeStackFrames } from '@/infra/scheduler/diagnostics.mjs';
@@ -218,7 +219,8 @@ async function syncAds(from:string,to:string,deadline:number){
 }
 const storageDay=(row:Json)=>String(row.date??row.dt??row.originalDate??'').slice(0,10);
 async function saveStorage(localId:string,from:string,to:string,remoteId:string,body:unknown){
- const list=Array.isArray(body)?body:Array.isArray((body as {data?:unknown})?.data)?(body as {data:Json[]}).data:[];
+ const list=Array.isArray(body)?body:Array.isArray((body as {data?:unknown})?.data)?(body as {data:Json[]}).data:null;
+ if(!list)throw Error('WB: отчёт по хранению не содержит подтверждённых данных');
  const now=new Date().toISOString(),records=(list as Json[]).filter(row=>storageDay(row)>=from&&storageDay(row)<=to).map((row,index)=>{const raw=JSON.stringify(row),day=storageDay(row);return {snapshot_day:day,row_key:createHash('sha1').update(raw+'|'+index).digest('hex'),nm_id:num(row.nmId)||null,article:String(row.vendorCode??row.supplierArticle??''),warehouse:String(row.warehouse??row.warehouseName??''),amount:num(row.warehousePrice??row.storageFee??row.amount??row.calcAmount),payload:row,captured_at:now};});
  const db=createAdminClient();const deleted=await db.from('wb_finance_storage_daily').delete().gte('snapshot_day',from).lte('snapshot_day',to);if(deleted.error)throw deleted.error;
  await upsertBatches('wb_finance_storage_daily',records,'snapshot_day,row_key');
@@ -232,8 +234,14 @@ async function syncStorage(from:string,to:string,deadline:number){
  const token=((await getIntegrationSecret("wb_read_token"))||process.env.WB_TEST_TOKEN||'').trim();if(!token)throw Error('Не найден WB_READ_TOKEN');const db=createAdminClient();
  let {data:task,error}=await db.from('wb_finance_storage_tasks').select('*').in('status',['pending','generating']).order('created_at').limit(1).maybeSingle();if(error)throw error;
  if(!task){
-  const covered=await db.from('wb_finance_storage_snapshots').select('snapshot_day').gte('snapshot_day',from).lte('snapshot_day',to);if(covered.error)throw covered.error;const set=new Set((covered.data??[]).map(x=>x.snapshot_day)),missing=days(from,to).filter(d=>!set.has(d));
-  const dateFrom=missing[0]??shift(to,-6),dateTo=missing.length?missing.slice(0,8).at(-1)!:to;
+  const older=financeDays(recoveryStart,earlierRecoveryEnd(from));
+  const expected=[...older,...days(from,to)];
+  const covered=await db.from('wb_finance_storage_snapshots').select('snapshot_day').in('snapshot_day',expected);
+  if(covered.error)throw covered.error;
+  const set=new Set((covered.data??[]).map(x=>x.snapshot_day));
+  const missing=[...days(from,to),...older].filter(day=>!set.has(day));
+  const dateFrom=missing[0]??shift(to,-6);
+  const dateTo=missing.length?missing.filter(day=>day>=dateFrom&&day<=shift(dateFrom,7)).at(-1)!:to;
   const created=await db.from('wb_finance_storage_tasks').upsert({date_from:dateFrom,date_to:dateTo,status:'pending',remote_task_id:null,retry_at:null,last_error:null,updated_at:new Date().toISOString()},{onConflict:'date_from,date_to'}).select('*').single();if(created.error)throw created.error;task=created.data;
  }
  let remote=task.remote_task_id as string|null;

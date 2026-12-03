@@ -1,3 +1,4 @@
+import { recoveryStart, earlierRecoveryEnd, financeDays } from "@/lib/server/november-finance-recovery";
 import {NextRequest,NextResponse} from 'next/server';
 import {createAdminClient} from '../../../../lib/supabase/admin';
 import {POST as handleFinanceSync} from '../yandex-finance-sync/route';
@@ -23,11 +24,21 @@ export async function GET(req:NextRequest){
  const db=createAdminClient();
  try{
   const today=new Date(Date.now()+7*3600000).toISOString().slice(0,10);
-  const from=shift(today,-28),to=shift(today,-1);
+  const rollingFrom=shift(today,-28), rollingTo=shift(today,-1);
+  let from=rollingFrom, to=rollingTo;
+  const olderDays=financeDays(recoveryStart,earlierRecoveryEnd(rollingFrom));
+  if (olderDays.length) {
+   const {data,error}=await db.from('yandex_finance_daily_snapshots')
+    .select('snapshot_day').in('snapshot_day',olderDays);
+   if(error)throw error;
+   const covered=new Set((data??[]).map(row=>row.snapshot_day));
+   const missing=olderDays.filter(day=>!covered.has(day));
+   if(missing.length){from=missing[0];to=[rollingTo,shift(from,31)].sort()[0];}
+  }
   async function coverageComplete(){
    const {data,error}=await db.from('yandex_finance_daily_snapshots').select('snapshot_day').gte('snapshot_day',from).lte('snapshot_day',to);
    if(error)throw error;
-   return new Set((data??[]).map(x=>x.snapshot_day)).size===28;
+   return new Set((data??[]).map(x=>x.snapshot_day)).size===financeDays(from,to).length;
   }
   const active=await db.from('yandex_finance_reports').select('id,status,phase,date_from,date_to,next_request_at')
    .eq('status','loading').order('created_at',{ascending:false}).limit(1).maybeSingle();

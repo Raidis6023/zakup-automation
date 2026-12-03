@@ -1,3 +1,4 @@
+import { recoveryStart, earlierRecoveryEnd, financeDays } from "@/lib/server/november-finance-recovery";
 import {NextRequest,NextResponse} from 'next/server';
 import {createAdminClient} from '../../../../lib/supabase/admin';
 import {advancePromotion} from '../yandex-finance-campaigns/worker';
@@ -18,7 +19,8 @@ export async function GET(req:NextRequest){
   const recoveryScope=scoped?{from,to}:{priority} as {from?:string;to?:string;priority?:'oldest'|'newest'};
   if(!/^\d{4}-\d{2}-\d{2}$/.test(from)||!/^\d{4}-\d{2}-\d{2}$/.test(to)||!Number.isFinite(Date.parse(from))||!Number.isFinite(Date.parse(to))||new Date(from).toISOString().slice(0,10)!==from||new Date(to).toISOString().slice(0,10)!==to||from>to||to>yesterday||Date.parse(to)-Date.parse(from)>90*86400000)return NextResponse.json({ok:false,error:'Выберите период до 91 дня без будущих дат'},{status:400});
   const days=Array.from({length:Math.round((Date.parse(to)-Date.parse(from))/86400000)+1},(_,i)=>shift(from,i));
-  const tasks=days.flatMap(day=>(['sales','shows'] as const).map(kind=>({day,kind})));
+  const recoveryDays=scoped?[]:financeDays(recoveryStart,earlierRecoveryEnd(from));
+  const tasks=[...recoveryDays,...days].flatMap(day=>(['sales','shows'] as const).map(kind=>({day,kind})));
   const seeded=await db.from('yandex_promotion_jobs').upsert(tasks,{onConflict:'day,kind',ignoreDuplicates:true});
   if(seeded.error)throw seeded.error;
   const deadline=Date.now()+250000;
@@ -35,7 +37,7 @@ export async function GET(req:NextRequest){
    result=await advancePromotion(recoveryScope);steps++;
    if(result.phase==='saved')finished++;
   }
-  const checked=await db.from('yandex_promotion_jobs').select('day,kind,status,report_id,error,updated_at').gte('day',from).lte('day',to);
+  const checked=await db.from('yandex_promotion_jobs').select('day,kind,status,report_id,error,updated_at').in('day',[...recoveryDays,...days]);
   if(checked.error)throw checked.error;
   const complete=new Set((checked.data??[]).filter(x=>x.status==='complete').map(x=>x.day+'|'+x.kind));
   const coverageComplete=tasks.every(x=>complete.has(x.day+'|'+x.kind));
