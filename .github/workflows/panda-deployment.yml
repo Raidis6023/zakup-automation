@@ -113,6 +113,10 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Test standalone launcher, host trust and release checks
+        shell: powershell
+        run: .\scripts\deploy-batch-regression.test.ps1
+
       - name: Validate batch parsing and argument guard
         shell: cmd
         run: |
