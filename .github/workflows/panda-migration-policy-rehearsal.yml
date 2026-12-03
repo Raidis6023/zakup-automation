@@ -452,6 +452,41 @@ jobs:
           assert any(x["relation"] == "public.ci_supply_ref" for x in v["foreign_keys"])
           print("PASS: raw and effective table/column grants, nested views, identity, publication and FK audited")
           PY
+          # Rebuild just the disposable tables for the exact audited ACL contract.
+          psql_ozon <<'SQL'
+          DROP PUBLICATION ci_replenishment_pub;
+          DROP VIEW public.ci_replenishment_nested_view;
+          DROP VIEW public.ci_replenishment_view;
+          DROP TABLE public.ozon_fbo_replenishment_items;
+          DROP TABLE public.ci_supply_ref;
+          DROP TABLE public.ozon_fbo_replenishment_runs;
+          CREATE TABLE public.ozon_fbo_replenishment_runs (id uuid PRIMARY KEY);
+          CREATE TABLE public.ozon_fbo_replenishment_items (
+              id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+              calculation_run_id uuid REFERENCES public.ozon_fbo_replenishment_runs(id)
+          );
+          ALTER TABLE public.ozon_fbo_replenishment_runs ENABLE ROW LEVEL SECURITY;
+          ALTER TABLE public.ozon_fbo_replenishment_items ENABLE ROW LEVEL SECURITY;
+          GRANT ALL ON public.ozon_fbo_replenishment_runs, public.ozon_fbo_replenishment_items TO anon, authenticated, service_role;
+          GRANT ALL ON SEQUENCE public.ozon_fbo_replenishment_items_id_seq TO anon, authenticated, service_role;
+          GRANT SELECT(id) ON public.ozon_fbo_replenishment_items TO anon;
+          SQL
+          table_sql=infra/release/migrations/restrict-ozon-replenishment-table-access.sql
+          if psql_ozon < "$table_sql" > "$RUNNER_TEMP/table-column.log" 2>&1; then exit 1; fi
+          grep -q 'Unexpected table security metadata' "$RUNNER_TEMP/table-column.log"
+          psql_ozon -c 'REVOKE SELECT(id) ON public.ozon_fbo_replenishment_items FROM anon'
+          psql_ozon -c 'GRANT SELECT ON public.ozon_fbo_replenishment_runs TO PUBLIC'
+          if psql_ozon < "$table_sql" > "$RUNNER_TEMP/table-acl.log" 2>&1; then exit 1; fi
+          grep -q 'Unexpected ACL at stage 0' "$RUNNER_TEMP/table-acl.log"
+          psql_ozon -c 'REVOKE SELECT ON public.ozon_fbo_replenishment_runs FROM PUBLIC'
+          psql_ozon -c 'CREATE VIEW public.ci_table_guard_view AS SELECT id FROM public.ozon_fbo_replenishment_runs'
+          if psql_ozon < "$table_sql" > "$RUNNER_TEMP/table-view.log" 2>&1; then exit 1; fi
+          grep -q 'Unexpected view or publication' "$RUNNER_TEMP/table-view.log"
+          psql_ozon -c 'DROP VIEW public.ci_table_guard_view'
+          psql_ozon < "$table_sql"
+          psql_ozon < infra/release/migrations/test-ozon-replenishment-table-access.sql
+          if psql_ozon < "$table_sql" > "$RUNNER_TEMP/table-repeat.log" 2>&1; then exit 1; fi
+          grep -q 'Unexpected ACL at stage 0' "$RUNNER_TEMP/table-repeat.log"
   docker-archive:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
