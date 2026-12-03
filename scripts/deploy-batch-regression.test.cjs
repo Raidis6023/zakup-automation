@@ -8,7 +8,7 @@ const batch = fs.readFileSync(path.join(__dirname, "..", "deploy.bat"), "utf8");
 
 const required = [
   ["gh auth status", "GitHub CLI authentication is checked"],
-  ['if /i not "%PANDA_SSH_TARGET:~0,9%"=="deployer@" goto invalid_ssh_target', "SSH target is restricted to deployer"],
+  ['if not "%PANDA_SSH_TARGET:~0,9%"=="deployer@" goto invalid_ssh_target', "SSH target is restricted to deployer"],
   ["branches/%BRANCH%/protection", "main branch protection is checked"],
   [".required_pull_request_reviews != null", "main requires pull requests"],
   [".enforce_admins.enabled", "branch protection applies to administrators"],

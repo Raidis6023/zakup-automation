@@ -4,7 +4,7 @@ setlocal EnableExtensions DisableDelayedExpansion
 set "REPO=Raidis6023/zakup-automation"
 set "BRANCH=main"
 if not defined PANDA_SSH_TARGET set "PANDA_SSH_TARGET=deployer@mpvm.gctitan.net"
-if /i not "%PANDA_SSH_TARGET:~0,9%"=="deployer@" goto invalid_ssh_target
+if not "%PANDA_SSH_TARGET:~0,9%"=="deployer@" goto invalid_ssh_target
 
 set "TMP_BASE=%TEMP%\panda-deploy-%RANDOM%-%RANDOM%"
 set "PR_REQUIRED_FILE=%TMP_BASE%-pr-required.txt"
