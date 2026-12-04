@@ -4,7 +4,7 @@ import {createClient} from "@/lib/supabase/server";
 import {createAdminClient} from "@/lib/supabase/admin";
 import {exclusiveOperation} from "@/lib/server/operation-guard";
 import {CONTROL_PROTOCOL,CONTROL_ACTION,commandId,controlCommand,readSchedulerCommand} from "@/lib/server/scheduler-commands";
-import {STAGES,MARKETPLACES,reportDay} from "@/infra/scheduler/status.mjs";
+import {STAGES,MARKETPLACES,reportDay,promotionWarning} from "@/infra/scheduler/status.mjs";
 import {STAGE_STATES,QUEUE_STATES,validDay,validTime,shiftDay,journalHealth,priorityWindow,queueAcceptanceWindow,commandRoutes} from "@/app/admin/scheduler/model.mjs";
 import {readSchedulerCoverage} from "./coverage";
 
@@ -14,10 +14,11 @@ const json=(body:unknown,status=200)=>NextResponse.json(body,{status,headers:{"C
 const ROUTES=STAGES.map(row=>row[1]);
 const AUDIT_ROUTES=[...ROUTES,"/api/wb/sync-stocks"];
 const canonical=(route:string)=>route==="/api/wb/sync-stocks"?"/api/wb/daily-sync":route;
-type RawStage={state?:string;detail?:string;updatedAt?:string;retryAt?:string;attempts?:number};
+type Warning=NonNullable<ReturnType<typeof promotionWarning>>;
+type RawStage={warning?:Warning;state?:string;detail?:string;updatedAt?:string;retryAt?:string;attempts?:number};
 type ControlStatus={protocol:number;paused:boolean;lastCommandId:string|null;lastCommandAction:string|null;lastCommandAppliedAt:string|null;checkedAt:string|null;available:boolean};
 type RawReport={day?:string;checkedAt?:string;blocked?:boolean;quarantined?:string[];stages?:Record<string,RawStage>;control?:Partial<ControlStatus>};
-type Evidence={at:string;day:string;source:string};
+type Evidence={at:string;day:string;source:string;warning:Warning|null};
 async function access(){
   const session=await createClient();
   const {data:{user},error}=await session.auth.getUser();
@@ -65,7 +66,9 @@ async function readEvidence(){
       if(!details||!validDay(details.target_day)||!validTime(row.created_at)||
         (row.action==="sync_terminal_receipt"&&details.state!=="complete"))continue;
       if(found[route])continue;
-      found[route]={at:row.created_at,day:String(details.target_day),source:details.source==="manual"?"manual":"scheduler"};
+      const rawWarning=details.warning as Partial<Warning>|undefined;
+      found[route]={at:row.created_at,day:String(details.target_day),source:details.source==="manual"?"manual":"scheduler",
+        warning:row.action==="scheduler_stage_completed"?promotionWarning(route,rawWarning?.reports,rawWarning):null};
     }
     return {ok:true,found};
   }catch{return {ok:false,found};}
@@ -102,7 +105,7 @@ async function snapshot(includeEvidence=true){
       const attempts=Number.isSafeInteger(row?.attempts)&&Number(row?.attempts)>=0?Number(row?.attempts):null;
       const canQueue=controlReady&&queueAvailable&&!blocked&&!quarantined.includes(m.id)&&queueAccepting&&QUEUE_STATES.includes(state);
       return {
-        route,label,state,lastState,detail:typeof row?.detail==="string"?row.detail.slice(0,500):"",
+        route,label,state,lastState,warning:promotionWarning(route,row?.warning?.reports,row?.warning),detail:typeof row?.detail==="string"?row.detail.slice(0,500):"",
         updatedAt:validTime(row?.updatedAt)?row!.updatedAt!:null,
         retryAt:currentReport&&validTime(row?.retryAt)?row!.retryAt!:null,
         attempts,queued:queue.routes.has(route),canQueue,

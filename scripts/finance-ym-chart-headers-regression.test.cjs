@@ -109,5 +109,8 @@ console.log('PASS shared 3-market header centering, isolated campaign point, Yan
 const wbFinanceSource=source('app/api/agents/wb-finance/route.ts');
 require('./wb-scheduler-ad-entrypoints.test.cjs');
 require('./wb-advertising-retry.test.mjs');
+require('./yandex-promotion-warning.test.cjs');
+require('./yandex-scheduler-warning-route.test.cjs');
+require('./yandex-warning-display.test.cjs');
 assert.match(wbFinanceSource,/\.in\('sync_key',\['wb_ad_fullstats_progress','wb_ad_fullstats_recent_progress'\]\)/);
 assert.match(wbFinanceSource,/selectedAdJob\?\.stage/);

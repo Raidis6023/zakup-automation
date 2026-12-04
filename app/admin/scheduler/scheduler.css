@@ -46,8 +46,9 @@ html[data-theme="dark"] .scheduler-root{--scheduler-gold:#d3ad73;--scheduler-gol
 .scheduler-col-stage{width:44%}.scheduler-col-status{width:15%}.scheduler-col-time{width:20%}.scheduler-col-attempts{width:9%}.scheduler-col-action{width:12%}
 .scheduler-group td:last-child .scheduler-control{min-width:100px;max-width:100%}
 .scheduler-status{display:inline-flex;align-items:center;gap:7px;white-space:nowrap;font-weight:700;color:var(--text-muted)}
+.scheduler-status.scheduler-warning{white-space:normal}
 .scheduler-status i{width:8px;height:8px;flex:0 0 8px;border-radius:50%;background:currentColor}
-.scheduler-complete{color:#37a979}.scheduler-running{color:#578ed3}.scheduler-waiting{color:#c28a24}.scheduler-failed{color:#d95359}
+.scheduler-complete{color:#37a979}.scheduler-running{color:#578ed3}.scheduler-waiting,.scheduler-warning{color:#c28a24}.scheduler-failed{color:#d95359}
 .scheduler-alert,.scheduler-note{border:1px solid var(--border);border-radius:9px;padding:11px 13px;background:var(--surface-soft);font-size:12px;line-height:1.5}
 .scheduler-alert{border-left:3px solid #d95359}.scheduler-group .scheduler-alert{margin-bottom:10px}
 .scheduler-diagnostics dl{display:grid;grid-template-columns:minmax(130px,210px) minmax(0,1fr);gap:8px 16px;font-size:12px;line-height:1.5}

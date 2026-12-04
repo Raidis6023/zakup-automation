@@ -1,5 +1,5 @@
 import {NextRequest,NextResponse} from "next/server";
-import {STAGES,reportDay} from "@/infra/scheduler/status.mjs";
+import {STAGES,reportDay,promotionWarning} from "@/infra/scheduler/status.mjs";
 import {diagnosticCodes,providerPaths,safeDiagnosticContext} from "@/infra/scheduler/diagnostics.mjs";
 import {recordFacts,recover} from "@/lib/server/system-diagnostics";
 import {createAdminClient} from "@/lib/supabase/admin";
@@ -85,10 +85,11 @@ export async function POST(request:NextRequest){
     // new execution request and does not change legacy Ozon reconciliation.
     if(body.targetDay===currentTarget()){
       try{
+        const warning=promotionWarning(body.route,body.warning?.reports,body.warning);
         await createAdminClient().from("app_audit_events").insert({
           module:"system",action:"scheduler_stage_completed",result:"success",
-          object_type:"system_route",object_id:body.route,title:"Этап планировщика завершён",
-          details:{target_day:body.targetDay,source:"scheduler"}
+          object_type:"system_route",object_id:body.route,title:warning?"Этап планировщика завершён с предупреждением":"Этап планировщика завершён",
+          details:{target_day:body.targetDay,source:"scheduler",...(warning?{warning}:{})}
         }).abortSignal(AbortSignal.timeout(2000));
       }catch{/* The runner's file remains the authoritative state. */}
     }

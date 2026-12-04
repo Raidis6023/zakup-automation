@@ -1,9 +1,20 @@
 export type CampaignLine={sku:string;day:string;expense:number;views:number|null;clicks:number|null;carts:number|null;orders:number|null;revenue:number|null};
-export type MetricTotals={expense:number;views:number|null;clicks:number|null;carts:number|null;orders:number|null;revenue:number|null};
-export function campaignMetrics(x:MetricTotals){return {...x,drr:x.revenue!==null&&x.revenue>0?x.expense/x.revenue:null,ctr:x.views!==null&&x.views>0&&x.clicks!==null?x.clicks/x.views:null,cpm:x.views!==null&&x.views>0?x.expense/x.views*1000:null,cpc:x.clicks!==null&&x.clicks>0?x.expense/x.clicks:null,cpo:x.orders!==null&&x.orders>0?x.expense/x.orders:null};}
-export function sumCampaignMetrics(rows:MetricTotals[]):MetricTotals{
- const total=(k:Exclude<keyof MetricTotals,'expense'>)=>rows.some(r=>r[k]===null)?null:rows.reduce((s,r)=>s+(r[k]??0),0);
- return {expense:rows.reduce((s,r)=>s+r.expense,0),views:total('views'),clicks:total('clicks'),carts:total('carts'),orders:total('orders'),revenue:total('revenue')};
+export type MetricTotals<Expense extends number|null=number>={expense:Expense;views:number|null;clicks:number|null;carts:number|null;orders:number|null;revenue:number|null};
+export function campaignMetrics(x:MetricTotals<number|null>){
+ const {expense,revenue,views,clicks,orders}=x;
+ return {...x,
+  drr:expense!==null&&revenue!==null&&revenue>0?expense/revenue:null,
+  ctr:views!==null&&views>0&&clicks!==null?clicks/views:null,
+  cpm:expense!==null&&views!==null&&views>0?expense/views*1000:null,
+  cpc:expense!==null&&clicks!==null&&clicks>0?expense/clicks:null,
+  cpo:expense!==null&&orders!==null&&orders>0?expense/orders:null,
+ };
+}
+export function sumCampaignMetrics(rows:MetricTotals[]):MetricTotals;
+export function sumCampaignMetrics(rows:MetricTotals<number|null>[]):MetricTotals<number|null>;
+export function sumCampaignMetrics(rows:MetricTotals<number|null>[]):MetricTotals<number|null>{
+ const total=(k:keyof MetricTotals)=>rows.some(r=>r[k]===null)?null:rows.reduce((s,r)=>s+(r[k]??0),0);
+ return {expense:total('expense'),views:total('views'),clicks:total('clicks'),carts:total('carts'),orders:total('orders'),revenue:total('revenue')};
 }
 const norm=(s:string)=>s.toLocaleLowerCase('ru').replace(/ё/g,'е').replace(/₽/g,' руб ').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 function csv(text:string){const out:string[][]=[];let row:string[]=[],cell='',quote=false;for(let i=0;i<text.length;i++){const c=text[i];if(c==='"'){if(quote&&text[i+1]==='"'){cell+='"';i++;}else quote=!quote;}else if(c===';'&&!quote){row.push(cell.trim());cell='';}else if((c==='\r'||c==='\n')&&!quote){if(c==='\r'&&text[i+1]==='\n')i++;row.push(cell.trim());if(row.some(Boolean))out.push(row);row=[];cell='';}else cell+=c;}if(quote)throw Error('Unterminated campaign CSV');row.push(cell.trim());if(row.some(Boolean))out.push(row);return out;}
@@ -31,4 +42,4 @@ export function parseCampaignCSV(text:string,from:string,to:string):CampaignLine
 }
 
 /** Consistent observed-day totals; unknown source columns stay unknown. */
-export function observedCampaignMetrics<T extends MetricTotals & {available:boolean}>(rows:T[]){const known=rows.filter(x=>x.available);return campaignMetrics(known.length?sumCampaignMetrics(known):{expense:0,views:null,clicks:null,carts:null,orders:null,revenue:null});}
+export function observedCampaignMetrics<T extends MetricTotals<number|null> & {available:boolean}>(rows:T[]){const known=rows.filter(x=>x.available);return campaignMetrics(known.length?sumCampaignMetrics(known):{expense:0,views:null,clicks:null,carts:null,orders:null,revenue:null});}

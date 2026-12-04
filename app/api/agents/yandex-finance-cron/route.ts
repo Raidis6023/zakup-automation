@@ -73,7 +73,7 @@ export async function GET(req:NextRequest){
       .eq('status','requested').limit(1).maybeSingle();
      if(existing.error)throw existing.error;
      if(existing.data){
-      const result=await advancePromotion();
+      const result=await advancePromotion(undefined,Boolean(req.headers.get('X-Panda-Scheduler-Attempt')));
       if(result.ok&&result.phase==='saved'){
        // Respect the account's shared report-generation cooldown before
        // advancing finance. The next scheduler tick will resume.

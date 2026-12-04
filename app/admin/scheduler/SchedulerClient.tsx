@@ -4,8 +4,9 @@ import type {ReactNode} from "react";
 import Link from "next/link";
 import {commandAcknowledgement,schedulerControls,stageWait} from "./model.mjs";
 
-type Evidence={at:string;day:string;source:string};
-type Stage={route:string;label:string;state:string;lastState:string;detail:string;updatedAt:string|null;retryAt:string|null;attempts:number|null;canQueue:boolean;canRetry:boolean;queued:boolean;confirmed:Evidence|null};
+type Warning={reports:number;report_day:string|null;offer_id:string|null;row:number|null};
+type Evidence={at:string;day:string;source:string;warning:Warning|null};
+type Stage={warning:Warning|null;route:string;label:string;state:string;lastState:string;detail:string;updatedAt:string|null;retryAt:string|null;attempts:number|null;canQueue:boolean;canRetry:boolean;queued:boolean;confirmed:Evidence|null};
 type Group={id:string;label:string;isolated:boolean;stages:Stage[]};
 type Coverage={route:string;label:string;from:string;to:string;expected:number;available:boolean;present:number|null;missing:string[]};
 type ControlCommand="start_all"|"pause"|"resume";
@@ -29,6 +30,10 @@ const causes:Record<string,string>={
 };
 const time=(v:string|null)=>v?new Intl.DateTimeFormat("ru-RU",{timeZone:"Asia/Krasnoyarsk",day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit"}).format(new Date(v)):"—";
 const day=(v:string|null)=>v?v.split("-").reverse().join("."):"—";
+function warningText(warning:Warning){
+  const sample=[warning.report_day&&day(warning.report_day),warning.offer_id&&"SKU «"+warning.offer_id+"»",warning.row&&"строка "+warning.row].filter(Boolean).join(" · ");
+  return "Отчётов с пропущенным расходом — "+warning.reports+(sample?" · "+sample:"");
+}
 function waitingText(reason:ReturnType<typeof stageWait>){
   if(!reason)return "";
   if(reason.kind==="interval")return "Следующая попытка — не раньше "+time(reason.at??null);
@@ -109,6 +114,7 @@ export default function SchedulerClient(){
   const known=stages.filter(s=>s.state!=="unknown").length;
   const completed=stages.filter(s=>s.state==="complete").length,failed=stages.filter(s=>s.state==="failed").length;
   const running=stages.find(stage=>stage.state==="running");
+  const warnings=stages.filter(stage=>stage.warning && data?.currentReport);
   const queueDisabled=!controls.queue;
   const controlReason=!data?.online?"Нет актуальной связи с планировщиком.":!data.controlReady?"Обновлённый планировщик ещё не подтвердил готовность управления.":!data.queueAvailable?"Не удалось подтвердить состояние команд в БД.":awaitingControl?"Ожидаем подтверждения предыдущей команды.":"Команда будет сохранена и применена планировщиком.";
   const queueReason=!data?.controlReady||!data?.queueAvailable||awaitingControl?controlReason:data.blocked?"Требуется сверка предыдущей операции.":!data.queueAccepting?"Приём заданий — с 04:05 до 23:50 (Красноярск).":data.paused?"Задание будет сохранено; выполнение начнётся после продолжения очереди.":"Планировщик выполнит незавершённые этапы по расписанию с учётом лимитов.";
@@ -166,6 +172,8 @@ export default function SchedulerClient(){
           <dt>Последняя применённая команда</dt><dd>{data.control?.lastCommandId?<>{commandLabels[data.control.lastCommandAction??""]??"Команда"} · № {data.control.lastCommandId} · {time(data.control.lastCommandAppliedAt)}</>:"Нет подтверждённых команд"}</dd>
           <dt>Сервис планировщика</dt><dd>Кнопки управляют очередью работающего сервиса. При отсутствии связи проверьте состояние panda-scheduler на сервере и подключение журнала.</dd>
         </dl>
+        {warnings.length>0&&<><h3>Предупреждения по данным</h3>
+          {warnings.map(stage=><p key={stage.route}>{warningText(stage.warning!)}</p>)}</>}
         <h3>Фактическое покрытие данных</h3><p className="scheduler-muted">Проверяются сохранённые отметки покрытия. Это не заменяет подтверждение всех операций этапа. Отсутствие записи не означает нулевые продажи.</p>
         {diagnosticBusy&&<p role="status">Читаем сведения из БД…</p>}
         {diagnosticError&&<p role="alert">{diagnosticError}</p>}
@@ -183,8 +191,9 @@ export default function SchedulerClient(){
             {group.stages.map(stage=>{
               const retry=stage.state==="failed"||stage.state==="waiting",historical=!data.currentReport&&stage.lastState!=="unknown";
               const waiting=waitingText(stageWait(data,group,stage));
-              return <tr key={stage.route}><td><strong>{stage.label}</strong>{stage.detail&&<small>{historical?"Последний журнал: ":""}{stage.detail}</small>}{waiting&&<small className="scheduler-wait-reason">{waiting}</small>}{stage.confirmed&&<small>Подтверждено за {day(stage.confirmed.day)} · {stage.confirmed.source==="manual"?"ручная загрузка":"планировщик"}</small>}</td>
-              <td><span className={"scheduler-status scheduler-"+stage.state}><i/>{labels[stage.state]??"Нет данных"}</span>{historical&&<small>Ранее: {labels[stage.lastState]}</small>}{stage.queued&&<small>Запрос сохранён</small>}</td>
+              const completedWithWarning=stage.state==="complete"&&!!stage.warning;
+              return <tr key={stage.route}><td><strong>{stage.label}</strong>{stage.detail&&<small>{historical?"Последний журнал: ":""}{stage.detail}</small>}{stage.warning&&<small className="scheduler-wait-reason">{historical?"Последний журнал · ":""}{warningText(stage.warning)}</small>}{waiting&&<small className="scheduler-wait-reason">{waiting}</small>}{stage.confirmed&&<small>Подтверждено за {day(stage.confirmed.day)} · {stage.confirmed.source==="manual"?"ручная загрузка":"планировщик"}{stage.confirmed.warning&&!stage.warning&&" · "+warningText(stage.confirmed.warning)}</small>}</td>
+              <td><span className={"scheduler-status scheduler-"+(completedWithWarning?"warning":stage.state)}><i/>{completedWithWarning?"Загружено с предупреждением":labels[stage.state]??"Нет данных"}</span>{historical&&<small>Ранее: {stage.lastState==="complete"&&stage.warning?"Загружено с предупреждением":labels[stage.lastState]}</small>}{stage.queued&&<small>Запрос сохранён</small>}</td>
               <td>{time(stage.updatedAt)}{historical&&<small>Предыдущий цикл</small>}{stage.confirmed&&<small>Подтверждение: {time(stage.confirmed.at)}</small>}</td><td>{stage.attempts??"—"}</td>
               <td><Action compact icon={stage.state==="complete"?"check":retry?"retry":"play"} disabled={queueDisabled||!stage.canQueue||stage.queued} title={stage.queued?"Запрос уже в очереди":stage.state==="complete"?"Этап завершён":group.isolated?"Требуется сверка Ozon":queueReason} onClick={()=>void command(retry?"retry":"start_stage",stage.route)}>{stage.state==="complete"?"Завершено":stage.queued?"Запрошено":stage.state==="running"?"Выполняется":retry?"Повторить":"Запустить"}</Action></td></tr>;
             })}
