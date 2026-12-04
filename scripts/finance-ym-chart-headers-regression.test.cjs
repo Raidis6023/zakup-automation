@@ -29,6 +29,33 @@ console.log('PASS shared 3-market header centering, isolated campaign point, Yan
  assert.equal(chooseAdvertisingWindow(from,to,new Set(),null,history).key,RECENT_KEY);
  const covered=new Set(Array.from({length:28},(_,i)=>new Date(Date.parse(from)+i*86400000).toISOString().slice(0,10)));
  assert.deepEqual(chooseAdvertisingWindow(from,to,covered,null,history),{key:HISTORY_KEY,from:history.from,to:history.to});
+ const {chooseSchedulerAdvertisingWindow:pickWindow,advertisingWindowKey:spanKey,advertisingRouteRetryAt,schedulerSeedRetryAt}=await import('../lib/wb/advertising-recovery.mjs');
+ const today='2026-12-03',recentStart='2026-11-06',now=Date.parse('2026-12-04T03:37:00Z');
+ const pastDays=new Set(Array.from({length:29},(_,i)=>new Date(Date.parse('2026-10-01')+i*86400000).toISOString().slice(0,10)));
+ const legacy={key:RECENT_KEY,stage:'partial',from,to,updatedAt:'2026-12-04T03:25:00Z'};
+ const newSpan={key:spanKey('2026-11-27',today),from:'2026-11-27',to:today};
+ const oldSpan={key:spanKey(from,to),from,to};
+ assert.deepEqual(pickWindow(recentStart,today,pastDays,[legacy],now),newSpan,'immediately start the fresh uncovered tail without overwriting legacy progress');
+ assert.deepEqual(chooseAdvertisingWindow(recentStart,today,pastDays,legacy,null),{key:RECENT_KEY,from,to},'manual action keeps its original cursor and period');
+ const freshPartial={...newSpan,stage:'partial',updatedAt:'2026-12-04T03:36:00Z'};
+ assert.deepEqual(pickWindow(recentStart,today,pastDays,[legacy,freshPartial],now),{...oldSpan,seedKey:RECENT_KEY},'resume oldest runnable span from its read-only legacy seed');
+ const oldCopy={...oldSpan,stage:'partial',updatedAt:'2026-12-04T03:36:30Z'};
+ assert.deepEqual(pickWindow(recentStart,today,pastDays,[legacy,oldCopy,freshPartial],now),newSpan,'rotate runnable checkpoints without reseeding after a restart');
+ const hourLater='2026-12-04T04:37:00.000Z';
+ const previous={ids:Array.from({length:580},(_,i)=>i+1),next:580,deferred:Array.from({length:433},(_,i)=>i+1),
+  empty_status:200,empty_campaign_ids:Array.from({length:10},(_,i)=>i+1),retryAt:hourLater};
+ assert.equal(schedulerSeedRetryAt(previous,now),undefined,'one empty 10-ID batch cannot freeze the other 423 deferred IDs of a legacy cursor');
+ assert.equal(schedulerSeedRetryAt({...previous,limit_status:429},now),hourLater);
+ assert.equal(schedulerSeedRetryAt({...previous,empty_campaign_ids:null},now),hourLater);
+ const completed=new Set([...pastDays,...covered]);
+ assert.deepEqual(pickWindow(recentStart,today,completed,[legacy,freshPartial],now),newSpan,'an old manual seed cannot restart an already published scheduler range');
+ const waiting={diagnostic_code:'WB_EMPTY_RESPONSE',retryAt:hourLater};
+ assert.equal(advertisingRouteRetryAt(newSpan,waiting,recentStart,today,pastDays,[legacy,freshPartial],now),'2026-12-04T03:52:00.000Z');
+ assert.equal(advertisingRouteRetryAt(newSpan,{...waiting,diagnostic_code:'RATE_LIMIT',provider_http_status:429},recentStart,today,pastDays,[legacy,freshPartial],now),hourLater);
+ assert.equal(advertisingRouteRetryAt(newSpan,waiting,recentStart,today,pastDays,[{...legacy,retryAt:'2026-12-04T04:18:00Z'},freshPartial],now),'2026-12-04T04:18:00.000Z');
+ assert.deepEqual(pickWindow('2026-11-07','2026-12-04',pastDays,[legacy,oldCopy,freshPartial],now),{key:spanKey('2026-12-04','2026-12-04'),from:'2026-12-04',to:'2026-12-04'},'next cycle preserves the partial span and reserves only its missing tail');
+ const overlapHistory={...legacy,key:HISTORY_KEY,from:'2026-11-25',to:'2026-12-01'};
+ assert.deepEqual(pickWindow(recentStart,today,pastDays,[overlapHistory,oldCopy,freshPartial],now),newSpan,'an overlapping legacy history cursor cannot replace active scheduler checkpoints');
  assert.equal(batchSize([1,2],{1:1},true),10);
  assert.equal(batchSize([1,2],{1:2},true),1);
  assert.deepEqual(missingCampaigns([1,2,3,4],[{advertId:1,days:[]},{advertId:2},{advertId:4,sum:20,days:[]}]),[2,3,4]);
@@ -80,5 +107,7 @@ console.log('PASS shared 3-market header centering, isolated campaign point, Yan
 })().catch(error=>{console.error(error);process.exitCode=1;});
 
 const wbFinanceSource=source('app/api/agents/wb-finance/route.ts');
+require('./wb-scheduler-ad-entrypoints.test.cjs');
+require('./wb-advertising-retry.test.mjs');
 assert.match(wbFinanceSource,/\.in\('sync_key',\['wb_ad_fullstats_progress','wb_ad_fullstats_recent_progress'\]\)/);
 assert.match(wbFinanceSource,/selectedAdJob\?\.stage/);

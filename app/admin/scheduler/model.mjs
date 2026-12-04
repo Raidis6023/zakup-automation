@@ -56,7 +56,8 @@ export function stageWait(data, group, stage, nowMs=Date.now()) {
   if (group.isolated) return {kind:"isolated"};
   if (data.paused) return {kind:"paused"};
   if (!data.controlReady || !data.control?.available) return {kind:"control"};
-  if (validTime(stage.retryAt) && Date.parse(stage.retryAt) > nowMs) return {kind:"provider", at:stage.retryAt};
+  // A worker can also set this timestamp after an empty response (HTTP 200).
+  if (validTime(stage.retryAt) && Date.parse(stage.retryAt) > nowMs) return {kind:"interval", at:stage.retryAt};
   if (data.groups.some(row => row.stages.some(item => item.state === "running"))) return {kind:"busy"};
   const now = new Date(nowMs);
   if (!queueAcceptanceWindow(now)) return {kind:"closed"};
