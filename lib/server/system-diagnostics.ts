@@ -2,6 +2,7 @@ import "server-only";
 import {randomUUID,createHash} from "node:crypto";
 import {readFile,mkdir,writeFile,rename,unlink} from "node:fs/promises";
 import {dirname,join} from "node:path";
+import {advertisingWindowKey,HISTORY_KEY,RECENT_KEY} from "@/lib/wb/advertising-recovery.mjs";
 import {createAdminClient} from "@/lib/supabase/admin";
 import {diagnosticFacts,diagnosticLabel,safeDiagnosticContext,safeStackFrames} from "@/infra/scheduler/diagnostics.mjs";
 
@@ -81,8 +82,11 @@ export async function recordFacts(route:string,method:string,f:Facts,status:numb
   }
   let wbReason:Record<string,unknown>|null=null;
   if(path.includes('/wb-finance')&&f.category==='WB_EMPTY_RESPONSE'&&context.report_from&&context.report_to){
-    try{const r=await createAdminClient().from('wb_sync_state').select('last_message').in('sync_key',['wb_ad_fullstats_progress','wb_ad_fullstats_recent_progress']).abortSignal(AbortSignal.timeout(2000));
-      for(const row of r.data??[]){const s=JSON.parse(row.last_message??'{}');if(s.from!==context.report_from||s.to!==context.report_to)continue;
+    try{const keys=[HISTORY_KEY,RECENT_KEY];
+      if(source==="scheduler")keys.unshift(advertisingWindowKey(context.report_from,context.report_to));
+      const r=await createAdminClient().from('wb_sync_state').select('sync_key,last_message').in('sync_key',keys).abortSignal(AbortSignal.timeout(2000));
+      for(const key of keys){const row=r.data?.find(item=>item.sync_key===key);if(!row)continue;
+        const s=JSON.parse(row.last_message??'{}');if(s.from!==context.report_from||s.to!==context.report_to)continue;
         const reason=['EMPTY_BODY','CAMPAIGN_OMITTED','INCOMPLETE_STRUCTURE','BILLED_CAMPAIGN_UNMAPPED'].includes(s.missing_reason)?s.missing_reason:null;
         const count=(n:unknown)=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0?n:null;
         const amount=(n:unknown)=>typeof n==='number'&&Number.isFinite(n)?n:null;

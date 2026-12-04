@@ -1,0 +1,172 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import ts from 'typescript';
+import * as recovery from '../lib/wb/advertising-recovery.mjs';
+import * as retry from '../lib/wb/advertising-retry.mjs';
+import * as diagnostics from '../infra/scheduler/diagnostics.mjs';
+
+const from='2026-10-30', to='2026-11-26';
+const start=Date.parse('2026-12-04T03:37:00Z');
+const source=readFileSync(new URL('../app/api/agents/wb-finance-aux-sync/route.ts',import.meta.url),'utf8');
+const compiled=ts.transpileModule(source+'\nexport { executeAds };',{
+  compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}
+}).outputText;
+
+function workerFixture(ids, replies, accountType=3, listingReply){
+  let now=start;
+  const records=new Map(), calls=[], snapshots=[];
+  const db={from(table){
+    let key;
+    return {
+      select(){return this},eq(_,value){key=value;return this},
+      async maybeSingle(){return {data:records.get(key)??null,error:null}},
+      gte(){return this},lte(){return this},order(){return this},
+      async range(){return {data:[],error:null}},
+      async upsert(value){
+        if(table==='wb_sync_state')records.set(value.sync_key,{...records.get(value.sync_key),...value});
+        if(table==='wb_finance_ad_snapshots')snapshots.push(...value);
+        return {error:null};
+      }
+    };
+  }};
+  const fetch=async(input)=>{
+    const url=new URL(input);
+    if(url.pathname==='/adv/v1/promotion/count'&&listingReply)return listingReply();
+    if(url.pathname==='/adv/v1/promotion/count')return Response.json({
+      adverts:[{status:9,advert_list:ids.map(advertId=>({advertId}))}]
+    });
+    if(url.pathname==='/adv/v1/upd')return Response.json([]);
+    if(url.pathname==='/api/advert/v3/adverts')return Response.json({adverts:[]});
+    assert.equal(url.pathname,'/adv/v3/fullstats');
+    const requested=url.searchParams.get('ids').split(',').map(Number);
+    calls.push({ids:requested,at:now});
+    return replies(requested,calls.length);
+  };
+  class Clock extends Date{
+    constructor(...args){super(...(args.length?args:[now]))}
+    static now(){return now}
+  }
+  const token='header.'+Buffer.from(JSON.stringify({acc:accountType})).toString('base64url')+'.signature';
+  const exports={};
+  const imports=name=>{
+    if(name.endsWith('advertising-recovery.mjs'))return recovery;
+    if(name.endsWith('advertising-retry.mjs'))return retry;
+    if(name.endsWith('diagnostics.mjs'))return diagnostics;
+    if(name.endsWith('supabase/admin'))return {createAdminClient:()=>db};
+    if(name.endsWith('integrations/secrets'))return {getIntegrationSecret:async()=>token};
+    return {};
+  };
+  const advance=(callback,ms)=>{now+=ms;queueMicrotask(callback)};
+  new Function('exports','require','Date','fetch','setTimeout',compiled)(exports,imports,Clock,fetch,advance);
+  return {records,calls,snapshots, advanceTo:time=>{now=time},
+    run:(key='window',scheduled=true,seedKey)=>exports.executeAds(from,to,now+155000,key,scheduled,seedKey)};
+}
+const completed=ids=>Response.json(ids.map(advertId=>({advertId,sum:0,days:[]})));
+
+test('legacy blank batch cools only its own IDs; another blank and a partial result do not starve successive batches',async()=>{
+  const ids=Array.from({length:33},(_,i)=>i+1);
+  const cooling=ids.filter(id=>id<=20&&id%2===0);
+  const fresh=ids.filter(id=>!cooling.includes(id));
+  const fixture=workerFixture(ids,(batch,call)=>{
+    if(call===1)return new Response('',{status:200});
+    if(call===2)return completed(batch.slice(1));
+    return completed(batch);
+  });
+  const retryAt=new Date(start+3600000).toISOString();
+  const legacy={stage:'partial',last_message:JSON.stringify({
+    from,to,ids,next:ids.length,deferred:ids,empty_status:200,empty_campaign_ids:cooling,
+    attempts:Object.fromEntries(ids.map(id=>[id,1])),retryAt
+  })};
+  fixture.records.set(recovery.RECENT_KEY,legacy);
+  const result=await fixture.run('window',true,recovery.RECENT_KEY);
+  assert.deepEqual(fixture.records.get(recovery.RECENT_KEY),legacy);
+  assert.deepEqual(fixture.calls.map(c=>c.ids),[fresh.slice(0,10),fresh.slice(10,20),fresh.slice(20)]);
+  assert.deepEqual(fixture.calls.map(c=>c.at-start),[0,21000,42000]);
+  assert.equal(result.status,'waiting');
+  const checkpoint=JSON.parse(fixture.records.get('window').last_message);
+  const stillMissing=[...cooling,...fresh.slice(0,10),fresh[10]];
+  assert.deepEqual(new Set(checkpoint.deferred),new Set(stillMissing));
+  assert.equal(result.unconfirmed,stillMissing.length);
+  assert.equal(checkpoint.retryAt,new Date(start+21000+900000).toISOString());
+  assert.equal(fixture.snapshots.length,0);
+  assert.equal((await fixture.run()).retryAt,checkpoint.retryAt);
+  assert.equal(fixture.calls.length,3);
+  fixture.advanceTo(Date.parse(checkpoint.retryAt));
+  const afterPartialRetry=await fixture.run();
+  assert.deepEqual(fixture.calls.at(-1).ids,[fresh[10]]);
+  assert.equal(afterPartialRetry.unconfirmed,20);
+  assert.equal(fixture.snapshots.length,0);
+  fixture.advanceTo(start+3600000);
+  for(let attempt=0;attempt<10&&!fixture.snapshots.length;attempt++)await fixture.run();
+  assert.equal(fixture.records.get('window').stage,'complete');
+  assert.equal(fixture.snapshots.length,28);
+  assert.deepEqual(fixture.records.get(recovery.RECENT_KEY),legacy);
+});
+
+test('a blank campaign listing durably yields the scheduled span, preserving preexisting fullstats progress',async()=>{
+  let listings=0;
+  const fixture=workerFixture([1],completed,3,()=>{
+    listings++;
+    return new Response('',{status:200});
+  });
+  const legacy={stage:'partial',last_message:'{invalid JSON'};
+  fixture.records.set(recovery.HISTORY_KEY,legacy);
+  const first=await fixture.run('new',true,recovery.HISTORY_KEY);
+  assert.equal(first.provider_path,'/adv/v1/promotion/count');
+  assert.equal(fixture.records.get('new').next_allowed_at,first.retryAt);
+  assert.deepEqual(fixture.records.get(recovery.HISTORY_KEY),legacy);
+  assert.deepEqual(await fixture.run('new'),first);
+  assert.equal(listings,1);
+  const old={from,to,ids:[1],next:1,deferred:[1],retryAt:new Date(start+3600000).toISOString()};
+  fixture.records.set('existing',{stage:'partial',last_message:JSON.stringify(old)});
+  assert.equal((await fixture.run('existing')).provider_http_status,200);
+  const checkpoint=JSON.parse(fixture.records.get('existing').last_message);
+  assert.deepEqual(checkpoint.deferred,old.deferred);
+  assert.equal(checkpoint.retryAt,old.retryAt);
+  assert.equal(fixture.snapshots.length,0);
+});
+
+test('the manual refresh respects its original window pause and single deferred batch per call',async()=>{
+  const ids=Array.from({length:24},(_,i)=>i+1);
+  const fixture=workerFixture(ids,batch=>completed(batch));
+  const baseline={from,to,ids,next:ids.length,deferred:ids,empty_status:200,empty_campaign_ids:[1,2],
+    attempts:Object.fromEntries(ids.map(id=>[id,1]))};
+  const retryAt=new Date(start+3600000).toISOString();
+  fixture.records.set(recovery.RECENT_KEY,{stage:'partial',last_message:JSON.stringify({...baseline,retryAt})});
+  assert.equal((await fixture.run(recovery.RECENT_KEY,false)).retryAt,retryAt);
+  assert.equal(fixture.calls.length,0);
+  fixture.records.set(recovery.RECENT_KEY,{stage:'partial',last_message:JSON.stringify(baseline)});
+  const result=await fixture.run(recovery.RECENT_KEY,false);
+  assert.equal(result.status,'waiting');
+  assert.deepEqual(fixture.calls.map(c=>c.ids),[ids.slice(0,10)]);
+  const saved=JSON.parse(fixture.records.get(recovery.RECENT_KEY).last_message);
+  assert.equal(saved.retry_after_by_campaign,undefined);
+  assert.deepEqual(saved.deferred,ids.slice(10));
+});
+
+test('a provider 429 reserves every window until the actual retry',async()=>{
+  const fixture=workerFixture([1,2],()=>new Response('limited',{
+    status:429,headers:{'X-Ratelimit-Retry':'800'}
+  }));
+  const limited=await fixture.run('old');
+  assert.equal(limited.provider_http_status,429);
+  const next=await fixture.run('new');
+  assert.equal(next.diagnostic_code,'RATE_LIMIT');
+  assert.equal(next.provider_http_status,429);
+  assert.equal(next.retryAt,new Date(start+800000).toISOString());
+  assert.equal(fixture.calls.length,1);
+});
+
+test('a plain Base token reserves one hour across windows, including short provider retries',async()=>{
+  const ids=Array.from({length:52},(_,i)=>i+1);
+  for(const reply of [completed,()=>new Response('',{status:429,headers:{'retry-after':'60'}})]){
+    const fixture=workerFixture(ids,reply,1);
+    const first=await fixture.run('old');
+    const next=await fixture.run('new');
+    assert.equal(first.retryAt,new Date(start+3600000).toISOString());
+    assert.equal(next.retryAt,first.retryAt);
+    assert.equal(next.provider_http_status,first.provider_http_status);
+    assert.equal(fixture.calls.length,1);
+  }
+});

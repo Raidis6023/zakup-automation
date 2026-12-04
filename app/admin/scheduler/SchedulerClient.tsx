@@ -31,7 +31,6 @@ const time=(v:string|null)=>v?new Intl.DateTimeFormat("ru-RU",{timeZone:"Asia/Kr
 const day=(v:string|null)=>v?v.split("-").reverse().join("."):"—";
 function waitingText(reason:ReturnType<typeof stageWait>){
   if(!reason)return "";
-  if(reason.kind==="provider")return "Лимит маркетплейса до "+time(reason.at??null);
   if(reason.kind==="interval")return "Следующая попытка — не раньше "+time(reason.at??null);
   const text:Record<string,string>={offline:"Ожидает восстановления связи",blocked:"Ожидает сверки предыдущей операции",isolated:"Ожидает сверки Ozon",paused:"Ожидает продолжения очереди",control:"Ожидает связи с каналом команд",busy:"Ожидает завершения текущего этапа",closed:"Приём заданий закрыт до 04:05",window:"Ожидает разрешённого окна маркетплейса",schedule:"Ожидает планового времени и свободного обработчика",queue:"Ожидает свободного обработчика"};
   return text[reason.kind]??"";
