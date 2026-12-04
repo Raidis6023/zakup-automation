@@ -3,6 +3,7 @@ import {NextRequest,NextResponse} from 'next/server';
 import {createAdminClient} from '../../../../lib/supabase/admin';
 import {advancePromotion} from '../yandex-finance-campaigns/worker';
 import {financeAccess} from '../../../../lib/yandex/finance-access';
+import {readPromotionWarning} from '../../../../lib/yandex/promotion-warning';
 export const runtime='nodejs';export const dynamic='force-dynamic';export const maxDuration=300;
 const shift=(day:string,n:number)=>new Date(Date.parse(day+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);
 export async function GET(req:NextRequest){
@@ -39,18 +40,22 @@ export async function GET(req:NextRequest){
    if(result.phase==='saved')finished++;
   }
   const checked=await db.from('yandex_promotion_jobs')
-   .select('day,kind,status,report_id,error,updated_at,warning_code:warning->>code,warning_offer:warning->offers->0->>offer_id,warning_row:warning->offers->0->row')
+   .select('*')
    .in('day',[...recoveryDays,...days]).order('day');
   if(checked.error)throw checked.error;
   const complete=new Set((checked.data??[]).filter(x=>x.status==='complete').map(x=>x.day+'|'+x.kind));
   const coverageComplete=tasks.every(x=>complete.has(x.day+'|'+x.kind));
   const failures=(checked.data??[]).filter(x=>x.status==='failed');
   const first=failures[0];
-  const warnings=(checked.data??[]).filter(x=>x.status==='complete'&&x.kind==='shows'&&x.warning_code==='MISSING_EXPENSE');
-  const warned=warnings[0];
+  const warnings=scheduled?(checked.data??[]).flatMap(job=>{
+   const warning=readPromotionWarning(job);
+   if(!warning)return [];
+   const firstOffer=warning.offers[0];
+   return [{report_day:job.day,offer_id:firstOffer?.offer_id??null,row:firstOffer?.row??null}];
+  }):[];
   const retryAt=first?new Date(Math.max(Date.now()+60000,Date.parse(first.updated_at)+3600000)).toISOString():null;
   return NextResponse.json({...result,steps,finished,window_from:from,window_to:to,coverage_complete:coverageComplete,failed_reports:failures.length,complete_reports:complete.size,total_reports:tasks.length,
-    ...(scheduled?{warning_reports:warnings.length,report_warning:warned?{report_day:warned.day,offer_id:warned.warning_offer,row:warned.warning_row}:null}:{}),
+    ...(scheduled?{warning_reports:warnings.length,report_warning:warnings[0]??null}:{}),
     ...(result.ok&&first?{diagnostic_code:'REPORT_QUEUE_FAILED',report_day:first.day,report_kind:first.kind,report_id:first.report_id,failed_reports:failures.length,report_error:first.error,report_retry_at:retryAt}:{}),
   },{headers:{'Cache-Control':'no-store'}});
  }catch(e){return NextResponse.json({ok:false,error:e instanceof Error?e.message:'Ошибка выгрузки рекламы ЯМ'},{status:503});}

@@ -2,6 +2,7 @@ import {NextRequest,NextResponse} from 'next/server';
 import {financeAccess} from '../../../../lib/yandex/finance-access';
 import {validDate} from '../../../../lib/yandex/finance';
 import {campaignMetrics,type MetricTotals} from '../../../../lib/ozon/campaign-metrics';
+import {readPromotionWarning} from '../../../../lib/yandex/promotion-warning';
 import {advancePromotion} from './worker';
 export const dynamic='force-dynamic';
 function days(from:string,to:string){const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Krasnoyarsk',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());if(!validDate(from)||!validDate(to)||from>to||to>today||Date.parse(to)-Date.parse(from)>90*86400000)throw Error('Выберите период до 91 дня без будущих дат');const out:string[]=[];for(let d=from;d<=to;d=new Date(Date.parse(d)+86400000).toISOString().slice(0,10))out.push(d);return out;}
@@ -20,8 +21,12 @@ export async function GET(req:NextRequest){try{const db=await financeAccess(),u=
  const unknown:MetricTotals<null>={expense:null,views:null,clicks:null,carts:null,orders:null,revenue:null};
  const missingExpenseDays:string[]=[];
  const campaigns=['sales','shows'].map(kind=>({id:kind,days:period.map(day=>{
-  const done=j.data.some(x=>x.day===day&&x.kind===kind&&x.status==='complete');
-  const row=r.data.find(x=>x.day===day&&x.kind===kind);
+  const job=j.data.find(x=>x.day===day&&x.kind===kind);
+  const done=job?.status==='complete';
+  // On the original schema a completed job carries the metrics for offers
+  // with missing expense. Its latest report takes priority over older SKU rows.
+  const saved=job&&readPromotionWarning(job)?.metrics.find(x=>x.offer_id===offer);
+  const row=saved??r.data.find(x=>x.day===day&&x.kind===kind);
   let values:MetricTotals<number|null>=done?zero:unknown;
   if(row){
    const metric=(key:keyof MetricTotals)=>row[key]==null?null:Number(row[key]);
@@ -31,5 +36,5 @@ export async function GET(req:NextRequest){try{const db=await financeAccess(),u=
   return {day,...campaignMetrics(values),available:done,complete:done};
  })}));
  const coverage=period.map(day=>({day,complete:campaigns.every(c=>c.days.find(x=>x.day===day)?.complete)}));
- return NextResponse.json({ok:true,campaigns,coverage,complete:coverage.every(x=>x.complete),loading:j.data.some(x=>['pending','requested'].includes(x.status)),hasMapping:true,missingExpenseDays,warning:j.data.find(x=>x.error)?.error??null},{headers:{'Cache-Control':'private,no-store'}});
+ return NextResponse.json({ok:true,campaigns,coverage,complete:coverage.every(x=>x.complete),loading:j.data.some(x=>['pending','requested'].includes(x.status)),hasMapping:true,missingExpenseDays,warning:j.data.find(x=>x.status!=='complete'&&x.error)?.error??null},{headers:{'Cache-Control':'private,no-store'}});
  }catch(e){return failure(e);}}

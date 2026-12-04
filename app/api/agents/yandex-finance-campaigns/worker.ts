@@ -2,6 +2,7 @@ import { getIntegrationSecret } from "@/lib/integrations/secrets";
 import {safeStackFrames} from '@/infra/scheduler/diagnostics.mjs';
 import {createAdminClient} from '../../../../lib/supabase/admin';
 import {parsePromotionPartial,bookedPromotionCost,PromotionParseError,type PromotionKind} from '../../../../lib/yandex/campaign-metrics';
+import {encodePromotionWarning} from '../../../../lib/yandex/promotion-warning';
 class PromotionFailure extends Error {
  constructor(message:string,readonly code:string,readonly providerPath:string|null=null,readonly httpStatus:number|null=null,readonly retryAt:string|null=null,readonly regenerate=false,readonly subStatus:string|null=null){super(message)}
 }
@@ -24,34 +25,34 @@ async function bookedBoost(day:string,kind:PromotionKind){
  }catch{return null;}
 }
 export async function advancePromotion(scope?:{from?:string;to?:string;priority?:'oldest'|'newest'}, scheduled=false){
- const db=createAdminClient(),now=new Date().toISOString();let locked=false;type Task={day:string;kind:PromotionKind;status:string;report_id:string|null;error?:string|null};let task:Task|null=null;let phase='queue';
+ const db=createAdminClient(),now=new Date().toISOString();let locked=false;type Task={day:string;kind:PromotionKind;status:string;report_id:string|null;error?:string|null;warning?:unknown};let task:Task|null=null;let phase='queue';
  try{
  const c=await db.from('yandex_promotion_control').update({locked_until:new Date(Date.now()+240000).toISOString()}).eq('id',1).or('locked_until.is.null,locked_until.lt.'+now).select('next_request_at,error').maybeSingle();if(c.error)throw c.error;if(!c.data)return {ok:true,phase:'busy'};locked=true;
  if(c.data.error&&c.data.next_request_at&&Date.parse(c.data.next_request_at)>Date.now())return {ok:true,phase:'cooldown',retryAt:c.data.next_request_at};
  // Always poll an existing provider report before generating anything new.
  // This is account-wide, even for manually selected date windows.
  const inflight=await db.from('yandex_promotion_jobs')
-  .select('day,kind,status,report_id,error').eq('status','requested')
+  .select('*').eq('status','requested')
   .order('updated_at',{ascending:true}).limit(1).maybeSingle();
  if(inflight.error)throw inflight.error;
  let candidate:Task|null=(inflight.data as Task|null)??null;
  if(!candidate){
   // Recover at most one cooled-down failure per worker invocation. Oldest
   // failure first; its timestamp changes if it fails again, preventing starvation.
-  let retry=db.from('yandex_promotion_jobs').select('day,kind,status,report_id,error')
+  let retry=db.from('yandex_promotion_jobs').select('*')
    .eq('status','failed').lte('updated_at',new Date(Date.now()-60*60000).toISOString()).order('updated_at',{ascending:true});
   if(scope?.from&&scope?.to)retry=retry.gte('day',scope.from).lte('day',scope.to);
   const old=await retry.limit(1).maybeSingle();if(old.error)throw old.error;
   if(old.data){
    const keep=!!old.data.report_id&&!/REPORT_GENERATION_FAILED|REPORT_NOT_FOUND|не смог сформировать рекламный отчёт/i.test(old.data.error??'');
-   const reset=await db.from('yandex_promotion_jobs').update({status:keep?'requested':'pending',report_id:keep?old.data.report_id:null,updated_at:now}).eq('day',old.data.day).eq('kind',old.data.kind).eq('status','failed').select('day,kind,status,report_id,error').maybeSingle();
+   const reset=await db.from('yandex_promotion_jobs').update({status:keep?'requested':'pending',report_id:keep?old.data.report_id:null,updated_at:now}).eq('day',old.data.day).eq('kind',old.data.kind).eq('status','failed').select('*').maybeSingle();
    if(reset.error)throw reset.error;candidate=(reset.data as Task|null)??null;
   }
  }
  if(!candidate){
   const oldest=scope?.priority==='oldest'||!!(scope?.from&&scope?.to);
   let pending=db.from('yandex_promotion_jobs')
-   .select('day,kind,status,report_id,error').eq('status','pending')
+   .select('*').eq('status','pending')
    .order('day',{ascending:oldest}).order('kind');
   if(scope?.from&&scope?.to)pending=pending.gte('day',scope.from).lte('day',scope.to);
   const next=await pending.limit(1).maybeSingle();
@@ -104,7 +105,11 @@ export async function advancePromotion(scope?:{from?:string;to?:string;priority?
   offers:parsed.issues.map(issue=>({offer_id:issue.offerId!,row:issue.row!})),
  }:null;
  phase='publish';
- for(let i=0;i<rows.length;i+=500){const s=await db.from('yandex_promotion_daily').upsert(rows.slice(i,i+500).map(x=>({...x,day:task!.day,kind:task!.kind})),{onConflict:'offer_id,day,kind'});if(s.error)throw s.error;}
+ // The optional warning column and nullable daily expense were introduced
+ // together in one transaction. SELECT * also works on the original tables.
+ const nativeWarning=Object.hasOwn(task,'warning');
+ const dailyRows=warning&&!nativeWarning?rows.filter(row=>row.expense!==null):rows;
+ for(let i=0;i<dailyRows.length;i+=500){const s=await db.from('yandex_promotion_daily').upsert(dailyRows.slice(i,i+500).map(x=>({...x,day:task!.day,kind:task!.kind})),{onConflict:'offer_id,day,kind'});if(s.error)throw s.error;}
  const booked=await bookedBoost(task.day,task.kind);
  if(parsed.costs||booked||parsed.issues.length){
   const known=rows.flatMap(row=>row.expense===null?[]:[row.expense]);
@@ -114,7 +119,10 @@ export async function advancePromotion(scope?:{from?:string;to?:string;priority?
  }
  if(parsed.issues.length&&!warning){phase='parse';throw parsed.issues[0];}
  // Persist terminal state and its warning together, only after all batches.
- const saved=await db.from('yandex_promotion_jobs').update({status:'complete',error:null,warning,updated_at:now}).eq('day',task.day).eq('kind',task.kind).eq('status','requested').eq('report_id',task.report_id).select('day').single();
+ const terminalError=warning&&!nativeWarning
+  ?encodePromotionWarning(warning,rows.flatMap(row=>row.expense===null?[{...row,expense:null}]:[]))
+  :null;
+ const saved=await db.from('yandex_promotion_jobs').update({status:'complete',error:terminalError,...(nativeWarning?{warning}:{}),updated_at:now}).eq('day',task.day).eq('kind',task.kind).eq('status','requested').eq('report_id',task.report_id).select('day').single();
  if(saved.error)throw saved.error;
  await db.from('yandex_promotion_control').update({error:null}).eq('id',1);
  return {ok:true,phase:'saved',rows:rows.length,report_day:task.day,report_kind:task.kind,report_id:task.report_id,...(warning?{warning}:{})};
@@ -134,7 +142,8 @@ export async function advancePromotion(scope?:{from?:string;to?:string;priority?
    if(task){
     // Transient provider limits keep the in-flight task; terminal generation
     // errors release it. Non-generation failures retain the report for re-poll.
-    await db.from('yandex_promotion_jobs').update({status:transient?task.status:'failed',error,updated_at:new Date().toISOString(),...(fault?.regenerate||parse&&task.kind==='shows'?{report_id:null}:{})}).eq('day',task.day).eq('kind',task.kind);
+    const failure=db.from('yandex_promotion_jobs').update({status:transient?task.status:'failed',error,updated_at:new Date().toISOString(),...(fault?.regenerate||parse&&task.kind==='shows'?{report_id:null}:{})}).eq('day',task.day).eq('kind',task.kind).eq('status',task.status);
+    await (task.report_id===null?failure.is('report_id',null):failure.eq('report_id',task.report_id));
    }
   }
   return {ok:false,phase,diagnostic_code:code,error,provider_http_status:fault?.httpStatus??null,provider_path:fault?.providerPath??null,report_day:task?.day??null,report_kind:task?.kind??null,report_id:task?.report_id??null,provider_sub_status:fault?.subStatus??null,report_retry_at:reportRetryAt,retryAt,stack:safeStackFrames(e)};
