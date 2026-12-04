@@ -14,6 +14,7 @@ function loadTs(filename, imports, fetch) {
   return exports;
 }
 const metrics = loadTs('lib/ozon/campaign-metrics.ts', {});
+const warnings = loadTs('lib/yandex/promotion-warning.ts', {});
 const parser = loadTs('lib/yandex/campaign-metrics.ts', { '../ozon/campaign-metrics': metrics });
 const day = '2026-11-23', offer = 'Тестовые капсулы';
 const shows = ['Ваш SKU', 'Показы товаров с бустом', 'Клики по товарам с бустом', 'Расчётные расходы на буст, ₽'];
@@ -25,29 +26,42 @@ function workbook(rows, header = shows) {
   return XLSX.write(book, { type: 'buffer', bookType: 'xlsx' });
 }
 
-function fixture(bytes, { kind = 'shows', failJobWrite = false } = {}) {
-  const job = { day, kind, status: 'requested', report_id: 'local-report' };
+function fixture(bytes, { kind = 'shows', nativeWarning = false, failJobWrite = false, concurrentSave = false, failFirstUpsert = false } = {}) {
+  const job = { day, kind, status: 'requested', report_id: 'local-report', error: null, ...(nativeWarning ? { warning: null } : {}) };
   const daily = new Map(), events = [];
   const db = { from(table) {
-    let update;
+    let update, fields;
     const filters = new Map();
     function result() {
       if (table === 'yandex_promotion_jobs') {
+        if (!nativeWarning && update && Object.hasOwn(update,'warning')) throw new Error('Unknown column warning');
+        if (concurrentSave && update?.status === 'complete') {
+          Object.assign(job, { status: 'complete', error: 'other-worker-result' });
+        }
         if (![...filters].every(([k,v]) => job[k] === v)) return { data: null };
         if (failJobWrite && update?.status === 'complete') return { error: new Error('Write failed') };
         Object.assign(job, update);
-        return { data: { ...job } };
+        return { data: fields && fields !== '*' ? Object.fromEntries(fields.split(',').map(k => [k, job[k]])) : { ...job } };
       }
       if (table === 'yandex_promotion_control') return { data: {} };
       return { data: null };
     }
     return {
-      select() { return this }, eq(k,v) { filters.set(k,v); return this }, update(v) { update = v; return this },
+      select(v) { fields = v; return this }, eq(k,v) { filters.set(k,v); return this },
+      is(k,v) { filters.set(k,v); return this }, update(v) { update = v; return this },
       limit() { return this }, order() { return this }, or() { return this }, lte() { return this },
-      abortSignal() { return this }, async maybeSingle() { return result() }, async single() { return result() },
+      abortSignal() { return this }, async maybeSingle() { return result() }, async single() {
+        const r = result();
+        return r.data || r.error ? r : { error: new Error('Expected one matching row') };
+      },
       then(resolve, reject) { return Promise.resolve(result()).then(resolve, reject) },
       async insert(row) { events.push(row); return {} },
-      async upsert(rows) { for (const row of rows) daily.set(row.offer_id,row); return {} },
+      async upsert(rows) {
+        if (failFirstUpsert) { failFirstUpsert = false; return { error: new Error('Insert failed') }; }
+        if (!nativeWarning && rows.some(row => row.expense === null)) return { error: new Error('NOT NULL expense') };
+        for (const row of rows) daily.set(row.offer_id,row);
+        return {};
+      },
     };
   } };
   const fetch = async url => {
@@ -61,28 +75,75 @@ function fixture(bytes, { kind = 'shows', failJobWrite = false } = {}) {
     '@/infra/scheduler/diagnostics.mjs': { safeStackFrames: () => [] },
     '../../../../lib/supabase/admin': { createAdminClient: () => db },
     '../../../../lib/yandex/campaign-metrics': parser,
+    '../../../../lib/yandex/promotion-warning': warnings,
   }, fetch);
   return { run: scheduled => worker.advancePromotion(undefined, scheduled), job, daily, events };
 }
 
-test('scheduled shows keep missing expense null, preserve counts, record exact warning and finish once', async () => {
-  const rows = Array.from({ length: 20 }, (_, i) => ['SKU-' + i, 3, 0, i]);
-  rows.push([offer, 1, null, null], [offer, 3, 1, 1.5]);
-  const work = fixture(workbook(rows));
-  const res = await work.run(true);
-  assert.equal(res.ok, true);
-  assert.equal(res.phase, 'saved');
-  assert.deepEqual(work.job.warning, { code: 'MISSING_EXPENSE', missing_rows: 1, missing_offers: 1, offers: [{ offer_id: offer, row: 22 }] });
+for (const nativeWarning of [false, true]) {
+  test('scheduled shows preserve missing costs, counts and warnings on the ' + (nativeWarning ? 'migrated' : 'original') + ' schema', async () => {
+    const rows = Array.from({ length: 20 }, (_, i) => ['SKU-' + i, 3, 0, i]);
+    rows.push([offer, 1, null, null], [offer, 3, 1, 1.5]);
+    const work = fixture(workbook(rows), { nativeWarning });
+    const res = await work.run(true);
+    assert.equal(res.phase, 'saved');
+    assert.equal(res.rows, 21);
+    assert.equal(work.job.status, 'complete');
+    const summary = { code: 'MISSING_EXPENSE', missing_rows: 1, missing_offers: 1, offers: [{ offer_id: offer, row: 22 }] };
+    const missing = { offer_id: offer, expense: null, views: 4, clicks: null, carts: null, orders: null, revenue: null };
+    assert.deepEqual(warnings.readPromotionWarning(work.job), { ...summary, metrics: nativeWarning ? [] : [missing] });
+    if (nativeWarning) {
+      assert.equal(work.job.error, null);
+      assert.deepEqual(work.job.warning, summary);
+      assert.deepEqual(work.daily.get(offer), { ...missing, day, kind: 'shows' });
+    } else {
+      assert.equal(Object.hasOwn(work.job, 'warning'), false);
+      assert.equal(work.daily.has(offer), false);
+    }
+    assert.equal(work.daily.get('SKU-0').expense, 0);
+    assert.equal(work.events[0].details.valid_offers, 20);
+    assert.deepEqual(work.events[0].details.warning, summary);
+    assert.equal((await work.run(true)).phase, 'idle');
+  });
+
+  test('a clean terminal job clears previous warnings on the ' + (nativeWarning ? 'migrated' : 'original') + ' schema', async () => {
+    const work = fixture(workbook([[offer, 1, 0, 0]]), { nativeWarning });
+    if (nativeWarning) work.job.warning = { code: 'MISSING_EXPENSE' };
+    work.job.error = 'earlier attempt';
+    assert.equal((await work.run(true)).phase, 'saved');
+    assert.equal(work.daily.get(offer).expense, 0);
+    assert.equal(work.job.error, null);
+    assert.equal(warnings.readPromotionWarning(work.job), null);
+  });
+}
+
+test('a lost completion race cannot overwrite the winner with a failed job', async () => {
+  const work = fixture(workbook([[offer, 1, null, null]]), { concurrentSave: true });
+  assert.equal((await work.run(true)).diagnostic_code, 'DATABASE');
   assert.equal(work.job.status, 'complete');
-  assert.equal(work.job.error, null);
-  assert.equal(work.daily.size, 21);
-  assert.equal(work.daily.get(offer).expense, null);
-  assert.equal(work.daily.get(offer).views, 4);
-  assert.equal(work.daily.get(offer).clicks, null);
-  assert.equal(work.daily.get('SKU-0').expense, 0);
-  assert.equal(work.events[0].details.valid_offers, 20);
-  assert.deepEqual(work.events[0].details.warning, work.job.warning);
-  assert.equal((await work.run(true)).phase, 'idle');
+  assert.equal(work.job.error, 'other-worker-result');
+});
+
+test('a failed daily write retains its report ID and can finish on retry', async () => {
+  const work = fixture(workbook([[offer, 2, null, null], ['known', 1, 1, 3]]), { failFirstUpsert: true });
+  assert.equal((await work.run(true)).diagnostic_code, 'DATABASE');
+  assert.equal(work.job.status, 'failed');
+  assert.equal(work.job.report_id, 'local-report');
+  assert.equal(warnings.readPromotionWarning(work.job), null);
+  assert.equal((await work.run(true)).phase, 'saved');
+  assert.equal(work.daily.size, 1);
+  assert.equal(warnings.readPromotionWarning(work.job).metrics[0].views, 2);
+});
+
+test('incomplete jobs ignore markers and malformed warning data cannot become successful empty metrics', () => {
+  const summary = { code: 'MISSING_EXPENSE', missing_rows: 1, missing_offers: 1, offers: [{ offer_id: offer, row: 22 }] };
+  const marker = warnings.encodePromotionWarning(summary, [
+    { offer_id: offer, expense: null, views: 1, clicks: null, carts: null, orders: null, revenue: null },
+  ]);
+  const invalid = marker.replace('"views":1', '"views":"broken"');
+  assert.throws(() => warnings.readPromotionWarning({ status: 'complete', kind: 'shows', error: invalid }));
+  assert.equal(warnings.readPromotionWarning({ status: 'failed', kind: 'shows', error: invalid }), null);
+  assert.equal(warnings.readPromotionWarning({ status: 'complete', kind: 'sales', error: invalid }), null);
 });
 
 test('manual shows and scheduled sales preserve their strict missing expense handling', async () => {

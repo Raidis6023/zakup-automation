@@ -8,7 +8,24 @@ const day = '2026-11-23';
 const url = 'http://localhost/api/agents/yandex-finance-campaigns-cron?from=' + day + '&to=' + day;
 const auth = { authorization: 'Bearer fixture-secret' };
 const scheduled = { ...auth, 'X-Panda-Scheduler-Attempt': '2026-12-04T03:58' };
-const warned = { day, kind: 'shows', status: 'complete', warning_code: 'MISSING_EXPENSE', warning_offer: 'Товар 22', warning_row: 22 };
+
+function load(filename, dependencies = {}) {
+  const src = readFileSync(filename, 'utf8');
+  const js = ts.transpileModule(src, { compilerOptions: {
+    module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022,
+  } }).outputText;
+  const mod = { exports: {} };
+  new Function('require', 'module', 'exports', 'process', js)(
+    name => dependencies[name] ?? require(name), mod, mod.exports, { env: { CRON_SECRET: 'fixture-secret' } },
+  );
+  return mod.exports;
+}
+
+const warnings = load('lib/yandex/promotion-warning.ts');
+const summary = { code: 'MISSING_EXPENSE', missing_rows: 1, missing_offers: 1, offers: [{ offer_id: 'Товар 22', row: 22 }] };
+const warned = { day, kind: 'shows', status: 'complete', error: warnings.encodePromotionWarning(summary, [
+  { offer_id: 'Товар 22', expense: null, views: 1, clicks: null, carts: null, orders: null, revenue: null },
+]) };
 
 function fixture(jobs, results = []) {
   const calls = [];
@@ -17,7 +34,7 @@ function fixture(jobs, results = []) {
     return {
       upsert: async () => ({ error: null }),
       select(fields) {
-        assert.ok(fields.includes('warning_offer:warning->offers->0->>offer_id'));
+        assert.equal(fields, '*');
         return { in: () => ({ order: async () => ({ data: jobs, error: null }) }) };
       },
     };
@@ -30,16 +47,9 @@ function fixture(jobs, results = []) {
       return results.shift() ?? { ok: true, phase: 'idle' };
     } },
     '../../../../lib/yandex/finance-access': { financeAccess: async () => {} },
+    '../../../../lib/yandex/promotion-warning': warnings,
   };
-  const src = readFileSync('app/api/agents/yandex-finance-campaigns-cron/route.ts', 'utf8');
-  const js = ts.transpileModule(src, { compilerOptions: {
-    module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022,
-  } }).outputText;
-  const mod = { exports: {} };
-  new Function('require', 'module', 'exports', 'process', js)(
-    name => deps[name] ?? require(name), mod, mod.exports, { env: { CRON_SECRET: 'fixture-secret' } },
-  );
-  return { handlers: mod.exports, calls };
+  return { handlers: load('app/api/agents/yandex-finance-campaigns-cron/route.ts', deps), calls };
 }
 
 test('a stored warning survives the next worker step and counts towards completed coverage', async () => {
@@ -53,6 +63,23 @@ test('a stored warning survives the next worker step and counts towards complete
   assert.equal(result.failed_reports, 0);
   assert.equal(result.warning_reports, 1);
   assert.deepEqual(result.report_warning, { report_day: day, offer_id: 'Товар 22', row: 22 });
+});
+
+test('stored warnings from both schema versions count, including when old and new reports coexist', async () => {
+  const previous = '2026-11-22';
+  const jobs = [
+    { day: previous, kind: 'sales', status: 'complete' },
+    { day: previous, kind: 'shows', status: 'complete', warning: summary },
+    { day, kind: 'sales', status: 'complete' },
+    warned,
+  ];
+  const request = new NextRequest(url.replace('from=' + day, 'from=' + previous), { headers: scheduled });
+  const result = await (await fixture(jobs).handlers.GET(request)).json();
+  assert.deepEqual(result.report_warning, { report_day: previous, offer_id: 'Товар 22', row: 22 });
+  assert.equal(result.warning_reports, 2);
+  assert.equal(result.coverage_complete, true);
+  assert.equal(result.failed_reports, 0);
+  assert.equal(result.report_error, undefined);
 });
 
 test('a warning cannot hide an unfinished or failed report in the same window', async () => {
