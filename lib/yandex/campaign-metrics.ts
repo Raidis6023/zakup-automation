@@ -3,24 +3,54 @@ import {inflateRawSync} from 'node:zlib';
 import {sumCampaignMetrics,type MetricTotals} from '../ozon/campaign-metrics';
 export type PromotionKind='sales'|'shows';
 export type PromotionParseCode='MISSING_COLUMNS'|'INVALID_NUMBER'|'MISSING_EXPENSE'|'NONINTEGER_COUNT'|'INVALID_ARCHIVE'|'INVALID_JSON'|'INVALID_WORKBOOK';
-export class PromotionParseError extends Error{format:'JSON'|'XLSX'|null=null;constructor(readonly code:PromotionParseCode,readonly field:string|null=null,readonly row:number|null=null){super(code==='MISSING_COLUMNS'?'Не найдены товарные колонки рекламного отчёта ЯМ':code);this.name='PromotionParseError';}}
+export class PromotionParseError extends Error{format:'JSON'|'XLSX'|null=null;constructor(readonly code:PromotionParseCode,readonly field:string|null=null,readonly row:number|null=null,readonly offerId:string|null=null){super(code==='MISSING_COLUMNS'?'Не найдены товарные колонки рекламного отчёта ЯМ':code);this.name='PromotionParseError';}}
 const norm=(x:unknown)=>String(x??'').toLowerCase().replace(/ё/g,'е').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 function numeric(v:unknown,field:string|null=null,row:number|null=null):number|null{if(v===undefined||v===null||['','—','-','–'].includes(String(v).trim()))return null;const n=Number(String(v).replace(/\s/g,'').replace(',','.'));if(!Number.isFinite(n)||n<0)throw new PromotionParseError('INVALID_NUMBER',field,row);return n;}
-type PartialIssues={missing:PromotionParseError[];offers:Set<string>};
+type PromotionMetrics=MetricTotals<number|null>;
+type PartialIssues={missing:PromotionParseError[];offers:Set<string>;keepMissingExpense:boolean};
+
+function recordOffer(totals:Map<string,PromotionMetrics>,offer:string,values:PromotionMetrics,line:number,partial?:PartialIssues){
+ if(values.expense===null){
+  const issue=new PromotionParseError('MISSING_EXPENSE','expense',line,offer);
+  if(!partial)throw issue;
+  partial.missing.push(issue);
+  partial.offers.add(offer);
+  if(!partial.keepMissingExpense)return;
+ }
+ for(const field of ['views','clicks','carts','orders'] as const){
+  if(values[field]!==null&&!Number.isInteger(values[field]))throw new PromotionParseError('NONINTEGER_COUNT',field,line);
+ }
+ const existing=totals.get(offer);
+ totals.set(offer,existing?sumCampaignMetrics([existing,values]):values);
+}
+
+function offerRows(totals:Map<string,PromotionMetrics>,partial?:PartialIssues){
+ return [...totals].filter(([id])=>partial?.keepMissingExpense||!partial?.offers.has(id))
+  .map(([offer_id,metrics])=>({offer_id,...metrics}));
+}
 export function parsePromotionWorkbook(book:XLSX.WorkBook,kind:PromotionKind,partial?:PartialIssues){
- const result=new Map<string,MetricTotals>();let recognized=false;
+ const result=new Map<string,PromotionMetrics>();let recognized=false;
  for(const name of book.SheetNames){const rows=XLSX.utils.sheet_to_json<unknown[]>(book.Sheets[name],{header:1,defval:null});
  const header=rows.findIndex(row=>row.some(v=>['ваш sku','offer id','shop sku'].includes(norm(v))));if(header<0)continue;
  const h=rows[header].map(norm),col=(...names:string[])=>h.findIndex(s=>names.some(n=>s===n||s.startsWith(n+' '))),sku=col('ваш sku','offer id','shop sku');
  const keys=kind==='sales'?{expense:col('billed amount','расходы на буст'),views:col('shows with fee','показы товара с бустом'),clicks:col('clicks vendor with fee','клики по товару с бустом'),carts:col('clicks cpa with fee','добавления в корзину товаров с бустом'),orders:col('order items with fee','заказанные товары с бустом'),revenue:col('orders gvm delivered with fee','выручка с бустом')}:{expense:col('cost','расчетные расходы на буст'),views:col('shows','показы товаров с бустом'),clicks:col('clicks','клики по товарам с бустом'),carts:col('cart addition','добавления в корзину с бустом'),orders:col('ordered count','заказанные товары с бустом'),revenue:col('ordered amount','выручка с бустом')};
  if(keys.expense<0||keys.views<0||keys.clicks<0)continue;recognized=true;
- for(const [index,row] of rows.slice(header+1).entries()){const line=header+index+2;const offer=String(row[sku]??'').trim();if(!offer||/^(итого|всего|total)$/i.test(offer))continue;
- const values=Object.fromEntries(Object.entries(keys).map(([k,i])=>[k,i<0?null:numeric(row[i],k,line)])) as unknown as MetricTotals;
- if(values.expense===null){const issue=new PromotionParseError('MISSING_EXPENSE','expense',line);if(!partial)throw issue;partial.missing.push(issue);partial.offers.add(offer);continue;}for(const k of ['views','clicks','carts','orders'] as const)if(values[k]!==null&&!Number.isInteger(values[k]))throw new PromotionParseError('NONINTEGER_COUNT',k,line);
- result.set(offer,result.has(offer)?sumCampaignMetrics([result.get(offer)!,values]):values);
+ const start=XLSX.utils.decode_range(book.Sheets[name]['!ref']??'A1').s;
+ for(const [index,row] of rows.slice(header+1).entries()){const line=start.r+header+index+2;const offer=String(row[sku]??'').trim();if(!offer||/^(итого|всего|total)$/i.test(offer))continue;
+ const values=Object.fromEntries(Object.entries(keys).map(([field,i])=>{
+  if(i<0)return [field,null];
+  // SheetJS may present an Excel error or a formula without a cached value
+  // as a blank. Only a genuinely unavailable amount can finish with a warning.
+  if(partial?.keepMissingExpense){
+   const cell=book.Sheets[name][XLSX.utils.encode_cell({r:line-1,c:start.c+i})];
+   if(cell?.t==='e'||(cell?.f&&cell.v==null))throw new PromotionParseError('INVALID_NUMBER',field,line);
+  }
+  return [field,numeric(row[i],field,line)];
+ })) as unknown as PromotionMetrics;
+ recordOffer(result,offer,values,line,partial);
  }
  }
- if(!recognized)throw new PromotionParseError('MISSING_COLUMNS');return [...result].filter(([id])=>!partial?.offers.has(id)).map(([offer_id,values])=>({offer_id,...values}));
+ if(!recognized)throw new PromotionParseError('MISSING_COLUMNS');return offerRows(result,partial);
 }
 
 // Extract only the documented offers member from a bounded ZIP. No filesystem
@@ -58,18 +88,18 @@ export function parseShowsJson(input:unknown,partial?:PartialIssues){
  const wrapper=input&&typeof input==='object'?input as Record<string,unknown>:{};
  const rows=Array.isArray(input)?input:Array.isArray(wrapper.rows)?wrapper.rows:Array.isArray(wrapper.data)?wrapper.data:null;
  if(!rows)throw new PromotionParseError('INVALID_JSON');
- const totals=new Map<string,MetricTotals>();
+ // A report with no cost field anywhere cannot verify the provider schema.
+ if(partial?.keepMissingExpense&&rows.length&&!rows.some(row=>row&&typeof row==='object'&&Object.hasOwn(row,'cost')))
+  throw new PromotionParseError('MISSING_COLUMNS');
+ const totals=new Map<string,PromotionMetrics>();
  for(const [index,value] of rows.entries()){
   if(!value||typeof value!=='object'||Array.isArray(value))throw new PromotionParseError('INVALID_JSON',null,index+1);
   const x=value as Record<string,unknown>,offer=typeof x.offerId==='string'?x.offerId.trim():'';
   if(!offer||(!partial&&!Object.hasOwn(x,'cost'))||!Object.hasOwn(x,'shows')||!Object.hasOwn(x,'clicks'))throw new PromotionParseError('MISSING_COLUMNS',null,index+1);
   const values={expense:numeric(x.cost,'expense',index+1),views:numeric(x.shows,'views',index+1),clicks:numeric(x.clicks,'clicks',index+1),carts:numeric(x.cartAddition,'carts',index+1),orders:numeric(x.orderedCount,'orders',index+1),revenue:numeric(x.orderedAmount,'revenue',index+1)};
-  if(values.expense===null){const issue=new PromotionParseError('MISSING_EXPENSE','expense',index+1);if(!partial)throw issue;partial.missing.push(issue);partial.offers.add(offer);continue;}
-  for(const key of ['views','clicks','carts','orders'] as const)if(values[key]!==null&&!Number.isInteger(values[key]))throw new PromotionParseError('NONINTEGER_COUNT',key,index+1);
-  const metric=values as MetricTotals;
-  totals.set(offer,totals.has(offer)?sumCampaignMetrics([totals.get(offer)!,metric]):metric);
+  recordOffer(totals,offer,values,index+1,partial);
  }
- return [...totals].filter(([id])=>!partial?.offers.has(id)).map(([offer_id,values])=>({offer_id,...values}));
+ return offerRows(totals,partial);
 }
 export function parsePromotionFile(bytes:Buffer,kind:PromotionKind){
  // XLSX is itself ZIP. Distinguish via the exact expected JSON member.
@@ -93,10 +123,10 @@ export function compareCampaignCosts(input:unknown){
  }
  return {estimated,actual,difference:actual-estimated,rows:rows.length};
 }
-export function parsePromotionPartial(bytes:Buffer,kind:PromotionKind){
+export function parsePromotionPartial(bytes:Buffer,kind:PromotionKind,scheduled=false){
  const json=kind==='shows'&&bytes.length>=4&&bytes.readUInt32LE(0)===0x04034b50&&bytes.includes(Buffer.from('business_shows_boost_consolidated_offers.json'));
  const format=json?'JSON':'XLSX';
- const issues:PartialIssues={missing:[],offers:new Set()};
+ const issues:PartialIssues={missing:[],offers:new Set(),keepMissingExpense:scheduled&&kind==='shows'};
  try{
   const book=json?null:XLSX.read(bytes,{type:'buffer'});
   const rows=json?parseShowsJson(offersJson(bytes),issues):parsePromotionWorkbook(book!,kind,issues);

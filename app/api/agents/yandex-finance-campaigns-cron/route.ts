@@ -11,6 +11,7 @@ export async function GET(req:NextRequest){
    (process.env.YANDEX_FINANCE_CRON_SECRET&&auth==='Bearer '+process.env.YANDEX_FINANCE_CRON_SECRET)))
   return NextResponse.json({ok:false,error:'Unauthorized'},{status:401});
  try{
+  const scheduled=Boolean(req.headers.get('X-Panda-Scheduler-Attempt'));
   const db=createAdminClient(),today=new Date(Date.now()+7*3600000).toISOString().slice(0,10);
   const yesterday=shift(today,-1),selectedFrom=req.nextUrl.searchParams.get('from'),selectedTo=req.nextUrl.searchParams.get('to');
   if((selectedFrom&&!selectedTo)||(!selectedFrom&&selectedTo))return NextResponse.json({ok:false,error:'Укажите обе даты периода'},{status:400});
@@ -24,7 +25,7 @@ export async function GET(req:NextRequest){
   const seeded=await db.from('yandex_promotion_jobs').upsert(tasks,{onConflict:'day,kind',ignoreDuplicates:true});
   if(seeded.error)throw seeded.error;
   const deadline=Date.now()+250000;
-  let result=await advancePromotion(recoveryScope),steps=1,finished=Number(result.phase==='saved');
+  let result=await advancePromotion(recoveryScope,scheduled),steps=1,finished=Number(result.phase==='saved');
   // A single daily invocation must clear more than one step of the
   // two-report-per-day queue. Retain the provider's 125-second quota gap.
   while(result.ok&&Date.now()<deadline-15000&&steps<7){
@@ -34,17 +35,22 @@ export async function GET(req:NextRequest){
     if(deadline-Date.now()<137000)break;
     await new Promise(resolve=>setTimeout(resolve,129000));
    }
-   result=await advancePromotion(recoveryScope);steps++;
+   result=await advancePromotion(recoveryScope,scheduled);steps++;
    if(result.phase==='saved')finished++;
   }
-  const checked=await db.from('yandex_promotion_jobs').select('day,kind,status,report_id,error,updated_at').in('day',[...recoveryDays,...days]);
+  const checked=await db.from('yandex_promotion_jobs')
+   .select('day,kind,status,report_id,error,updated_at,warning_code:warning->>code,warning_offer:warning->offers->0->>offer_id,warning_row:warning->offers->0->row')
+   .in('day',[...recoveryDays,...days]).order('day');
   if(checked.error)throw checked.error;
   const complete=new Set((checked.data??[]).filter(x=>x.status==='complete').map(x=>x.day+'|'+x.kind));
   const coverageComplete=tasks.every(x=>complete.has(x.day+'|'+x.kind));
   const failures=(checked.data??[]).filter(x=>x.status==='failed');
   const first=failures[0];
+  const warnings=(checked.data??[]).filter(x=>x.status==='complete'&&x.kind==='shows'&&x.warning_code==='MISSING_EXPENSE');
+  const warned=warnings[0];
   const retryAt=first?new Date(Math.max(Date.now()+60000,Date.parse(first.updated_at)+3600000)).toISOString():null;
   return NextResponse.json({...result,steps,finished,window_from:from,window_to:to,coverage_complete:coverageComplete,failed_reports:failures.length,complete_reports:complete.size,total_reports:tasks.length,
+    ...(scheduled?{warning_reports:warnings.length,report_warning:warned?{report_day:warned.day,offer_id:warned.warning_offer,row:warned.warning_row}:null}:{}),
     ...(result.ok&&first?{diagnostic_code:'REPORT_QUEUE_FAILED',report_day:first.day,report_kind:first.kind,report_id:first.report_id,failed_reports:failures.length,report_error:first.error,report_retry_at:retryAt}:{}),
   },{headers:{'Cache-Control':'no-store'}});
  }catch(e){return NextResponse.json({ok:false,error:e instanceof Error?e.message:'Ошибка выгрузки рекламы ЯМ'},{status:503});}

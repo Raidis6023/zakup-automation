@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { parseDailySchedule, parseSchedule, validateJobs, minuteKey, dueJobs, workerKey, validateMorningJobs, eligibleJobs, localMinute, marketWindow, WINDOWS, HANDOFF_BUFFER_MINUTES, SCHEDULER_REQUEST_TIMEOUT_MS, UNCONFIRMED_ATTEMPT, hasUnconfirmedAttempt, queueSafety } from "../infra/scheduler/schedule.mjs";
 
-import { STAGES, reportDay, needsAttention, createStatus, classifyResult, recoveryCandidates } from "../infra/scheduler/status.mjs";
+import { STAGES, reportDay, needsAttention, createStatus, classifyResult, recoveryCandidates, promotionWarning } from "../infra/scheduler/status.mjs";
 import { classifyLegacyOzonRateLimit, parseSchedulerAttemptKey, LEGACY_OZON_EVIDENCE_WINDOW_MS } from "../infra/scheduler/reconciliation.mjs";
 const original = JSON.parse(readFileSync(new URL("../vercel.json", import.meta.url), "utf8")).crons;
 const migrated = JSON.parse(readFileSync(new URL("../infra/scheduler/jobs.json", import.meta.url), "utf8"));
@@ -126,6 +126,22 @@ state.stages["/api/agents/ozon-finance-plan"].updatedAt="2026-11-20T00:59:00Z";
 assert.ok(!recoveryCandidates(jobs,state,new Date("2026-11-20T01:00:00Z")).some(x=>x.job.path==="/api/agents/ozon-finance-plan"));
 assert.match(schedulerOverlay,/panda_scheduler_state:\/var\/lib\/panda-scheduler:ro/);
 assert.match(runner,/report\.stages\[worker\]\?\.state==="complete"/);
+{
+  const route="/api/agents/yandex-finance-campaigns-cron";
+  const sample={report_day:"2026-11-23",offer_id:"Тестовый артикул 22",row:22};
+  const body={ok:true,warning_reports:1,report_warning:sample,coverage_complete:true,failed_reports:0};
+  const warning=promotionWarning(route,body.warning_reports,body.report_warning);
+  assert.deepEqual(warning,{reports:1,...sample});
+  assert.equal(promotionWarning("/api/agents/ozon-finance-plan",1,sample),null);
+  assert.equal(promotionWarning(route,0,sample),null);
+  assert.equal(promotionWarning(route,1,{offer_id:"A\nB"}).offer_id,"A B");
+  assert.equal(result(route,{...body,coverage_complete:false}),"waiting");
+  assert.equal(result(route,{...body,coverage_complete:false,failed_reports:1}),"failed");
+  const status=createStatus("2026-11-20");
+  Object.assign(status.stages[route],{state:result(route,body),warning});
+  assert.equal(status.stages[route].state,"complete");
+  assert.ok(!recoveryCandidates(jobs,status,new Date("2026-11-20T01:00:00Z")).some(x=>x.job.path===route));
+}
 console.log("PASS: unified marketplace status, partial financial results and delayed recovery");
 
 import { pruneMarketplaceDismissals, isLegacyMarketplaceFailure } from "../lib/notifications/marketplace-lifecycle.mjs";

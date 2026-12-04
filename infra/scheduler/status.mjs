@@ -33,6 +33,19 @@ export function needsAttention({errors, blocked, online, overdue, recoveryClosed
   return errors > 0 || blocked || (overdue && (!online || recoveryClosed));
 }
 
+// The queue's terminal state stays "complete". Only the quality of the
+// imported metrics changes, so a warning must not dispatch the report again.
+export function promotionWarning(route, count, sample) {
+  if (route!=="/api/agents/yandex-finance-campaigns-cron" || !Number.isSafeInteger(count) || count<1) return null;
+  const day=sample?.report_day;
+  const offer=typeof sample?.offer_id==="string" ? sample.offer_id.replace(/[\p{Cc}\p{Cf}]/gu," ").trim().slice(0,256) : "";
+  return {
+    reports:count,
+    report_day:typeof day==="string" && /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : null,
+    offer_id:offer || null,
+    row:Number.isSafeInteger(sample?.row) && sample.row>0 ? sample.row : null,
+  };
+}
 export function classifyResult(path, httpOk, body, targetDay, status) {
   const out=(state,detail="")=>({state,detail});
   const complete=()=>out("complete");

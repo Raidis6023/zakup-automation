@@ -1,13 +1,14 @@
 create table if not exists public.yandex_promotion_jobs (
  day date not null,kind text not null check(kind in ('sales','shows')),
  status text not null default 'pending' check(status in ('pending','requested','complete','failed')),
- report_id text,error text,updated_at timestamptz not null default now(),
+ report_id text,error text,warning jsonb,updated_at timestamptz not null default now(),
  primary key(day,kind)
 );
 create table if not exists public.yandex_promotion_daily (
  day date not null,kind text not null check(kind in ('sales','shows')),offer_id text not null,
- expense numeric not null check(expense>=0),views bigint check(views>=0),clicks bigint check(clicks>=0),
+ expense numeric check(expense>=0),views bigint check(views>=0),clicks bigint check(clicks>=0),
  carts bigint check(carts>=0),orders bigint check(orders>=0),revenue numeric check(revenue>=0),
+ constraint yandex_promotion_daily_sales_expense check(kind='shows' or expense is not null),
  primary key(offer_id,day,kind)
 );
 create table if not exists public.yandex_promotion_control (

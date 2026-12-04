@@ -3,7 +3,7 @@ import { readFile, writeFile, rename, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { validateJobs, validateMorningJobs, eligibleJobs, workerKey, UNCONFIRMED_ATTEMPT, queueSafety, uncertainOzonSlots, localMinute, SCHEDULER_REQUEST_TIMEOUT_MS } from "./schedule.mjs";
 
-import { reportDay, createStatus, classifyResult, recoveryCandidates } from "./status.mjs";
+import { reportDay, createStatus, classifyResult, recoveryCandidates, promotionWarning } from "./status.mjs";
 import { initialControl, parseSavedControl, parseControlReply, applyControlCommand, controlSnapshot } from "./control.mjs";
 
 const ENABLE_VALUE = "CUTOVER_CONFIRMED";
@@ -200,7 +200,11 @@ async function callJob(job, key, attemptKey) {
     updateStage(job,outcome.state,outcome.detail);
     const providerRetry = retryDeadline(response, body);
     const retryAt = outcome.state==="complete"?null:nextPossibleRetry(job,providerRetry);
-    report.stages[workerKey(job.path)].retryAt = providerRetry;
+    const stage = report.stages[workerKey(job.path)];
+    stage.retryAt = providerRetry;
+    if (workerKey(job.path)==="/api/agents/yandex-finance-campaigns-cron" && Number.isSafeInteger(body?.warning_reports)) {
+      stage.warning = promotionWarning(workerKey(job.path), body.warning_reports, body.report_warning);
+    }
     await saveReport();
     // Only a completed HTTP exchange confirms the handler returned.
     const recorded = ledger[attemptKey];
@@ -215,7 +219,7 @@ async function callJob(job, key, attemptKey) {
     if(outcome.state==="failed"||outcome.state==="complete"||diagnosticFacts(body).category!=="UNCONFIRMED"){
       try { await fetch(origin.origin+"/api/internal/scheduler-diagnostics",{
         method:"POST",redirect:"error",headers:{Authorization:"Bearer "+secret,"Content-Type":"application/json"},
-        body:JSON.stringify({route:workerKey(job.path),state:outcome.state,httpStatus:response.status,targetDay,retryAt,schedulerVersion,...diagnosticFacts(body)}),
+        body:JSON.stringify({route:workerKey(job.path),state:outcome.state,httpStatus:response.status,targetDay,retryAt,schedulerVersion,warning:stage.warning,...diagnosticFacts(body)}),
         signal:AbortSignal.timeout(6000),
       }); } catch { /* Scheduler status remains on disk. */ }
     }

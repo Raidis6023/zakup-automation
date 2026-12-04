@@ -2,15 +2,15 @@
 import {useEffect,useMemo,useState} from 'react';
 import BiChart from '../../components/finance/BiChart';
 import {campaignMetrics,sumCampaignMetrics,observedCampaignMetrics} from '../../../lib/ozon/campaign-metrics';
-type Point={day:string;expense:number;views:number|null;clicks:number|null;carts:number|null;orders:number|null;revenue:number|null;drr:number|null;ctr:number|null;cpm:number|null;cpc:number|null;available:boolean;complete:boolean};
-type ResponseData={campaigns:Array<{id:string;days:Point[]}>;coverage:Array<{day:string;complete:boolean}>;complete:boolean;loading:boolean;hasMapping:boolean;warning?:string|null};
+type Point={day:string;expense:number|null;views:number|null;clicks:number|null;carts:number|null;orders:number|null;revenue:number|null;drr:number|null;ctr:number|null;cpm:number|null;cpc:number|null;available:boolean;complete:boolean};
+type ResponseData={campaigns:Array<{id:string;days:Point[]}>;coverage:Array<{day:string;complete:boolean}>;complete:boolean;loading:boolean;hasMapping:boolean;warning?:string|null;missingExpenseDays?:string[]};
 const metrics=[{key:'drr',name:'ДРР',unit:'%',color:'#A99BFF'},{key:'ctr',name:'CTR',unit:'%',color:'#55DCC2'},{key:'cpm',name:'CPM',unit:'₽',color:'#5EB5FF'},{key:'cpc',name:'CPC',unit:'₽',color:'#F6B76A'},{key:'views',name:'Показы',unit:'шт.',color:'#8CA8FF'},{key:'clicks',name:'Клики',unit:'шт.',color:'#55CFEA'},{key:'carts',name:'Корзина',unit:'шт.',color:'#E999CD'},{key:'orders',name:'Заказы',unit:'шт.',color:'#83DFA6'}] as const;
 type Metric=typeof metrics[number];
 const format=(v:number|null,unit:string)=>v===null?'—':(unit==='%'?v*100:v).toLocaleString('ru-RU',{maximumFractionDigits:unit==='%'?2:0})+(unit==='шт.'?'':` ${unit}`);
 export function dailyAverage(points:Point[], key:Metric["key"]){const known=points.filter(p=>p.available&&p[key]!==null&&Number.isFinite(p[key]));return known.length?known.reduce((a,p)=>a+(p[key]??0),0)/known.length:null;}
 export function Trend({metric,points,total}:{metric:Metric;points:Point[];total:number|null}){
  const [zero,setZero]=useState(false);
- return <article className="ozf-trend-card"><div className="ozf-trend-heading"><h4>{metric.name} <small>{metric.unit}{['views','clicks','carts','orders'].includes(metric.key)?' / день':''}</small></h4><b>{metric.unit==='шт.'&&total!==null?total.toLocaleString('ru-RU',{maximumFractionDigits:2}):format(total,metric.unit)}</b><button className="ozf-scale" title="Переключить масштаб оси Y" aria-pressed={!zero} onClick={()=>setZero(v=>!v)}>{zero?'От нуля':'Автомасштаб'}</button></div><BiChart points={points.map(p=>({day:p.day,values:{[metric.key]:p.available&&p[metric.key]!==null?p[metric.key]!*(metric.unit==='%'?100:1):null}}))} series={[{key:metric.key,label:metric.name,color:metric.color}]} unit={metric.unit} zero={zero} label={metric.name}/>{metric.key==='drr'&&points.some(p=>p.available&&p.drr===null)&&<p className="bi-note">В дни без подтверждённой рекламной выручки дневной ДРР не рассчитывается. Процент выше относится ко всему выбранному периоду с известными данными.</p>}</article>;
+ return <article className="ozf-trend-card"><div className="ozf-trend-heading"><h4>{metric.name} <small>{metric.unit}{['views','clicks','carts','orders'].includes(metric.key)?' / день':''}</small></h4><b>{metric.unit==='шт.'&&total!==null?total.toLocaleString('ru-RU',{maximumFractionDigits:2}):format(total,metric.unit)}</b><button className="ozf-scale" title="Переключить масштаб оси Y" aria-pressed={!zero} onClick={()=>setZero(v=>!v)}>{zero?'От нуля':'Автомасштаб'}</button></div><BiChart points={points.map(p=>({day:p.day,values:{[metric.key]:p.available&&p[metric.key]!==null?p[metric.key]!*(metric.unit==='%'?100:1):null}}))} series={[{key:metric.key,label:metric.name,color:metric.color}]} unit={metric.unit} zero={zero} label={metric.name}/>{metric.key==='drr'&&points.some(p=>p.available&&p.drr===null)&&<p className="bi-note">Для расчёта ДРР нужны известный расход и рекламная выручка больше нуля.</p>}</article>;
 }
 const campaignCache=new Map<string,{at:number;data:ResponseData}>();
 export default function CampaignCharts({offer,from,to,marketplace='ozon'}:{offer:string;from:string;to:string;marketplace?:'ozon'|'yandex'}){
@@ -31,6 +31,7 @@ export default function CampaignCharts({offer,from,to,marketplace='ozon'}:{offer
  {queueProgress&&<p className="ozf-progress" role="status">{queueProgress}</p>}
  {error&&<p role="alert" className="ozf-error">{error}</p>}{!data&&!error&&<p role="status">Загружаем статистику РК…</p>}
  {data?.warning&&<p className="ozf-error" role="alert">{data.warning}</p>}
+ {!!data?.missingExpenseDays?.length&&<p className="ozf-notice" role="status">Маркет не указал расход на буст показов для «{offer}» за {data.missingExpenseDays.map(day=>day.split('-').reverse().join('.')).join(', ')}. Переданные показатели сохранены.</p>}
  {data&&!data.complete&&<p className="ozf-progress" role="status">
   Полностью загружено дней: {data.coverage.filter(d=>d.complete).length} из {data.coverage.length}.
   {data.coverage.filter(d=>!d.complete).length>0&&<> Недостающие даты: {data.coverage.filter(d=>!d.complete).slice(0,10).map(d=>d.day.split('-').reverse().join('.')).join(', ')}{data.coverage.filter(d=>!d.complete).length>10?' и другие':''}.</>}

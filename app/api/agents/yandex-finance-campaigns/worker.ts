@@ -23,7 +23,7 @@ async function bookedBoost(day:string,kind:PromotionKind){
   return null;
  }catch{return null;}
 }
-export async function advancePromotion(scope?:{from?:string;to?:string;priority?:'oldest'|'newest'}){
+export async function advancePromotion(scope?:{from?:string;to?:string;priority?:'oldest'|'newest'}, scheduled=false){
  const db=createAdminClient(),now=new Date().toISOString();let locked=false;type Task={day:string;kind:PromotionKind;status:string;report_id:string|null;error?:string|null};let task:Task|null=null;let phase='queue';
  try{
  const c=await db.from('yandex_promotion_control').update({locked_until:new Date(Date.now()+240000).toISOString()}).eq('id',1).or('locked_until.is.null,locked_until.lt.'+now).select('next_request_at,error').maybeSingle();if(c.error)throw c.error;if(!c.data)return {ok:true,phase:'busy'};locked=true;
@@ -96,20 +96,28 @@ export async function advancePromotion(scope?:{from?:string;to?:string;priority?
  const url=new URL(info.file);if(url.protocol!=='https:'||!['yandex.ru','yandex.net'].some(d=>url.hostname===d||url.hostname.endsWith('.'+d)))throw Error('Неподдерживаемый адрес рекламного отчёта ЯМ');
  const r=await fetch(url,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(60000)});if(!r.ok)throw new PromotionFailure('Не удалось скачать рекламный отчёт ЯМ','REPORT_DOWNLOAD_FAILED',null,r.status);const b=Buffer.from(await r.arrayBuffer());if(b.length>40*1024*1024)throw Error('Рекламный отчёт ЯМ превышает 40 МБ');
  phase='parse';
- const parsed=parsePromotionPartial(b,task.kind),rows=parsed.rows;
+ const parsed=parsePromotionPartial(b,task.kind,scheduled),rows=parsed.rows;
+ const warning=scheduled&&task.kind==='shows'&&parsed.issues.length?{
+  code:'MISSING_EXPENSE' as const,
+  missing_rows:parsed.issues.length,
+  missing_offers:parsed.missingOffers,
+  offers:parsed.issues.map(issue=>({offer_id:issue.offerId!,row:issue.row!})),
+ }:null;
  phase='publish';
  for(let i=0;i<rows.length;i+=500){const s=await db.from('yandex_promotion_daily').upsert(rows.slice(i,i+500).map(x=>({...x,day:task!.day,kind:task!.kind})),{onConflict:'offer_id,day,kind'});if(s.error)throw s.error;}
- // Preserve valid offers without marking incomplete reports as complete.
- // Financial actuals are separately booked and may have a different date
- // basis. This comparison is descriptive only, never an allocation.
  const booked=await bookedBoost(task.day,task.kind);
  if(parsed.costs||booked||parsed.issues.length){
-  const reconciliation={...parsed.costs,booked_finance:booked?.amount??null,booked_finance_rows:booked?.rows??null,booked_carried_forward:booked?.carried_forward??null,booked_vs_campaign_actual:booked&&parsed.costs?booked.amount-parsed.costs.actual:null,report_day:task.day,report_kind:task.kind,report_id:task.report_id,format:parsed.format,known_offer_estimate:rows.reduce((s,x)=>s+x.expense,0),valid_offers:rows.length,missing_rows:parsed.issues.length,missing_offers:parsed.missingOffers,source:'campaign_report_estimate_vs_actual'};
-  await db.from('app_audit_events').insert({module:'system',action:'promotion_reconciliation',result:parsed.issues.length?'warning':'success',object_type:'system_route',object_id:'/api/agents/yandex-finance-campaigns-cron',title:'Сверка рекламного отчёта Яндекс Маркета',details:reconciliation});
+  const known=rows.flatMap(row=>row.expense===null?[]:[row.expense]);
+  const reconciliation={...parsed.costs,booked_finance:booked?.amount??null,booked_finance_rows:booked?.rows??null,booked_carried_forward:booked?.carried_forward??null,booked_vs_campaign_actual:booked&&parsed.costs?booked.amount-parsed.costs.actual:null,report_day:task.day,report_kind:task.kind,report_id:task.report_id,format:parsed.format,known_offer_estimate:known.length||!warning?known.reduce((sum,n)=>sum+n,0):null,valid_offers:known.length,missing_rows:parsed.issues.length,missing_offers:parsed.missingOffers,...(warning?{warning,saved_offers:rows.length}:{}),source:'campaign_report_estimate_vs_actual'};
+  const audit=await db.from('app_audit_events').insert({module:'system',action:'promotion_reconciliation',result:parsed.issues.length?'warning':'success',object_type:'system_route',object_id:'/api/agents/yandex-finance-campaigns-cron',title:'Сверка рекламного отчёта Яндекс Маркета',details:reconciliation});
+  if(warning&&audit.error)throw audit.error;
  }
- if(parsed.issues.length){phase='parse';throw parsed.issues[0];}
- const saved=await db.from('yandex_promotion_jobs').update({status:'complete',error:null,updated_at:now}).eq('day',task.day).eq('kind',task.kind);if(saved.error)throw saved.error;
- await db.from('yandex_promotion_control').update({error:null}).eq('id',1);return {ok:true,phase:'saved',rows:rows.length,report_day:task.day,report_kind:task.kind,report_id:task.report_id};
+ if(parsed.issues.length&&!warning){phase='parse';throw parsed.issues[0];}
+ // Persist terminal state and its warning together, only after all batches.
+ const saved=await db.from('yandex_promotion_jobs').update({status:'complete',error:null,warning,updated_at:now}).eq('day',task.day).eq('kind',task.kind).eq('status','requested').eq('report_id',task.report_id).select('day').single();
+ if(saved.error)throw saved.error;
+ await db.from('yandex_promotion_control').update({error:null}).eq('id',1);
+ return {ok:true,phase:'saved',rows:rows.length,report_day:task.day,report_kind:task.kind,report_id:task.report_id,...(warning?{warning}:{})};
  }catch(e){
   const fault=e instanceof PromotionFailure?e:null;
   const code=fault?.regenerate&&fault.httpStatus===404?'REPORT_NOT_FOUND':fault?.code??(phase==='publish'||phase==='queue'?'DATABASE':phase==='parse'?'REPORT_PARSE_FAILED':phase==='download'?'REPORT_DOWNLOAD_FAILED':'NETWORK');

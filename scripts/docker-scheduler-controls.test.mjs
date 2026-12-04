@@ -18,6 +18,7 @@ const secret = randomBytes(32).toString("hex");
 const reportFile = join(state, "marketplace-status.json"), ledgerFile = join(state, "ledger.json");
 const controlFile = join(state, "control.json"), clock = join(state, "clock");
 const plan = "/api/agents/ozon-finance-plan", finance = "/api/agents/ozon-finance-cron", wb = "/api/wb/daily-sync";
+const yandexAds = "/api/agents/yandex-finance-campaigns-cron";
 const targetDay = "2026-11-26";
 const dispatched = [], acknowledgements = [], claims = [];
 let command = null, requests = [], protocol = 1, channelStatus = 200, allowClaim = true;
@@ -59,7 +60,7 @@ const server = createServer((req, res) => {
     });
     return;
   }
-  assert.ok([plan,finance,wb].includes(req.url), "fixture must never reach an external provider");
+  assert.ok([plan,finance,wb,yandexAds].includes(req.url), "fixture must never reach an external provider");
   assert.match(req.headers["x-panda-scheduler-attempt"], /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
   dispatched.push(req.url);
   assert.ok(!held, "at most one marketplace HTTP request may be active");
@@ -278,10 +279,29 @@ try {
   assert.deepEqual(await readLedger(), unknown);
   await stop();
 
+  // A loaded report with a missing expense stays terminal across restarts.
+  const sample = {report_day:"2026-11-23",offer_id:"Тестовый артикул 22",row:22};
+  requests = [];
+  await writeFile(ledgerFile, "{}");
+  await writeFile(reportFile, JSON.stringify(pendingReport([yandexAds],"2026-11-29")));
+  await setClock("2026-11-29T02:00:00Z");
+  await start();
+  await until(() => dispatched.length === 5);
+  assert.equal(dispatched[4], yandexAds);
+  reply(200, {ok:true,coverage_complete:true,warning_reports:1,report_warning:sample});
+  await until(async () => (await readReport()).stages[yandexAds].state === "complete");
+  await stop();
+  await setClock("2026-11-29T02:16:00Z");
+  await start();
+  await until(async () => (await readReport()).checkedAt === "2026-11-29T02:16:00.000Z");
+  assert.deepEqual((await readReport()).stages[yandexAds].warning,{reports:1,...sample});
+  assert.equal(dispatched.length,5);
+  await stop();
+
   await writeFile(controlFile, "[]");
   await start();
   assert.notEqual((await closed)[0], 0, "a corrupt persisted control state must fail closed");
-  assert.equal(dispatched.length, 4);
+  assert.equal(dispatched.length, 5);
   assert.ok(acknowledgements.some(x => x.id === "9007199254740995" && x.command === "pause"));
   for (const value of [logs, await readFile(reportFile,"utf8")]) assert.ok(!value.includes(secret));
   console.log("PASS: scheduler pause during work, live heartbeat, durable restart/rollover, ordered commands, resume, claim refusal, cooldown, dependency, offline protocol, unknown outcomes, drain races and live handoff boundary");
