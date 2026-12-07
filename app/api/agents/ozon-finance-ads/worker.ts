@@ -291,7 +291,8 @@ export async function runHistoricalAdvertising(request:NextRequest){
   }else{
    // Defer only jobs with no ready tasks; don't let a failed report block
    // another date. Live UUID always wins above.
-   const lastHistorical=new Date(Date.now()+7*3600000-86400000).toISOString().slice(0,10);
+   const krasnoyarskToday=new Date(Date.now()+7*3600000).toISOString().slice(0,10);
+   const lastHistorical=new Date(Date.parse(krasnoyarskToday+'T00:00:00Z')-86400000).toISOString().slice(0,10);
    const candidates=await queued.order("date_to",{ascending:false}).order("date_from",{ascending:true}).limit(1000);
    if(candidates.error)throw candidates.error;
    const all=(candidates.data??[]) as Job[];

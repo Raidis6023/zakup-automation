@@ -2,7 +2,7 @@ import "server-only";
 const sleep=(ms:number)=>new Promise<void>(resolve=>setTimeout(resolve,ms));
 type Gate={tail:Promise<void>;last:number;paths:Map<string,number>;until:number;penalties?:Map<string,number>;remaining?:Map<string,number>};
 const root=globalThis as typeof globalThis & {__pandaSellerGate?:Gate};
-const gate=root.__pandaSellerGate??={tail:Promise.resolve(),last:0,paths:new Map(),until:0};
+const gate:Gate=root.__pandaSellerGate??={tail:Promise.resolve(),last:0,paths:new Map(),until:0};
 export class OzonRateLimited extends Error{
  readonly retryAt:string;
  constructor(readonly path:string,until:number,readonly actual=false){super("Ozon Seller "+path+" HTTP 429: превышен лимит запросов");this.name="OzonRateLimited";this.retryAt=new Date(until).toISOString();}
