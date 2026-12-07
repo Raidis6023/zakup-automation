@@ -5,7 +5,7 @@ const root=globalThis as typeof globalThis & {__pandaSellerGate?:Gate};
 const gate=root.__pandaSellerGate??={tail:Promise.resolve(),last:0,paths:new Map(),until:0};
 export class OzonRateLimited extends Error{
  readonly retryAt:string;
- constructor(path:string,until:number){super("Ozon Seller "+path+" HTTP 429: превышен лимит запросов");this.name="OzonRateLimited";this.retryAt=new Date(until).toISOString();}
+ constructor(readonly path:string,until:number,readonly actual=false){super("Ozon Seller "+path+" HTTP 429: превышен лимит запросов");this.name="OzonRateLimited";this.retryAt=new Date(until).toISOString();}
 }
 export async function reserveSellerSlot(path:string){
  let release!:()=>void;
@@ -24,5 +24,5 @@ export function noteSellerLimit(path:string,response:Response,fallbackMs=30000){
  const remote=raw&&/^\d+(?:\.\d+)?$/.test(raw)?now+Math.ceil(Number(raw)*1000):raw?Date.parse(raw):NaN;
  const until=Math.max(now+fallbackMs,Number.isFinite(remote)&&remote<=now+7*86400000?remote:0);
  gate.until=Math.max(gate.until,until);
- return new OzonRateLimited(path,gate.until);
+ return new OzonRateLimited(path,gate.until,true);
 }

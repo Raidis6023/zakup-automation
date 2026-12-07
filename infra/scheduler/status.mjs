@@ -13,7 +13,7 @@ export const STAGES = [
   ["ozon","/api/agents/ozon-finance-support-cron","Сопоставление SKU, товары в пути и кросс-докинг"],
   ["ozon","/api/agents/ozon-finance-ads","Реклама"],
   ["wildberries","/api/wb/daily-sync","Продажи и остатки"],
-  ["wildberries","/api/agents/wb-finance-cron","Финансовые отчёты, заказы, реклама и хранение"],
+  ["wildberries","/api/agents/wb-finance-cron","Финансовые отчёты, заказы и хранение"],
   ["wildberries","/api/china/wb-operational-sales-sync","Продажи для закупа"],
   ["wildberries","/api/agents/wb-finance-history-cron","Исторические финансовые отчёты"],
   ["wildberries","/api/agents/wb-finance-ads-cron","Реклама"],
@@ -51,6 +51,13 @@ export function classifyResult(path, httpOk, body, targetDay, status) {
   const complete=()=>out("complete");
   const waiting=(detail="Отчёт ещё не завершён")=>out("waiting",detail);
   const failed=(detail="Запрос не завершён успешно")=>out("failed",detail);
+  if(workerKey(path)==="/api/agents/ozon-finance-ads"&&body?.scheduler_v2===true){
+    const cpc=body.daily_sku?.ok===true;
+    const history=body.coverage_complete===true;
+    const detail="CPC за вчера: "+(cpc?"загружено":"не подтверждено")+"; история: "+(history?"загружена":(Number.isSafeInteger(body.history_missing_days)?"нет покрытия "+body.history_missing_days+" дн.":"не завершена"));
+    const facts=diagnosticFacts(body);
+    return cpc&&history?complete():facts.category==="AUTH"?failed(detail+"; "+diagnosticLabel(facts)):waiting(detail+(facts.category==="UNCONFIRMED"?"":"; "+diagnosticLabel(facts)));
+  }
   if (status === 429 || (status === 409 && Date.parse(body?.retryAt) > Date.now())) {
     return waiting("Пауза между запросами");
   }
@@ -95,8 +102,10 @@ export function classifyResult(path, httpOk, body, targetDay, status) {
       else if(f.status!=="complete"||f.to!==targetDay||body.finance_coverage_complete!==true)pending.push("финансовый отчёт");
       if(a.orders?.ok!==true)bad.push("заказы");
       else if(a.orders.complete!==true)pending.push("заказы");
-      if(a.advertising?.ok!==true){const f=diagnosticFacts(a.advertising);if(["RATE_LIMIT","EMPTY_RESPONSE","BUSY"].includes(f.category))pending.push("реклама: "+diagnosticLabel(f));else bad.push("реклама: "+diagnosticLabel(f));}
-      else if(a.advertising.status!=="complete"||body.ads_coverage_complete!==true)pending.push("реклама");
+      if(body.advertising_separate!==true){
+        if(a.advertising?.ok!==true){const f=diagnosticFacts(a.advertising);if(["RATE_LIMIT","EMPTY_RESPONSE","BUSY"].includes(f.category))pending.push("реклама: "+diagnosticLabel(f));else bad.push("реклама: "+diagnosticLabel(f));}
+        else if(a.advertising.status!=="complete"||body.ads_coverage_complete!==true)pending.push("реклама");
+      }
       if(a.storage?.ok!==true)bad.push("хранение");
       else if(body.storage_coverage_complete!==true)pending.push("хранение");
       if (bad.length) return failed(bad.join(", ")+(pending.length?"; ожидают: "+pending.join(", "):""));
@@ -106,7 +115,7 @@ export function classifyResult(path, httpOk, body, targetDay, status) {
     case "/api/china/wb-operational-sales-sync": return body.complete===true&&body.dateTo===targetDay?complete():waiting("Оперативные продажи");
     case "/api/agents/wb-finance-history-cron": return body.status==="complete"?complete():waiting("Исторический отчёт");
     case "/api/agents/wb-finance-ads-cron":
-      return body.advertising?.status==="complete"&&body.coverage_complete===true?complete():waiting(facts.category==="UNCONFIRMED"?"Реклама":diagnosticLabel(facts));
+      return body.advertising?.status==="complete"&&body.coverage_complete===true?complete():waiting((typeof body.recent_coverage_complete==="boolean"?"За вчера: "+(body.recent_coverage_complete?"загружено":"не подтверждено")+"; история: "+body.history_missing_days+" дн. без покрытия; ":"")+(facts.category==="UNCONFIRMED"?"Реклама":diagnosticLabel(facts)));
     case "/api/yandex/daily-sync": return body.steps?.sales_daily?.body?.ok===true?complete():failed("Суточные продажи");
     case "/api/agents/yandex-finance-cron":
       return (body.status==="ready"||body.phase==="cached")&&body.to===targetDay&&body.coverage_complete===true?complete():waiting("Финансовый отчёт ещё не опубликован");
@@ -117,7 +126,12 @@ export function classifyResult(path, httpOk, body, targetDay, status) {
 }
 export function recoveryCandidates(jobs,status,now) {
   const m=localMinute(now);
-  if(m<480||m>=1430) return [];
+  if(m>=1430)return [];
+  if(m<480){
+    const route="/api/agents/ozon-finance-support-cron",s=status.stages[route];
+    if(m<270||m>=354||!s?.components||s.state==="complete"||s.state==="running"||!supportNext(s,now.getTime())||now.getTime()-Date.parse(s.updatedAt)<60000)return [];
+    return jobs.filter(j=>j.path===route&&j.cron.kind==="daily").map(job=>({job,key:minuteKey(now)}));
+  }
   // One attempt per worker per 15 minutes, after 08:00 only unfinished stages.
   // Oldest attempted first to avoid starving other marketplaces.
   return jobs.filter(j=>j.cron.kind==="daily" && workerKey(j.path)===j.path)
@@ -125,4 +139,60 @@ export function recoveryCandidates(jobs,status,now) {
       (!s.updatedAt||now.getTime()-Date.parse(s.updatedAt)>=900000);})
     .sort((a,b)=>(status.stages[a.path].updatedAt??"").localeCompare(status.stages[b.path].updatedAt??""))
     .map(job=>({job,key:minuteKey(now)}));
+}
+
+
+const supportNames=["mapping","transit","crossdock"];
+export function supportNext(stage,now){
+ const start=(supportNames.indexOf(stage?.lastComponent)+1)%supportNames.length;
+ for(let i=0;i<supportNames.length;i++){
+  const name=supportNames[(start+i)%supportNames.length],part=stage?.components?.[name];
+  if(part?.complete!==true&&!(Date.parse(part?.retryAt)>now))return name;
+ }
+ return null;
+}
+export function supportCompleted(stage){return supportNames.filter(name=>stage?.components?.[name]?.complete===true);}
+export function supportUpdate(stage,body,now){
+ const name=body?.performed_component;
+ if(!supportNames.includes(name))return;
+ const value=body?.results?.[name];
+ const complete=value?.ok===true&&(name==="mapping"?value.more!==true&&!(Number(value.unresolved??0)>0):["complete","fresh"].includes(value.status??value.state));
+ const next=Date.parse(value?.retryAt);
+ stage.components={...stage.components,[name]:{complete,retryAt:!complete&&next>now?new Date(next).toISOString():null}};
+ stage.lastComponent=name;
+}
+export function supportRetryAt(stage,now){
+ if(supportNext(stage,now))return null;
+ const due=supportNames.filter(n=>stage.components?.[n]?.complete!==true).map(n=>Date.parse(stage.components?.[n]?.retryAt)).filter(n=>n>now);
+ return due.length?new Date(Math.min(...due)).toISOString():null;
+}
+
+// A persisted no-progress counter, separate from provider cooldowns.
+const progressFields=["processed","total","unconfirmed","rows_saved","rowsSaved","pages","pages_processed","remaining_days","complete_reports","failed_reports","total_reports","history_missing_days","records_saved","campaigns","sku_day_rows","report_id","remote_task_id","uuid","report_day","report_from","report_to","period","coverage_complete","recent_coverage_complete","finance_coverage_complete","storage_coverage_complete","phase","status"];
+function progressValue(body,depth=0){
+ if(!body||typeof body!=="object"||depth>3)return null;
+ const value={};
+ for(const k of progressFields){
+  const v=body[k];
+  if(typeof v==="number"&&Number.isFinite(v)||typeof v==="boolean"||typeof v==="string"&&v.length<=80&&/^[a-zA-Z0-9_:. +–-]+$/.test(v))value[k]=v;
+ }
+ for(const k of ["finance","auxiliary","advertising","storage","orders","daily_sku","results","mapping","transit","crossdock"]){
+  const sub=progressValue(body[k],depth+1);
+  if(sub&&Object.keys(sub).length)value[k]=sub;
+ }
+ return value;
+}
+export function retryPolicy(previous,body,state,now,category){
+ if(state==="complete")return null;
+ const signature=JSON.stringify([category,progressValue(body)]);
+ const same=previous?.signature===signature;
+ const recent=[...(Array.isArray(previous?.recent)?previous.recent:previous?.signature?[previous.signature]:[]),signature].slice(-8);
+ const unchanged=Math.max(same?Math.min(100,(previous.unchanged??0)+1):1,recent.filter(x=>x===signature).length);
+ const minutes=category==="AUTH"?360:unchanged>=6?360:unchanged>=3?120:0;
+ return {signature,recent,unchanged,nextAt:minutes?new Date(now+minutes*60000).toISOString():null,
+  deferred:minutes>0,lastProgressAt:same?(previous.lastProgressAt??new Date(now).toISOString()):new Date(now).toISOString()};
+}
+export function maxRetryAt(...values){
+ const times=values.map(v=>Date.parse(v)).filter(Number.isFinite);
+ return times.length?new Date(Math.max(...times)).toISOString():null;
 }

@@ -38,9 +38,9 @@ function workerFixture(ids, replies, accountType=3, listingReply){
     });
     if(url.pathname==='/adv/v1/upd')return Response.json([]);
     if(url.pathname==='/api/advert/v3/adverts')return Response.json({adverts:[]});
-    assert.equal(url.pathname,'/adv/v3/fullstats');
-    const requested=url.searchParams.get('ids').split(',').map(Number);
-    calls.push({ids:requested,at:now});
+    assert.ok(['/adv/v3/fullstats','/api/advert/v4/fullstats'].includes(url.pathname));
+    const requested=url.searchParams.get(url.pathname.includes('/v4/')?'advertIds':'ids').split(',').map(Number);
+    calls.push({ids:requested,at:now,path:url.pathname});
     return replies(requested,calls.length);
   };
   class Clock extends Date{
@@ -169,4 +169,63 @@ test('a plain Base token reserves one hour across windows, including short provi
     assert.equal(next.provider_http_status,first.provider_http_status);
     assert.equal(fixture.calls.length,1);
   }
+});
+
+
+test('a legacy exhausted campaign uses flat statistics and preserves a missing ID',async()=>{
+ const ids=[36817128,36817129];
+ const fixture=workerFixture(ids,(batch,call)=>Response.json({rows:call===1?[{
+  advertId:batch[0],nmId:234,date:to,placement:'search',conversionType:'direct',currency:'RUB',
+  views:20,clicks:2,sum:12,orders:1,atbs:1,shks:1,sumPrice:100
+ }]:[]}));
+ fixture.records.set('window',{stage:'partial',last_message:JSON.stringify({
+  from,to,ids,next:ids.length,deferred:ids,attempts:{[ids[0]]:3,[ids[1]]:3}
+ })});
+ const result=await fixture.run();
+ assert.equal(fixture.calls[0].path,'/api/advert/v4/fullstats');
+ assert.deepEqual(fixture.calls[0].ids,ids);
+ assert.equal(result.unconfirmed,1);
+ assert.equal(fixture.snapshots.length,0);
+ const saved=JSON.parse(fixture.records.get('window').last_message);
+ assert.deepEqual(saved.deferred,[ids[1]]);
+ assert.equal(saved.stats[ids[0]],12);
+ assert.ok(saved.retry_after_by_campaign[ids[1]]>=start+21600000);
+});
+
+test('flat stats do not double count direct costs and retain all three attribution types',()=>{
+ const base={advertId:1,nmId:100,date:to,placement:'search',currency:'RUB',views:10,clicks:2,sum:20,orders:1,atbs:1,shks:1,sumPrice:100};
+ const result=recovery.normalizeFlatStats({rows:[
+  {...base,conversionType:'direct'},
+  {...base,conversionType:'associated',orders:2,sumPrice:200},
+  {...base,conversionType:'multicard',orders:3,sumPrice:300}
+ ]},[1,2],from,to);
+ assert.equal(result[0].sum,20);
+ const items=result[0].days[0].apps[0].nms;
+ assert.equal(items.reduce((s,x)=>s+x.orders,0),6);
+ assert.equal(items.reduce((s,x)=>s+x.views,0),10);
+ assert.deepEqual(recovery.missingCampaigns([1,2],result),[2]);
+ assert.deepEqual(recovery.normalizeFlatStats({rows:[]},[1],from,to),[]);
+ assert.throws(()=>recovery.normalizeFlatStats({rows:[{...base,conversionType:'direct',currency:'USD'}]},[1],from,to));
+ assert.throws(()=>recovery.normalizeFlatStats({rows:[{...base,conversionType:'direct'},{...base,conversionType:'direct'}]},[1],from,to));
+});
+
+test('scheduler fresh date is prioritized without destroying an older cursor',()=>{
+ const covered=new Set(),old={from:'2026-11-12',to:'2026-11-25',key:recovery.advertisingWindowKey('2026-11-12','2026-11-25'),stage:'partial',retryAt:new Date(start+3600000).toISOString()};
+ const picked=recovery.chooseSchedulerAdvertisingWindow(from,to,covered,[old],start,true);
+ assert.equal(picked.from,to);assert.equal(picked.to,to);
+ assert.equal(old.to,'2026-11-25');
+});
+
+test('v4 request rejected by provider does not erase the unresolved campaign',async()=>{
+ const ids=[36817128];
+ const fixture=workerFixture(ids,(batch,call)=>call===1?new Response('unsupported',{status:400}):completed(batch));
+ fixture.records.set('window',{stage:'partial',last_message:JSON.stringify({from,to,ids,next:ids.length,deferred:ids,attempts:{[ids[0]]:3}})});
+ const first=await fixture.run();
+ assert.equal(first.status,'waiting');assert.equal(first.unconfirmed,1);
+ assert.equal(fixture.calls[0].path,'/api/advert/v4/fullstats');
+ assert.equal(fixture.snapshots.length,0);
+ fixture.advanceTo(Date.parse(first.retryAt)+1000);
+ await fixture.run();
+ assert.equal(fixture.calls[1].path,'/adv/v3/fullstats');
+ assert.equal(fixture.records.get('window').stage,'complete');
 });

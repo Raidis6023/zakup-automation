@@ -1,4 +1,4 @@
-import { reserveSellerSlot,noteSellerLimit } from "@/lib/server/ozon-seller-limits";
+import { reserveSellerSlot,noteSellerLimit,OzonRateLimited } from "@/lib/server/ozon-seller-limits";
 import { getOzonCredentials } from "../../../../lib/integrations/secrets";
 import { NextRequest,NextResponse } from "next/server";
 import { createAdminClient } from "../../../../lib/supabase/admin";
@@ -116,6 +116,8 @@ export async function GET(request:NextRequest) {
    await db.from("ozon_finance_transit_runs").update({
      status:"failed",last_error:errorMessage.slice(0,250),updated_at:new Date().toISOString()
    }).eq("run_id",runId);
+   if(request.headers.get("X-Panda-Scheduler-Attempt")&&error instanceof OzonRateLimited)
+    return reply({ok:false,status:"waiting",diagnostic_code:"RATE_LIMIT",provider_path:error.path,provider_http_status:error.actual?429:null,retryAt:error.retryAt,error:errorMessage.slice(0,250)},429);
    return reply({ok:false,status:"failed",error:errorMessage.slice(0,250)},502);
  }
 }

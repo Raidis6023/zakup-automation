@@ -15,7 +15,7 @@ const ROUTES=STAGES.map(row=>row[1]);
 const AUDIT_ROUTES=[...ROUTES,"/api/wb/sync-stocks"];
 const canonical=(route:string)=>route==="/api/wb/sync-stocks"?"/api/wb/daily-sync":route;
 type Warning=NonNullable<ReturnType<typeof promotionWarning>>;
-type RawStage={warning?:Warning;state?:string;detail?:string;updatedAt?:string;retryAt?:string;attempts?:number};
+type RawStage={retryPolicy?:{nextAt?:string;deferred?:boolean;unchanged?:number;lastProgressAt?:string};warning?:Warning;state?:string;detail?:string;updatedAt?:string;retryAt?:string;attempts?:number};
 type ControlStatus={protocol:number;paused:boolean;lastCommandId:string|null;lastCommandAction:string|null;lastCommandAppliedAt:string|null;checkedAt:string|null;available:boolean};
 type RawReport={day?:string;checkedAt?:string;blocked?:boolean;quarantined?:string[];stages?:Record<string,RawStage>;control?:Partial<ControlStatus>};
 type Evidence={at:string;day:string;source:string;warning:Warning|null};
@@ -107,7 +107,8 @@ async function snapshot(includeEvidence=true){
       return {
         route,label,state,lastState,warning:promotionWarning(route,row?.warning?.reports,row?.warning),detail:typeof row?.detail==="string"?row.detail.slice(0,500):"",
         updatedAt:validTime(row?.updatedAt)?row!.updatedAt!:null,
-        retryAt:currentReport&&validTime(row?.retryAt)?row!.retryAt!:null,
+        retryAt:currentReport?[row?.retryAt,row?.retryPolicy?.nextAt].filter((v):v is string=>validTime(v)).sort().at(-1)??null:null,
+        deferred:currentReport&&row?.retryPolicy?.deferred===true&&validTime(row.retryPolicy.nextAt)&&Date.parse(row.retryPolicy.nextAt!)>now.getTime(),
         attempts,queued:queue.routes.has(route),canQueue,
         canRetry:canQueue&&["waiting","failed"].includes(state),
         confirmed:evidence.found[route]??null

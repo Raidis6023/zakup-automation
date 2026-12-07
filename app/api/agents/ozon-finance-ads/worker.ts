@@ -89,6 +89,19 @@ export function reportCsvFiles(binary:Buffer,expectedCampaigns:string[],allowMis
    "ZIP_MISSING: no campaign CSV; ZIP entries: "+seenFilenames.slice(0,8).join(", "));
  return out;
 }
+class PerformanceLimit extends Error {
+ readonly path:string;
+ readonly retryAt:number;
+ constructor(path:string,response:Response){
+  const safePath=path.split("?")[0].replace(/^\/api\/client\/statistics\/[0-9a-f-]{20,}$/i,"/api/client/statistics/{UUID}");
+  super("Performance "+safePath+" HTTP 429");
+  this.path=safePath;
+  const raw=response.headers.get("retry-after")??response.headers.get("x-ratelimit-retry");
+  const now=Date.now();
+  const delay=raw&&/^\d+(?:\.\d+)?$/.test(raw)?Number(raw)*1000:raw?Date.parse(raw)-now:NaN;
+  this.retryAt=now+(Number.isFinite(delay)&&delay>=0&&delay<=7*86400000?Math.max(2000,delay+2000):safePath==="/api/client/statistics"?3600000:900000);
+ }
+}
 async function token():Promise<string>{
  const {performanceClientId:id,performanceClientSecret:secret}=await getOzonCredentials();
  if(!id||!secret)throw new Error("Performance OAuth credentials missing");
@@ -96,6 +109,7 @@ async function token():Promise<string>{
    headers:{"Content-Type":"application/json","Accept":"application/json"},
    body:JSON.stringify({client_id:id,client_secret:secret,
      grant_type:"client_credentials"}),signal:AbortSignal.timeout(18000)});
+ if(r.status===429)throw new PerformanceLimit("/api/client/token",r);
  if(!r.ok)throw new Error("Performance token: HTTP "+r.status);
  const payload=await r.json() as {access_token?:string};
  if(!payload.access_token)throw new Error("No token in Performance authorization");
@@ -105,6 +119,7 @@ async function api(tokenValue:string,path:string,init?:RequestInit):Promise<Resp
  const r=await fetch(BASE+path,{...init,cache:"no-store",
   headers:{Authorization:"Bearer "+tokenValue,Accept:"application/json",...(init?.headers??{})},
   signal:AbortSignal.timeout(26000)});
+ if(r.status===429)throw new PerformanceLimit(path,r);
  if(!r.ok){
   const body=(await r.text()).slice(0,200);
   throw new Error("Performance "+path.split("?")[0]+" HTTP "+r.status+": "+body);
@@ -133,7 +148,7 @@ function campaignIds(input:unknown):string[]{
  inspect(input,0);
  return [...ids];
 }
-async function discoverCampaigns(auth:string,job:Job):Promise<string[]>{
+async function discoverCampaigns(auth:string,job:Job,scheduled=false):Promise<string[]>{
  let fromExpense:string[]=[];
  // This lightweight, synchronous method does NOT request an async slot and
  // returns a daily campaign expense ledger. It is the primary discovery path.
@@ -143,6 +158,7 @@ async function discoverCampaigns(auth:string,job:Job):Promise<string[]>{
   const r=await api(auth,endpoint);
   fromExpense=campaignIds(await r.json());
  }catch(error){
+  if(scheduled&&error instanceof PerformanceLimit)throw error;
   console.warn("Ozon advertising expense discovery unavailable:",message(error).slice(0,180));
  }
  if(fromExpense.length)return fromExpense;
@@ -169,8 +185,8 @@ async function discoverCampaigns(auth:string,job:Job):Promise<string[]>{
  }
  throw new Error("Campaign list has more than 3000 entries; incomplete");
 }
-async function storeTasks(db:Db,job:Job,auth:string){
- const campaigns=await discoverCampaigns(auth,job);
+async function storeTasks(db:Db,job:Job,auth:string,scheduled=false){
+ const campaigns=await discoverCampaigns(auth,job,scheduled);
  if(!campaigns.length)throw new Error("No campaigns detected: cannot publish zero advertising");
  if(campaigns.length>3000)throw new Error("Unexpected number of campaigns");
  const rows=campaigns.map(campaign_id=>({
@@ -238,6 +254,7 @@ export async function runHistoricalAdvertising(request:NextRequest){
   (process.env.CRON_SECRET&&tokenHeader==="Bearer "+process.env.CRON_SECRET)||
   (process.env.OZON_AD_CRON_SECRET&&tokenHeader==="Bearer "+process.env.OZON_AD_CRON_SECRET)));
  if(!authorized)return json({ok:false,error:"Unauthorized"},401);
+ const scheduled=!!request.headers.get("X-Panda-Scheduler-Attempt");
  const db=createAdminClient(),now=new Date(),started=Date.now();
  const leaseUntil=new Date(started+180000).toISOString();
  const claim=await db.from("ozon_finance_ad_worker_control")
@@ -248,7 +265,7 @@ export async function runHistoricalAdvertising(request:NextRequest){
  if(!claim.data){
     const {data:control}=await db.from("ozon_finance_ad_worker_control").select("last_phase,last_error,retry_after").eq("account_key","main").maybeSingle();
     if(control?.last_phase==="auth_failed")return json({ok:false,phase:"cooldown",diagnostic_code:"AUTH",provider_http_status:null,report_retry_at:control.retry_after,error:"Сохранённый отказ авторизации Performance; новый запрос не выполнялся"},502);
-    return json({ok:true,phase:"lease_or_cooldown",retryAt:control?.retry_after,message:"Account-level Performance report is already running or rate-limited"});
+    return json({ok:true,phase:"lease_or_cooldown",retryAt:control?.retry_after,...(scheduled?{retry_scope:control?.last_phase==="ozon_global_quota"&&!control?.last_error?.startsWith("Performance /api/client/statistics HTTP 429")?"provider":"history"}:{}),message:"Account-level Performance report is already running or rate-limited"});
   }
  let phase="starting",failure:string|null=null,delay=0;
  try{
@@ -326,7 +343,7 @@ export async function runHistoricalAdvertising(request:NextRequest){
    .select("id",{head:true,count:"exact"}).eq("job_id",selected.id);
   if(countError)throw countError;
   if(!count){
-    const countCampaigns=await storeTasks(db,selected,access);
+    const countCampaigns=await storeTasks(db,selected,access,scheduled);
     await db.from("ozon_finance_ad_sync_jobs")
       .update({status:"running",last_error:null,updated_at:new Date().toISOString()})
       .eq("id",selected.id);
@@ -466,12 +483,13 @@ export async function runHistoricalAdvertising(request:NextRequest){
   failure=message(error).slice(0,350);
   const auth=/HTTP (401|403)\b/.test(failure);
   delay=auth?6*60*60*1000:/HTTP 429/.test(failure)?60*60*1000:15*60*1000;
+  if(scheduled&&error instanceof PerformanceLimit)delay=Math.max(2000,error.retryAt-Date.now());
   if(auth)phase="auth_failed";
   else if(/HTTP 429/.test(failure))phase="ozon_global_quota";
   else phase="sync_error";
   console.warn("Ozon Performance finance worker",phase,failure);
   // Preserve pending tasks and UUID across failures. No parallel resend.
-  return json({ok:false,phase,retry_minutes:delay/60000,retryAt:auth?null:new Date(Date.now()+delay).toISOString(),report_retry_at:auth?new Date(Date.now()+delay).toISOString():null,...(auth?{diagnostic_code:"AUTH",provider_path:failure.startsWith("Performance token:")?"/api/client/token":null}:{}),provider_http_status:auth?Number(failure.match(/HTTP (401|403)\b/)?.[1]??401):phase==="ozon_global_quota"?429:null,error:failure},phase==="ozon_global_quota"?429:502);
+  return json({ok:false,phase,retry_minutes:delay/60000,retryAt:auth?null:new Date(Date.now()+delay).toISOString(),report_retry_at:auth?new Date(Date.now()+delay).toISOString():null,...(scheduled&&error instanceof PerformanceLimit?{diagnostic_code:"RATE_LIMIT",provider_path:error.path,retry_scope:error.path==="/api/client/statistics"?"history":"provider"}:auth?{diagnostic_code:"AUTH",provider_path:failure.startsWith("Performance token:")?"/api/client/token":null}:{}),provider_http_status:auth?Number(failure.match(/HTTP (401|403)\b/)?.[1]??401):phase==="ozon_global_quota"?429:null,error:failure},phase==="ozon_global_quota"?429:502);
  }finally{
   await db.from("ozon_finance_ad_worker_control").update({
     lease_until:new Date().toISOString(),

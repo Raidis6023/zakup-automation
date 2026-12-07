@@ -36,6 +36,14 @@ export async function advancePromotion(scope?:{from?:string;to?:string;priority?
   .order('updated_at',{ascending:true}).limit(1).maybeSingle();
  if(inflight.error)throw inflight.error;
  let candidate:Task|null=(inflight.data as Task|null)??null;
+ // A live report must finish first. Otherwise, serve yesterday before stale
+ // failed reports; retain the old retry queue rather than resetting it.
+ if(scheduled&&!candidate&&!scope?.from&&scope?.priority!=="oldest"){
+  const yesterday=new Date(Date.now()+7*3600000-86400000).toISOString().slice(0,10);
+  const recent=await db.from("yandex_promotion_jobs").select("*").eq("status","pending").eq("day",yesterday).order("updated_at",{ascending:true}).limit(1).maybeSingle();
+  if(recent.error)throw recent.error;
+  candidate=(recent.data as Task|null)??null;
+ }
  if(!candidate){
   // Recover at most one cooled-down failure per worker invocation. Oldest
   // failure first; its timestamp changes if it fails again, preventing starvation.
