@@ -1830,12 +1830,18 @@ html[data-theme="dark"]
   cursor: pointer;
 }
 
-:is(.ozon-reference-page .ozon-products-toggle:hover,
-    .wb-reference-page .wb-products-toggle:hover,
-    .zakup-reference-page .zakup-products-toggle:hover,
-    .yandex-reference-page .ym-products-toggle:hover) {
+/* Highlight the entire split header, including the action gutter. The
+   disclosure and Excel export remain independent sibling buttons. */
+.home-shell .mp-products-header {
+  transition: background-color .12s ease;
+}
+.home-shell .mp-products-header:is(:hover, :focus-within) {
   background: var(--ws-surface-hover);
 }
+.home-shell .mp-products-header > :is(.ozon-products-toggle, .wb-products-toggle, .ym-products-toggle) {
+  background: transparent;
+}
+/* Procurement already owns its whole-header hover in zakup-layout-v2.css. */
 
 :is(.ozon-reference-page .ozon-products-toggle-copy,
     .wb-reference-page .wb-products-toggle-copy,

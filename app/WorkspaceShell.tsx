@@ -9,6 +9,7 @@ import {
 
 import {
   useEffect,
+  useRef,
   useState,
 } from "react";
 
@@ -58,6 +59,8 @@ import "./home-champagne-theme.css";
 import "./workspace-unified-champagne.css";
 import "./workspace-unified-tables.css";
 import "./ui/marketplace-sales.css";
+import "./ui/sidebar-scroll.css";
+import { bindSidebarScroll } from "./ui/sidebar-scroll";
 
 
 // ============================================================
@@ -264,6 +267,12 @@ export default function WorkspaceShell({
       "/admin/"
     );
 
+
+  const sidebarRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const sidebar = sidebarRef.current;
+    if (sidebar) return bindSidebarScroll(sidebar);
+  }, [adminMode]);
 
   const showHomeRightPanel =
     pathname ===
@@ -716,6 +725,7 @@ export default function WorkspaceShell({
           ========================================== */}
 
       <aside
+        ref={sidebarRef}
         className=
           "home-sidebar"
       >
@@ -781,7 +791,7 @@ export default function WorkspaceShell({
 
               <nav
                 className=
-                  "home-workspaces"
+                  "home-workspaces home-workspaces-primary"
 
                 aria-label=
                   "Администрирование"
@@ -863,7 +873,7 @@ export default function WorkspaceShell({
 
               <nav
                 className=
-                  "home-workspaces"
+                  "home-workspaces home-workspaces-primary"
 
                 aria-label=
                   "Рабочие пространства"

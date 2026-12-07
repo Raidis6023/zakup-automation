@@ -211,10 +211,26 @@ html[data-theme="dark"] .home-shell[data-accent-area="yandex-market"] .yandex-re
   --ym-products-hover: var(--ws-surface-hover);
 }
 
-/* Graphical decorations belong to the page background, never to foreground
-   overlays. Fixed backgrounds keep the curves at the bottom of the viewport
-   even if a module has long tables and internal scroll areas. */
-.home-shell:not(.home-shell--dashboard) > .home-main > .home-content {
+/* Paint the document canvas itself: an overflowing layout must never expose
+   the legacy grey body background. Standalone/login pages have no shell. */
+html:has(body > .home-shell[data-accent-area]) {
+  --panda-document-page: #f1e7d6;
+  background: var(--panda-document-page);
+}
+html[data-theme="dark"]:has(body > .home-shell[data-accent-area]) {
+  --panda-document-page: #101820;
+  background: var(--panda-document-page);
+}
+body:has(> .home-shell[data-accent-area]) { background: transparent; }
+.home-shell[data-accent-area] { min-height: 100dvh; }
+/* The unchanged artwork is fixed to the viewport, not the finite content
+   box. Cards, sidebar and headers continue to paint their own surfaces. */
+.home-shell[data-accent-area]:not(.home-shell--dashboard),
+.home-shell[data-accent-area]:not(.home-shell--dashboard) > .home-main,
+.home-shell[data-accent-area]:not(.home-shell--dashboard) > .home-main > .home-content {
+  background: transparent;
+}
+html:has(body > .home-shell[data-accent-area]:not(.home-shell--dashboard)) {
   background:
     url("/panda/home-anthracite-waves.svg") center bottom / 100% 100% no-repeat,
     radial-gradient(ellipse 42% 38% at 22% 88%, rgba(255, 253, 247, .98) 0%, rgba(255, 249, 237, .61) 37%, transparent 82%),
@@ -222,19 +238,19 @@ html[data-theme="dark"] .home-shell[data-accent-area="yandex-market"] .yandex-re
     radial-gradient(ellipse 25% 34% at 86% 82%, rgba(255, 252, 244, .86) 0%, rgba(255, 250, 240, .35) 44%, transparent 86%),
     radial-gradient(ellipse 35% 43% at 97% 103%, rgba(53, 73, 93, .26) 0%, rgba(67, 89, 108, .11) 44%, transparent 83%),
     radial-gradient(ellipse 55% 35% at 61% 112%, rgba(213, 185, 151, .15), transparent 85%),
-    linear-gradient(180deg, var(--ws-page) 0%, var(--ws-page) 51%, #ebddc9 100%);
+    linear-gradient(180deg, var(--panda-document-page) 0%, var(--panda-document-page) 51%, #ebddc9 100%);
   background-attachment: fixed;
 }
-html[data-theme="dark"] .home-shell:not(.home-shell--dashboard) > .home-main > .home-content {
+html[data-theme="dark"]:has(body > .home-shell[data-accent-area]:not(.home-shell--dashboard)) {
   background:
     url("/panda/home-champagne-waves.svg") center bottom / 100% 100% no-repeat,
     radial-gradient(ellipse 42% 35% at 13% 100%, rgba(197, 161, 104, .16), transparent 78%),
     radial-gradient(ellipse 33% 30% at 94% 98%, rgba(197, 161, 104, .13), transparent 78%),
-    var(--ws-page);
+    var(--panda-document-page);
   background-attachment: fixed;
 }
 @media (max-width: 800px) {
-  .home-shell:not(.home-shell--dashboard) > .home-main > .home-content {
+  html:has(body > .home-shell[data-accent-area]:not(.home-shell--dashboard)) {
     background-attachment: scroll;
   }
 }
