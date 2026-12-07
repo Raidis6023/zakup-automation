@@ -199,7 +199,8 @@ async function executeAds(from:string,to:string,deadline:number,key:string,sched
    const skip=new Set(excluded);
    const candidates=[...new Set([...ids.slice(next),...deferred])].filter(id=>!skip.has(id)&&!Object.hasOwn(stats,id));
    const cached=Object.values(metaState.entries??{}).filter(x=>Date.now()-x.at<6*3600000).map(x=>x.value);
-   const apply=(meta:Meta[])=>{
+   const apply=(meta:unknown)=>{
+    if(!Array.isArray(meta))return;
     const classified=preflightAdvertisingScope(ids,next,deferred,excluded,stats,meta,ledger,from,to);
     excluded=classified.excluded;deferred=classified.deferred;
     for(const id of classified.newlyExcluded){delete retryAfter[id];delete attempts[id];}
