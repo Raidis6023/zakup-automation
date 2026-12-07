@@ -97,28 +97,6 @@ async function beforeFinanceRequest(){
  if(data?.next_allowed_at && Date.parse(data.next_allowed_at)>Date.now()) throw new FinanceCooldown(data.next_allowed_at);
  await saveFinanceState(new Date(Date.now()+75000).toISOString(),null,"Финансовый запрос отправлен; ограничение 75 секунд");
 }
-async function finance(from:string,to:string,token:string){
-  await beforeFinanceRequest();
-  // Avoid repeated calls until the cooldown expires.
-  const response=await fetch("https://finance-api.wildberries.ru/api/finance/v1/sales-reports/detailed",{
-    method:"POST",headers:{Authorization:token,"Content-Type":"application/json"},cache:"no-store",
-    body:JSON.stringify({dateFrom:from+"T00:00:00",dateTo:to+"T23:59:59",limit:100000,offset:0}),
-    signal:AbortSignal.timeout(50000)
-  });
-  if(response.status===429){
-    const raw=response.headers.get("X-RateLimit-Retry")??response.headers.get("Retry-After")??"";
-    const sec=Number(raw);
-    const next=new Date(Date.now()+(Number.isFinite(sec)&&sec>0?Math.ceil(sec)*1000+5000:75000)).toISOString();
-    await saveFinanceState(next,429,"Wildberries вернул 429");
-    throw new FinanceCooldown(next);
-  }
-  if(response.status===204) return [];
-  if(!response.ok) throw new Error("WB Finance HTTP "+response.status+": "+(await response.text()).slice(0,350));
-  const payload=await response.json() as unknown;
-  if(!Array.isArray(payload))throw new Error("Неверный формат нового Finance API. Сверьте fields, limit и offset с актуальной схемой.");
-  if(payload.length>=100000)throw new Error("Получено 100000 строк. Для полного отчёта нужна фоновая пагинация с лимитом 1 запрос/мин. Частичные суммы не показываются.");
-  return payload as FinanceLine[];
-}
 async function adStats(from:string,to:string,token:string):Promise<{items:AdItem[];campaigns:number;coverage:string;warning:string|null}>{
   const base="https://advert-api.wildberries.ru";
   const list=await wb(base+"/adv/v1/promotion/count",token) as {adverts?:Array<{status:number;advert_list?:Array<{advertId:number}>}>} | null;

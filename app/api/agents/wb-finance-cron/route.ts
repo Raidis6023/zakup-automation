@@ -189,7 +189,8 @@ async function runAll(req:NextRequest, scheduled=false){
  const ok=financeResponse.ok&&auxiliary.ok;
  const db=createAdminClient(),to=shift(todayKras(),-1);
  async function covered(table:string,count:number){
-  const {data,error}=await db.from(table).select('snapshot_day').gte('snapshot_day',shift(to,1-count)).lte('snapshot_day',to);
+  const query=db.from(table).select('snapshot_day').gte('snapshot_day',shift(to,1-count)).lte('snapshot_day',to);
+  const {data,error}=await (table==='wb_finance_daily_snapshots'?query.gt('line_count',0):query);
   if(error)throw error;
   const days=new Set((data??[]).map(x=>x.snapshot_day));
   return Array.from({length:count},(_,i)=>shift(to,i+1-count)).filter(day=>!days.has(day));
