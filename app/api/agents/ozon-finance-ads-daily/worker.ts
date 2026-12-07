@@ -1,3 +1,4 @@
+import {getPerformanceToken,PerformanceTokenFailure} from "@/lib/server/ozon-performance-token";
 import {createAdminClient} from '../../../../lib/supabase/admin';
 import {getOzonCredentials} from '../../../../lib/integrations/secrets';
 
@@ -110,13 +111,7 @@ export async function runDailySkuAdvertising(requestedDay?:string){
  try{
   const {performanceClientId:id,performanceClientSecret:secret}=await getOzonCredentials();
   if(!id||!secret)throw Error('Не заданы Performance Client ID/Secret');
-  const auth=await fetch('https://api-performance.ozon.ru/api/client/token',{
-   method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},
-   body:JSON.stringify({client_id:id,client_secret:secret,grant_type:'client_credentials'}),
-   signal:AbortSignal.timeout(20000)});
-  if(!auth.ok)throw Error('Ozon Performance auth HTTP '+auth.status);
-  const access=(await auth.json() as {access_token?:string}).access_token;
-  if(!access)throw Error('Ozon Performance: access_token отсутствует');
+  const access=await getPerformanceToken(id,secret);
   const discovery=await discoverCampaigns(db,access,day);
   if(!discovery.ids.length)throw Error('Ozon CPC: не удалось определить ни одной кампании. '+discovery.note);
   const rows=new Map<string,StoredRow>(),invalidIds=new Set<string>();
@@ -185,6 +180,6 @@ export async function runDailySkuAdvertising(requestedDay?:string){
   // We may have inserted data during an earlier successful attempt. Never
   // delete the prior day or label an error as zero advertising.
   await log('failed',saved,cost,message.slice(0,250));
-  return {ok:false,day,error:message.slice(0,300),rows_saved:saved};
+  return {ok:false,day,error:message.slice(0,300),rows_saved:saved,...(error instanceof PerformanceTokenFailure&&error.status===429?{diagnostic_code:'RATE_LIMIT',provider_http_status:429,provider_path:error.path,retryAt:error.retryAt?new Date(error.retryAt).toISOString():null}:{})};
  }
 }

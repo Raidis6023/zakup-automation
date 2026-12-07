@@ -6,7 +6,7 @@ async function executeSchedulerGet(request:NextRequest){
  const secret=process.env.CRON_SECRET;
  if(!secret||request.headers.get('authorization')!=='Bearer '+secret)
   return NextResponse.json({error:'Unauthorized'},{status:401});
- try{const result=await runAuxiliarySync('ads',Boolean(request.headers.get('X-Panda-Scheduler-Attempt')));
+ try{const result=await runAuxiliarySync('ads',Boolean(request.headers.get('X-Panda-Scheduler-Attempt')),request.headers.get('X-Panda-Scheduler-Engine')==='8'&&!!request.headers.get('X-Panda-Scheduler-Attempt'));
  const today=new Date(Date.now()+7*3600000).toISOString().slice(0,10);
  const to=new Date(Date.parse(today+'T00:00:00Z')-86400000).toISOString().slice(0,10);
  const from=new Date(Date.parse(to+'T00:00:00Z')-27*86400000).toISOString().slice(0,10);

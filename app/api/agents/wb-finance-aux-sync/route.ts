@@ -1,7 +1,7 @@
 import { recoveryStart, earlierRecoveryEnd, financeDays } from "@/lib/server/november-finance-recovery";
 import { exclusiveOperation } from "@/lib/server/operation-guard";
-import {RECENT_KEY,HISTORY_KEY,chooseAdvertisingWindow,readSchedulerAdvertisingWindows,chooseSchedulerAdvertisingWindow,advertisingRouteRetryAt,batchSize,missingCampaigns,readAdvertisingCharges,activityEvidence,classifyMissingStats,advertisingReconciliation,normalizeFlatStats} from '@/lib/wb/advertising-recovery.mjs';
-import { advertisingRequestInterval, restoreAdvertisingRetry, readyAdvertisingCampaigns, nextAdvertisingRetry, campaignRetryDelay, scheduledRetryBatch } from '@/lib/wb/advertising-retry.mjs';
+import {RECENT_KEY,HISTORY_KEY,chooseAdvertisingWindow,readSchedulerAdvertisingWindows,chooseSchedulerAdvertisingWindow,advertisingRouteRetryAt,batchSize,missingCampaigns,readAdvertisingCharges,activityEvidence,classifyMissingStats,advertisingReconciliation,normalizeFlatStats,normalizeCampaignMetadata,confirmedAdvertisingScope} from '@/lib/wb/advertising-recovery.mjs';
+import { advertisingRequestInterval, restoreAdvertisingRetry, readyAdvertisingCampaigns, nextAdvertisingRetry, campaignRetryDelay, scheduledRetryBatch, primaryAdvertisingBatch } from '@/lib/wb/advertising-retry.mjs';
 import { decodeWbStatsResponse,safeStackFrames } from '@/infra/scheduler/diagnostics.mjs';
 import { getIntegrationSecret } from "@/lib/integrations/secrets";
 import {createHash} from 'node:crypto';
@@ -56,7 +56,7 @@ async function syncOrders(from:string,to:string){
 }
 
 
-async function executeAds(from:string,to:string,deadline:number,key:string,scheduled=false,seedKey?:string){
+async function executeAds(from:string,to:string,deadline:number,key:string,scheduled=false,seedKey?:string,preferV4=false){
  const db=createAdminClient(),token=((await getIntegrationSecret("wb_promotion_token"))||'').trim();
  const save=async(stage:string,info:Json,http:number|null=null,nextAllowed=info.retryAt)=>{
   const updatedAt=new Date().toISOString();
@@ -104,7 +104,7 @@ async function executeAds(from:string,to:string,deadline:number,key:string,sched
   let ids=[...new Set(groups.filter(g=>[7,9,11].includes(Number(g.status))).flatMap(g=>(g.advert_list??[]).map(x=>Number(x.advertId))).filter(Boolean))].sort((a,b)=>a-b);
   if(!ids.length){if(!scheduled)await save('no_eligible',{from,to,campaigns_all:allIds.length,error:'Нет кампаний в статусах 7/9/11'});return {ok:false,error:'Нет доступных для fullstats кампаний со статусом 7/9/11',campaigns_all:allIds.length};}
   const manual=scheduled?null:await readProgress(key);
-  let previous:{from?:string;to?:string;ids?:number[];next?:number;deferred?:number[];retryAt?:string;window_retry_at?:string;retry_after_by_campaign?:Record<number,number>;quota_wait?:boolean;rows_saved?:number;empty_status?:number;empty_campaign_ids?:number[];limit_status?:number;attempts?:Record<number,number>;excluded?:number[];ledger?:ReturnType<typeof readAdvertisingCharges>;ledger_at?:string;stats?:Record<number,number>;missing_reason?:string;missing_absent?:number;missing_malformed?:number;stats_path?:string}={};
+  let previous:{from?:string;to?:string;ids?:number[];next?:number;deferred?:number[];retryAt?:string;window_retry_at?:string;retry_after_by_campaign?:Record<number,number>;quota_wait?:boolean;rows_saved?:number;empty_status?:number;empty_campaign_ids?:number[];limit_status?:number;attempts?:Record<number,number>;excluded?:number[];ledger?:ReturnType<typeof readAdvertisingCharges>;ledger_at?:string;stats?:Record<number,number>;missing_reason?:string;missing_absent?:number;missing_malformed?:number;stats_path?:string;versions?:Record<number,string>}={};
   if(scheduled)previous=scheduledState;
   else try{previous=JSON.parse(manual?.last_message??'{}');}catch{}
   const continuing=previous.from===from&&previous.to===to&&Array.isArray(previous.ids)&&(scheduled||manual?.stage==='partial');
@@ -123,6 +123,42 @@ async function executeAds(from:string,to:string,deadline:number,key:string,sched
   // New billing evidence invalidates an earlier exclusion.
   if(ledger){const disputed=excluded.filter(id=>ledger?.charges[id]?.events);deferred=[...new Set([...deferred,...disputed])];excluded=excluded.filter(id=>!disputed.includes(id));}
   const stats:Record<number,number>=continuing&&previous.stats&&typeof previous.stats==='object'?previous.stats:{};
+   const versions:Record<number,string>=continuing&&previous.versions&&typeof previous.versions==='object'?previous.versions:{};
+   type Meta=ReturnType<typeof normalizeCampaignMetadata>[number];
+   const metaKey='wb_ad_campaign_metadata_'+createHash('sha256').update(token).digest('hex').slice(0,16);
+   let metaState:{checkedAt?:string;entries?:Record<number,{at:number;value:Meta}>;retryAt?:string}={};
+   if(preferV4){try{const row=await readProgress(metaKey);metaState=JSON.parse(row?.last_message??'{}')??{};}catch{}}
+   const metadata=async(batch:number[],timeout:number)=>{
+    if(!preferV4){
+     const u=new URL('https://advert-api.wildberries.ru/api/advert/v3/adverts');u.searchParams.set('advertIds',batch.join(','));
+     const meta=await request(u.toString(),token,undefined,true,timeout) as ReturnType<typeof decodeWbStatsResponse>;
+     return (meta.body as Json|null)?.adverts;
+    }
+    const now=Date.now(),entries=metaState.entries??={},valid=(id:number)=>entries[id]&&now-entries[id].at<6*3600000;
+    const pending=batch.filter(id=>!valid(id));
+    if(pending.length&&!(Date.parse(metaState.retryAt??'')>now)){
+     try{
+      const u=new URL('https://advert-api.wildberries.ru/api/advert/v3/adverts');u.searchParams.set('advertIds',pending.join(','));
+      const raw=await request(u.toString(),token,undefined,true,timeout) as ReturnType<typeof decodeWbStatsResponse>;
+      for(const row of normalizeCampaignMetadata(raw.body,pending,3))entries[row.advertId]={at:now,value:row};
+      const missing=pending.filter(id=>!valid(id));
+      if(missing.length&&Date.now()<deadline-59000&&Date.now()<Date.parse('2027-01-10T00:00:00+03:00')){
+       const old=new URL('https://advert-api.wildberries.ru/api/advert/v2/adverts');old.searchParams.set('ids',missing.join(','));
+       await sleep(250);
+       const fallback=await request(old.toString(),token,undefined,true,timeout) as ReturnType<typeof decodeWbStatsResponse>;
+       for(const row of normalizeCampaignMetadata(fallback.body,missing,2))entries[row.advertId]={at:now,value:row};
+      }
+     }catch(err){
+      const x=err as {httpStatus?:number;retryAt?:string};
+      if(x.httpStatus===429)metaState.retryAt=x.retryAt;
+     }
+     metaState.entries=Object.fromEntries(Object.entries(entries).filter(([,v])=>now-v.at<24*3600000).slice(-6000));
+     metaState.checkedAt=new Date(now).toISOString();
+     const stored=await db.from('wb_sync_state').upsert({sync_key:metaKey,last_message:JSON.stringify(metaState),updated_at:metaState.checkedAt},{onConflict:'sync_key'});
+     if(stored.error)throw stored.error;
+    }
+    return batch.filter(valid).map(id=>entries[id].value);
+   };
   let missingReason=continuing?previous.missing_reason??null:null,missingAbsent=continuing?previous.missing_absent??null:null,missingMalformed=continuing?previous.missing_malformed??null:null;
   const attempts=continuing&&previous.attempts&&typeof previous.attempts==='object'?previous.attempts:{};
   const restoredRetry=restoreAdvertisingRetry(scheduled&&continuing?previous:null,deferred,Date.now());
@@ -139,7 +175,7 @@ async function executeAds(from:string,to:string,deadline:number,key:string,sched
   const nextAttempt=()=>retryAt??(scheduled&&next>=ids.length?nextAdvertisingRetry(deferred,retryAfter,Date.now()):undefined);
   const checkpoint=()=>save('partial',{from,to,ids,next,deferred,attempts,retryAt:nextAttempt()??null,
    ...(scheduled?{window_retry_at:retryAt??null,retry_after_by_campaign:retryAfter,quota_wait:waitingForQuota}:{}),
-   empty_status:emptyStatus??null,empty_campaign_ids:lastEmptyIds,excluded,ledger,ledger_at:ledgerAt,stats,...(scheduled?{stats_path:statsPath}:{}),missing_reason:missingReason,missing_absent:missingAbsent,missing_malformed:missingMalformed,reconciliation:advertisingReconciliation(ledger,stats,ids,excluded),limit_status:limitStatus??null,campaigns_all:allIds.length,rows_saved:recordsSaved});
+   empty_status:emptyStatus??null,empty_campaign_ids:lastEmptyIds,excluded,ledger,ledger_at:ledgerAt,stats,...(scheduled?{stats_path:statsPath,versions,scope:confirmedAdvertisingScope(ids,deferred,excluded,next,stats)}:{}),missing_reason:missingReason,missing_absent:missingAbsent,missing_malformed:missingMalformed,reconciliation:advertisingReconciliation(ledger,stats,ids,excluded),limit_status:limitStatus??null,campaigns_all:allIds.length,rows_saved:recordsSaved});
   const recordBatch=(batch:number[],missing:number[],delay:number,retrying:boolean)=>{
    if(retrying){
     const selected=new Set(batch);
@@ -169,9 +205,7 @@ async function executeAds(from:string,to:string,deadline:number,key:string,sched
     metadataChecked=true;
     const candidates=ready.slice(0,50);
     try{
-     const u=new URL('https://advert-api.wildberries.ru/api/advert/v3/adverts');u.searchParams.set('advertIds',candidates.join(','));
-     const meta=await request(u.toString(),token,undefined,true,12000) as ReturnType<typeof decodeWbStatsResponse>;
-     const evidence=activityEvidence(candidates,(meta.body as Json|null)?.adverts,ledger,from,to);
+     const evidence=activityEvidence(candidates,await metadata(candidates,12000),ledger,from,to);
      if(evidence.outside.length){
       const outside=new Set(evidence.outside);
       excluded=[...new Set([...excluded,...outside])];
@@ -184,7 +218,7 @@ async function executeAds(from:string,to:string,deadline:number,key:string,sched
     }catch{/* No exclusion without positive lifecycle evidence. */}
    }
    if(Date.now()>deadline-47000)break;
-   const selection=scheduled&&retrying?scheduledRetryBatch(ready,attempts,ledger?.charges):
+   const selection=preferV4?(retrying?primaryAdvertisingBatch(ready,attempts,ledger?.charges,versions):{batch:ids.slice(next,next+50),v4:true}):scheduled&&retrying?scheduledRetryBatch(ready,attempts,ledger?.charges):
     {batch:retrying?ready.slice(0,batchSize(ready,attempts,true)):ids.slice(next,next+50),v4:false};
    const selectedBatch=selection.batch;
    let batch=selectedBatch;
@@ -192,10 +226,7 @@ async function executeAds(from:string,to:string,deadline:number,key:string,sched
    // Missing metadata or absence of charges alone never excludes an ID.
    if(scheduled&&!retrying&&ledger&&Date.now()<deadline-65000){
     try{
-     const u=new URL('https://advert-api.wildberries.ru/api/advert/v3/adverts');
-     u.searchParams.set('advertIds',batch.join(','));
-     const meta=await request(u.toString(),token,undefined,true,6000) as ReturnType<typeof decodeWbStatsResponse>;
-     const outside=activityEvidence(batch,(meta.body as Json|null)?.adverts,ledger,from,to).outside;
+     const outside=activityEvidence(batch,await metadata(batch,6000),ledger,from,to).outside;
      if(outside.length){
       const skip=new Set(outside);excluded=[...new Set([...excluded,...outside])];
       batch=batch.filter(id=>!skip.has(id));await checkpoint();
@@ -223,6 +254,7 @@ async function executeAds(from:string,to:string,deadline:number,key:string,sched
    if(Date.now()>deadline-47000)break;
    reservedUntil=Date.now()+requestInterval;
    const reserved=await db.from('wb_sync_state').upsert({sync_key:'wb_ad_fullstats_rate',next_allowed_at:new Date(reservedUntil).toISOString(),last_http_status:null,updated_at:new Date().toISOString()},{onConflict:'sync_key'});if(reserved.error)throw reserved.error;
+   if(preferV4)for(const id of batch)versions[id]=selection.v4?"v4":"v3";
    let received:ReturnType<typeof decodeWbStatsResponse>;
    try{received=await request(url.toString(),token,undefined,true) as ReturnType<typeof decodeWbStatsResponse>;}
    catch(e){
@@ -287,7 +319,7 @@ async function executeAds(from:string,to:string,deadline:number,key:string,sched
    // Never erase historical SKU advertising rows before successful replacement.
    await upsertBatches('wb_finance_ad_daily',[...grouped.values()],'snapshot_day,campaign_id,nm_id');
    recordBatch(selectedBatch,missing,15*60000,retrying);
-   for(const id of batch)if(!missingSet.has(id)){delete attempts[id];delete retryAfter[id];const returned=response.find(x=>Number(x?.advertId)===id);if(returned&&typeof returned.sum==='number'&&Number.isFinite(returned.sum))stats[id]=returned.sum;else delete stats[id];}
+   for(const id of batch)if(!missingSet.has(id)){delete attempts[id];delete retryAfter[id];delete versions[id];const returned=response.find(x=>Number(x?.advertId)===id);if(returned&&typeof returned.sum==='number'&&Number.isFinite(returned.sum))stats[id]=returned.sum;else delete stats[id];}
    recordsSaved+=grouped.size;
    await checkpoint();
   }
@@ -308,7 +340,7 @@ async function executeAds(from:string,to:string,deadline:number,key:string,sched
    if((r.data?.length??0)<1000)break;
   }
   await upsertBatches('wb_finance_ad_snapshots',days(from,to).map(snapshot_day=>({snapshot_day,row_count:counter.get(snapshot_day)??0,captured_at:new Date().toISOString()})),'snapshot_day');
-  await save('complete',{from,to,ids,next,excluded,ledger,ledger_at:ledgerAt,stats,reconciliation,campaigns_all:allIds.length,rows_saved:recordsSaved});
+  await save('complete',{from,to,ids,next,excluded,ledger,ledger_at:ledgerAt,stats,reconciliation,campaigns_all:allIds.length,rows_saved:recordsSaved,...(preferV4?{scope:confirmedAdvertisingScope(ids,[],excluded,next,stats)}:{})});
   return {ok:true,status:'complete',campaigns:ids.length,records_saved:recordsSaved,coverage:from+' — '+to};
  }catch(e){
   const error=e instanceof Error?e.message:String(e),r=await db.from('wb_sync_state').select('last_message').eq('sync_key',key).maybeSingle();
@@ -327,7 +359,7 @@ async function executeAds(from:string,to:string,deadline:number,key:string,sched
   return {ok:false,error,provider_http_status:typed.httpStatus??null,report_from:from,report_to:to,progress:state,stack:safeStackFrames(e)};
  }
 }
-async function syncAds(from:string,to:string,deadline:number,scheduled=false){
+async function syncAds(from:string,to:string,deadline:number,scheduled=false,preferV4=false){
  return exclusiveOperation("wb-advertising",async()=>{
   const db=createAdminClient();
   if(scheduled){
@@ -339,7 +371,7 @@ async function syncAds(from:string,to:string,deadline:number,scheduled=false){
    if(saved.error)throw saved.error;
    const covered=new Set((saved.data??[]).map(r=>r.snapshot_day));
    const selected=chooseSchedulerAdvertisingWindow(from,to,covered,windows,Date.now(),true);
-   const result=await executeAds(selected.from,selected.to,deadline,selected.key,true,selected.seedKey);
+   const result=await executeAds(selected.from,selected.to,deadline,selected.key,true,selected.seedKey,preferV4);
    const retryAt=advertisingRouteRetryAt(selected,result,from,to,covered,windows,Date.now(),true);
    return {...result,...(retryAt?{retryAt}:{}),retry_scope:result.provider_http_status===429||result.diagnostic_code==='RATE_LIMIT'?'provider':'window',report_from:selected.from,report_to:selected.to};
   }
@@ -392,9 +424,9 @@ async function syncStorage(from:string,to:string,deadline:number,scheduled=false
  return {ok:true,status:'generating',from:task.date_from,to:task.date_to,remote_task_id:remote};
 }
 
-export async function runAuxiliarySync(scope:'all'|'ads'|'core'='all', scheduled=false){
+export async function runAuxiliarySync(scope:'all'|'ads'|'core'='all', scheduled=false,preferV4=false){
  const today=date(new Date(Date.now()+7*3600000)),to=shift(today,-1),from=shift(to,-27),deadline=Date.now()+155000;
- if(scope==='ads'){const advertising=await syncAds(from,to,deadline,scheduled);return {ok:advertising.ok,from,to,advertising};}
+ if(scope==='ads'){const advertising=await syncAds(from,to,deadline,scheduled,preferV4);return {ok:advertising.ok,from,to,advertising};}
  const orders=await Promise.resolve().then(async()=>{
   if(!scheduled)return syncOrders(from,to);
   const db=createAdminClient(),key='wb_scheduler_orders_'+to;

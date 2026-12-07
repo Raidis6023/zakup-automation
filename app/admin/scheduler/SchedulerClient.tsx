@@ -15,7 +15,7 @@ type Snapshot={engineVersion?:number;quarantinedLanes?:string[];isolatedRoutes?:
 type Command=ControlCommand|"start_market"|"start_stage"|"retry_failed"|"retry";
 type Glyph="play"|"pause"|"retry"|"diagnostics"|"check";
 const endpoint="/api/admin/scheduler";
-const labels:Record<string,string>={complete:"Завершено",running:"Выполняется",waiting:"Ожидает повтор",failed:"Ошибка",pending:"В очереди",unknown:"Нет данных"};
+const labels:Record<string,string>={complete:"Завершено",running:"Выполняется",waiting:"Ожидает следующей попытки",failed:"Ошибка",pending:"В очереди",unknown:"Нет данных"};
 const commandLabels:Record<string,string>={start_all:"Запустить планировщик",pause:"Приостановить очередь",resume:"Продолжить очередь"};
 const causes:Record<string,string>={
   fresh:"Свежий журнал текущего цикла получен.",
@@ -197,9 +197,9 @@ export default function SchedulerClient(){
               const waiting=waitingText(stageWait(data,group,stage));
               const completedWithWarning=stage.state==="complete"&&!!stage.warning;
               return <tr key={stage.route}><td><strong>{stage.label}</strong>{stage.detail&&<small>{historical?"Последний журнал: ":""}{stage.detail}</small>}{stage.warning&&<small className="scheduler-wait-reason">{historical?"Последний журнал · ":""}{warningText(stage.warning)}</small>}{waiting&&<small className="scheduler-wait-reason">{waiting}</small>}{stage.confirmed&&<small>Подтверждено за {day(stage.confirmed.day)} · {stage.confirmed.source==="manual"?"ручная загрузка":"планировщик"}{stage.confirmed.warning&&!stage.warning&&" · "+warningText(stage.confirmed.warning)}</small>}</td>
-              <td><span className={"scheduler-status scheduler-"+(completedWithWarning?"warning":stage.state)}><i/>{completedWithWarning?"Загружено с предупреждением":stage.deferred&&["waiting","failed"].includes(stage.state)?"Отложено до восстановления":labels[stage.state]??"Нет данных"}</span>{historical&&<small>Ранее: {stage.lastState==="complete"&&stage.warning?"Загружено с предупреждением":labels[stage.lastState]}</small>}{stage.queued&&<small>Запрос сохранён</small>}</td>
+              <td><span className={"scheduler-status scheduler-"+(completedWithWarning?"warning":stage.state)}><i/>{completedWithWarning?"Загружено с предупреждением":stage.deferred&&["waiting","failed"].includes(stage.state)?"Пауза: нет прогресса":labels[stage.state]??"Нет данных"}</span>{historical&&<small>Ранее: {stage.lastState==="complete"&&stage.warning?"Загружено с предупреждением":labels[stage.lastState]}</small>}{stage.queued&&<small>Запрос сохранён</small>}</td>
               <td>{time(stage.updatedAt)}{historical&&<small>Предыдущий цикл</small>}{stage.confirmed&&<small>Подтверждение: {time(stage.confirmed.at)}</small>}</td><td>{stage.attempts??"—"}</td>
-              <td><Action compact icon={stage.state==="complete"?"check":retry?"retry":"play"} disabled={queueDisabled||!stage.canQueue||stage.queued} title={stage.queued?"Запрос уже в очереди":stage.state==="complete"?"Этап завершён":(stage.isolated||group.isolated)?"Требуется сверка очередей":queueReason} onClick={()=>void command(retry?"retry":"start_stage",stage.route)}>{stage.state==="complete"?"Завершено":stage.queued?"Запрошено":stage.state==="running"?"Выполняется":retry?"Повторить":"Запустить"}</Action></td></tr>;
+              <td><Action compact icon={stage.state==="complete"?"check":retry?"retry":"play"} disabled={queueDisabled||!stage.canQueue||stage.queued} title={stage.queued?"Запрос уже в очереди":stage.state==="complete"?"Этап завершён":(stage.isolated||group.isolated)?"Требуется сверка очередей":queueReason} onClick={()=>void command(retry?"retry":"start_stage",stage.route)}>{stage.state==="complete"?"Завершено":stage.queued?"В очереди":stage.state==="running"?"Выполняется":retry?"Повторить":"Запустить"}</Action></td></tr>;
             })}
           </tbody></table></div>
         </article>;

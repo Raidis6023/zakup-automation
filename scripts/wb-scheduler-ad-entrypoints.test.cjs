@@ -33,6 +33,8 @@ function fixture(route) {
     // Stop the unrelated financial download before it can contact WB.
     if (name.endsWith("/integrations/secrets")) return { getIntegrationSecret: async () => null };
     if (name.endsWith("/november-finance-recovery")) return {};
+    if (name.endsWith("/operation-guard")) return {exclusiveOperation:async(_,fn)=>fn()};
+    if (name.endsWith("/finance-cursor.mjs")) return require("../lib/wb/finance-cursor.mjs");
     return require(name);
   }
   const filename = path.resolve(__dirname, "../app/api/agents", route, "route.ts");
