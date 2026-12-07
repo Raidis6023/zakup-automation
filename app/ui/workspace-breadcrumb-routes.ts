@@ -1,4 +1,5 @@
 import type { BreadcrumbItem } from "./Breadcrumbs";
+import { MARKETPLACES, marketplaceSections } from "./marketplace-navigation";
 
 type RouteSpec = {
   label: string;
@@ -30,27 +31,18 @@ const routes: Record<string, RouteSpec> = {
   "/unit-economics": { label: "Юнит-экономика" },
   "/unit-economics/commissions": { label: "Комиссии", parent: "/unit-economics" },
   "/unit-economics/logistics": { label: "Логистика и тарифы", parent: "/unit-economics" },
-  "/ozon/repricer": { label: "Репрайсер", parent: "/ozon" },
+  ...Object.fromEntries(MARKETPLACES.flatMap(({ slug, label }) => {
+    const parent = "/" + slug;
+    return [
+      [parent, { label, ...(slug === "wildberries" ? {shortLabel:"WB"} : slug === "yandex-market" ? {shortLabel:"ЯМ"} : {}) }],
+      ...marketplaceSections(slug).map(section => [parent + "/" + section.path, { label: section.label, parent }]),
+    ];
+  })),
   "/ozon/ab-test": { label: "А/Б тест", parent: "/ozon" },
-  "/ozon/heatmap": { label: "Тепловая карта", parent: "/ozon" },
-  "/ozon": { label: "Ozon" },
-  "/ozon/financier": { label: "ИИ-финансист", parent: "/ozon" },
-  "/ozon/financier/settings": {
-    label: "Настройки финансиста", parent: "/ozon/financier",
-  },
   "/wildberries/ab-test": { label: "А/Б тест", parent: "/wildberries" },
-  "/wildberries/heatmap": { label: "Тепловая карта", parent: "/wildberries" },
-  "/wildberries": { label: "Wildberries", shortLabel: "WB" },
-  "/wildberries/fbw-supplies": {
-    label: "Формирование поставок", parent: "/wildberries",
-  },
-  "/wildberries/financier": { label: "ИИ-финансист", parent: "/wildberries" },
   "/yandex-market/ab-test": { label: "А/Б тест", parent: "/yandex-market" },
-  "/yandex-market/heatmap": { label: "Тепловая карта", parent: "/yandex-market" },
-  "/yandex-market": { label: "Яндекс Маркет", shortLabel: "ЯМ" },
-  "/yandex-market/financier": {
-    label: "ИИ-финансист", parent: "/yandex-market",
-  },
+  "/ozon/financier/settings": { label: "Настройки финансиста", parent: "/ozon/financier" },
+  "/wildberries/fbw-supplies": { label: "Формирование поставок", parent: "/wildberries/supplies" },
   "/tasks": { label: "Задачи" },
   "/profile": { label: "Профиль" },
   "/admin": { label: "Администрирование" },
@@ -63,7 +55,11 @@ const routes: Record<string, RouteSpec> = {
 
 const segmentLabels: Record<string, string> = {
   "calculator": "Калькулятор ВЭД",
-  "financier": "ИИ-финансист",
+  "financier": "Финансы",
+  "sales": "Выгрузка продаж",
+  "supplies": "Поставки",
+  "heatmap": "Тепловая карта",
+  "repricer": "Репрайсер",
   "settings": "Настройки",
   "fbw-supplies": "Формирование поставок",
   "commissions": "Комиссии",
@@ -130,6 +126,7 @@ export function canonicalWorkspacePath(pathname: string): string {
   if (path === "/ved" || path === "/ved-orders") return "/orders";
   if (path.startsWith("/ved-orders/")) return "/orders" + path.slice("/ved-orders".length);
   if (path.startsWith("/ved/")) return path.slice("/ved".length);
+  if (MARKETPLACES.some(({slug}) => path === "/" + slug)) return path + "/sales";
   return path;
 }
 
