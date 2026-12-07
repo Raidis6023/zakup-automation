@@ -21,10 +21,13 @@ export async function GET(req:NextRequest){
  try{
   const db=await access(),from=req.nextUrl.searchParams.get('from')??'',to=req.nextUrl.searchParams.get('to')??'';
   if(!valid(from)||!valid(to)||from>to||Date.parse(to)-Date.parse(from)>90*86400000)return Response.json({ok:false,error:'Выберите период до 91 дня'},{status:400});
-  const jobs=await db.from('wb_finance_cache_jobs').select('run_day,date_from,date_to,status,rows_saved,completed_at').gt('rows_saved',0).lte('date_from',to).gte('date_to',from).order('run_day',{ascending:false}).limit(30);if(jobs.error)throw jobs.error;
-  const job=(jobs.data??[]).sort((a,b)=>(b.status==='complete'?1:0)-(a.status==='complete'?1:0)||b.rows_saved-a.rows_saved)[0];
-  const finance:Json[]=[];
-  if(job){const records=await pages<{payload:Json}>(async(a,b)=>db.from('wb_finance_cache_lines').select('payload').eq('run_day',job.run_day).order('line_index').range(a,b));for(const record of records){const d=dayOf(record.payload);if(d>=from&&d<=to)finance.push(record.payload);}}
+  // Export only published daily rows, even when today's verified job was
+  // narrower than the selected period or a new staging job is still pending.
+  const snapshots=await db.from('wb_finance_daily_snapshots').select('snapshot_day,line_count,captured_at').gte('snapshot_day',from).lte('snapshot_day',to).order('snapshot_day');
+  if(snapshots.error)throw snapshots.error;
+  const finance=(await pages<{payload:Json}>(async(a,b)=>db.from('wb_finance_daily_lines').select('payload').gte('snapshot_day',from).lte('snapshot_day',to).order('snapshot_day').order('line_index').range(a,b))).map(x=>x.payload);
+  const known=new Set((snapshots.data??[]).filter(x=>Number(x.line_count)>0).map(x=>x.snapshot_day));
+  const missing=Array.from({length:Math.round((Date.parse(to)-Date.parse(from))/86400000)+1},(_,i)=>new Date(Date.parse(from)+i*86400000).toISOString().slice(0,10)).filter(d=>!known.has(d));
   const [ads,storage,orders,adCoverage,storageCoverage]=await Promise.all([
    pages<Json>(async(a,b)=>db.from('wb_finance_ad_daily').select('*').gte('snapshot_day',from).lte('snapshot_day',to).order('snapshot_day').range(a,b)),
    pages<Json>(async(a,b)=>db.from('wb_finance_storage_daily').select('*').gte('snapshot_day',from).lte('snapshot_day',to).order('snapshot_day').range(a,b)),
@@ -42,7 +45,7 @@ export async function GET(req:NextRequest){
   for(const row of storage){const id=String(row.nm_id??'0'),old=summary.get(id)??{nm_id:id,article:row.article??'',name:'',finance_rows:0,quantity:0,realization:0,to_transfer:0,delivery:0,storage_in_report:0,acceptance:0,penalty:0,deduction:0,orders:0,cancelled:0,advertising:0,separate_storage:0};old.separate_storage=num(old.separate_storage)+num(row.amount);summary.set(id,old);}
   const wb=new ExcelJS.Workbook();wb.creator='КПК МИА WorkSpace';wb.created=new Date();
   const cover=sheet(wb,'Покрытие',['Раздел','Период/дата','Статус','Строк','Обновлено','Комментарий']);
-  cover.addRow(['Финансы',from+' — '+to,job?.status??'нет данных',finance.length,job?.completed_at??'',job?'Источник: '+job.run_day+', сохранено '+job.rows_saved+' строк':'Нет финансового задания с данными']);
+  cover.addRow(['Финансы',from+' — '+to,missing.length?'неполные':'готово',finance.length,'',missing.length?'Нет подтверждённых строк за '+missing.join(', '):'Опубликованные дневные снимки']);
   cover.addRow(['Заказы',from+' — '+to,orders.length?'получено':'нет данных',orders.length,'','Предварительные данные WB']);
   for(const d of adCoverage.data??[])cover.addRow(['Реклама',d.snapshot_day,'готово',d.row_count,d.captured_at,'fullstats']);
   for(const d of storageCoverage.data??[])cover.addRow(['Хранение',d.snapshot_day,'готово',d.row_count,d.captured_at,'Отдельный отчёт платного хранения']);

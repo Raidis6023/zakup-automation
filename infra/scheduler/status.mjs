@@ -59,7 +59,7 @@ export function classifyResult(path, httpOk, body, targetDay, status) {
     return cpc&&history?complete():facts.category==="AUTH"?failed(detail+"; "+diagnosticLabel(facts)):waiting(detail+(facts.category==="UNCONFIRMED"?"":"; "+diagnosticLabel(facts)));
   }
   if (status === 429 || (status === 409 && Date.parse(body?.retryAt) > Date.now())) {
-    return waiting("Пауза между запросами");
+    return waiting(status===429?diagnosticLabel(diagnosticFacts(body)):"Ожидание разрешённого времени запроса");
   }
   if (!body || typeof body!=="object") return failed("Ответ не подтверждён");
   const key=workerKey(path);
@@ -88,7 +88,7 @@ export function classifyResult(path, httpOk, body, targetDay, status) {
         const x=r[key];
         if(x?.ok!==true) {const f=diagnosticFacts(x);if(["RATE_LIMIT","BUSY"].includes(f.category))pending.push(label+": "+diagnosticLabel(f));else errors.push(label+": "+diagnosticLabel(f));}
         else if(key==="mapping" ? (x.more===true || Number(x.unresolved??0)>0)
-          : !["complete","fresh"].includes(x.status??x.state)) pending.push(label);
+          : !["complete","fresh"].includes(x.status??x.state)) pending.push(label+(Number.isSafeInteger(x.pages)?": страниц "+x.pages:""));
       }
       return errors.length?failed(errors.join(", ")):pending.length?waiting(pending.join(", ")):complete();
     }
@@ -98,8 +98,9 @@ export function classifyResult(path, httpOk, body, targetDay, status) {
       return body.dataSync?.ok===true ? complete():failed("Продажи и остатки");
     case "/api/agents/wb-finance-cron": {
       const f=body.finance??{}, a=body.auxiliary??{}, bad=[], pending=[];
-      if(f.ok!==true) bad.push("финансовый отчёт");
-      else if(f.status!=="complete"||f.to!==targetDay||body.finance_coverage_complete!==true)pending.push("финансовый отчёт");
+      const ff=diagnosticFacts(f),financeDetail="финансовый отчёт"+(ff.category!=="UNCONFIRMED"?": "+diagnosticLabel(ff):typeof f.finance_phase==="string"?" ("+f.finance_phase+")":"")+(Number.isSafeInteger(f.rowsSaved)?", строк: "+f.rowsSaved:"");
+      if(f.ok!==true) {if(["RATE_LIMIT","REPORT_NOT_READY","REPORT_RECONCILIATION","BUSY"].includes(ff.category))pending.push(financeDetail);else bad.push(financeDetail);}
+      else if(f.status!=="complete"||f.to!==targetDay||body.finance_coverage_complete!==true)pending.push(financeDetail);
       if(a.orders?.ok!==true)bad.push("заказы");
       else if(a.orders.complete!==true)pending.push("заказы");
       if(body.advertising_separate!==true){
@@ -168,7 +169,7 @@ export function supportRetryAt(stage,now){
 }
 
 // A persisted no-progress counter, separate from provider cooldowns.
-const progressFields=["processed","total","unconfirmed","rows_saved","rowsSaved","pages","pages_processed","remaining_days","complete_reports","failed_reports","total_reports","history_missing_days","records_saved","campaigns","sku_day_rows","report_id","remote_task_id","uuid","report_day","report_from","report_to","period","coverage_complete","recent_coverage_complete","finance_coverage_complete","storage_coverage_complete","phase","status"];
+const progressFields=["finance_phase","report_count","processed","total","unconfirmed","rows_saved","rowsSaved","pages","pages_processed","remaining_days","complete_reports","failed_reports","total_reports","history_missing_days","records_saved","campaigns","sku_day_rows","report_id","remote_task_id","uuid","report_day","report_from","report_to","period","coverage_complete","recent_coverage_complete","finance_coverage_complete","storage_coverage_complete","phase","status"];
 function progressValue(body,depth=0){
  if(!body||typeof body!=="object"||depth>3)return null;
  const value={};

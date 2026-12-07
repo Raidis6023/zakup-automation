@@ -1,10 +1,10 @@
-import { reserveSellerSlot,noteSellerLimit,OzonRateLimited } from "@/lib/server/ozon-seller-limits";
+import { reserveSellerSlot,noteSellerLimit,observeSellerQuota,OzonRateLimited } from "@/lib/server/ozon-seller-limits";
 import { getOzonCredentials } from "../../../../lib/integrations/secrets";
 import { NextRequest,NextResponse } from "next/server";
 import { createAdminClient } from "../../../../lib/supabase/admin";
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
-export const maxDuration=60;
+export const maxDuration=180;
 type PostingProduct={sku?:number|string;quantity?:number;price?:number|string|{amount?:string}};
 type Posting={posting_number?:string;status?:string;products?:PostingProduct[]};
 type Reply={postings?:Posting[];cursor?:string;has_next?:boolean};
@@ -22,27 +22,37 @@ export async function GET(request:NextRequest) {
  const {sellerClientId:sellerId,sellerApiKey:key}=await getOzonCredentials();
  if(!sellerId||!key)return reply({ok:false,error:"Seller API credentials missing"},503);
  const db=createAdminClient();
- const {data:active}=await db.from("ozon_finance_transit_current")
+ const {data:active,error:activeError}=await db.from("ozon_finance_transit_current")
   .select("run_id,published_at").eq("account_key","main").maybeSingle();
+ if(activeError)return reply({ok:false,error:activeError.message},503);
  if(active && Date.now()-Date.parse(active.published_at)<2*3600000)
    return reply({ok:true,status:"fresh",as_of:active.published_at});
  let {data:run,error:runError}=await db.from("ozon_finance_transit_runs")
-  .select("run_id,status,cursor,pages,updated_at")
+  .select("run_id,status,cursor,pages,started_at,updated_at,last_error")
   .in("status",["running","failed"]).order("started_at",{ascending:false}).limit(1).maybeSingle();
  if(runError)return reply({ok:false,error:runError.message},503);
  if(!run) {
    const r=await db.from("ozon_finance_transit_runs")
-     .insert({status:"running"}).select("run_id,status,cursor,pages,updated_at").single();
+     .insert({status:"running"}).select("run_id,status,cursor,pages,started_at,updated_at,last_error").single();
    if(r.error||!r.data)return reply({ok:false,error:r.error?.message||"Cannot create run"},503);
    run=r.data;
  }
  const runId=run.run_id;
+ // Keep the search bounds fixed throughout cursor pagination, including retries.
+ const anchor=Date.parse(run.started_at);
+ const moscowDay=(ms:number)=>new Date(ms).toISOString().slice(0,10);
+ const since=moscowDay(anchor-30*86400000)+"T00:00:00+03:00";
+ const to=moscowDay(anchor)+"T23:59:59+03:00";
+ const prefix="PANDA_TRANSIT_V1:";
+ let checkpoint={since,to,rows:0,final:false};
+ if(run.last_error?.startsWith(prefix)){
+   try{const x=JSON.parse(run.last_error.slice(prefix.length));if(x.since!==since||x.to!==to||!Number.isSafeInteger(x.rows)||x.rows<0||typeof x.final!=="boolean")throw new Error("invalid");checkpoint=x;}
+   catch{return reply({ok:false,error:"Transit checkpoint invalid"},502);}
+ }
+ const started=Date.now();
+ let pages=0,complete=checkpoint.final,total=0,cursor=run.cursor??"",cumulative=Number(run.pages??0);
  try {
-  const since=new Date(Date.now()-30*86400000).toISOString().slice(0,10)+"T00:00:00+03:00";
-  const to=new Date().toISOString().slice(0,10)+"T23:59:59+03:00";
-  const started=Date.now();
-  let pages=0,complete=false,total=0,cursor=run.cursor??"";
-  while(pages<12 && Date.now()-started<100000) {
+  while(!complete && pages<40 && Date.now()-started<95000) {
    await reserveSellerSlot("/v3/posting/fbo/list");
    const resp=await fetch("https://api-seller.ozon.ru/v3/posting/fbo/list",{
      method:"POST",cache:"no-store",
@@ -50,7 +60,7 @@ export async function GET(request:NextRequest) {
      body:JSON.stringify({cursor,
        filter:{since,to},
        limit:100,sort_dir:"asc",translit:false,
-       with:{analytics_data:true,financial_data:true,legal_info:false}}),
+       with:{analytics_data:false,financial_data:true,legal_info:false}}),
      signal:AbortSignal.timeout(22000)
    });
    if(resp.status===429)throw noteSellerLimit("/v3/posting/fbo/list",resp);
@@ -58,6 +68,7 @@ export async function GET(request:NextRequest) {
      const body=(await resp.text()).slice(0,360);
      throw new Error("FBO postings HTTP "+resp.status+": "+body);
    }
+   observeSellerQuota("/v3/posting/fbo/list",resp);
    const response=await resp.json() as Reply;
    if(!Array.isArray(response.postings)||typeof response.has_next!=="boolean")
      throw new Error("Ozon FBO postings: unexpected schema");
@@ -94,13 +105,13 @@ export async function GET(request:NextRequest) {
    const next=String(response.cursor??"");
    if(response.has_next && (!next || next===cursor))
      throw new Error("FBO postings cursor has not advanced");
-   cursor=next;
+   const nextCheckpoint={...checkpoint,rows:checkpoint.rows+saved.length,final:!response.has_next};
    const update=await db.from("ozon_finance_transit_runs").update({
-      status:response.has_next?"running":"complete",
-      cursor,pages:run.pages+pages,updated_at:new Date().toISOString(),
-      completed_at:response.has_next?null:new Date().toISOString(),last_error:null
+      status:"running",cursor:next,pages:cumulative+1,updated_at:new Date().toISOString(),
+      last_error:prefix+JSON.stringify(nextCheckpoint)
    }).eq("run_id",runId);
    if(update.error)throw update.error;
+   cursor=next;cumulative++;checkpoint=nextCheckpoint;
    if(!response.has_next){complete=true;break}
   }
   if(complete){
@@ -108,16 +119,18 @@ export async function GET(request:NextRequest) {
       account_key:"main",run_id:runId,published_at:new Date().toISOString()
     },{onConflict:"account_key"});
     if(publish.error)throw publish.error;
+    const finish=await db.from("ozon_finance_transit_runs").update({status:"complete",completed_at:new Date().toISOString(),last_error:null,updated_at:new Date().toISOString()}).eq("run_id",runId);
+    if(finish.error)throw finish.error;
   }
-  return reply({ok:true,status:complete?"complete":"running",pages_processed:pages,
+  return reply({ok:true,status:complete?"complete":"running",pages_processed:pages,pages:cumulative,processed:checkpoint.rows,
     rows_processed:total,run_id:runId});
  }catch(error) {
    const errorMessage=error instanceof Error?error.message:"Unexpected error";
    await db.from("ozon_finance_transit_runs").update({
-     status:"failed",last_error:errorMessage.slice(0,250),updated_at:new Date().toISOString()
+     status:"failed",last_error:prefix+JSON.stringify({...checkpoint,error:errorMessage.slice(0,250)}),updated_at:new Date().toISOString()
    }).eq("run_id",runId);
    if(request.headers.get("X-Panda-Scheduler-Attempt")&&error instanceof OzonRateLimited)
-    return reply({ok:false,status:"waiting",diagnostic_code:"RATE_LIMIT",provider_path:error.path,provider_http_status:error.actual?429:null,retryAt:error.retryAt,error:errorMessage.slice(0,250)},429);
+    return reply({ok:false,status:"waiting",diagnostic_code:"RATE_LIMIT",provider_path:error.path,provider_http_status:error.actual?429:null,retryAt:error.retryAt,pages:cumulative,processed:checkpoint.rows,error:errorMessage.slice(0,250)},429);
    return reply({ok:false,status:"failed",error:errorMessage.slice(0,250)},502);
  }
 }

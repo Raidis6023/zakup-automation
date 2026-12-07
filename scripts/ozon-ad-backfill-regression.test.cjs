@@ -74,7 +74,7 @@ async function crossdockResumeTest(){
  }};
  class Rate extends Error{constructor(path){super('HTTP 429');this.path=path;this.retryAt='2026-12-07T04:00:00Z';this.actual=true}}
  const handlers={
-  '@/lib/server/ozon-seller-limits':{reserveSellerSlot:async()=>{},noteSellerLimit:path=>new Rate(path),OzonRateLimited:Rate},
+  '@/lib/server/ozon-seller-limits':{reserveSellerSlot:async()=>{},noteSellerLimit:path=>new Rate(path),observeSellerQuota:()=>{},OzonRateLimited:Rate},
   '@/lib/server/operation-guard':{exclusiveOperation:async(_,fn)=>fn()},
   '../../../../lib/integrations/secrets':{getOzonCredentials:async()=>({sellerClientId:'fixture',sellerApiKey:'fixture'})},
   '../../../../lib/supabase/admin':{createAdminClient:()=>db},
@@ -103,3 +103,6 @@ async function crossdockResumeTest(){
  console.log('PASS Scheduler 2.0: crossdock resumes exact bundle page after 429 and publishes verified quantity once');
 }
 crossdockResumeTest().catch(error=>{console.error(error);process.exitCode=1;});
+
+const {reportState,nextReportRetry,reportRetry}=require("../lib/ozon/report-retry.mjs");
+assert.equal(reportState("NOT_STARTED"),"poll");assert.equal(reportState("ERROR"),"terminal_error");assert.equal(reportState("OK"),"ready");const firstRetry=nextReportRetry(null,"uuid","ERROR",0);assert.equal(reportRetry(firstRetry.value).count,1);assert.equal(reportRetry(nextReportRetry(firstRetry.value,"uuid2","ERROR",Date.parse(firstRetry.retryAt)).value).count,2);

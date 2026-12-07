@@ -4,125 +4,183 @@ import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "../../../../lib/supabase/admin";
 import { createClient } from "../../../../lib/supabase/server";
 import { runAuxiliarySync } from "../wb-finance-aux-sync/route";
+import {exclusiveOperation} from "@/lib/server/operation-guard";
+import {parseFinanceJson,financeBody,normalizeFinanceReports,missingReportDays,validateFinancePage,verifyFinanceTotals} from "@/lib/wb/finance-cursor.mjs";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
 export const maxDuration=300;
 const PAGE_SIZE=100000;
 const BATCH=200;
-type Job={run_day:string;date_from:string;date_to:string;status:string;next_offset:number;rows_saved:number;retry_at:string|null;updated_at:string};
+type Job={run_day:string;date_from:string;date_to:string;status:string;next_offset:number;rows_saved:number;retry_at:string|null;updated_at:string;last_error?:string|null};
 const date=(v:Date)=>v.toISOString().slice(0,10);
 const shift=(d:string,delta:number)=>date(new Date(Date.parse(d+"T00:00:00Z")+delta*86400000));
 // Reporting day rolls forward only at 06:00 Krasnoyarsk, not at midnight.
 const todayKras=()=>date(new Date(Date.now()+3600000));
 const reply=(obj:object,status=200)=>NextResponse.json(obj,{status,headers:{"Cache-Control":"no-store"}});
 async function adminAccess(){const session=await createClient();const {data:{user}}=await session.auth.getUser();if(!user)throw Error("Требуется авторизация");const db=createAdminClient();const {data,error}=await db.from("app_user_access").select("admin_level,is_blocked").eq("user_id",user.id).maybeSingle();if(error||!data||data.is_blocked||!["admin","senior_admin"].includes(data.admin_level??""))throw Error("Недостаточно прав для финансовой аналитики");}
-async function work(req:NextRequest,attempt:number,started:number,history?:{run_day:string;from:string;to:string}){
+const PREFIX="PANDA_WB_RRD_V1:";
+type Report={id:string;from:string;to:string;type:number;currency:string;totals:Record<string,string>};
+type Checkpoint={v:number;from:string;to:string;period:"daily"|"weekly";phase:"list"|"detail"|"publish";listOffset:number;reports:Report[];cursor:string;seen:Record<string,number>;sums:Record<string,Record<string,string|null>>;days:Record<string,number>;pages:number;error?:string};
+const initial=(from:string,to:string,period:"daily"|"weekly"):Checkpoint=>({v:1,from,to,period,phase:"list",listOffset:0,reports:[],cursor:"0",seen:{},sums:{},days:{},pages:0});
+function readCheckpoint(job:Job,period:"daily"|"weekly"):Checkpoint|null{
+ if(!job.last_error?.startsWith(PREFIX))return null;
+ const x=JSON.parse(job.last_error.slice(PREFIX.length)) as Checkpoint;
+ if(x.v!==1||x.from!==job.date_from||x.to!==job.date_to||x.period!==period||!["list","detail","publish"].includes(x.phase)||!Array.isArray(x.reports)||!Number.isSafeInteger(x.listOffset)||x.listOffset<0||
+  !/^(0|[1-9]\d{0,18})$/.test(x.cursor)||!x.seen||!x.sums||!x.days||!Number.isSafeInteger(x.pages))throw Error("WB_FINANCE_CHECKPOINT_INVALID");
+ return x;
+}
+async function work(req:NextRequest,_attempt:number,_started:number,history?:{run_day:string;from:string;to:string}){
  if(!process.env.CRON_SECRET||req.headers.get("authorization")!=="Bearer "+process.env.CRON_SECRET)return reply({ok:false,error:"Unauthorized"},401);
  const token=await getIntegrationSecret("wb_finance_token");
  if(!token)return reply({ok:false,error:"Missing WB_FINANCE_TOKEN"},503);
- const db=createAdminClient();
- const currentDay=todayKras(),day=history?.run_day??currentDay,from=history?.from??shift(currentDay,-31),to=history?.to??shift(currentDay,-1);
- // Previous partial windows must never block today's rolling 31-day window.
- // Keep their raw cache for audit, but remove them from the active queue.
- if(!history){const archived=await db.from('wb_finance_cache_jobs').update({status:'superseded',updated_at:new Date().toISOString()})
-  .lt('run_day',day).gte('date_to',shift(currentDay,-28)).in('status',['pending','waiting','running','failed']);
- if(archived.error)return reply({ok:false,error:archived.error.message},503);}
-
- const {data:existing,error:existingError}=await db.from("wb_finance_cache_jobs").select("*").eq("run_day",day).maybeSingle();
- if(existingError)return reply({ok:false,error:existingError.message},503);
- if(history?.from && history.from>=recoveryStart && existing &&
-    (existing.date_from!==from||existing.date_to!==to)){
-  return reply({ok:false,error:"Ключ исторической выгрузки WB уже занят другим периодом"},409);
- }
- if(!existing){
-  const {error:createError}=await db.from("wb_finance_cache_jobs").insert({run_day:day,date_from:from,date_to:to,status:"pending",next_offset:0,rows_saved:0});
-  if(createError)return reply({ok:false,error:createError.message},503);
- }else if(existing.rows_saved===0&&(existing.date_from!==from||existing.date_to!==to||existing.status==='superseded')){
-  const {error:rangeError}=await db.from("wb_finance_cache_jobs").update({date_from:from,date_to:to,status:"pending",next_offset:0,retry_at:null,last_error:null,updated_at:new Date().toISOString()}).eq("run_day",day);
-  if(rangeError)return reply({ok:false,error:rangeError.message},503);
- }else if(existing.rows_saved>0&&(existing.date_from!==from||existing.date_to!==to)){
-  // Already-completed 28-day cache must remain immutable; rolling coverage is
-  // assembled from the published day snapshots, not by rewriting old source.
-  if(existing.status==='complete')return reply({ok:true,status:'complete',from:existing.date_from,to:existing.date_to,rowsSaved:existing.rows_saved,historyWindow:true});
-  return reply({ok:false,error:"Текущий кэш WB создан для другого периода; требуется безопасный перезапуск",runDay:day},409);
- }
-
- const {data:current,error:jobError}=await db.from("wb_finance_cache_jobs").select("*").eq("run_day",day).single();
- if(jobError)return reply({ok:false,error:jobError.message},503);
- const job=current as Job;
- if(job.status==="complete"){
-  const published=await db.from('wb_finance_daily_snapshots').select('snapshot_day').gte('source_run_day',job.run_day).gte('snapshot_day',job.date_from).lte('snapshot_day',job.date_to);
-  if(published.error)return reply({ok:false,error:published.error.message},503);
-  if(new Set((published.data??[]).map(x=>x.snapshot_day)).size<Math.round((Date.parse(job.date_to)-Date.parse(job.date_from))/86400000)+1){
-   const result=await db.rpc('finance_publish_wb_daily',{p_run_day:job.run_day});
-   if(result.error)return reply({ok:false,error:result.error.message},503);
+ return exclusiveOperation("wb-finance-detailed",()=>loadFinance(token,history),()=>reply({ok:true,status:"busy",diagnostic_code:"BUSY",retryAt:new Date(Date.now()+60000).toISOString()}));
+}
+async function loadFinance(token:string,history?:{run_day:string;from:string;to:string}){
+ const db=createAdminClient(),currentDay=todayKras(),day=history?.run_day??currentDay,to=history?.to??shift(currentDay,-1);
+ const period=history?"weekly":"daily";
+ let from=history?.from??shift(currentDay,-31);
+ const read=await db.from("wb_finance_cache_jobs").select("*").eq("run_day",day).maybeSingle();
+ if(read.error)return reply({ok:false,error:"Не удалось прочитать финансовое задание WB"},503);
+ let job=read.data as Job|null;
+ if(job?.status==="complete"){
+  // A completed legacy job must not be rewritten or silently republished.
+  const published=await db.from("wb_finance_daily_snapshots").select("snapshot_day").gte("source_run_day",job.run_day).gte("snapshot_day",job.date_from).lte("snapshot_day",job.date_to);
+  if(published.error)return reply({ok:false,error:"Не удалось проверить опубликованные финансы WB"},503);
+  const covered=new Set((published.data??[]).map(x=>x.snapshot_day));
+  if(financeDays(job.date_from,job.date_to).some(d=>!covered.has(d))){
+   if(!job.last_error?.startsWith(PREFIX))return reply({ok:false,status:"legacy_unverified",error:"Старый финансовый кэш требует сверки перед повторной публикацией"},503);
+   const p=await db.rpc("finance_publish_wb_daily",{p_run_day:job.run_day});
+   if(p.error)return reply({ok:false,status:"complete_unpublished",error:p.error.message},503);
   }
   return reply({ok:true,status:"complete",from:job.date_from,to:job.date_to,rowsSaved:job.rows_saved});
  }
- const now=Date.now();
- if(job.retry_at&&Date.parse(job.retry_at)>now)return reply({ok:true,status:"waiting",from:job.date_from,to:job.date_to,rowsSaved:job.rows_saved,retryAt:job.retry_at});
- if(job.status==="running"&&Date.parse(job.updated_at)>now-240000)return reply({ok:true,status:"busy",from:job.date_from,to:job.date_to,rowsSaved:job.rows_saved});
- const {data:locked,error:lockError}=await db.from("wb_finance_cache_jobs")
-  .update({status:"running",updated_at:new Date().toISOString(),last_error:null})
-  .eq("run_day",job.run_day).eq("next_offset",job.next_offset).eq("status",job.status).select("run_day");
- if(lockError||!locked?.length)return reply({ok:true,status:"busy"});
- const reserve=new Date(Date.now()+80000).toISOString();
- // A persisted 80-second guard prevents accidental repeated requests.
- const {data:slot}=await db.from("wb_sync_state").select("next_allowed_at").eq("sync_key","finance_detailed").maybeSingle();
- if(slot?.next_allowed_at&&Date.parse(slot.next_allowed_at)>Date.now()){
-  await db.from("wb_finance_cache_jobs").update({status:"waiting",retry_at:slot.next_allowed_at,updated_at:new Date().toISOString()}).eq("run_day",job.run_day);
-  return reply({ok:true,status:"cooldown",retryAt:slot.next_allowed_at});
+ if(job?.retry_at&&Date.parse(job.retry_at)>Date.now())return reply({ok:true,status:"waiting",from:job.date_from,to:job.date_to,rowsSaved:job.rows_saved,retryAt:job.retry_at});
+ if(job?.status==="running"&&Date.parse(job.updated_at)>Date.now()-300000)return reply({ok:true,status:"busy",retryAt:new Date(Date.parse(job.updated_at)+300000).toISOString()});
+ if(!history&&!job?.last_error?.startsWith(PREFIX)){
+  // Do not repeatedly download verified older days merely because the
+  // daily report for yesterday is still being formed.
+  const snapshots=await db.from("wb_finance_daily_snapshots").select("snapshot_day,line_count").gte("snapshot_day",from).lte("snapshot_day",to);
+  if(snapshots.error)return reply({ok:false,error:"Не удалось проверить финансовые даты WB"},503);
+  const known=new Set((snapshots.data??[]).filter(x=>Number(x.line_count)>0).map(x=>x.snapshot_day));
+  from=financeDays(from,to).find(d=>!known.has(d))??to;
  }
- await db.from("wb_sync_state").upsert({sync_key:"finance_detailed",next_allowed_at:reserve,last_attempt_at:new Date().toISOString(),last_message:"WB finance cache background import",updated_at:new Date().toISOString()},{onConflict:"sync_key"});
+ let cp:Checkpoint;
  try{
-  const response=await fetch("https://finance-api.wildberries.ru/api/finance/v1/sales-reports/detailed",{
-   method:"POST",cache:"no-store",headers:{Authorization:token,"Content-Type":"application/json"},
-   body:JSON.stringify({dateFrom:job.date_from+"T00:00:00",dateTo:job.date_to+"T23:59:59",limit:PAGE_SIZE,offset:job.next_offset}),
-   signal:AbortSignal.timeout(48000)
-  });
+  if(job&&history&&(job.date_from!==from||job.date_to!==to))throw Error("Ключ исторического задания занят другим периодом");
+  cp=job?readCheckpoint(job,period)??initial(from,to,period):initial(from,to,period);
+ }catch(e){return reply({ok:false,error:e instanceof Error?e.message:"Не удалось прочитать контрольную точку"},503);}
+ from=cp.from;
+ if(cp.to!==to)return reply({ok:false,error:"Период финансового задания изменился"},409);
+ // Legacy partial offset is not a valid rrdId. Restart only unpublished
+ // staging rows, keeping all published daily snapshots intact.
+ if(!job){
+  const created=await db.from("wb_finance_cache_jobs").insert({run_day:day,date_from:from,date_to:to,status:"pending",next_offset:0,rows_saved:0,last_error:PREFIX+JSON.stringify(cp)}).select("*").single();
+  if(created.error||!created.data)return reply({ok:false,error:"Не удалось создать финансовое задание"},503);
+  job=created.data as Job;
+ }
+ const migrated=!!job.last_error?.startsWith(PREFIX);
+ let rowsSaved=migrated?job.rows_saved:0;
+ const claimedAt=new Date().toISOString();
+ const locked=await db.from("wb_finance_cache_jobs").update({status:"running",date_from:from,date_to:to,next_offset:rowsSaved,rows_saved:rowsSaved,last_error:PREFIX+JSON.stringify(cp),updated_at:claimedAt})
+  .eq("run_day",day).eq("status",job.status).eq("updated_at",job.updated_at).select("run_day");
+ if(locked.error)return reply({ok:false,error:"Не удалось сохранить блокировку финансов WB"},503);
+ if(!locked.data?.length)return reply({ok:true,status:"busy",retryAt:new Date(Date.now()+60000).toISOString()});
+ const persist=async(status:string,retryAt:string|null,extra:Record<string,unknown>={})=>{
+  const result=await db.from("wb_finance_cache_jobs").update({status,next_offset:rowsSaved,rows_saved:rowsSaved,last_error:PREFIX+JSON.stringify(cp),retry_at:retryAt,updated_at:new Date().toISOString(),...extra}).eq("run_day",day);
+  if(result.error)throw Error("WB Finance checkpoint: "+result.error.message);
+ };
+ const path=cp.phase==="list"?"/api/finance/v1/sales-reports/list":"/api/finance/v1/sales-reports/detailed";
+ const facts=()=>({from,to,report_from:from,report_to:to,period,rowsSaved,pages_processed:cp.pages,processed:rowsSaved,report_count:cp.reports.length,finance_phase:cp.phase,provider_path:path});
+ try{
+  if(cp.phase==="publish"){
+   const trim=await db.from("wb_finance_cache_lines").delete().eq("run_day",day).gte("line_index",rowsSaved);
+   if(trim.error)throw Error("Не удалось удалить остаток неподтверждённой черновой страницы");
+   await persist("complete",null,{completed_at:new Date().toISOString()});
+   const published=await db.rpc("finance_publish_wb_daily",{p_run_day:day});
+   if(published.error)return reply({ok:false,status:"complete_unpublished",error:published.error.message,...facts()},503);
+   return reply({ok:true,status:"complete",...facts()});
+  }
+  const slot=await db.from("wb_sync_state").select("next_allowed_at,last_http_status").eq("sync_key","finance_detailed").maybeSingle();
+  if(slot.error)throw Error("Не удалось проверить общий лимит финансов WB");
+  if(slot.data?.next_allowed_at&&Date.parse(slot.data.next_allowed_at)>Date.now()){
+   await persist("waiting",slot.data.next_allowed_at);
+   return reply({ok:true,status:"cooldown",retryAt:slot.data.next_allowed_at,...facts(),provider_http_status:null});
+  }
+  // 80s for personal/service, 12h for a plain base token. The same guard
+  // is shared with the legacy manual endpoint, not one guard per report.
+  let interval=80000;
+  try{if(JSON.parse(Buffer.from(token.split(".")[1],"base64url").toString("utf8"))?.acc===1)interval=43200000;}catch{}
+  const reserve=new Date(Date.now()+interval).toISOString();
+  const reserved=await db.from("wb_sync_state").upsert({sync_key:"finance_detailed",next_allowed_at:reserve,last_attempt_at:new Date().toISOString(),last_message:"WB finance "+cp.phase,updated_at:new Date().toISOString()},{onConflict:"sync_key"});
+  if(reserved.error)throw Error("Не удалось сохранить лимит финансов WB");
+  const response=await fetch("https://finance-api.wildberries.ru"+path,{method:"POST",cache:"no-store",headers:{Authorization:token,"Content-Type":"application/json"},
+   body:cp.phase==="list"?JSON.stringify({dateFrom:from,dateTo:to,period,limit:1000,offset:cp.listOffset}):financeBody(from,to,period,cp.cursor,PAGE_SIZE),signal:AbortSignal.timeout(48000)});
   if(response.status===429){
-   const raw=response.headers.get("X-RateLimit-Retry")??response.headers.get("Retry-After");
-   const delay=raw&&Number.isFinite(Number(raw))&&Number(raw)>0?Math.ceil(Number(raw))*1000+5000:90000;
-   const retryAt=new Date(Date.now()+delay).toISOString();
-   await db.from("wb_sync_state").upsert({sync_key:"finance_detailed",next_allowed_at:retryAt,last_http_status:429,last_message:"WB finance 429",updated_at:new Date().toISOString()},{onConflict:"sync_key"});
-   await db.from("wb_finance_cache_jobs").update({status:"waiting",retry_at:retryAt,last_error:"WB 429",updated_at:new Date().toISOString()}).eq("run_day",job.run_day);
-   return reply({ok:true,status:"rate_limited",retryAt});
+   const raw=response.headers.get("X-RateLimit-Retry")??response.headers.get("Retry-After"),remote=raw&&/^\d+$/.test(raw)?Date.now()+Number(raw)*1000+2000:Date.parse(raw??"");
+   const retryAt=new Date(Math.max(Date.parse(reserve),Number.isFinite(remote)&&remote<Date.now()+7*86400000?remote:0)).toISOString();
+   const saved=await db.from("wb_sync_state").upsert({sync_key:"finance_detailed",next_allowed_at:retryAt,last_http_status:429,last_message:"WB finance 429",updated_at:new Date().toISOString()},{onConflict:"sync_key"});
+   if(saved.error)throw Error("Не удалось сохранить лимит WB");
+   await persist("waiting",retryAt);return reply({ok:true,status:"rate_limited",diagnostic_code:"RATE_LIMIT",provider_http_status:429,retryAt,...facts()});
   }
-  if(response.status!==204&&!response.ok)throw new Error("WB Finance HTTP "+response.status+" "+(await response.text()).slice(0,250));
-  if(response.status===204 && job.next_offset===0 && job.date_from<=recoveryEnd && job.date_to>=recoveryStart){
-   await db.from("wb_finance_cache_jobs").update({status:"waiting",retry_at:reserve,
-    last_error:"WB 204: отчёт за период ещё не подтверждён",updated_at:new Date().toISOString()}).eq("run_day",job.run_day);
-   return reply({ok:false,status:"unconfirmed_empty",retryAt:reserve,from:job.date_from,to:job.date_to},503);
+  if(response.status!==204&&!response.ok){
+   const retryAt=new Date(Date.now()+([401,403].includes(response.status)?21600000:900000)).toISOString();
+   cp.error="WB Finance HTTP "+response.status;await persist("waiting",retryAt);
+   return reply({ok:false,diagnostic_code:[401,403].includes(response.status)?"AUTH":"PROVIDER_HTTP",provider_http_status:response.status,retryAt,...facts(),error:cp.error},503);
   }
-  const raw=response.status===204?[]:await response.json();
-  if(!Array.isArray(raw))throw new Error("Unexpected WB financial response format");
+  if(cp.phase==="list"){
+   if(response.status===204){
+    const missing=missingReportDays(from,to,cp.reports);
+    if(missing.length){
+     cp=initial(from,to,period);cp.error="WB не сформировал отчёты за "+missing.join(", ");
+     const retryAt=new Date(Math.max(Date.parse(reserve),Date.now()+3600000)).toISOString();
+     await persist("waiting",retryAt);
+     return reply({ok:true,status:"reports_not_ready",diagnostic_code:"REPORT_NOT_READY",provider_http_status:204,missing_report_days:missing,retryAt,...facts()});
+    }
+    cp.phase="detail";delete cp.error;await persist("waiting",reserve);
+    return reply({ok:true,status:"waiting",retryAt:reserve,...facts()});
+   }
+   const reports=normalizeFinanceReports(parseFinanceJson(await response.text()),from,to) as Report[];
+   const seen=new Set(cp.reports.map(r=>r.id));
+   for(const r of reports){if(seen.has(r.id))throw Error("WB_FINANCE_REPEATED_REPORT_LIST");seen.add(r.id);}
+   if(seen.size>2000)throw Error("WB_FINANCE_REPORT_LIST_TOO_LARGE");
+   cp.reports.push(...reports);cp.listOffset+=reports.length;cp.pages++;delete cp.error;
+   await persist("waiting",reserve);return reply({ok:true,status:"waiting",retryAt:reserve,...facts()});
+  }
+  if(response.status===204){
+   const check=verifyFinanceTotals(cp,from,to);
+   const prior=await db.from("wb_finance_daily_snapshots").select("snapshot_day,line_count").gte("snapshot_day",from).lte("snapshot_day",to);
+   if(prior.error)throw Error("Не удалось проверить сохранённые финансовые дни");
+   const lost=(prior.data??[]).filter(x=>Number(x.line_count)>0&&!cp.days[x.snapshot_day]);
+   if(!rowsSaved||check.absent.length||check.differences.length||lost.length){
+    // No invented zero days or double counting across reporting periods.
+    // Retry a fresh list and detail sequence after upstream data stabilizes.
+    const mismatch={missing_reports:check.absent.length,differences:check.differences.length,uncompared:check.uncompared.length,missing_report_days:lost.map(x=>x.snapshot_day)};
+    rowsSaved=0;cp=initial(from,to,period);cp.error="WB_FINANCE_RECONCILIATION_REQUIRED";
+    const retryAt=new Date(Math.max(Date.parse(reserve),Date.now()+3600000)).toISOString();
+    await persist("waiting",retryAt);
+    return reply({ok:true,status:"reconciliation_required",diagnostic_code:"REPORT_RECONCILIATION",provider_http_status:204,retryAt,...facts(),...mismatch});
+   }
+   cp.phase="publish";delete cp.error;await persist("waiting",null);
+   return reply({ok:true,status:"waiting",...facts(),reconciliation:check});
+  }
+  const raw=parseFinanceJson(await response.text());
+  if(!Array.isArray(raw)||raw.length>PAGE_SIZE)throw Error("WB_FINANCE_INVALID_PAGE");
+  const next=validateFinancePage(raw,cp,from,to) as Checkpoint;
   for(let p=0;p<raw.length;p+=BATCH){
-   const rows=raw.slice(p,p+BATCH).map((payload:unknown,i:number)=>({run_day:job.run_day,line_index:job.next_offset+p+i,payload}));
-   const {error}=await db.from("wb_finance_cache_lines").upsert(rows,{onConflict:"run_day,line_index"});
-   if(error)throw new Error("Save cache: "+error.message);
+   const rows=raw.slice(p,p+BATCH).map((payload:unknown,i:number)=>({run_day:day,line_index:rowsSaved+p+i,payload}));
+   const saved=await db.from("wb_finance_cache_lines").upsert(rows,{onConflict:"run_day,line_index"});if(saved.error)throw Error("WB Finance staging write: "+saved.error.message);
   }
-  const done=raw.length<PAGE_SIZE;
-  const {error:progressError}=await db.from("wb_finance_cache_jobs").update({
-   status:done?"complete":"waiting",next_offset:job.next_offset+raw.length,rows_saved:job.next_offset+raw.length,
-   retry_at:done?null:reserve,completed_at:done?new Date().toISOString():null,
-   updated_at:new Date().toISOString()
-  }).eq("run_day",job.run_day);
-  if(progressError)throw new Error(progressError.message);
-  if(done){const published=await db.rpc('finance_publish_wb_daily',{p_run_day:job.run_day});if(published.error)return reply({ok:false,status:'complete_unpublished',error:published.error.message,runDay:job.run_day},503);}
-  if(!done&&attempt<2&&Date.now()-started<190000){
-    const wait=Math.min(Math.max(0,Date.parse(reserve)-Date.now()+1700),85000);
-    if(wait>0)await new Promise(resolve=>setTimeout(resolve,wait));
-    if(Date.now()-started<235000)return work(req,attempt+1,started,history);
-  }
-  return reply({ok:true,status:done?"complete":"waiting",from:job.date_from,to:job.date_to,rowsSaved:job.next_offset+raw.length,pages_processed:attempt+1});
+  rowsSaved+=raw.length;cp=next;cp.pages++;delete cp.error;
+  await persist("waiting",reserve);
+  return reply({ok:true,status:"waiting",retryAt:reserve,...facts()});
  }catch(e){
-  const message=e instanceof Error?e.message:String(e);
-  await db.from("wb_finance_cache_jobs").update({status:"failed",retry_at:new Date(Date.now()+300000).toISOString(),last_error:message.slice(0,350),updated_at:new Date().toISOString()}).eq("run_day",job.run_day);
-  return reply({ok:false,error:message.slice(0,350)},503);
+  const error=e instanceof Error?e.message:"WB Finance failed";
+  cp.error=error.slice(0,200);const retryAt=new Date(Date.now()+900000).toISOString();
+  try{await persist("failed",retryAt);}catch{/* keep durable prior checkpoint */}
+  return reply({ok:false,error:cp.error,retryAt,...facts()},503);
  }
 }
-
 // Daily financial sync and historical recovery are separate requests, so the
 // second report cannot hit the same WB finance rate limit at midnight.
 async function runAll(req:NextRequest, scheduled=false){
@@ -131,13 +189,14 @@ async function runAll(req:NextRequest, scheduled=false){
  const ok=financeResponse.ok&&auxiliary.ok;
  const db=createAdminClient(),to=shift(todayKras(),-1);
  async function covered(table:string,count:number){
-  const {data,error}=await db.from(table).select('snapshot_day').gte('snapshot_day',shift(to,1-count)).lte('snapshot_day',to);
+  const query=db.from(table).select('snapshot_day').gte('snapshot_day',shift(to,1-count)).lte('snapshot_day',to);
+  const {data,error}=await (table==='wb_finance_daily_snapshots'?query.gt('line_count',0):query);
   if(error)throw error;
   const days=new Set((data??[]).map(x=>x.snapshot_day));
   return Array.from({length:count},(_,i)=>shift(to,i+1-count)).filter(day=>!days.has(day));
  }
  const [financeCoverage,adsCoverage,storageCoverage]=await Promise.all([covered('wb_finance_daily_snapshots',31),covered('wb_finance_ad_snapshots',28),covered('wb_finance_storage_snapshots',28)]);
- return reply({ok,finance,auxiliary,...(scheduled?{advertising_separate:true}:{}),finance_coverage_complete:financeCoverage.length===0,finance_missing_days:financeCoverage,ads_coverage_complete:adsCoverage.length===0,ads_missing_days:adsCoverage,storage_coverage_complete:storageCoverage.length===0,storage_missing_days:storageCoverage,backfill:{status:'separate_daily_job',period:recoveryStart+' – '+recoveryEnd}},ok?200:503);
+ return reply({ok,finance,auxiliary,...(typeof finance.retryAt==="string"&&finance.status!=="complete"?{retryAt:finance.retryAt}:{}),...(scheduled?{advertising_separate:true}:{}),finance_coverage_complete:financeCoverage.length===0,finance_missing_days:financeCoverage,ads_coverage_complete:adsCoverage.length===0,ads_missing_days:adsCoverage,storage_coverage_complete:storageCoverage.length===0,storage_missing_days:storageCoverage,backfill:{status:'separate_daily_job',period:recoveryStart+' – '+recoveryEnd}},ok?200:503);
 }
 async function runHistoricalWbFinance(req:NextRequest){
  const db=createAdminClient();

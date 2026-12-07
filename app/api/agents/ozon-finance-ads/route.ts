@@ -36,7 +36,7 @@ async function executeAdvance(request:NextRequest,manual=false){
   const response=await runHistoricalAdvertising(request),result=await response.json() as Record<string,unknown>;
   last=result;status=response.status;
   if(result.phase==='report_saved')processed+=Number(result.batch_size??1);
-  if(!response.ok||['idle','lease_or_cooldown','report_processing','sync_error','ozon_global_quota','cooldown'].includes(String(result.phase)))break;
+  if(!response.ok||['idle','lease_or_cooldown','report_processing','sync_error','ozon_global_quota','cooldown','history_cooldown','report_terminal_error'].includes(String(result.phase)))break;
   // The protected database scheduler runs frequently. Never park a
   // Vercel function for 125s waiting for Ozon to generate a CSV. Poll the
   // UUID on the next scheduled invocation after provider cooldown instead.
@@ -50,6 +50,7 @@ async function executeAdvance(request:NextRequest,manual=false){
   const days=new Set((data??[]).map(x=>x.day));
   historyMissing=28-days.size;coverageComplete=historyMissing===0;yesterdayHistory=days.has(yesterday);
  }
+ if(scheduled&&dailyRan&&daily&&"retryAt" in daily&&typeof daily.retryAt==="string"&&Date.parse(daily.retryAt)>Date.now()){last.retryAt=daily.retryAt;last.retry_scope="provider";}
  const historyRetry=Date.parse(String(last.retryAt??""));
  const scope=last.retry_scope==="provider"||last.diagnostic_code==="AUTH"?"provider":"history";
  if(scheduled&&scope==="history"&&dailyRetryAt>Date.now()&&historyRetry>dailyRetryAt)last.retryAt=new Date(dailyRetryAt).toISOString();

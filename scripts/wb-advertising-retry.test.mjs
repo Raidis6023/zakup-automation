@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -37,7 +38,7 @@ function workerFixture(ids, replies, accountType=3, listingReply){
       adverts:[{status:9,advert_list:ids.map(advertId=>({advertId}))}]
     });
     if(url.pathname==='/adv/v1/upd')return Response.json([]);
-    if(url.pathname==='/api/advert/v3/adverts')return Response.json({adverts:[]});
+    if(url.pathname==='/api/advert/v3/adverts'||url.pathname==='/api/advert/v2/adverts')return Response.json({adverts:[]});
     assert.ok(['/adv/v3/fullstats','/api/advert/v4/fullstats'].includes(url.pathname));
     const requested=url.searchParams.get(url.pathname.includes('/v4/')?'advertIds':'ids').split(',').map(Number);
     calls.push({ids:requested,at:now,path:url.pathname});
@@ -50,6 +51,7 @@ function workerFixture(ids, replies, accountType=3, listingReply){
   const token='header.'+Buffer.from(JSON.stringify({acc:accountType})).toString('base64url')+'.signature';
   const exports={};
   const imports=name=>{
+    if(name==='node:crypto')return {createHash};
     if(name.endsWith('advertising-recovery.mjs'))return recovery;
     if(name.endsWith('advertising-retry.mjs'))return retry;
     if(name.endsWith('diagnostics.mjs'))return diagnostics;
@@ -60,7 +62,7 @@ function workerFixture(ids, replies, accountType=3, listingReply){
   const advance=(callback,ms)=>{now+=ms;queueMicrotask(callback)};
   new Function('exports','require','Date','fetch','setTimeout',compiled)(exports,imports,Clock,fetch,advance);
   return {records,calls,snapshots, advanceTo:time=>{now=time},
-    run:(key='window',scheduled=true,seedKey)=>exports.executeAds(from,to,now+155000,key,scheduled,seedKey)};
+    run:(key='window',scheduled=true,seedKey,preferV4=false)=>exports.executeAds(from,to,now+155000,key,scheduled,seedKey,preferV4)};
 }
 const completed=ids=>Response.json(ids.map(advertId=>({advertId,sum:0,days:[]})));
 
@@ -228,4 +230,27 @@ test('v4 request rejected by provider does not erase the unresolved campaign',as
  await fixture.run();
  assert.equal(fixture.calls[1].path,'/adv/v3/fullstats');
  assert.equal(fixture.records.get('window').stage,'complete');
+});
+
+test('v8 uses v4 for a fresh batch, then v3 only for unresolved campaigns',async()=>{
+ const ids=[1001,1002],fixture=workerFixture(ids,(batch,call)=>call===1?Response.json({rows:[{
+  advertId:1001,nmId:234,date:to,placement:'search',conversionType:'direct',currency:'RUB',
+  views:20,clicks:2,sum:12,orders:1,atbs:1,shks:1,sumPrice:100
+ }]}):completed(batch));
+ const result=await fixture.run('v8',true,undefined,true);
+ assert.equal(fixture.calls[0].path,'/api/advert/v4/fullstats');
+ assert.equal(result.unconfirmed,1);
+ const saved=JSON.parse(fixture.records.get('v8').last_message);
+ assert.equal(saved.scope.confirmed,1);assert.equal(saved.scope.pending,1);
+ assert.equal(fixture.snapshots.length,0);
+ fixture.advanceTo(Date.parse(result.retryAt)+1000);
+ await fixture.run('v8',true,undefined,true);
+ assert.equal(fixture.calls[1].path,'/adv/v3/fullstats');
+ assert.deepEqual(fixture.calls[1].ids,[1002]);
+ assert.equal(fixture.records.get('v8').stage,'complete');
+});
+test('v2 metadata maps id but does not invent an ended timestamp',()=>{
+ const rows=recovery.normalizeCampaignMetadata({adverts:[{id:1001,status:7,timestamps:{created:'2025-01-01T10:00:00Z',updated:'2025-02-01T10:00:00Z'}}]},[1001],2);
+ assert.equal(rows[0].advertId,1001);assert.equal(rows[0].timestamps.ended,null);
+ assert.deepEqual(recovery.activityEvidence([1001],rows,{charges:{}},from,to).outside,[]);
 });
