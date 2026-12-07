@@ -276,3 +276,31 @@ assert.equal(queueSafety({"2026-11-19T23:00":["/api/wb/daily-sync",UNCONFIRMED_A
 assert.equal(queueSafety({[unresolvedKey]:[UNCONFIRMED_ATTEMPT]},checkNow).blocked,true);
 assert.equal(queueSafety({[unresolvedKey]:["/api/ozon/daily-sync",UNCONFIRMED_ATTEMPT,UNCONFIRMED_ATTEMPT]},checkNow).blocked,true);
 console.log("PASS: Ozon-only quarantine, persistent evidence requirement, other unknown outcomes fail closed");
+
+
+{
+ const {retryPolicy,supportNext,supportUpdate,supportCompleted,supportRetryAt,maxRetryAt}=await import("../infra/scheduler/status.mjs");
+ const now=Date.parse("2026-12-07T01:51:42Z");
+ let policy=null;
+ for(let i=0;i<3;i++)policy=retryPolicy(policy,{advertising:{processed:580,total:580,unconfirmed:359,retryAt:new Date(now+i*900000).toISOString()}},"waiting",now+i*900000,"WB_EMPTY_RESPONSE");
+ assert.equal(policy.unchanged,3);assert.equal(policy.deferred,true);
+ assert.equal(Date.parse(policy.nextAt),now+2*900000+7200000);
+ policy=retryPolicy(policy,{advertising:{processed:580,total:580,unconfirmed:358}},"waiting",now+3*900000,"WB_EMPTY_RESPONSE");
+ assert.equal(policy.unchanged,1);assert.equal(policy.deferred,false);
+ assert.equal(retryPolicy(policy,{},"complete",now,"UNCONFIRMED"),null);
+ assert.equal(maxRetryAt("2026-12-07T02:00:00Z","2026-12-07T03:00:00Z"),"2026-12-07T03:00:00.000Z");
+ const stage={};
+ assert.equal(supportNext(stage,now),"mapping");
+ supportUpdate(stage,{performed_component:"mapping",results:{mapping:{ok:true,status:"no_missing_skus"}}},now);
+ assert.deepEqual(supportCompleted(stage),["mapping"]);
+ assert.equal(supportNext(stage,now),"transit");
+ supportUpdate(stage,{performed_component:"transit",results:{transit:{ok:false,status:"waiting",retryAt:new Date(now+3600000).toISOString()}}},now);
+ assert.equal(supportNext(stage,now),"crossdock");
+ supportUpdate(stage,{performed_component:"crossdock",results:{crossdock:{ok:true,status:"complete"}}},now);
+ assert.equal(supportNext(stage,now),null);
+ assert.equal(supportRetryAt(stage,now),new Date(now+3600000).toISOString());
+ assert.equal(supportNext(stage,now+3600000),"transit");
+ const route="/api/agents/wb-finance-cron";
+ assert.equal(classifyResult(route,true,{ok:true,advertising_separate:true,finance:{ok:true,status:"complete",to:"2026-12-06"},auxiliary:{orders:{ok:true,complete:true},storage:{ok:true},advertising:{ok:false}},finance_coverage_complete:true,storage_coverage_complete:true,ads_coverage_complete:false},"2026-12-06",200).state,"complete");
+ assert.equal(classifyResult("/api/agents/ozon-finance-ads",false,{scheduler_v2:true,daily_sku:{ok:true},coverage_complete:false,history_missing_days:4,diagnostic_code:"RATE_LIMIT",provider_http_status:429},"2026-12-06",429).state,"waiting");
+}

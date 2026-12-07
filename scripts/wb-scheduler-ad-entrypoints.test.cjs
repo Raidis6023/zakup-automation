@@ -56,7 +56,7 @@ for (const [route, scope] of [["wb-finance-cron", "all"], ["wb-finance-ads-cron"
     assert.equal(f.calls.length, 0);
     await f.handlers.GET(f.request("GET", auth));
     await f.handlers.GET(f.request("GET", { ...auth, ...attempt }));
-    assert.deepEqual(f.calls, [{ scope, scheduled: false }, { scope, scheduled: true }]);
+    assert.deepEqual(f.calls, [{ scope, scheduled: false }, { scope:scope==="all"?"core":scope, scheduled: true }]);
   });
 }
 

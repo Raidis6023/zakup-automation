@@ -9,7 +9,8 @@ import {createAdminClient} from '../../../../lib/supabase/admin';
 export const runtime='nodejs';export const dynamic='force-dynamic';export const maxDuration=300;
 const valid=(d:string)=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d+'T00:00:00Z').toISOString().slice(0,10)===d;
 async function executeAdvance(request:NextRequest,manual=false){
- const started=Date.now();
+ const started=Date.now(),scheduled=!!request.headers.get("X-Panda-Scheduler-Attempt")&&!manual;
+ let dailyRan=false,dailyRetryAt=0;
  // Current CPC SKU endpoint only supports today and yesterday.
  // Historical campaign reports are handled separately below.
  // Do not spend every backlog tick redownloading yesterday's already
@@ -27,11 +28,11 @@ async function executeAdvance(request:NextRequest,manual=false){
   if(state&&['complete','empty'].includes(state.status))
    daily={ok:true,day:yesterday,rows_saved:state.rows_saved??0,state:'cached'};
   else if(state?.status==='failed'&&Date.now()-checked<2*3600000&&(Date.parse((await getIntegrationStatuses()).ozonPerformance.updatedAt??'')||0)<=checked)
-   daily={ok:false,day:yesterday,rows_saved:state.rows_saved??0,state:'retry_cooldown'};
-  else daily=await runDailySkuAdvertising();
+   {daily={ok:false,day:yesterday,rows_saved:state.rows_saved??0,state:'retry_cooldown'};dailyRetryAt=checked+2*3600000;}
+  else {dailyRan=true;daily=await runDailySkuAdvertising();}
  }
- let processed=0,last:Record<string,unknown>={phase:'idle'},status=200;
- for(let i=0;i<18&&Date.now()-started<240000;i++){
+ let processed=0,last:Record<string,unknown>=scheduled&&dailyRan?{ok:true,phase:'daily_sku_step',retry_scope:'history'}:{phase:'idle'},status=200;
+ for(let i=0;i<18&&Date.now()-started<240000&&!(scheduled&&dailyRan);i++){
   const response=await runHistoricalAdvertising(request),result=await response.json() as Record<string,unknown>;
   last=result;status=response.status;
   if(result.phase==='report_saved')processed+=Number(result.batch_size??1);
@@ -41,14 +42,19 @@ async function executeAdvance(request:NextRequest,manual=false){
   // UUID on the next scheduled invocation after provider cooldown instead.
   if(result.phase==='report_requested')break;
  }
- let coverageComplete=false;
+ let coverageComplete=false,historyMissing=28,yesterdayHistory=false;
  if(!manual){
   const from=new Date(Date.parse(yesterday+'T00:00:00Z')-27*86400000).toISOString().slice(0,10);
   const {data,error}=await createAdminClient().from('ozon_finance_ad_coverage').select('day').eq('account_key','main').gte('day',from).lte('day',yesterday);
   if(error)throw error;
-  coverageComplete=new Set((data??[]).map(x=>x.day)).size===28;
+  const days=new Set((data??[]).map(x=>x.day));
+  historyMissing=28-days.size;coverageComplete=historyMissing===0;yesterdayHistory=days.has(yesterday);
  }
+ const historyRetry=Date.parse(String(last.retryAt??""));
+ const scope=last.retry_scope==="provider"||last.diagnostic_code==="AUTH"?"provider":"history";
+ if(scheduled&&scope==="history"&&dailyRetryAt>Date.now()&&historyRetry>dailyRetryAt)last.retryAt=new Date(dailyRetryAt).toISOString();
  return NextResponse.json({...last,reports_processed:processed,coverage_complete:coverageComplete,
+  ...(scheduled?{scheduler_v2:true,history_missing_days:historyMissing,yesterday_history_complete:yesterdayHistory,retry_scope:scope}:{}),
   ...(daily?{daily_sku:daily}:{}),
   ...(manual?{historical_period:request.nextUrl.searchParams.get('from')+' — '+request.nextUrl.searchParams.get('to')}:{})},
   {status,headers:{'Cache-Control':'no-store'}});

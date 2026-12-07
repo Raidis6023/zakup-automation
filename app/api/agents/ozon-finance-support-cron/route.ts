@@ -17,7 +17,15 @@ export async function GET(request:NextRequest) {
   const dateFrom=new Date(Date.parse(localToday+"T00:00:00Z")-35*86400000)
     .toISOString().slice(0,10);
   const results:Record<string,unknown>={};
+  const names=["mapping","transit","crossdock"];
+  const step=request.headers.get("X-Panda-Scheduler-Attempt")?request.headers.get("X-Panda-Scheduler-Component"):null;
+  const separate=!!step&&names.includes(step);
+  const completed=new Set(separate?(request.headers.get("X-Panda-Scheduler-Completed")??"").split(",").filter(n=>names.includes(n)):[]);
+  if(separate)for(const name of names)if(name!==step)results[name]=completed.has(name)?
+    {ok:true,status:"fresh",cached_by_scheduler:true}:{ok:true,status:"pending",...(name==="mapping"?{more:true}:{})};
+
   try {
+    if(!separate||step==="mapping"){
     const {data,error}=await db.from("ozon_finance_sync_days")
       .select("day").eq("account_key","main")
       .gte("day",dateFrom).lt("day",localToday).order("day",{ascending:false}).limit(35);
@@ -33,16 +41,18 @@ export async function GET(request:NextRequest) {
         body:JSON.stringify({day:d.day})
       });
       const response=await mapFinanceSkus(routeRequest);
-      results.mapping={day:d.day,status:response.status,...await response.json()};
+      results.mapping={day:d.day,status:response.status,...await response.json(),...(separate?{more:true}:{})};
       break;
     }
     if(!results.mapping)results.mapping={ok:true,status:"no_missing_skus"};
+    }
     // Each provider works independently, so a temporary HTTP 429 from
     // Performance must not starve stock or crossdock updates.
     for(const [name,handler] of [
       ["transit",syncTransit],
       ["crossdock",syncCrossdock],
     ] as const) {
+      if(separate&&name!==step)continue;
       try {
         const res=await handler(request);
         results[name]={http_status:res.status,...await res.json()};
@@ -53,7 +63,7 @@ export async function GET(request:NextRequest) {
       }
     }
     return NextResponse.json({ok:true,source:"independent_apis",
-      storage:"Supabase",results},{headers:{"Cache-Control":"no-store"}});
+      storage:"Supabase",results,...(separate?{performed_component:step}:{})},{headers:{"Cache-Control":"no-store"}});
   }catch(error) {
     const message=error instanceof Error?error.message:"Unexpected failure";
     return NextResponse.json({ok:false,error:message.slice(0,310)},{status:503});

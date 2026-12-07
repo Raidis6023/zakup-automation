@@ -1,7 +1,7 @@
 import { recoveryStart, earlierRecoveryEnd, financeDays } from "@/lib/server/november-finance-recovery";
 import { exclusiveOperation } from "@/lib/server/operation-guard";
-import {RECENT_KEY,HISTORY_KEY,chooseAdvertisingWindow,readSchedulerAdvertisingWindows,chooseSchedulerAdvertisingWindow,advertisingRouteRetryAt,batchSize,missingCampaigns,readAdvertisingCharges,activityEvidence,classifyMissingStats,advertisingReconciliation} from '@/lib/wb/advertising-recovery.mjs';
-import { advertisingRequestInterval, restoreAdvertisingRetry, readyAdvertisingCampaigns, nextAdvertisingRetry } from '@/lib/wb/advertising-retry.mjs';
+import {RECENT_KEY,HISTORY_KEY,chooseAdvertisingWindow,readSchedulerAdvertisingWindows,chooseSchedulerAdvertisingWindow,advertisingRouteRetryAt,batchSize,missingCampaigns,readAdvertisingCharges,activityEvidence,classifyMissingStats,advertisingReconciliation,normalizeFlatStats} from '@/lib/wb/advertising-recovery.mjs';
+import { advertisingRequestInterval, restoreAdvertisingRetry, readyAdvertisingCampaigns, nextAdvertisingRetry, campaignRetryDelay, scheduledRetryBatch } from '@/lib/wb/advertising-retry.mjs';
 import { decodeWbStatsResponse,safeStackFrames } from '@/infra/scheduler/diagnostics.mjs';
 import { getIntegrationSecret } from "@/lib/integrations/secrets";
 import {createHash} from 'node:crypto';
@@ -104,7 +104,7 @@ async function executeAds(from:string,to:string,deadline:number,key:string,sched
   let ids=[...new Set(groups.filter(g=>[7,9,11].includes(Number(g.status))).flatMap(g=>(g.advert_list??[]).map(x=>Number(x.advertId))).filter(Boolean))].sort((a,b)=>a-b);
   if(!ids.length){if(!scheduled)await save('no_eligible',{from,to,campaigns_all:allIds.length,error:'Нет кампаний в статусах 7/9/11'});return {ok:false,error:'Нет доступных для fullstats кампаний со статусом 7/9/11',campaigns_all:allIds.length};}
   const manual=scheduled?null:await readProgress(key);
-  let previous:{from?:string;to?:string;ids?:number[];next?:number;deferred?:number[];retryAt?:string;window_retry_at?:string;retry_after_by_campaign?:Record<number,number>;quota_wait?:boolean;rows_saved?:number;empty_status?:number;empty_campaign_ids?:number[];limit_status?:number;attempts?:Record<number,number>;excluded?:number[];ledger?:ReturnType<typeof readAdvertisingCharges>;ledger_at?:string;stats?:Record<number,number>;missing_reason?:string;missing_absent?:number;missing_malformed?:number}={};
+  let previous:{from?:string;to?:string;ids?:number[];next?:number;deferred?:number[];retryAt?:string;window_retry_at?:string;retry_after_by_campaign?:Record<number,number>;quota_wait?:boolean;rows_saved?:number;empty_status?:number;empty_campaign_ids?:number[];limit_status?:number;attempts?:Record<number,number>;excluded?:number[];ledger?:ReturnType<typeof readAdvertisingCharges>;ledger_at?:string;stats?:Record<number,number>;missing_reason?:string;missing_absent?:number;missing_malformed?:number;stats_path?:string}={};
   if(scheduled)previous=scheduledState;
   else try{previous=JSON.parse(manual?.last_message??'{}');}catch{}
   const continuing=previous.from===from&&previous.to===to&&Array.isArray(previous.ids)&&(scheduled||manual?.stage==='partial');
@@ -132,13 +132,14 @@ async function executeAds(from:string,to:string,deadline:number,key:string,sched
   let lastEmptyIds=continuing&&Array.isArray(previous.empty_campaign_ids)?previous.empty_campaign_ids:[];
   let limitStatus=continuing?previous.limit_status:undefined;
   let waitingForQuota=Boolean(retryAt&&(previous.quota_wait||limitStatus===429));
-  const quotaDiagnostic=()=>({diagnostic_code:'RATE_LIMIT',provider_http_status:limitStatus===429?429:null,provider_path:'/adv/v3/fullstats'});
-  const diagnostic=()=>({diagnostic_code:'WB_EMPTY_RESPONSE',provider_http_status:emptyStatus??null,provider_path:'/adv/v3/fullstats',report_from:from,report_to:to,campaign_ids:lastEmptyIds.filter(id=>deferred.includes(id)).slice(0,50),unconfirmed:deferred.length});
+  let statsPath=scheduled&&previous.stats_path==='/api/advert/v4/fullstats'?previous.stats_path:'/adv/v3/fullstats';
+  const quotaDiagnostic=()=>({diagnostic_code:'RATE_LIMIT',provider_http_status:limitStatus===429?429:null,provider_path:statsPath});
+  const diagnostic=()=>({diagnostic_code:missingReason==='INVALID_V4'?'WB_INVALID_RESPONSE':'WB_EMPTY_RESPONSE',provider_http_status:emptyStatus??null,provider_path:statsPath,report_from:from,report_to:to,campaign_ids:lastEmptyIds.filter(id=>deferred.includes(id)).slice(0,50),unconfirmed:deferred.length});
   let pages=0,metadataChecked=false,recordsSaved=continuing?Number(previous.rows_saved)||0:0;
   const nextAttempt=()=>retryAt??(scheduled&&next>=ids.length?nextAdvertisingRetry(deferred,retryAfter,Date.now()):undefined);
   const checkpoint=()=>save('partial',{from,to,ids,next,deferred,attempts,retryAt:nextAttempt()??null,
    ...(scheduled?{window_retry_at:retryAt??null,retry_after_by_campaign:retryAfter,quota_wait:waitingForQuota}:{}),
-   empty_status:emptyStatus??null,empty_campaign_ids:lastEmptyIds,excluded,ledger,ledger_at:ledgerAt,stats,missing_reason:missingReason,missing_absent:missingAbsent,missing_malformed:missingMalformed,reconciliation:advertisingReconciliation(ledger,stats,ids,excluded),limit_status:limitStatus??null,campaigns_all:allIds.length,rows_saved:recordsSaved});
+   empty_status:emptyStatus??null,empty_campaign_ids:lastEmptyIds,excluded,ledger,ledger_at:ledgerAt,stats,...(scheduled?{stats_path:statsPath}:{}),missing_reason:missingReason,missing_absent:missingAbsent,missing_malformed:missingMalformed,reconciliation:advertisingReconciliation(ledger,stats,ids,excluded),limit_status:limitStatus??null,campaigns_all:allIds.length,rows_saved:recordsSaved});
   const recordBatch=(batch:number[],missing:number[],delay:number,retrying:boolean)=>{
    if(retrying){
     const selected=new Set(batch);
@@ -148,7 +149,7 @@ async function executeAds(from:string,to:string,deadline:number,key:string,sched
    const until=Date.now()+delay;
    for(const id of missing){
     attempts[id]=(attempts[id]??0)+1;
-    if(scheduled)retryAfter[id]=until;
+    if(scheduled)retryAfter[id]=Date.now()+campaignRetryDelay(attempts[id],delay);
    }
    pages++;
   };
@@ -183,8 +184,28 @@ async function executeAds(from:string,to:string,deadline:number,key:string,sched
     }catch{/* No exclusion without positive lifecycle evidence. */}
    }
    if(Date.now()>deadline-47000)break;
-   const batch=retrying?ready.slice(0,batchSize(ready,attempts,true)):ids.slice(next,next+50),url=new URL('https://advert-api.wildberries.ru/adv/v3/fullstats');
-   url.searchParams.set('ids',batch.join(','));url.searchParams.set('beginDate',from);url.searchParams.set('endDate',to);
+   const selection=scheduled&&retrying?scheduledRetryBatch(ready,attempts,ledger?.charges):
+    {batch:retrying?ready.slice(0,batchSize(ready,attempts,true)):ids.slice(next,next+50),v4:false};
+   const selectedBatch=selection.batch;
+   let batch=selectedBatch;
+   // Use positive lifecycle evidence before consuming the fullstats slot.
+   // Missing metadata or absence of charges alone never excludes an ID.
+   if(scheduled&&!retrying&&ledger&&Date.now()<deadline-65000){
+    try{
+     const u=new URL('https://advert-api.wildberries.ru/api/advert/v3/adverts');
+     u.searchParams.set('advertIds',batch.join(','));
+     const meta=await request(u.toString(),token,undefined,true,6000) as ReturnType<typeof decodeWbStatsResponse>;
+     const outside=activityEvidence(batch,(meta.body as Json|null)?.adverts,ledger,from,to).outside;
+     if(outside.length){
+      const skip=new Set(outside);excluded=[...new Set([...excluded,...outside])];
+      batch=batch.filter(id=>!skip.has(id));await checkpoint();
+     }
+    }catch{/* No exclusion without a confirmed lifecycle. */}
+   }
+   if(!batch.length){recordBatch(selectedBatch,[],0,retrying);await checkpoint();continue;}
+   statsPath=selection.v4?'/api/advert/v4/fullstats':'/adv/v3/fullstats';
+   const url=new URL('https://advert-api.wildberries.ru'+statsPath);
+   url.searchParams.set(selection.v4?'advertIds':'ids',batch.join(','));url.searchParams.set('beginDate',from);url.searchParams.set('endDate',to);
    // Persist the account-wide fullstats interval across lanes and requests.
    const guard=await db.from('wb_sync_state').select('next_allowed_at,last_http_status').eq('sync_key','wb_ad_fullstats_rate').maybeSingle();if(guard.error)throw guard.error;
    const allowedAt=Date.parse(guard.data?.next_allowed_at??'');
@@ -207,18 +228,28 @@ async function executeAds(from:string,to:string,deadline:number,key:string,sched
    if(received.empty){
     missingReason='EMPTY_BODY';missingAbsent=batch.length;missingMalformed=0;
     emptyStatus=received.httpStatus;lastEmptyIds=batch.slice(0,50);
-    recordBatch(batch,batch,3600000,retrying);
+    recordBatch(selectedBatch,batch,3600000,retrying);
     if(!scheduled&&next>=ids.length)retryAt=new Date(Date.now()+3600000).toISOString();
     await checkpoint();
     if(!scheduled&&next>=ids.length)break;
     continue;
    }
-   const response=Array.isArray(raw)?raw:raw&&typeof raw==='object'?
+   let response:unknown;
+   if(selection.v4){
+    try{if(received.invalid)throw Error("Invalid JSON");response=normalizeFlatStats(raw,batch,from,to);}
+    catch{
+     // Invalid v4 never replaces verified metrics. Return these IDs to the
+     // recovery lane so the next attempt can use v3.
+     missingReason='INVALID_V4';missingAbsent=0;missingMalformed=batch.length;
+     emptyStatus=received.httpStatus;lastEmptyIds=batch.slice(0,50);
+     recordBatch(selectedBatch,batch,3600000,retrying);await checkpoint();continue;
+    }
+   }else response=Array.isArray(raw)?raw:raw&&typeof raw==='object'?
     Array.isArray((raw as Json).data)?(raw as Json).data:
     Array.isArray((raw as Json).stats)?(raw as Json).stats:
     Array.isArray((raw as Json).items)?(raw as Json).items:null:null;
    if(received.invalid||!Array.isArray(response)){
-    return {ok:false,status:'invalid_response',diagnostic_code:'WB_INVALID_RESPONSE',provider_http_status:received.httpStatus,provider_path:'/adv/v3/fullstats',report_from:from,report_to:to,campaign_ids:batch.slice(0,50),error:'WB fullstats: ответ не является массивом статистики'};
+    return {ok:false,status:'invalid_response',diagnostic_code:'WB_INVALID_RESPONSE',provider_http_status:received.httpStatus,provider_path:statsPath,report_from:from,report_to:to,campaign_ids:batch.slice(0,50),error:'WB fullstats: ответ не является массивом статистики'};
    }
    const evidence=classifyMissingStats(batch,response,false),missing=evidence.missing;const missingSet=new Set(missing);
    if(missing.length){missingReason=evidence.reason;missingAbsent=evidence.absent;missingMalformed=evidence.malformed;}
@@ -236,7 +267,7 @@ async function executeAds(from:string,to:string,deadline:number,key:string,sched
         spend:(p?.spend??0)+num(item.sum),views:(p?.views??0)+num(item.views),
         clicks:(p?.clicks??0)+num(item.clicks),orders:(p?.orders??0)+num(item.orders),
         sum_price:(p?.sum_price??0)+num(item.sum_price),
-        payload:{atbs:num(p?.payload.atbs)+num(item.atbs),shks:num(p?.payload.shks)+num(item.shks),source:'fullstats'},
+        payload:{atbs:num(p?.payload.atbs)+num(item.atbs),shks:num(p?.payload.shks)+num(item.shks),source:selection.v4?'fullstats_v4':'fullstats'},
         captured_at:new Date().toISOString()});
       }
     }
@@ -244,7 +275,7 @@ async function executeAds(from:string,to:string,deadline:number,key:string,sched
    // Persist each successful batch; retries only replace the same campaign IDs.
    // Never erase historical SKU advertising rows before successful replacement.
    await upsertBatches('wb_finance_ad_daily',[...grouped.values()],'snapshot_day,campaign_id,nm_id');
-   recordBatch(batch,missing,15*60000,retrying);
+   recordBatch(selectedBatch,missing,15*60000,retrying);
    for(const id of batch)if(!missingSet.has(id)){delete attempts[id];delete retryAfter[id];const returned=response.find(x=>Number(x?.advertId)===id);if(returned&&typeof returned.sum==='number'&&Number.isFinite(returned.sum))stats[id]=returned.sum;else delete stats[id];}
    recordsSaved+=grouped.size;
    await checkpoint();
@@ -296,10 +327,10 @@ async function syncAds(from:string,to:string,deadline:number,scheduled=false){
    ]);
    if(saved.error)throw saved.error;
    const covered=new Set((saved.data??[]).map(r=>r.snapshot_day));
-   const selected=chooseSchedulerAdvertisingWindow(from,to,covered,windows);
+   const selected=chooseSchedulerAdvertisingWindow(from,to,covered,windows,Date.now(),true);
    const result=await executeAds(selected.from,selected.to,deadline,selected.key,true,selected.seedKey);
-   const retryAt=advertisingRouteRetryAt(selected,result,from,to,covered,windows);
-   return {...result,...(retryAt?{retryAt}:{}),report_from:selected.from,report_to:selected.to};
+   const retryAt=advertisingRouteRetryAt(selected,result,from,to,covered,windows,Date.now(),true);
+   return {...result,...(retryAt?{retryAt}:{}),retry_scope:result.provider_http_status===429||result.diagnostic_code==='RATE_LIMIT'?'provider':'window',report_from:selected.from,report_to:selected.to};
   }
   const [states,saved]=await Promise.all([
    db.from('wb_sync_state').select('sync_key,stage,last_message').in('sync_key',[RECENT_KEY,HISTORY_KEY]),
@@ -328,7 +359,7 @@ async function saveStorage(localId:string,from:string,to:string,remoteId:string,
  return {ok:true,from,to,rows:records.length,remote_task_id:remoteId};
 }
 
-async function syncStorage(from:string,to:string,deadline:number){
+async function syncStorage(from:string,to:string,deadline:number,scheduled=false){
  const token=((await getIntegrationSecret("wb_read_token"))||process.env.WB_TEST_TOKEN||'').trim();if(!token)throw Error('Не найден WB_READ_TOKEN');const db=createAdminClient();
  let {data:task,error}=await db.from('wb_finance_storage_tasks').select('*').in('status',['pending','generating']).order('created_at').limit(1).maybeSingle();if(error)throw error;
  if(!task){
@@ -338,6 +369,7 @@ async function syncStorage(from:string,to:string,deadline:number){
   if(covered.error)throw covered.error;
   const set=new Set((covered.data??[]).map(x=>x.snapshot_day));
   const missing=[...days(from,to),...older].filter(day=>!set.has(day));
+  if(scheduled&&!missing.length)return {ok:true,status:'complete',from,to,rows:0,cached:true};
   const dateFrom=missing[0]??shift(to,-6);
   const dateTo=missing.length?missing.filter(day=>day>=dateFrom&&day<=shift(dateFrom,7)).at(-1)!:to;
   const created=await db.from('wb_finance_storage_tasks').upsert({date_from:dateFrom,date_to:dateTo,status:'pending',remote_task_id:null,retry_at:null,last_error:null,updated_at:new Date().toISOString()},{onConflict:'date_from,date_to'}).select('*').single();if(created.error)throw created.error;task=created.data;
@@ -349,15 +381,27 @@ async function syncStorage(from:string,to:string,deadline:number){
  return {ok:true,status:'generating',from:task.date_from,to:task.date_to,remote_task_id:remote};
 }
 
-export async function runAuxiliarySync(scope:'all'|'ads'='all', scheduled=false){
+export async function runAuxiliarySync(scope:'all'|'ads'|'core'='all', scheduled=false){
  const today=date(new Date(Date.now()+7*3600000)),to=shift(today,-1),from=shift(to,-27),deadline=Date.now()+155000;
  if(scope==='ads'){const advertising=await syncAds(from,to,deadline,scheduled);return {ok:advertising.ok,from,to,advertising};}
- const orders=await Promise.resolve().then(()=>syncOrders(from,to)).catch(e=>({ok:false,error:e instanceof Error?e.message:String(e)}));
+ const orders=await Promise.resolve().then(async()=>{
+  if(!scheduled)return syncOrders(from,to);
+  const db=createAdminClient(),key='wb_scheduler_orders_'+to;
+  const cached=await db.from('wb_sync_state').select('stage,last_message').eq('sync_key',key).maybeSingle();
+  if(cached.error)throw cached.error;
+  if(cached.data?.stage==='complete'){
+   const value=JSON.parse(cached.data.last_message??'null');
+   if(value?.ok===true&&value.complete===true)return value as Awaited<ReturnType<typeof syncOrders>>;
+  }
+  const value=await syncOrders(from,to);
+  if(value.complete){const saved=await db.from('wb_sync_state').upsert({sync_key:key,stage:'complete',last_message:JSON.stringify(value),updated_at:new Date().toISOString()},{onConflict:'sync_key'});if(saved.error)throw saved.error;}
+  return value;
+ }).catch(e=>({ok:false,error:e instanceof Error?e.message:String(e)}));
  const [advertising,storage]=await Promise.all([
-  Promise.resolve().then(()=>syncAds(from,to,deadline,scheduled)).catch(e=>({ok:false,error:e instanceof Error?e.message:String(e)})),
-  Promise.resolve().then(()=>syncStorage(from,to,deadline)).catch(e=>({ok:false,error:e instanceof Error?e.message:String(e)}))
+  scope==='core'?Promise.resolve({ok:true,status:'separate'}):Promise.resolve().then(()=>syncAds(from,to,deadline,scheduled)).catch(e=>({ok:false,error:e instanceof Error?e.message:String(e)})),
+  Promise.resolve().then(()=>syncStorage(from,to,deadline,scheduled)).catch(e=>({ok:false,error:e instanceof Error?e.message:String(e)}))
  ]);
- return {ok:Boolean(orders.ok||advertising.ok||storage.ok),from,to,orders,advertising,storage};
+ return {ok:Boolean(orders.ok||(scope!=="core"&&advertising.ok)||storage.ok),from,to,orders,advertising,storage};
 }
 
 export async function GET(req:NextRequest){if(!process.env.CRON_SECRET||req.headers.get('authorization')!=='Bearer '+process.env.CRON_SECRET)return json({ok:false,error:'Unauthorized'},401);const scope=req.nextUrl.searchParams.get('scope')==='ads'?'ads':'all';const result=await runAuxiliarySync(scope);return json(result,result.ok?200:503);}
