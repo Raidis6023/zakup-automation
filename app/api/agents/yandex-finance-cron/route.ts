@@ -16,7 +16,7 @@ async function step(req:NextRequest,body:object):Promise<Job>{
  if(!response.ok)throw Error(String(data.error??'Ошибка финансовой выгрузки ЯМ'));
  return data as Job;
 }
-export async function GET(req:NextRequest){
+async function executeSchedulerGet(req:NextRequest){
  const auth=req.headers.get('authorization');
  if(!auth||!((process.env.CRON_SECRET&&auth==='Bearer '+process.env.CRON_SECRET)||
    (process.env.YANDEX_FINANCE_CRON_SECRET&&auth==='Bearer '+process.env.YANDEX_FINANCE_CRON_SECRET)))
@@ -67,7 +67,7 @@ export async function GET(req:NextRequest){
     // A previously generated promotion report blocks finance generation at
     // provider level. Poll that specific UUID once, but NEVER generate a new
     // promotion while finance is pending. Prevents indefinite finance starvation.
-    if(job.waiting_for==='promotion_report'&&!promotionPolled){
+    if(job.waiting_for==='promotion_report'&&!promotionPolled&&req.headers.get('X-Panda-Scheduler-Engine')!=='8'){
      promotionPolled=true;
      const existing=await db.from('yandex_promotion_jobs').select('day')
       .eq('status','requested').limit(1).maybeSingle();
@@ -89,6 +89,7 @@ export async function GET(req:NextRequest){
    }
    const retry=job.next_request_at?Date.parse(job.next_request_at):0;
    if(retry>Date.now()){
+    if(req.headers.get('X-Panda-Scheduler-Engine')==='8')break;
     const delay=Math.min(10000,retry-Date.now(),until-Date.now()-10000);
     if(delay<=0)break;
     await new Promise(resolve=>setTimeout(resolve,delay));
@@ -106,6 +107,15 @@ export async function GET(req:NextRequest){
    const published=await db.rpc('finance_publish_yandex_daily',{p_report_id:job.id});
    if(published.error)throw published.error;
   }
-  return reply({ok:job.status!=='failed',phase:job.phase,status:job.status,report_id:job.id,steps,from:job.date_from,to:job.date_to,coverage_complete:await coverageComplete()});
+  return reply({ok:job.status!=='failed',phase:job.phase,status:job.status,report_id:job.id,steps,from:job.date_from,to:job.date_to,coverage_complete:await coverageComplete(),retryAt:job.next_request_at??null,waiting_for:job.waiting_for??null});
  }catch(error){return reply({ok:false,error:error instanceof Error?error.message:'Ошибка автозагрузки ЯМ'},503)}
+}
+
+// Persist a terminal receipt before returning a scheduled v8 response.
+export async function GET(request:NextRequest) {
+ if(request.headers.get("X-Panda-Scheduler-Engine")==="8" && request.headers.get("X-Panda-Scheduler-Route")==="/api/agents/yandex-finance-cron" && !!process.env.CRON_SECRET && request.headers.get("authorization")==="Bearer "+process.env.CRON_SECRET){
+  const {withSchedulerV8Receipt}=await import("@/lib/server/scheduler-v8-receipt");
+  return withSchedulerV8Receipt("/api/agents/yandex-finance-cron",request,()=>executeSchedulerGet(request));
+ }
+ return executeSchedulerGet(request);
 }

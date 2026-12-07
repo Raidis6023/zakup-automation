@@ -53,12 +53,13 @@ export function stageWait(data, group, stage, nowMs=Date.now()) {
   if (["complete", "running", "unknown"].includes(stage.state)) return null;
   if (!data.online) return {kind:"offline"};
   if (data.blocked) return {kind:"blocked"};
-  if (group.isolated) return {kind:"isolated"};
+  if (stage.isolated || (data.engineVersion!==8&&group.isolated)) return {kind:"isolated"};
   if (data.paused) return {kind:"paused"};
   if (!data.controlReady || !data.control?.available) return {kind:"control"};
   // A worker can also set this timestamp after an empty response (HTTP 200).
   if (validTime(stage.retryAt) && Date.parse(stage.retryAt) > nowMs) return {kind:"interval", at:stage.retryAt};
-  if (data.groups.some(row => row.stages.some(item => item.state === "running"))) return {kind:"busy"};
+  const sharedYandexReports=["/api/agents/yandex-finance-cron","/api/agents/yandex-finance-campaigns-cron"];
+  if (data.groups.some(row => row.stages.some(item => item.state==="running"&&(data.engineVersion!==8||item.lane===stage.lane||(sharedYandexReports.includes(item.route)&&sharedYandexReports.includes(stage.route)))))) return {kind:"busy"};
   const now = new Date(nowMs);
   if (!queueAcceptanceWindow(now)) return {kind:"closed"};
   if (priorityWindow(now)) {
@@ -66,7 +67,7 @@ export function stageWait(data, group, stage, nowMs=Date.now()) {
     return retryAt > nowMs ? {kind:"interval", at:new Date(retryAt).toISOString()} : {kind:"queue"};
   }
   // Morning starts remain governed by the stage's own schedule and handoff.
-  const windows = {ozon:[245,354],wildberries:[360,404],yandex_market:[410,474]};
+  const windows = data.engineVersion===8?{ozon:[245,474],wildberries:[360,474],yandex_market:[410,474]}:{ozon:[245,354],wildberries:[360,404],yandex_market:[410,474]};
   const window = windows[group.id];
   const local = (now.getUTCHours()*60 + now.getUTCMinutes() + 420) % 1440;
   return window && (local < window[0] || local >= window[1]) ? {kind:"window"} : {kind:"schedule"};

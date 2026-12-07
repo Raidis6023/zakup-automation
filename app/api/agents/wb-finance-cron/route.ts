@@ -159,9 +159,18 @@ async function runHistoricalWbFinance(req:NextRequest){
  if((snapshots.data??[]).length===2)return reply({ok:true,status:'complete',period:target});
  return work(req,0,Date.now(),{run_day:'2026-10-30',from:'2026-10-01',to:'2026-10-02'});
 }
-export async function GET(req:NextRequest){
+async function executeSchedulerGet(req:NextRequest){
  if(!process.env.CRON_SECRET||req.headers.get("authorization")!=="Bearer "+process.env.CRON_SECRET)return reply({ok:false,error:"Unauthorized"},401);
  if(req.nextUrl.searchParams.get("history")==="1")return runHistoricalWbFinance(req);
  return runAll(req,Boolean(req.headers.get("X-Panda-Scheduler-Attempt")));
 }
 export async function POST(req:NextRequest){try{await adminAccess();const secret=process.env.CRON_SECRET;if(!secret)return reply({ok:false,error:"Не найден CRON_SECRET"},503);const internal=new NextRequest(req.url,{method:"GET",headers:{authorization:"Bearer "+secret}});return runAll(internal);}catch(e){return reply({ok:false,error:e instanceof Error?e.message:String(e)},403);}}
+
+// Persist a terminal receipt before returning a scheduled v8 response.
+export async function GET(request:NextRequest) {
+ if(request.headers.get("X-Panda-Scheduler-Engine")==="8" && request.headers.get("X-Panda-Scheduler-Route")==="/api/agents/wb-finance-cron" && !!process.env.CRON_SECRET && request.headers.get("authorization")==="Bearer "+process.env.CRON_SECRET){
+  const {withSchedulerV8Receipt}=await import("@/lib/server/scheduler-v8-receipt");
+  return withSchedulerV8Receipt("/api/agents/wb-finance-cron",request,()=>executeSchedulerGet(request));
+ }
+ return executeSchedulerGet(request);
+}

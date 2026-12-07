@@ -9,7 +9,7 @@ export const maxDuration = 60;
 function json(body: object, status = 200) {
   return NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
 }
-export async function GET(request: NextRequest) {
+async function executeSchedulerGet(request: NextRequest) {
   const secret = process.env.CRON_SECRET;
   if (!secret || request.headers.get("authorization") !== "Bearer " + secret)
     return json({ ok: false, error: "Unauthorized" }, 401);
@@ -63,4 +63,13 @@ export async function GET(request: NextRequest) {
     console.error("Finance rolling cache planner error", message);
     return json({ok:false,error:message.slice(0,360)},503);
   }
+}
+
+// Persist a terminal receipt before returning a scheduled v8 response.
+export async function GET(request:NextRequest) {
+ if(request.headers.get("X-Panda-Scheduler-Engine")==="8" && request.headers.get("X-Panda-Scheduler-Route")==="/api/agents/ozon-finance-plan" && !!process.env.CRON_SECRET && request.headers.get("authorization")==="Bearer "+process.env.CRON_SECRET){
+  const {withSchedulerV8Receipt}=await import("@/lib/server/scheduler-v8-receipt");
+  return withSchedulerV8Receipt("/api/agents/ozon-finance-plan",request,()=>executeSchedulerGet(request));
+ }
+ return executeSchedulerGet(request);
 }

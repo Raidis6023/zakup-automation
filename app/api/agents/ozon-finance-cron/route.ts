@@ -12,7 +12,7 @@ function reply(data: object, status=200) {
   return NextResponse.json(data,{status,headers:{"Cache-Control":"no-store"}});
 }
 
-export async function GET(request: NextRequest) {
+async function executeSchedulerGet(request: NextRequest) {
   // Vercel Cron supplies Authorization: Bearer CRON_SECRET.
   const cronSecret=process.env.CRON_SECRET;
   if(!cronSecret || request.headers.get("authorization")!=="Bearer "+cronSecret)
@@ -164,3 +164,12 @@ export async function GET(request: NextRequest) {
   }
 }
 
+
+// Persist a terminal receipt before returning a scheduled v8 response.
+export async function GET(request:NextRequest) {
+ if(request.headers.get("X-Panda-Scheduler-Engine")==="8" && request.headers.get("X-Panda-Scheduler-Route")==="/api/agents/ozon-finance-cron" && !!process.env.CRON_SECRET && request.headers.get("authorization")==="Bearer "+process.env.CRON_SECRET){
+  const {withSchedulerV8Receipt}=await import("@/lib/server/scheduler-v8-receipt");
+  return withSchedulerV8Receipt("/api/agents/ozon-finance-cron",request,()=>executeSchedulerGet(request));
+ }
+ return executeSchedulerGet(request);
+}

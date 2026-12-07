@@ -6,6 +6,7 @@ import {exclusiveOperation} from "@/lib/server/operation-guard";
 import {CONTROL_PROTOCOL,CONTROL_ACTION,commandId,controlCommand,readSchedulerCommand} from "@/lib/server/scheduler-commands";
 import {STAGES,MARKETPLACES,reportDay,promotionWarning} from "@/infra/scheduler/status.mjs";
 import {STAGE_STATES,QUEUE_STATES,validDay,validTime,shiftDay,journalHealth,priorityWindow,queueAcceptanceWindow,commandRoutes} from "@/app/admin/scheduler/model.mjs";
+import {workerLane,LANES} from "@/infra/scheduler/schedule.mjs";
 import {readSchedulerCoverage} from "./coverage";
 
 export const runtime="nodejs";
@@ -17,7 +18,7 @@ const canonical=(route:string)=>route==="/api/wb/sync-stocks"?"/api/wb/daily-syn
 type Warning=NonNullable<ReturnType<typeof promotionWarning>>;
 type RawStage={retryPolicy?:{nextAt?:string;deferred?:boolean;unchanged?:number;lastProgressAt?:string};warning?:Warning;state?:string;detail?:string;updatedAt?:string;retryAt?:string;attempts?:number};
 type ControlStatus={protocol:number;paused:boolean;lastCommandId:string|null;lastCommandAction:string|null;lastCommandAppliedAt:string|null;checkedAt:string|null;available:boolean};
-type RawReport={day?:string;checkedAt?:string;blocked?:boolean;quarantined?:string[];stages?:Record<string,RawStage>;control?:Partial<ControlStatus>};
+type RawReport={engineVersion?:number;quarantinedLanes?:string[];isolatedRoutes?:string[];day?:string;checkedAt?:string;blocked?:boolean;quarantined?:string[];stages?:Record<string,RawStage>;control?:Partial<ControlStatus>};
 type Evidence={at:string;day:string;source:string;warning:Warning|null};
 async function access(){
   const session=await createClient();
@@ -68,7 +69,7 @@ async function readEvidence(){
       if(found[route])continue;
       const rawWarning=details.warning as Partial<Warning>|undefined;
       found[route]={at:row.created_at,day:String(details.target_day),source:details.source==="manual"?"manual":"scheduler",
-        warning:row.action==="scheduler_stage_completed"?promotionWarning(route,rawWarning?.reports,rawWarning):null};
+        warning:["scheduler_stage_completed","sync_terminal_receipt"].includes(row.action)?promotionWarning(route,rawWarning?.reports,rawWarning):null};
     }
     return {ok:true,found};
   }catch{return {ok:false,found};}
@@ -82,6 +83,9 @@ async function snapshot(includeEvidence=true){
   const online=journal.code==="fresh",checkedAt=validTime(report?.checkedAt)?report!.checkedAt!:null;
   const blocked=report?.blocked===true;
   const quarantined=Array.isArray(report?.quarantined)?report.quarantined.filter(x=>MARKETPLACES.some(m=>m.id===x)):[];
+  const engineVersion=report?.engineVersion===8?8:2;
+  const isolatedRoutes=engineVersion===8&&Array.isArray(report?.isolatedRoutes)?report.isolatedRoutes.filter(x=>ROUTES.includes(x)):[];
+  const quarantinedLanes=engineVersion===8&&Array.isArray(report?.quarantinedLanes)?report.quarantinedLanes.filter(x=>LANES.includes(x)):[];
   const queueWindowOpen=priorityWindow(now);
   const queueAccepting=queueAcceptanceWindow(now);
   const rawControl=report?.control;
@@ -97,15 +101,16 @@ async function snapshot(includeEvidence=true){
   const appliedId=control?.lastCommandId;
   const pendingControl=commands.command&&(!appliedId||BigInt(commands.command.id)>BigInt(appliedId))?commands.command:null;
   const groups=MARKETPLACES.map(m=>({
-    id:m.id,label:m.id==="wildberries"?"Wildberries":m.label,isolated:quarantined.includes(m.id),
+    id:m.id,label:m.id==="wildberries"?"Wildberries":m.label,isolated:engineVersion===8?STAGES.filter(([market])=>market===m.id).every(([,route])=>isolatedRoutes.includes(route)):quarantined.includes(m.id),
     stages:STAGES.filter(([market])=>market===m.id).map(([,route,label])=>{
       const row=report?.stages?.[route];
       const lastState=row&&STAGE_STATES.includes(row.state??"")?row.state!:"unknown";
       const state=currentReport?lastState:"unknown";
       const attempts=Number.isSafeInteger(row?.attempts)&&Number(row?.attempts)>=0?Number(row?.attempts):null;
-      const canQueue=controlReady&&queueAvailable&&!blocked&&!quarantined.includes(m.id)&&queueAccepting&&QUEUE_STATES.includes(state);
+      const isolated=engineVersion===8?isolatedRoutes.includes(route):quarantined.includes(m.id);
+      const canQueue=controlReady&&queueAvailable&&!blocked&&!isolated&&queueAccepting&&QUEUE_STATES.includes(state);
       return {
-        route,label,state,lastState,warning:promotionWarning(route,row?.warning?.reports,row?.warning),detail:typeof row?.detail==="string"?row.detail.slice(0,500):"",
+        route,label,lane:workerLane(route),isolated,state,lastState,warning:promotionWarning(route,row?.warning?.reports,row?.warning),detail:typeof row?.detail==="string"?row.detail.slice(0,500):"",
         updatedAt:validTime(row?.updatedAt)?row!.updatedAt!:null,
         retryAt:currentReport?[row?.retryAt,row?.retryPolicy?.nextAt].filter((v):v is string=>validTime(v)).sort().at(-1)??null:null,
         deferred:currentReport&&row?.retryPolicy?.deferred===true&&validTime(row.retryPolicy.nextAt)&&Date.parse(row.retryPolicy.nextAt!)>now.getTime(),
@@ -117,7 +122,7 @@ async function snapshot(includeEvidence=true){
   }));
   return {
     day,targetDay,reportDay:report?.day??null,reportTargetDay:report?.day?shiftDay(report.day,-1):null,
-    checkedAt,online,currentReport,blocked,quarantined,queueWindowOpen,queueAccepting,
+    checkedAt,online,currentReport,blocked,quarantined,engineVersion,quarantinedLanes,isolatedRoutes,queueWindowOpen,queueAccepting,
     queueAvailable,auditAvailable:evidence.ok,
     journalCode:journal.code,journalConfigured:journal.configured,
     control,controlReady,paused:control?.paused??false,pendingControl,

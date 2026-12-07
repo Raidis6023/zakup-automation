@@ -223,7 +223,8 @@ try {
   await writeFile(ledgerFile, JSON.stringify(unknown));
   sendCommand("9007199254740998", "start_all");
   await start();
-  await until(async () => (await readReport()).blocked === true);
+  await until(async () => (await readReport()).quarantinedLanes?.includes("wildberries_core"));
+  assert.equal((await readReport()).blocked,false,"one lost response isolates only its lane");
   assert.equal((await readReport()).control.paused, false);
   await sleep(120);
   assert.equal(dispatched.length, 4, "start does not clear an unconfirmed request");
@@ -253,6 +254,8 @@ try {
   assert.deepEqual(await readLedger(), unknown, "control drain never reserves a new ledger slot");
 
   // The same shutdown race exists later, while claiming a pending stage.
+  await writeFile(reportFile, JSON.stringify(pendingReport([plan],"2026-11-28")));
+  requests=[{id:"104",route:plan,targetDay:"2026-11-27"}];
   holdClaim = true;
   await start();
   await until(() => !!heldClaim);
@@ -265,17 +268,17 @@ try {
 
   // An HTTP claim can finish after the six-minute morning handoff begins.
   // Re-evaluate the live schedule instead of using the pre-await timestamp.
-  await setClock("2026-11-28T22:53:59Z");
+  await setClock("2026-11-29T00:53:59Z");
   await writeFile(reportFile, JSON.stringify(pendingReport([plan],"2026-11-29")));
   requests = [{id:"105",route:plan,targetDay:"2026-11-28"}];
   holdClaim = true;
   await start();
   await until(() => !!heldClaim);
-  await setClock("2026-11-28T22:54:01Z");
+  await setClock("2026-11-29T00:54:01Z");
   heldClaim(); heldClaim = null; holdClaim = false;
-  await until(async () => (await readReport()).checkedAt === "2026-11-28T22:54:01.000Z");
+  await until(async () => (await readReport()).checkedAt === "2026-11-29T00:54:01.000Z");
   await sleep(120);
-  assert.equal(dispatched.length, 4, "a delayed claim cannot dispatch inside the marketplace handoff buffer");
+  assert.equal(dispatched.length, 4, "a delayed claim cannot dispatch inside the common morning handoff buffer");
   assert.deepEqual(await readLedger(), unknown);
   await stop();
 

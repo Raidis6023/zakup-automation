@@ -1,9 +1,9 @@
 import { diagnosticFacts } from "./diagnostics.mjs";
 import { readFile, writeFile, rename, mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { validateJobs, validateMorningJobs, eligibleJobs, workerKey, UNCONFIRMED_ATTEMPT, queueSafety, uncertainOzonSlots, localMinute, SCHEDULER_REQUEST_TIMEOUT_MS } from "./schedule.mjs";
+import { validateJobs, validateMorningJobs, parallelEligibleJobs, workerKey, UNCONFIRMED_ATTEMPT, parallelSafety, workerLane, laneConflict, MAX_ACTIVE_LANES, reserveLedgerAttempt, finishLedgerAttempt, cancelLedgerAttempt, localMinute, SCHEDULER_REQUEST_TIMEOUT_MS } from "./schedule.mjs";
 
-import { reportDay, createStatus, classifyResult, recoveryCandidates, promotionWarning, retryPolicy, maxRetryAt, supportNext, supportCompleted, supportUpdate, supportRetryAt } from "./status.mjs";
+import { reportDay, createStatus, classifyResult, parallelRecoveryCandidates, promotionWarning, retryPolicy, maxRetryAt, supportNext, supportCompleted, supportUpdate, supportRetryAt } from "./status.mjs";
 import { initialControl, parseSavedControl, parseControlReply, applyControlCommand, controlSnapshot } from "./control.mjs";
 
 const ENABLE_VALUE = "CUTOVER_CONFIRMED";
@@ -58,6 +58,7 @@ try {
 const reportPath = join(stateDir, "marketplace-status.json");
 function newCycle(now, previous) {
   const next = createStatus(reportDay(now));
+  next.engineVersion=8;next.quarantinedLanes=[];next.isolatedRoutes=[];
   for (const [route, row] of Object.entries(next.stages)) {
     const until = previous?.stages?.[route]?.retryAt;
     if (Date.parse(until) > now.getTime() && !["window","history"].includes(previous?.stages?.[route]?.retryScope)) row.retryAt = until;
@@ -137,17 +138,42 @@ async function pollControl(now){
 async function claimRetry(request,route,targetDay){
   try{const r=await fetch(origin.origin+"/api/internal/scheduler-diagnostics",{method:"POST",headers:{Authorization:"Bearer "+secret,"Content-Type":"application/json"},body:JSON.stringify({action:"claim_retry",id:request.id,route,targetDay}),redirect:"error",signal:AbortSignal.timeout(3000)});return r.ok && (await r.json()).ok===true;}catch{return false;}
 }
-const running = new Set();
-
-async function persist() {
-  const cutoff = new Date(Date.now() - 14 * 86400000).toISOString().slice(0, 16);
-  const unresolved=new Set(uncertainOzonSlots(ledger));
-  for (const key of Object.keys(ledger)) {
-    if (key < cutoff && !unresolved.has(key)) delete ledger[key];
-  }
-  const temp = statePath + ".tmp";
-  await writeFile(temp, JSON.stringify(ledger), { mode: 0o600 });
-  await rename(temp, statePath);
+const running = new Map(); // canonical route -> actual attempt minute
+let ledgerWrites=Promise.resolve(), storageFault=false;
+function mutateLedger(change){
+  const writing=ledgerWrites.then(async()=>{
+    if(storageFault)throw Error("Scheduler ledger requires inspection");
+    const next=Object.fromEntries(Object.entries(ledger).map(([key,paths])=>[key,[...paths]]));
+    const value=change(next);
+    if(value===false)return false;
+    const cutoff=new Date(Date.now()-14*86400000).toISOString().slice(0,16);
+    for(const key of Object.keys(next))if(key<cutoff&&!next[key].includes(UNCONFIRMED_ATTEMPT))delete next[key];
+    try{
+      const temp=statePath+".tmp";
+      await writeFile(temp,JSON.stringify(next),{mode:0o600});
+      await rename(temp,statePath);
+    }catch(error){storageFault=true;throw error;}
+    ledger=next;return true;
+  });
+  ledgerWrites=writing.catch(()=>{});
+  return writing;
+}
+function refreshSafety(){
+  const safety=parallelSafety(ledger,running);
+  report.blocked=storageFault||safety.blocked;
+  report.quarantinedLanes=safety.lanes;
+  report.isolatedRoutes=safety.routes;
+  // Coarse compatibility summary for earlier web versions.
+  report.quarantined=[...new Set(safety.lanes.map(lane=>lane.replace(/_(core|ads)$/,"")))];
+  return safety;
+}
+function matchesAt(now,state=report){
+  return [...parallelEligibleJobs(jobs,now),...parallelRecoveryCandidates(jobs,state,now)];
+}
+function canDispatch(worker){
+  const safety=parallelSafety(ledger,running);
+  return !storageFault&&!safety.blocked&&!safety.routes.includes(worker)&&
+   running.size<MAX_ACTIVE_LANES&&![...running.keys()].some(active=>laneConflict(worker,active));
 }
 
 function retryDeadline(response, body) {
@@ -166,7 +192,7 @@ function nextPossibleRetry(job,providerRetry){
     const future=new Date(t),m=localMinute(future);
     if(reportDay(future)!==report.day)break;
     if(m>=480&&m<1430&&t>=now.getTime()+900000)return future.toISOString();
-    if([...eligibleJobs(jobs,future),...recoveryCandidates(jobs,report,future)].some(x=>workerKey(x.job.path)===route&&!ledger[x.key]?.some(p=>workerKey(p)===route)))return future.toISOString();
+    if(matchesAt(future).some(x=>workerKey(x.job.path)===route&&!ledger[x.key]?.some(p=>workerKey(p)===route)))return future.toISOString();
   }
   return providerRetry;
 }
@@ -178,7 +204,7 @@ async function callJob(job, key, attemptKey) {
     const response = await fetch(origin.origin + job.path, {
       method: "GET",
       redirect: "error",
-      headers: { Authorization: "Bearer " + secret, Accept: "application/json", "X-Panda-Scheduler-Attempt": attemptKey, ...(support?{"X-Panda-Scheduler-Component":support,"X-Panda-Scheduler-Completed":supportCompleted(before).join(",")}:{}) },
+      headers: { Authorization: "Bearer " + secret, Accept: "application/json", "X-Panda-Scheduler-Attempt": attemptKey, "X-Panda-Scheduler-Engine":"8", "X-Panda-Scheduler-Route":route, ...(support?{"X-Panda-Scheduler-Component":support,"X-Panda-Scheduler-Completed":supportCompleted(before).join(",")}:{}) },
       signal: AbortSignal.timeout(SCHEDULER_REQUEST_TIMEOUT_MS),
     });
     let logicalSuccess = response.ok;
@@ -227,14 +253,7 @@ async function callJob(job, key, attemptKey) {
     }
     await saveReport();
     // Only a completed HTTP exchange confirms the handler returned.
-    const recorded = ledger[attemptKey];
-    ledger[attemptKey] = recorded.filter(path => path !== UNCONFIRMED_ATTEMPT);
-    try {
-      await persist();
-    } catch (error) {
-      ledger[attemptKey] = recorded;
-      throw error;
-    }
+    await mutateLedger(next=>finishLedgerAttempt(next,attemptKey,job.path));
     // Send normalized metadata only; telemetry cannot block a completed job.
     if(outcome.state==="failed"||outcome.state==="complete"||diagnosticFacts(body).category!=="UNCONFIRMED"){
       try { await fetch(origin.origin+"/api/internal/scheduler-diagnostics",{
@@ -249,8 +268,8 @@ async function callJob(job, key, attemptKey) {
       durationMs: Date.now() - start,
     }));
   } catch (error) {
-    const isOzon=workerKey(job.path)==="/api/ozon/daily-sync";
-    if(isOzon)report.quarantined=["ozon"];else report.blocked=true;
+    running.delete(route);
+    refreshSafety();
     const reason=error instanceof Error && error.name==="TimeoutError"?"Превышено время ожидания (330 с)":"Ответ не подтверждён";
     updateStage(job,"failed",reason+"; требуется сверка");
     await saveReport().catch(()=>{});
@@ -261,136 +280,119 @@ async function callJob(job, key, attemptKey) {
     }));
   } finally {
     running.delete(workerKey(job.path));
+    refreshSafety();
+    await saveReport().catch(()=>{});
   }
 }
 
-let lastReconcile=0;
-async function reconcileOzon(slots,now){
-  if(!slots.length||now.getTime()-lastReconcile<60000)return;
-  lastReconcile=now.getTime();
-  const route="/api/ozon/daily-sync";
-  for(const key of slots){
+const lastReconcile=new Map();
+async function reconcileUnknown(unknown,now){
+  // Read at most one exact terminal receipt per isolated lane per tick.
+  // Concurrent reads do not serialize unrelated marketplaces.
+  const visited=new Set(),candidates=[];
+  for(const entry of unknown){
+    if(visited.has(entry.lane)||now.getTime()-(lastReconcile.get(entry.route)??0)<60000)continue;
+    visited.add(entry.lane);lastReconcile.set(entry.route,now.getTime());candidates.push(entry);
+  }
+  await Promise.all(candidates.map(async({key,path,route,lane})=>{
     try{
       const cycle=reportDay(new Date(key+":00Z"));
       const targetDay=new Date(Date.parse(cycle+"T00:00:00Z")-86400000).toISOString().slice(0,10);
       const response=await fetch(origin.origin+"/api/internal/scheduler-diagnostics",{
         method:"POST",headers:{Authorization:"Bearer "+secret,"Content-Type":"application/json"},
-        body:JSON.stringify({action:"reconcile_ozon",route,attemptKey:key,targetDay}),
+        body:JSON.stringify({action:route==="/api/ozon/daily-sync"?"reconcile_ozon":"reconcile_lane",route,attemptKey:key,targetDay}),
         redirect:"error",signal:AbortSignal.timeout(6000),
       });
-      if(!response.ok)continue;
+      if(!response.ok)return;
       const evidence=await response.json();
-      if(evidence?.verified!==true||!["complete","failed","waiting"].includes(evidence.state))continue;
+      if(evidence?.verified!==true||!["complete","failed","waiting"].includes(evidence.state))return;
       if(cycle===report.day){
         const job=jobs.find(j=>j.path===route);
         updateStage(job,evidence.state,evidence.state==="complete"?"Результат подтверждён по журналу":"Предыдущий запрос завершён; разрешено штатное восстановление");
         if(Date.parse(evidence.retryAt)>now.getTime())report.stages[route].retryAt=evidence.retryAt;
+        if(route==="/api/agents/yandex-finance-campaigns-cron")report.stages[route].warning=promotionWarning(route,evidence.warning?.reports,evidence.warning);
         await saveReport();
       }
-      const previous=ledger[key];
-      ledger[key]=previous.filter(p=>p!==UNCONFIRMED_ATTEMPT);
-      try{await persist();}catch{ledger[key]=previous;throw Error("Cannot persist reconciliation");}
-      console.log(JSON.stringify({event:"ozon_attempt_reconciled",minute:key,state:evidence.state}));
-    }catch{/* No durable proof: retain quarantine, do not repeat Ozon. */}
-  }
+      await mutateLedger(next=>finishLedgerAttempt(next,key,path));
+      console.log(JSON.stringify({event:route==="/api/ozon/daily-sync"?"ozon_attempt_reconciled":"lane_attempt_reconciled",minute:key,lane,state:evidence.state}));
+    }catch{/* No durable proof: retain only the affected lane's quarantine. */}
+  }));
 }
 async function tick() {
-  if (stopping || ticking) return;
-  ticking = true;
-  try {
-    // This poll and heartbeat stay alive while a marketplace request drains.
-    // A user pause never interrupts that request or clears its ledger marker.
+  if(stopping||ticking)return;
+  ticking=true;
+  try{
     await pollControl(new Date());
-    await saveReport();
-    if(stopping)return;
-    // One HTTP request in flight across ALL marketplaces. Daily tasks
-    // delayed by a preceding task remain eligible within their own window.
-    if (running.size > 0) return;
     let now=new Date();
-    if(report.day!==reportDay(now)) {report=newCycle(now, report);await saveReport();}
-    let safety=queueSafety(ledger,now);
-    if(safety.ozonSlots.length)await reconcileOzon(safety.ozonSlots,now);
-    now=new Date();
-    if(report.day!==reportDay(now)){report=newCycle(now,report);await saveReport();}
-    safety=queueSafety(ledger,now);
-    const blocked=safety.blocked, quarantined=safety.ozonSlots.length?["ozon"]:[];
-    if(report.blocked!==blocked || JSON.stringify(report.quarantined)!==JSON.stringify(quarantined) || !report.checkedAt || now.getTime()-Date.parse(report.checkedAt)>60000){
-      report.blocked=blocked;report.quarantined=quarantined;await saveReport();
+    // Never update a different reporting cycle with a late result.
+    if(report.day!==reportDay(now)){
+      if(running.size){await saveReport();return;}
+      report=newCycle(now,report);
     }
-    if (stopping || blocked || control.paused || !controlAvailable) return;
-    const matches = [...eligibleJobs(jobs, now),...recoveryCandidates(jobs,report,now)];
+    let safety=refreshSafety();
+    await saveReport();
+    if(stopping||storageFault||safety.blocked)return;
+    if(safety.unknown.length)await reconcileUnknown(safety.unknown,now);
+    now=new Date();
+    if(report.day!==reportDay(now)){
+      if(running.size)return;
+      report=newCycle(now,report);
+    }
+    safety=refreshSafety();await saveReport();
+    if(stopping||report.blocked||control.paused||!controlAvailable)return;
+    const matches=matchesAt(now);
     const targetDay=new Date(Date.parse(report.day+"T00:00:00Z")-86400000).toISOString().slice(0,10);
     matches.sort((a,b)=>Number(retryRequests.some(r=>r.targetDay===targetDay&&r.route===workerKey(b.job.path)))-Number(retryRequests.some(r=>r.targetDay===targetDay&&r.route===workerKey(a.job.path))));
-    for (const {job, key} of matches) {
-      const worker = workerKey(job.path);
-      if(quarantined.includes(report.stages[worker]?.marketplace))continue;
+    for(const {job,key} of matches){
+      if(stopping||running.size>=MAX_ACTIVE_LANES||storageFault)break;
+      const worker=workerKey(job.path);
+      if(!canDispatch(worker))continue;
       if(report.stages[worker]?.state==="complete")continue;
+      now=new Date();
       if (Date.parse(report.stages[worker]?.retryAt) > now.getTime()) continue;
       if(Date.parse(report.stages[worker]?.retryPolicy?.nextAt)>now.getTime()&&!retryRequests.some(r=>r.targetDay===targetDay&&r.route===worker))continue;
       if(worker==="/api/agents/ozon-finance-support-cron"&&!supportNext(report.stages[worker],now.getTime()))continue;
-      // Do not run ledger import ahead of its required planning step.
-      if(worker==="/api/agents/ozon-finance-cron" && report.stages["/api/agents/ozon-finance-plan"].state!=="complete")continue;
-      if (running.has(worker) || ledger[key]?.some(path => workerKey(path) === worker)) continue;
-      // A recovery invocation of this worker in the same current minute
-      // must not repeat an already executed daily slot (and vice versa).
-      let currentKey = new Date().toISOString().slice(0, 16);
-      // Do not mix an unresolved marker with another dispatch in the same slot.
-      if(ledger[currentKey]?.includes(UNCONFIRMED_ATTEMPT))continue;
-      if (key !== currentKey && ledger[currentKey]?.some(path => workerKey(path) === worker)) continue;
+      if(worker==="/api/agents/ozon-finance-cron"&&report.stages["/api/agents/ozon-finance-plan"].state!=="complete")continue;
+      if(running.has(worker) || ledger[key]?.some(path => workerKey(path) === worker))continue;
       const requested=retryRequests.find(r=>r.targetDay===targetDay&&r.route===worker);
-      // Claim before writing an uncertainty marker. A refused/lost claim is
-      // not a dispatched HTTP request and must not quarantine this worker.
-      if(requested && !await claimRetry(requested,worker,targetDay))continue;
+      if(requested&&!await claimRetry(requested,worker,targetDay))continue;
       if(requested)retryRequests=retryRequests.filter(r=>r.id!==requested.id);
-      // Reading/claiming a command can cross a schedule boundary. Recheck
-      // the live window before persisting a dispatch, including on SIGTERM.
       const dispatchNow=new Date();
-      if(stopping || reportDay(dispatchNow)!==report.day)break;
-      if(![...eligibleJobs(jobs,dispatchNow),...recoveryCandidates(jobs,report,dispatchNow)]
-        .some(match=>match.job.path===job.path && match.key===key))continue;
-      currentKey=dispatchNow.toISOString().slice(0,16);
-      if(ledger[currentKey]?.includes(UNCONFIRMED_ATTEMPT))continue;
-      if(key!==currentKey && ledger[currentKey]?.some(path=>workerKey(path)===worker))continue;
-      const previousSlots=new Map([...new Set([key,currentKey])].map(slot=>[slot,ledger[slot]]));
+      if(stopping||reportDay(dispatchNow)!==report.day)break;
+      if(!matchesAt(dispatchNow).some(match=>match.job.path===job.path&&match.key===key)||!canDispatch(worker))continue;
+      const currentKey=dispatchNow.toISOString().slice(0,16);
       const previousStage={...report.stages[worker]};
-      ledger[key] = [...(ledger[key] ?? []), job.path];
-      if (currentKey !== key) ledger[currentKey] = [...(ledger[currentKey] ?? []), job.path];
-      ledger[currentKey] = [...(ledger[currentKey] ?? []), UNCONFIRMED_ATTEMPT];
-      // Persist BEFORE a request to avoid duplicate executions after restart.
-      await persist();
+      running.set(worker,currentKey);
+      let reserved;
+      try{reserved=await mutateLedger(next=>reserveLedgerAttempt(next,key,currentKey,job.path));}
+      catch(error){running.delete(worker);throw error;}
+      if(!reserved){running.delete(worker);continue;}
+      // The persisted marker now belongs to this exact active request.
       updateStage(job,"running");
-      await saveReport();
+      try{await saveReport();}catch(error){running.delete(worker);storageFault=true;throw error;}
       const sendNow=new Date();
       const beforeDispatch={...report,stages:{...report.stages,[worker]:previousStage}};
-      const stillEligible=reportDay(sendNow)===report.day &&
-        [...eligibleJobs(jobs,sendNow),...recoveryCandidates(jobs,beforeDispatch,sendNow)]
-          .some(match=>match.job.path===job.path && match.key===key);
-      if(stopping || !stillEligible){
-        // No HTTP request has been sent yet. Remove only this reservation;
-        // never clear a marker belonging to an already dispatched attempt.
-        // A slow state-volume write must not overrun the handoff window.
-        const reservedSlots=new Map([...previousSlots.keys()].map(slot=>[slot,ledger[slot]]));
-        for(const [slot,paths] of previousSlots){if(paths===undefined)delete ledger[slot];else ledger[slot]=paths;}
-        try{await persist();}catch(error){for(const [slot,paths] of reservedSlots)ledger[slot]=paths;throw error;}
-        report.stages[worker]=previousStage;
-        await saveReport();
-        return;
+      const stillEligible=reportDay(sendNow)===report.day&&matchesAt(sendNow,beforeDispatch).some(match=>match.job.path===job.path&&match.key===key);
+      if(stopping||!stillEligible||storageFault){
+        // No network request was sent. Remove only our exact reservation.
+        running.delete(worker);
+        await mutateLedger(next=>cancelLedgerAttempt(next,key,currentKey,job.path));
+        report.stages[worker]=previousStage;refreshSafety();await saveReport();
+        if(stopping)break;
+        continue;
       }
-      running.add(worker);
-      // Do not hold the tick lock across a 330-second marketplace request:
-      // control commands and heartbeat must still be processed every tick.
-      void callJob(job, key, currentKey);
-      break;
+      void callJob(job,key,currentKey);
+      // Do not wait for this handler. Fill other eligible lanes.
     }
-  } catch (error) {
-    console.error("Scheduler tick failed", error instanceof Error ? error.name : "Unknown");
-  } finally {
-    ticking = false;
-  }
+  }catch(error){
+    refreshSafety();
+    await saveReport().catch(()=>{});
+    console.error("Scheduler tick failed",error instanceof Error?error.name:"Unknown");
+  }finally{ticking=false;}
 }
 
 console.log(JSON.stringify({
-  event: "scheduler_started", jobs: jobs.length, timezone: "UTC",
+  event: "scheduler_started", engineVersion:8, lanes:MAX_ACTIVE_LANES, jobs: jobs.length, timezone: "UTC",
   privateOrigin: origin.origin,
 }));
 let stopping = false;

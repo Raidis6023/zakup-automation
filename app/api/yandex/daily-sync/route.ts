@@ -1371,7 +1371,7 @@ async function runDailySync(request:Request){
   return response;
  }),busyResponse);
 }
-export async function GET(
+async function executeSchedulerGet(
   request:
     Request
 ) {
@@ -1392,4 +1392,13 @@ export async function POST(
     request
   );
 
+}
+
+// Persist a terminal receipt before returning a scheduled v8 response.
+export async function GET(request:Request) {
+ if(request.headers.get("X-Panda-Scheduler-Engine")==="8" && request.headers.get("X-Panda-Scheduler-Route")==="/api/yandex/daily-sync" && !!process.env.CRON_SECRET && request.headers.get("authorization")==="Bearer "+process.env.CRON_SECRET){
+  const {withSchedulerV8Receipt}=await import("@/lib/server/scheduler-v8-receipt");
+  return withSchedulerV8Receipt("/api/yandex/daily-sync",request,()=>executeSchedulerGet(request));
+ }
+ return executeSchedulerGet(request);
 }

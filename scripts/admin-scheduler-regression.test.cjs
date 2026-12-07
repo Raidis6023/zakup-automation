@@ -80,3 +80,10 @@ assert.ok(client.includes("awaitingControl?2000:15000"));
 assert.ok(read("app/api/admin/scheduler/coverage.ts").includes("Read-only, on-demand component checks"));
 console.log("PASS scheduler admin: journal freshness, command acceptance windows, durable control acknowledgement, functional controls and waiting reasons");
 require("./scheduler-command-routes.test.cjs");
+
+// Running ads must not make unrelated core jobs appear blocked.
+const ads="/api/agents/wb-finance-ads-cron", wbCore="/api/wb/daily-sync";
+const v8={...live,engineVersion:8,groups:[{id:"wildberries",stages:[{route:ads,lane:"wildberries_ads",state:"running"}]}]};
+assert.equal(stageWait(v8,{id:"wildberries",isolated:false},{route:wbCore,lane:"wildberries_core",state:"pending"},now.getTime()).kind,"queue");
+assert.equal(stageWait(v8,{id:"wildberries",isolated:false},{route:ads,lane:"wildberries_ads",state:"pending"},now.getTime()).kind,"busy");
+assert.equal(stageWait(v8,{id:"wildberries",isolated:false},{route:ads,lane:"wildberries_ads",state:"failed",isolated:true},now.getTime()).kind,"isolated");
