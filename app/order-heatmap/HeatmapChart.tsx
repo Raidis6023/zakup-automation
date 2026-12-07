@@ -3,6 +3,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { maxDays, type Market } from "@/lib/order-heatmap";
 import styles from "./heatmap.module.css";
+import Button from "../ui/Button";
+import { DateField, ChoiceField } from "../ui/WorkspaceDateFields";
 
 type Series = { hours: number[]; cancelled: number[]; cancellationTimes: number[]; undated: number };
 type Selection = { from: string; to: string; zone: string; article: string };
@@ -61,6 +63,7 @@ export default function HeatmapChart({ market, label, articleLabel, source, from
   market: Market; label: string; articleLabel: string; source: string; from: string; to: string;
 }) {
   const [selection, setSelection] = useState<Selection>({ from, to, zone: "krsk", article: "" });
+  const [draft, setDraft] = useState({ from, to, zone: "krsk" });
   const [job, setJob] = useState(0);
   const [result, setResult] = useState<{ data: Result; selection: Selection }>();
   const [loading, setLoading] = useState(true);
@@ -97,8 +100,7 @@ export default function HeatmapChart({ market, label, articleLabel, source, from
 
   function changeDates(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    load({ article: selection.article, from: String(form.get("from")), to: String(form.get("to")), zone: String(form.get("zone")) });
+    load({ ...draft, article: selection.article });
   }
 
   function search(event: FormEvent<HTMLFormElement>) {
@@ -111,12 +113,12 @@ export default function HeatmapChart({ market, label, articleLabel, source, from
     <div className={styles.stack}>
       <form className={styles.panel} onSubmit={changeDates}>
         <fieldset className={styles.filters} disabled={loading}>
-          <label>С даты<input name="from" type="date" defaultValue={from} required /></label>
-          <label>По дату<input name="to" type="date" defaultValue={to} required /></label>
-          <label>Часовой пояс<select name="zone" defaultValue="krsk">
-            <option value="krsk">Красноярск (UTC+7)</option><option value="msk">Москва (UTC+3)</option>
-          </select></label>
-          <button type="submit" className={styles.submit}>Обновить графики</button>
+          <div className={styles.field}><span>С даты</span><DateField value={draft.from} required disabled={loading} aria-label="С даты" onChange={event => setDraft(current => ({ ...current, from: event.target.value }))} /></div>
+          <div className={styles.field}><span>По дату</span><DateField value={draft.to} required disabled={loading} aria-label="По дату" onChange={event => setDraft(current => ({ ...current, to: event.target.value }))} /></div>
+          <div className={styles.field}><span>Часовой пояс</span><ChoiceField value={draft.zone} disabled={loading} label="Часовой пояс"
+            options={[{value:"krsk",label:"Красноярск (UTC+7)"},{value:"msk",label:"Москва (UTC+3)"}]}
+            onChange={zone => setDraft(current => ({ ...current, zone }))} /></div>
+          <Button type="submit" disabled={loading}>Обновить графики</Button>
         </fieldset>
         <p className={styles.note}>До {maxDays} дней. {source}</p>
       </form>
@@ -125,8 +127,8 @@ export default function HeatmapChart({ market, label, articleLabel, source, from
       {result && <HourlyChart title="Все артикулы" data={result.data.overall} selection={result.selection} label={label} />}
       <form className={styles.panel} onSubmit={search}>
         <fieldset className={styles.filters} disabled={loading}>
-          <label className={styles.article}>{articleLabel}<input name="article" type="search" maxLength={160} required /></label>
-          <button type="submit" className={styles.submit}>Найти артикул</button>
+          <label className={styles.article}>{articleLabel}<input className="workspace-search-field" name="article" type="search" maxLength={160} required /></label>
+          <Button type="submit" disabled={loading}>Найти артикул</Button>
         </fieldset>
       </form>
       {result?.data.selected && <HourlyChart title={result.selection.article} data={result.data.selected}

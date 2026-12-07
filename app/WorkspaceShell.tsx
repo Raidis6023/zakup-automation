@@ -54,10 +54,10 @@ import "./workspace-reference-components.css";
 import "./workspace-theme-polish.css";
 import "./sidebar-emerald.css";
 import "./ved-nav.css";
-import ThemeToggle from "./ThemeToggle";
 import "./home-champagne-theme.css";
 import "./workspace-unified-champagne.css";
 import "./workspace-unified-tables.css";
+import "./ui/marketplace-sales.css";
 
 
 // ============================================================
@@ -1181,9 +1181,6 @@ export default function WorkspaceShell({
             )
         }
 
-        {(/\/(?:heatmap|repricer)$/.test(pathname)) && (
-          <div className="home-market-theme"><ThemeToggle /></div>
-        )}
       </aside>
 
 

@@ -7,8 +7,6 @@ import type {
 
 
 
-import WbSyncClient
-from "../WbSyncClient";
 
 import WbUnmappedProductsTable
 from "../WbUnmappedProductsTable";
@@ -175,62 +173,6 @@ type DashboardData = {
       number;
 
   };
-
-};
-
-
-// ============================================================
-// SYNC STATE
-// ============================================================
-
-type WbSyncStateRow = {
-
-  sync_key:
-    string;
-
-  last_attempt_at:
-    string | null;
-
-  last_success_at:
-    string | null;
-
-  next_allowed_at:
-    string | null;
-
-  last_http_status:
-    number | null;
-
-  retry_after_seconds:
-    number | null;
-
-  last_message:
-    string | null;
-
-  updated_at:
-    string | null;
-
-};
-
-
-type ClientSyncState = {
-
-  lastHttpStatus:
-    number | null;
-
-  lastAttemptAt:
-    string | null;
-
-  lastSuccessAt:
-    string | null;
-
-  nextAllowedAt:
-    string | null;
-
-  retryAfterSeconds:
-    number | null;
-
-  lastMessage:
-    string | null;
 
 };
 
@@ -642,113 +584,6 @@ Promise<DashboardData> {
 
 
 // ============================================================
-// SYNC STATES
-// ============================================================
-
-async function getWbSyncStates():
-Promise<WbSyncStateRow[]> {
-
-  const {
-    supabaseUrl,
-    supabaseKey,
-  } =
-    getSupabaseConfig();
-
-
-  const response =
-    await fetch(
-      `${supabaseUrl}/rest/v1/wb_sync_state?select=*`,
-      {
-        method:
-          "GET",
-
-        headers: {
-
-          apikey:
-            supabaseKey,
-
-          Authorization:
-            `Bearer ${supabaseKey}`,
-
-          Accept:
-            "application/json",
-
-        },
-
-        cache:
-          "no-store",
-      }
-    );
-
-
-  if (
-    !response.ok
-  ) {
-
-    const text =
-      await response.text();
-
-
-    throw new Error(
-      `Не удалось получить wb_sync_state. HTTP ${response.status}: ${text}`
-    );
-
-  }
-
-
-  return (
-    await response.json()
-  ) as
-    WbSyncStateRow[];
-
-}
-
-
-// ============================================================
-// CLIENT STATE
-// ============================================================
-
-function toClientSyncState(
-  row:
-    WbSyncStateRow | null
-):
-ClientSyncState | null {
-
-  if (
-    !row
-  ) {
-
-    return null;
-
-  }
-
-
-  return {
-
-    lastHttpStatus:
-      row.last_http_status,
-
-    lastAttemptAt:
-      row.last_attempt_at,
-
-    lastSuccessAt:
-      row.last_success_at,
-
-    nextAllowedAt:
-      row.next_allowed_at,
-
-    retryAfterSeconds:
-      row.retry_after_seconds,
-
-    lastMessage:
-      row.last_message,
-
-  };
-
-}
-
-
-// ============================================================
 // FORMAT
 // ============================================================
 
@@ -914,19 +749,7 @@ export default async function WildberriesPage() {
     "";
 
 
-  let syncStates:
-    WbSyncStateRow[] =
-      [];
-
-
-  const [
-    dashboardResult,
-    syncStatesResult,
-  ] =
-    await Promise.allSettled([
-      getDashboard(),
-      getWbSyncStates(),
-    ]);
+  const [dashboardResult] = await Promise.allSettled([getDashboard()]);
 
 
   if (
@@ -950,42 +773,13 @@ export default async function WildberriesPage() {
   }
 
 
-  if (
-    syncStatesResult.status ===
-      "fulfilled"
-  ) {
 
-    syncStates =
-      syncStatesResult.value;
-
-  } else {
-
-    syncStates =
-      [];
-
-  }
-
-
-  const unifiedStateRow =
-    syncStates.find(
-      row =>
-        row.sync_key ===
-        "stocks"
-    )
-    ??
-    null;
-
-
-  const unifiedState =
-    toClientSyncState(
-      unifiedStateRow
-    );
 
 
   return (
 
     <main
-      className="page wb-reference-page workspace-ui"
+      className="page wb-reference-page workspace-ui marketplace-sales-page"
     >
 
       <div
@@ -1240,25 +1034,6 @@ export default async function WildberriesPage() {
                   </div>
 
 
-                  <div
-                    className="wb-sync-hero__quarter wb-sync-hero__quarter--border"
-                  >
-
-                    <div
-                      className="wb-sync-hero__action"
-                    >
-
-                      <WbSyncClient
-                        endpoint="/api/wb/sync-stocks?force=1"
-                        label="Обновить данные"
-                        loadingLabel="Обновляем данные..."
-                        initialState={unifiedState}
-                      />
-
-                    </div>
-
-                  </div>
-
                 </section>
 
 
@@ -1336,82 +1111,15 @@ export default async function WildberriesPage() {
 
                 </section>
 
-                {/* =================================================
-                    INFO PANEL
-                    ================================================= */}
+                {/* PRODUCTS */}
 
-                <section
-                  className="section wb-info-panel"
-                >
+                <WbProductsTableClient
+                  items={
+                    dashboard.products
+                  }
+                />
 
-                  <span
-                    className="wb-panel-icon"
-                  >
-
-                    <WbReferenceIcon
-                      name="info"
-                    />
-
-                  </span>
-
-
-                  <div>
-
-                    <h2
-                      className="section-title"
-                    >
-                      Как теперь считаются данные Wildberries
-                    </h2>
-
-
-                    <div
-                      className="wb-info-list"
-                    >
-
-                      <InfoLine>
-                        Продажи за 28 дней берутся из buyoutCount отчёта «История остатков» Wildberries.
-                      </InfoLine>
-
-
-                      <InfoLine>
-                        Остаток берётся из stockCount того же отчёта с фильтром stockType = «wb», то есть по складам Wildberries.
-                      </InfoLine>
-
-
-                      <InfoLine>
-                        Отмены берутся из cancelCount «Воронки продаж» за тот же 28-дневный период.
-                      </InfoLine>
-
-
-                      <InfoLine>
-                        cancelCount — аналитический показатель Воронки продаж. Это уже не старый FBW-флаг isCancel из supplier/orders.
-                      </InfoLine>
-
-
-                      <InfoLine>
-                        Все три показателя сохраняются одним общим snapshot, поэтому время синхронизации у них теперь одно.
-                      </InfoLine>
-
-
-                      <InfoLine>
-                        ЕНОТ используется для связи карточки с физическим товаром и дальнейшего расчёта закупки.
-                      </InfoLine>
-
-
-                      <InfoLine>
-                        Период Wildberries берётся тот же, что и последний успешный 28-дневный период Ozon.
-                      </InfoLine>
-
-                    </div>
-
-                  </div>
-
-                </section>
-
-
-                {/* =================================================
-                    UNMAPPED
-                    ================================================= */}
+                {/* UNMAPPED */}
 
                 <WbUnmappedProductsTable
                   rows={
@@ -1420,85 +1128,6 @@ export default async function WildberriesPage() {
                     []
                   }
                 />
-
-
-                {/* =================================================
-                    PRODUCTS
-                    ================================================= */}
-
-                <WbProductsTableClient
-                  items={
-                    dashboard.products
-                  }
-                />
-
-
-                {/* =================================================
-                    SAFE MODE
-                    ================================================= */}
-
-                <section
-                  className="section wb-safe-section"
-                >
-
-                  <span
-                    className="wb-safe-icon"
-                  >
-
-                    <WbReferenceIcon
-                      name="shield"
-                    />
-
-                  </span>
-
-
-                  <div>
-
-                    <h2
-                      className="section-title"
-                    >
-                      Безопасный режим
-                    </h2>
-
-
-                    <div
-                      className="wb-info-list"
-                    >
-
-                      <InfoLine>
-                        Новый snapshot сохраняется только если успешно получены и «История остатков», и «Воронка продаж».
-                      </InfoLine>
-
-
-                      <InfoLine>
-                        Если один из двух запросов WB завершился ошибкой, сайт продолжит показывать предыдущий успешно сохранённый snapshot.
-                      </InfoLine>
-
-
-                      <InfoLine>
-                        Ручное обновление доступно не чаще одного раза в 30 минут.
-                      </InfoLine>
-
-
-                      <InfoLine>
-                        Перед утренним cron ручная кнопка временно блокируется, чтобы не занять его лимит.
-                      </InfoLine>
-
-
-                      <InfoLine>
-                        FBS не входит в stockCount, потому что отчёт остатков запрашивается с stockType = «wb».
-                      </InfoLine>
-
-
-                      <InfoLine>
-                        Карточки без ЕНОТ показываются отдельно и не участвуют в закупке до ручной привязки.
-                      </InfoLine>
-
-                    </div>
-
-                  </div>
-
-                </section>
 
               </>
 
@@ -1614,27 +1243,3 @@ function SummaryCard({
 }
 
 
-// ============================================================
-// INFO LINE
-// ============================================================
-
-function InfoLine({
-  children,
-}: {
-  children:
-    ReactNode;
-}) {
-
-  return (
-
-    <div
-      className="reason-text"
-    >
-      {
-        children
-      }
-    </div>
-
-  );
-
-}

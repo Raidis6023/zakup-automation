@@ -310,7 +310,7 @@ export default function WbUnmappedProductsTable({
       meta={
         `Требуют привязки: ${rows.length}`
       }
-      className="wb-unmapped-section"
+      className="wb-unmapped-section marketplace-sales-unlinked"
     >
 
       <div

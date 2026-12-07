@@ -4,10 +4,10 @@ import { useId, useState, type KeyboardEvent } from "react";
 
 /**
  * The single disclosure contract for workspace panels and product sections.
- * Every new page visit starts closed; no localStorage or caller defaults.
+ * Closed by default. Sales tables explicitly opt into an open first view.
  */
-export function useWorkspaceDisclosure() {
-  const [expanded, setExpanded] = useState(false);
+export function useWorkspaceDisclosure(initiallyExpanded = false) {
+  const [expanded, setExpanded] = useState(initiallyExpanded);
   const id = useId();
   const contentId = `workspace-disclosure-${id.replaceAll(":", "")}`;
 

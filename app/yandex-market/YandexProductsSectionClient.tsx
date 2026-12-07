@@ -73,7 +73,7 @@ export default function YandexProductsSectionClient({
   periodDays:number;
 }) {
 
-  const { expanded, toggle: toggleExpanded } = useWorkspaceDisclosure();
+  const { expanded, toggle: toggleExpanded } = useWorkspaceDisclosure(true);
   const [excelBusy,setExcelBusy]=useState(false);
   const [excelError,setExcelError]=useState<string|null>(null);
 
@@ -91,8 +91,7 @@ export default function YandexProductsSectionClient({
   // RESTORE STATE
   // ==========================================================
 
-  // The section is collapsed at page entry; a focused product can be
-  // revealed by opening the table explicitly.
+  // The sales table opens by default, including when opened from a stock alert.
   useEffect(() => {
     setStorageLoaded(true);
   }, []);
@@ -135,7 +134,7 @@ export default function YandexProductsSectionClient({
   return (
     <section
       className=
-        "section ym-products-section ym-products-collapsible"
+        "section ym-products-section ym-products-collapsible marketplace-sales-products"
     >
 
       <div className="mp-products-header">

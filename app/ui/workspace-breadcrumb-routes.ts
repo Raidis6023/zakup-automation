@@ -35,12 +35,12 @@ const routes: Record<string, RouteSpec> = {
     const parent = "/" + slug;
     return [
       [parent, { label, ...(slug === "wildberries" ? {shortLabel:"WB"} : slug === "yandex-market" ? {shortLabel:"ЯМ"} : {}) }],
-      ...marketplaceSections(slug).map(section => [parent + "/" + section.path, { label: section.label, parent }]),
+      ...marketplaceSections(slug).map(section => [parent + "/" + section.path, { label: section.label }]),
     ];
   })),
-  "/ozon/ab-test": { label: "А/Б тест", parent: "/ozon" },
-  "/wildberries/ab-test": { label: "А/Б тест", parent: "/wildberries" },
-  "/yandex-market/ab-test": { label: "А/Б тест", parent: "/yandex-market" },
+  "/ozon/ab-test": { label: "А/Б тест" },
+  "/wildberries/ab-test": { label: "А/Б тест" },
+  "/yandex-market/ab-test": { label: "А/Б тест" },
   "/ozon/financier/settings": { label: "Настройки финансиста", parent: "/ozon/financier" },
   "/wildberries/fbw-supplies": { label: "Формирование поставок", parent: "/wildberries/supplies" },
   "/tasks": { label: "Задачи" },

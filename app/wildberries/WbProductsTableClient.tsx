@@ -395,7 +395,7 @@ export default function WbProductsTableClient({
   // COLLAPSE
   // ==========================================================
 
-  const { expanded, toggle: toggleExpanded } = useWorkspaceDisclosure();
+  const { expanded, toggle: toggleExpanded } = useWorkspaceDisclosure(true);
   const [excelBusy,setExcelBusy]=useState(false);
   const [excelError,setExcelError]=useState<string|null>(null);
 
@@ -452,8 +452,7 @@ export default function WbProductsTableClient({
   // ==========================================================
 
   // Previous disclosure state is not restored. Explicit focus links wait
-  // until the user opens the collapsed product table.
-  useEffect(() => {
+    useEffect(() => {
     const focus = new URLSearchParams(window.location.search).get("focusStockDays");
     if (focus) setNotificationFocus(focus);
     setStorageLoaded(true);
@@ -835,7 +834,7 @@ export default function WbProductsTableClient({
   return (
 
     <section
-      className="section wb-products-section wb-products-collapsible"
+      className="section wb-products-section wb-products-collapsible marketplace-sales-products"
     >
 
       {/* ======================================================

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type { PilotReport } from "@/lib/ozon/repricer-pilot";
 import styles from "./repricer.module.css";
+import Button from "../../ui/Button";
 
 const rubles = new Intl.NumberFormat("ru-RU", { style: "currency", currency: "RUB", maximumFractionDigits: 2, minimumFractionDigits: 0 });
 const moscowTime = new Intl.DateTimeFormat("ru-RU", {
@@ -47,9 +48,9 @@ export default function RepricerPilot({ canRun, offers }: {
     <section className={styles.panel}>
       <div className={styles.toolbar}><div><h2>Контроль цен</h2><p>Замер и расчёт повышения по каждому товару</p></div>
       {canRun ? (
-        <button type="button" className={styles.button} disabled={pending || Boolean(retryAt)} onClick={measure}>
+        <Button disabled={pending || Boolean(retryAt)} onClick={measure}>
           {pending ? "Ozon формирует отчёт…" : "Обновить цены"}
-        </button>
+        </Button>
       ) : <p>Запуск замера доступен администратору.</p>}
       </div>
       {retryAt > 0 && <p className={styles.note}>Следующий замер после {moscowTime.format(new Date(retryAt))} МСК.</p>}
