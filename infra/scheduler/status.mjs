@@ -186,9 +186,10 @@ export function retryPolicy(previous,body,state,now,category){
  if(state==="complete")return null;
  const signature=JSON.stringify([category,progressValue(body)]);
  const same=previous?.signature===signature;
- const unchanged=same?Math.min(100,(previous.unchanged??0)+1):1;
+ const recent=[...(Array.isArray(previous?.recent)?previous.recent:previous?.signature?[previous.signature]:[]),signature].slice(-8);
+ const unchanged=Math.max(same?Math.min(100,(previous.unchanged??0)+1):1,recent.filter(x=>x===signature).length);
  const minutes=category==="AUTH"?360:unchanged>=6?360:unchanged>=3?120:0;
- return {signature,unchanged,nextAt:minutes?new Date(now+minutes*60000).toISOString():null,
+ return {signature,recent,unchanged,nextAt:minutes?new Date(now+minutes*60000).toISOString():null,
   deferred:minutes>0,lastProgressAt:same?(previous.lastProgressAt??new Date(now).toISOString()):new Date(now).toISOString()};
 }
 export function maxRetryAt(...values){

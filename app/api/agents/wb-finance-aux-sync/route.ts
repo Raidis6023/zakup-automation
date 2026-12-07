@@ -223,7 +223,18 @@ async function executeAds(from:string,to:string,deadline:number,key:string,sched
    if(Date.now()>deadline-47000)break;
    reservedUntil=Date.now()+requestInterval;
    const reserved=await db.from('wb_sync_state').upsert({sync_key:'wb_ad_fullstats_rate',next_allowed_at:new Date(reservedUntil).toISOString(),last_http_status:null,updated_at:new Date().toISOString()},{onConflict:'sync_key'});if(reserved.error)throw reserved.error;
-   const received=await request(url.toString(),token,undefined,true) as ReturnType<typeof decodeWbStatsResponse>;
+   let received:ReturnType<typeof decodeWbStatsResponse>;
+   try{received=await request(url.toString(),token,undefined,true) as ReturnType<typeof decodeWbStatsResponse>;}
+   catch(e){
+    const status=(e as {httpStatus?:number}).httpStatus;
+    // A rollout/schema rejection is not evidence that the campaign has
+    // no data. Return this batch to v3 on its next eligible attempt.
+    // Authentication and rate limits continue through the shared guard.
+    if(!selection.v4||![400,404,405,422,501].includes(status??0))throw e;
+    missingReason='INVALID_V4';missingAbsent=0;missingMalformed=batch.length;
+    emptyStatus=status;lastEmptyIds=batch.slice(0,50);
+    recordBatch(selectedBatch,batch,3600000,retrying);await checkpoint();continue;
+   }
    const raw=received.body;
    if(received.empty){
     missingReason='EMPTY_BODY';missingAbsent=batch.length;missingMalformed=0;

@@ -215,3 +215,17 @@ test('scheduler fresh date is prioritized without destroying an older cursor',()
  assert.equal(picked.from,to);assert.equal(picked.to,to);
  assert.equal(old.to,'2026-11-25');
 });
+
+test('v4 request rejected by provider does not erase the unresolved campaign',async()=>{
+ const ids=[36817128];
+ const fixture=workerFixture(ids,(batch,call)=>call===1?new Response('unsupported',{status:400}):completed(batch));
+ fixture.records.set('window',{stage:'partial',last_message:JSON.stringify({from,to,ids,next:ids.length,deferred:ids,attempts:{[ids[0]]:3}})});
+ const first=await fixture.run();
+ assert.equal(first.status,'waiting');assert.equal(first.unconfirmed,1);
+ assert.equal(fixture.calls[0].path,'/api/advert/v4/fullstats');
+ assert.equal(fixture.snapshots.length,0);
+ fixture.advanceTo(Date.parse(first.retryAt)+1000);
+ await fixture.run();
+ assert.equal(fixture.calls[1].path,'/adv/v3/fullstats');
+ assert.equal(fixture.records.get('window').stage,'complete');
+});

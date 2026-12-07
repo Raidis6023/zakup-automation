@@ -205,7 +205,8 @@ async function callJob(job, key, attemptKey) {
     if(support)supportUpdate(stage,body,Date.now());
     const providerRetry=outcome.state==="complete"?null:support?supportRetryAt(stage,Date.now()):retryDeadline(response, body);
     stage.retryAt=providerRetry;
-    stage.retryScope=body?.retry_scope??body?.advertising?.retry_scope??(support?"window":"provider");
+    const scope=body?.retry_scope??body?.advertising?.retry_scope;
+    stage.retryScope=["window","history","provider"].includes(scope)?scope:(support?"window":"provider");
     const previous=support?stage.componentPolicies?.[support]:stage.retryPolicy;
     const policy=retryPolicy(previous,support?body?.results?.[support]:body,outcome.state,Date.now(),facts.category);
     if(support){

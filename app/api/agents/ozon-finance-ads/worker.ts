@@ -99,7 +99,7 @@ class PerformanceLimit extends Error {
   const raw=response.headers.get("retry-after")??response.headers.get("x-ratelimit-retry");
   const now=Date.now();
   const delay=raw&&/^\d+(?:\.\d+)?$/.test(raw)?Number(raw)*1000:raw?Date.parse(raw)-now:NaN;
-  this.retryAt=now+(Number.isFinite(delay)&&delay>=0?Math.max(2000,delay+2000):safePath==="/api/client/statistics"?3600000:900000);
+  this.retryAt=now+(Number.isFinite(delay)&&delay>=0&&delay<=7*86400000?Math.max(2000,delay+2000):safePath==="/api/client/statistics"?3600000:900000);
  }
 }
 async function token():Promise<string>{
