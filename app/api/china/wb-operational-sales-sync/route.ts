@@ -303,10 +303,19 @@ async function syncSales(request: NextRequest) {
   }
 }
 
-export async function GET(request: NextRequest) {
+async function executeSchedulerGet(request: NextRequest) {
   return syncSales(request);
 }
 
 export async function POST(request: NextRequest) {
   return syncSales(request);
+}
+
+// Persist a terminal receipt before returning a scheduled v8 response.
+export async function GET(request:NextRequest) {
+ if(request.headers.get("X-Panda-Scheduler-Engine")==="8" && request.headers.get("X-Panda-Scheduler-Route")==="/api/china/wb-operational-sales-sync" && !!process.env.CRON_SECRET && request.headers.get("authorization")==="Bearer "+process.env.CRON_SECRET){
+  const {withSchedulerV8Receipt}=await import("@/lib/server/scheduler-v8-receipt");
+  return withSchedulerV8Receipt("/api/china/wb-operational-sales-sync",request,()=>executeSchedulerGet(request));
+ }
+ return executeSchedulerGet(request);
 }

@@ -98,8 +98,8 @@ assert.equal(workerKey("/api/agents/yandex-finance-campaigns-retry-evening"), "/
 assert.equal(workerKey("/api/agents/yandex-finance-retry"), "/api/agents/yandex-finance-cron");
 const runner = readFileSync(new URL("infra/scheduler/runner.mjs", rootDir), "utf8");
 assert.match(runner, /running\.has\(worker\)/);
-assert.match(runner, /if \(running\.size > 0\) return;/);
-assert.match(runner, /queueSafety\(ledger,now\)/);
+assert.match(runner, /running\.size>=MAX_ACTIVE_LANES/);
+assert.match(runner, /parallelSafety\(ledger,running\)/);
 assert.match(runner, /ledger\[key\]\?\.some\(path => workerKey\(path\) === worker\)/);
 assert.match(runner, /running\.delete\(workerKey\(job\.path\)\)/);
 console.log("PASS: 20 daily + 3 recovery UTC schedules, protected GET routes and shared local network");
@@ -167,6 +167,7 @@ assert.equal(classifyResult("/api/china/wb-operational-sales-sync", true,
 
 await import("./docker-scheduler-runtime.test.mjs");
 await import("./docker-scheduler-controls.test.mjs");
+await import("./docker-scheduler-v8.test.mjs");
 // The existing PR build runs this suite on a disposable Docker-capable host.
 // Web image builds and developer workstations only run the process-level tests.
 if (process.env.GITHUB_WORKFLOW === "Main TypeScript Check" &&

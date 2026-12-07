@@ -36,6 +36,25 @@ export async function POST(request:NextRequest){
       return NextResponse.json({ok:!!r.data&&!r.error},{status:r.error?503:r.data?200:409});
     }catch{return NextResponse.json({ok:false},{status:503});}
   }
+  if(body?.action==="reconcile_lane"){
+    const route=body.route,key=body.attemptKey;
+    if(!STAGES.some(row=>row[1]===route)||route==="/api/ozon/daily-sync")return NextResponse.json({ok:false},{status:400});
+    const attemptAt=parseSchedulerAttemptKey(key);
+    if(attemptAt===null||attemptAt>Date.now())return NextResponse.json({ok:false},{status:400});
+    const attempt=new Date(attemptAt),target=new Date(Date.parse(reportDay(attempt)+"T00:00:00Z")-86400000).toISOString().slice(0,10);
+    if(body.targetDay!==target)return NextResponse.json({ok:false},{status:400});
+    try{
+      const r=await createAdminClient().from("app_audit_events").select("details")
+        .eq("module","system").eq("action","sync_terminal_receipt").eq("result","success").eq("object_id",route)
+        .eq("details->>attempt_key",key).eq("details->>target_day",target).eq("details->>engine_version","8")
+        .gte("created_at",attempt.toISOString()).order("created_at",{ascending:false}).limit(2).abortSignal(AbortSignal.timeout(2500));
+      if(r.error)return NextResponse.json({ok:false},{status:503});
+      const details=r.data?.length===1?r.data[0].details as Record<string,unknown>:null;
+      if(!details||typeof details.state!=="string"||!["complete","failed","waiting"].includes(details.state))return NextResponse.json({ok:true,verified:false,state:null});
+      const warning=details.warning as {reports?:number}|undefined;
+      return NextResponse.json({ok:true,verified:true,state:details.state,retryAt:typeof details.retry_at==="string"?details.retry_at:null,warning:promotionWarning(route,warning?.reports,warning)});
+    }catch{return NextResponse.json({ok:false},{status:503});}
+  }
   if(body?.action==="reconcile_ozon"){
     const route="/api/ozon/daily-sync",key=body.attemptKey;
     if(body.route!==route)return NextResponse.json({ok:false},{status:400});

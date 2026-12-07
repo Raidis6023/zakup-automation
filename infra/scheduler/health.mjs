@@ -23,9 +23,15 @@ try {
     for (const [market, route, label] of STAGES) {
       console.log("%s | %s | %s", market, label, report.stages[route].state);
     }
-    if (Array.isArray(report.quarantined)&&report.quarantined.includes("ozon")) {
+    if(report.engineVersion===8){
+      console.log("Планировщик v8: шесть независимых очередей");
+      if(Array.isArray(report.quarantinedLanes)&&report.quarantinedLanes.length){
+        console.error("Требуют сверки очереди: %s; независимые продолжаются",report.quarantinedLanes.join(", "));
+        process.exitCode=2;
+      }
+    }else if(Array.isArray(report.quarantined)&&report.quarantined.includes("ozon")){
       console.error("Ozon ожидает сверки; независимые задачи продолжаются");
-      process.exitCode = 2;
+      process.exitCode=2;
     }
     if (report.blocked) {
       console.error("Очередь остановлена до сверки последнего запроса");

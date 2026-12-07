@@ -1,5 +1,5 @@
 import { diagnosticFacts, diagnosticLabel } from "./diagnostics.mjs";
-import { workerKey, localMinute, minuteKey } from "./schedule.mjs";
+import { workerKey, localMinute, minuteKey, marketWindow } from "./schedule.mjs";
 
 export const MARKETPLACES = [
   { id: "ozon", label: "Ozon", start: 245, href: "/ozon" },
@@ -195,4 +195,20 @@ export function retryPolicy(previous,body,state,now,category){
 export function maxRetryAt(...values){
  const times=values.map(v=>Date.parse(v)).filter(Number.isFinite);
  return times.length?new Date(Math.max(...times)).toISOString():null;
+}
+
+
+// Recovery is independent of other marketplaces' morning blocks.
+export function parallelRecoveryCandidates(jobs,status,now){
+ const m=localMinute(now);
+ if(m>=1430||m>=474&&m<480)return [];
+ return jobs.filter(j=>j.cron.kind==="daily"&&workerKey(j.path)===j.path)
+  .filter(j=>{
+   const s=status.stages[j.path],slot=(j.cron.hour*60+j.cron.minute+420)%1440;
+   if(!s||s.state==="complete"||s.state==="running"||m<marketWindow(j.path).start||m<slot)return false;
+   if(m<480&&!s.updatedAt)return false;
+   const gap=j.path==="/api/agents/ozon-finance-support-cron"&&s.components&&m<480?60000:900000;
+   return !s.updatedAt||now.getTime()-Date.parse(s.updatedAt)>=gap;
+  }).sort((a,b)=>(status.stages[a.path].updatedAt??"").localeCompare(status.stages[b.path].updatedAt??""))
+  .map(job=>({job,key:minuteKey(now)}));
 }

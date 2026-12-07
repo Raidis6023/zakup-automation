@@ -6,12 +6,12 @@ import {commandAcknowledgement,schedulerControls,stageWait} from "./model.mjs";
 
 type Warning={reports:number;report_day:string|null;offer_id:string|null;row:number|null};
 type Evidence={at:string;day:string;source:string;warning:Warning|null};
-type Stage={deferred?:boolean;warning:Warning|null;route:string;label:string;state:string;lastState:string;detail:string;updatedAt:string|null;retryAt:string|null;attempts:number|null;canQueue:boolean;canRetry:boolean;queued:boolean;confirmed:Evidence|null};
+type Stage={lane?:string|null;isolated?:boolean;deferred?:boolean;warning:Warning|null;route:string;label:string;state:string;lastState:string;detail:string;updatedAt:string|null;retryAt:string|null;attempts:number|null;canQueue:boolean;canRetry:boolean;queued:boolean;confirmed:Evidence|null};
 type Group={id:string;label:string;isolated:boolean;stages:Stage[]};
 type Coverage={route:string;label:string;from:string;to:string;expected:number;available:boolean;present:number|null;missing:string[]};
 type ControlCommand="start_all"|"pause"|"resume";
 type Control={protocol:number;paused:boolean;lastCommandId:string|null;lastCommandAction:string|null;lastCommandAppliedAt:string|null;checkedAt:string|null;available:boolean};
-type Snapshot={ok:true;day:string;targetDay:string;reportDay:string|null;reportTargetDay:string|null;checkedAt:string|null;online:boolean;currentReport:boolean;blocked:boolean;quarantined:string[];queueWindowOpen:boolean;queueAccepting:boolean;queueAvailable:boolean;auditAvailable:boolean;journalCode:string;journalConfigured:boolean;control:Control|null;controlReady:boolean;paused:boolean;pendingControl:{id:string;action:ControlCommand;requestedAt:string}|null;capabilities:{pause:boolean;resume:boolean;start:boolean;containerStart:boolean};groups:Group[];coverage:Coverage[]|null};
+type Snapshot={engineVersion?:number;quarantinedLanes?:string[];isolatedRoutes?:string[];ok:true;day:string;targetDay:string;reportDay:string|null;reportTargetDay:string|null;checkedAt:string|null;online:boolean;currentReport:boolean;blocked:boolean;quarantined:string[];queueWindowOpen:boolean;queueAccepting:boolean;queueAvailable:boolean;auditAvailable:boolean;journalCode:string;journalConfigured:boolean;control:Control|null;controlReady:boolean;paused:boolean;pendingControl:{id:string;action:ControlCommand;requestedAt:string}|null;capabilities:{pause:boolean;resume:boolean;start:boolean;containerStart:boolean};groups:Group[];coverage:Coverage[]|null};
 type Command=ControlCommand|"start_market"|"start_stage"|"retry_failed"|"retry";
 type Glyph="play"|"pause"|"retry"|"diagnostics"|"check";
 const endpoint="/api/admin/scheduler";
@@ -37,7 +37,7 @@ function warningText(warning:Warning){
 function waitingText(reason:ReturnType<typeof stageWait>){
   if(!reason)return "";
   if(reason.kind==="interval")return "Следующая попытка — не раньше "+time(reason.at??null);
-  const text:Record<string,string>={offline:"Ожидает восстановления связи",blocked:"Ожидает сверки предыдущей операции",isolated:"Ожидает сверки Ozon",paused:"Ожидает продолжения очереди",control:"Ожидает связи с каналом команд",busy:"Ожидает завершения текущего этапа",closed:"Приём заданий закрыт до 04:05",window:"Ожидает разрешённого окна маркетплейса",schedule:"Ожидает планового времени и свободного обработчика",queue:"Ожидает свободного обработчика"};
+  const text:Record<string,string>={offline:"Ожидает восстановления связи",blocked:"Ожидает сверки предыдущей операции",isolated:"Ожидает сверки предыдущего запроса своей очереди",paused:"Ожидает продолжения очереди",control:"Ожидает связи с каналом команд",busy:"Ожидает завершения связанного этапа",closed:"Приём заданий закрыт до 04:05",window:"Ожидает разрешённого окна маркетплейса",schedule:"Ожидает планового времени и свободного обработчика",queue:"Ожидает свободного обработчика"};
   return text[reason.kind]??"";
 }
 function GlyphIcon({kind}:{kind:Glyph}){
@@ -113,7 +113,7 @@ export default function SchedulerClient(){
   const stages=data?.groups.flatMap(g=>g.stages)??[];
   const known=stages.filter(s=>s.state!=="unknown").length;
   const completed=stages.filter(s=>s.state==="complete").length,failed=stages.filter(s=>s.state==="failed").length;
-  const running=stages.find(stage=>stage.state==="running");
+  const runningStages=stages.filter(stage=>stage.state==="running"),running=runningStages[0];
   const warnings=stages.filter(stage=>stage.warning && data?.currentReport);
   const queueDisabled=!controls.queue;
   const controlReason=!data?.online?"Нет актуальной связи с планировщиком.":!data.controlReady?"Обновлённый планировщик ещё не подтвердил готовность управления.":!data.queueAvailable?"Не удалось подтвердить состояние команд в БД.":awaitingControl?"Ожидаем подтверждения предыдущей команды.":"Команда будет сохранена и применена планировщиком.";
@@ -144,9 +144,9 @@ export default function SchedulerClient(){
       <div className={"scheduler-queue-state"+(data.paused?" scheduler-queue-state--paused":"")} role="status">
         <strong><i/>Очередь: {queueState}</strong>
         {!data.online||error||!data.controlReady?<span>Текущее состояние очереди требует подтверждения.</span>:
-          data.paused&&running?<span>Завершается: {running.label}. Новые этапы не запускаются.</span>:
+          data.paused&&running?<span>Завершаются {runningStages.length} активных этапов. Новые этапы не запускаются.</span>:
           data.paused?<span>Продолжите очередь или нажмите «Запустить планировщик».</span>:
-          running?<span>Текущий этап: {running.label}</span>:<span>Этапы выполняются последовательно.</span>}
+          data.engineVersion===8?<span>Активных очередей: {runningStages.length} из 6. Основные данные и реклама обрабатываются отдельно.</span>:running?<span>Текущий этап: {running.label}</span>:<span>Этапы выполняются последовательно.</span>}
       </div>
       {!data.online&&<div className="scheduler-alert" role="alert">{causes[data.journalCode]??"Нет актуального журнала."} Запуск недоступен до восстановления связи.</div>}
       {data.online&&!data.controlReady&&<div className="scheduler-alert" role="alert">Планировщик ещё не подтвердил поддержку команд. После развёртывания обновлённого сервиса кнопки станут доступны автоматически.</div>}
@@ -154,7 +154,7 @@ export default function SchedulerClient(){
       {!data.queueAvailable&&<div className="scheduler-alert">Не удалось подтвердить состояние очереди в БД. Команды заблокированы.</div>}
       {data.controlReady&&!data.control?.available&&<div className="scheduler-note">Планировщик временно не получает команды. Сохранённые команды будут применены после восстановления связи; новые этапы пока не запускаются.</div>}
       {data.online&&!data.queueAccepting&&<div className="scheduler-note">Приём заданий текущего цикла закрыт. Новый цикл начинается в 04:05 по Красноярску; пауза и продолжение очереди доступны круглосуточно.</div>}
-      {data.online&&data.queueAccepting&&!data.queueWindowOpen&&<div className="scheduler-note">Команды принимаются. Утренние задания выполняются в окне своего маркетплейса; с 08:00 начинается общая очередь восстановления.</div>}
+      {data.online&&data.queueAccepting&&!data.queueWindowOpen&&<div className="scheduler-note">Команды принимаются. Утренние задания стартуют по расписанию своего маркетплейса. В v8 независимые очереди не ждут окончания других площадок.</div>}
       {data.reportTargetDay&&!data.currentReport&&<div className="scheduler-note">Последний доступный журнал относится к данным за {day(data.reportTargetDay)}. Его результаты не считаются результатами текущего цикла.</div>}
       {data.currentReport&&!data.online&&<div className="scheduler-note">Ниже отображено последнее известное состояние текущего цикла. Оно может быть устаревшим.</div>}
       <p className="scheduler-command-caption">Запуск всего планировщика продолжает очередь и добавляет незавершённые этапы. Запуск маркетплейса или этапа сохраняет задание; пауза остаётся до команды продолжения. Выполнение учитывает расписание и лимиты.</p>
@@ -184,9 +184,13 @@ export default function SchedulerClient(){
       {data.groups.map(group=>{
         const groupKnown=group.stages.some(s=>s.state!=="unknown"),done=group.stages.filter(s=>s.state==="complete").length;
         return <article className="scheduler-group" key={group.id}>
-          <div className="scheduler-group-head"><h2>{group.label}</h2><div className="scheduler-group-actions"><span>{groupKnown?done:"—"} из {group.stages.length} завершено</span><Action compact icon="play" disabled={queueDisabled||!group.stages.some(s=>s.canQueue&&!s.queued)} title={group.isolated?"Требуется сверка Ozon":queueReason} onClick={()=>void command("start_market",group.id)}>Запустить {group.label}</Action></div></div>
+          <div className="scheduler-group-head"><h2>{group.label}</h2><div className="scheduler-group-actions"><span>{groupKnown?done:"—"} из {group.stages.length} завершено</span><Action compact icon="play" disabled={queueDisabled||!group.stages.some(s=>s.canQueue&&!s.queued)} title={group.isolated?"Требуется сверка очередей":queueReason} onClick={()=>void command("start_market",group.id)}>Запустить {group.label}</Action></div></div>
           <progress aria-label={"Прогресс "+group.label} value={done} max={group.stages.length}/>
-          {group.isolated&&<div className="scheduler-alert">По последнему журналу Ozon ожидает сверки предыдущего запроса. WB и Яндекс не блокируются этой изоляцией.</div>}
+          {(group.isolated||group.stages.some(s=>s.isolated))&&<div className="scheduler-alert">Отдельная очередь ожидает сверки запроса. Независимые очереди продолжают работу.</div>}
+          {data.engineVersion===8&&<div className="scheduler-lanes">{[["Основные выгрузки","core"],["Реклама","ads"]].map(([label,kind])=>{
+            const lane=group.stages.filter(s=>s.lane?.endsWith("_"+kind)),active=lane.some(s=>s.state==="running"),isolated=lane.some(s=>s.isolated),complete=lane.length>0&&lane.every(s=>s.state==="complete"),count=lane.filter(s=>s.state==="complete").length;
+            return <div key={kind}><strong>{label}</strong><span className={"scheduler-status scheduler-"+(isolated?"failed":active?"running":complete?"complete":"waiting")}><i/>{isolated?"Сверка":active?"Выполняется":complete?"Готово":data.paused?"Пауза":"Ожидание"}</span><small>{count} из {lane.length}</small></div>;
+          })}</div>}
           <div className="scheduler-table-scroll"><table><colgroup><col className="scheduler-col-stage"/><col className="scheduler-col-status"/><col className="scheduler-col-time"/><col className="scheduler-col-attempts"/><col className="scheduler-col-action"/></colgroup><thead><tr><th>Этап</th><th>Статус</th><th>Последнее изменение</th><th>Попытки</th><th>Действие</th></tr></thead><tbody>
             {group.stages.map(stage=>{
               const retry=stage.state==="failed"||stage.state==="waiting",historical=!data.currentReport&&stage.lastState!=="unknown";
@@ -195,7 +199,7 @@ export default function SchedulerClient(){
               return <tr key={stage.route}><td><strong>{stage.label}</strong>{stage.detail&&<small>{historical?"Последний журнал: ":""}{stage.detail}</small>}{stage.warning&&<small className="scheduler-wait-reason">{historical?"Последний журнал · ":""}{warningText(stage.warning)}</small>}{waiting&&<small className="scheduler-wait-reason">{waiting}</small>}{stage.confirmed&&<small>Подтверждено за {day(stage.confirmed.day)} · {stage.confirmed.source==="manual"?"ручная загрузка":"планировщик"}{stage.confirmed.warning&&!stage.warning&&" · "+warningText(stage.confirmed.warning)}</small>}</td>
               <td><span className={"scheduler-status scheduler-"+(completedWithWarning?"warning":stage.state)}><i/>{completedWithWarning?"Загружено с предупреждением":stage.deferred&&["waiting","failed"].includes(stage.state)?"Отложено до восстановления":labels[stage.state]??"Нет данных"}</span>{historical&&<small>Ранее: {stage.lastState==="complete"&&stage.warning?"Загружено с предупреждением":labels[stage.lastState]}</small>}{stage.queued&&<small>Запрос сохранён</small>}</td>
               <td>{time(stage.updatedAt)}{historical&&<small>Предыдущий цикл</small>}{stage.confirmed&&<small>Подтверждение: {time(stage.confirmed.at)}</small>}</td><td>{stage.attempts??"—"}</td>
-              <td><Action compact icon={stage.state==="complete"?"check":retry?"retry":"play"} disabled={queueDisabled||!stage.canQueue||stage.queued} title={stage.queued?"Запрос уже в очереди":stage.state==="complete"?"Этап завершён":group.isolated?"Требуется сверка Ozon":queueReason} onClick={()=>void command(retry?"retry":"start_stage",stage.route)}>{stage.state==="complete"?"Завершено":stage.queued?"Запрошено":stage.state==="running"?"Выполняется":retry?"Повторить":"Запустить"}</Action></td></tr>;
+              <td><Action compact icon={stage.state==="complete"?"check":retry?"retry":"play"} disabled={queueDisabled||!stage.canQueue||stage.queued} title={stage.queued?"Запрос уже в очереди":stage.state==="complete"?"Этап завершён":(stage.isolated||group.isolated)?"Требуется сверка очередей":queueReason} onClick={()=>void command(retry?"retry":"start_stage",stage.route)}>{stage.state==="complete"?"Завершено":stage.queued?"Запрошено":stage.state==="running"?"Выполняется":retry?"Повторить":"Запустить"}</Action></td></tr>;
             })}
           </tbody></table></div>
         </article>;

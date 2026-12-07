@@ -20,6 +20,7 @@ function fixture(iso="2026-12-03T07:18:00Z") {
     constructor(){this.filters=[];this.sorts=[];this.count=Infinity;this.kind="read";this.single=false;}
     select(){return this;}
     eq(key,v){this.filters.push(row=>String(value(row,key))===String(v));return this;}
+    gte(key,v){this.filters.push(row=>String(value(row,key))>=String(v));return this;}
     in(key,values){this.filters.push(row=>values.includes(value(row,key)));return this;}
     order(key,{ascending=true}={}){this.sorts.push({key,ascending});return this;}
     limit(count){this.count=count;return this;}
@@ -85,6 +86,7 @@ function fixture(iso="2026-12-03T07:18:00Z") {
   f.claim=(id,route,targetDay=f.target())=>f.internal.POST(new NextRequest("http://panda-web:3000/api/internal/scheduler-diagnostics",{
     method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+process.env.CRON_SECRET},body:JSON.stringify({action:"claim_retry",id,route,targetDay})
   }));
+  f.load=load;
   f.advance=ms=>{now+=ms;};
   return f;
 }
@@ -215,4 +217,28 @@ test("a delayed lower command ID cannot displace the newest desired state",async
   const s=await (await f.internalGet()).json();assert.equal(s.control.id,"9007199254740993");assert.equal(s.control.action,"pause");
   f.report.control.lastCommandId="9007199254740993";
   assert.equal((await (await f.get()).json()).pendingControl,null);
+});
+
+test("v8 commands and receipt reconciliation isolate only the matching lane",async()=>{
+ const f=fixture(),ads="/api/agents/wb-finance-ads-cron",core="/api/wb/daily-sync";
+ f.report.engineVersion=8;f.report.quarantined=["wildberries"];f.report.quarantinedLanes=["wildberries_ads"];f.report.isolatedRoutes=[ads];
+ const s=await (await f.get()).json();
+ assert.equal(s.engineVersion,8);assert.equal(s.groups.find(g=>g.id==="wildberries").isolated,false);
+ assert.equal(s.groups.flatMap(g=>g.stages).find(x=>x.route===ads).canQueue,false);
+ assert.equal((await f.command("start_stage",{route:ads})).status,409);
+ assert.equal((await f.command("start_stage",{route:core})).status,200);
+ const key="2026-12-03T07:10",target=f.target();
+ const request=new NextRequest("http://panda-web:3000"+ads,{headers:{authorization:"Bearer "+process.env.CRON_SECRET,"X-Panda-Scheduler-Engine":"8","X-Panda-Scheduler-Route":ads,"X-Panda-Scheduler-Attempt":key}});
+ const {withSchedulerV8Receipt}=f.load("lib/server/scheduler-v8-receipt.ts");
+ const result=await withSchedulerV8Receipt(ads,request,()=>Promise.resolve(Response.json({ok:false,diagnostic_code:"RATE_LIMIT",retryAt:"2026-12-03T08:18:00Z"},{status:429})));
+ assert.equal(result.status,429);
+ const reconcile=(extra={})=>f.internal.POST(new NextRequest("http://panda-web:3000/api/internal/scheduler-diagnostics",{method:"POST",headers:{authorization:"Bearer "+process.env.CRON_SECRET,"content-type":"application/json"},body:JSON.stringify({action:"reconcile_lane",route:ads,attemptKey:key,targetDay:target,...extra})}));
+ assert.equal((await (await reconcile()).json()).verified,true);
+ assert.equal((await (await reconcile()).json()).state,"waiting");
+ assert.equal((await (await reconcile({route:core})).json()).verified,false);
+ assert.equal((await reconcile({targetDay:"2026-12-01"})).status,400);
+ assert.equal((await (await reconcile({attemptKey:"2026-12-03T07:11"})).json()).verified,false);
+ const receipt=f.rows.find(row=>row.action==="sync_terminal_receipt");assert.ok(receipt);
+ f.rows.push({...structuredClone(receipt),id:"99999"});
+ assert.equal((await (await reconcile()).json()).verified,false,"ambiguous receipts must not release a lane");
 });

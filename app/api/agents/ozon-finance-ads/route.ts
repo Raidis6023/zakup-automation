@@ -63,7 +63,7 @@ async function advance(request:NextRequest,manual=false){
  return exclusiveOperation("ozon-performance",()=>observeRoute("/api/agents/ozon-finance-ads",request,()=>executeAdvance(request,manual)),busyResponse);
 }
 /** Automatic daily CPC and serialized historical campaign report processing. */
-export async function GET(request:NextRequest){
+async function executeSchedulerGet(request:NextRequest){
  const supplied=request.headers.get('authorization');
  const authorized=Boolean(supplied&&(
   (process.env.CRON_SECRET&&supplied==='Bearer '+process.env.CRON_SECRET)||
@@ -90,4 +90,13 @@ export async function POST(request:NextRequest){
   const authRequest=new NextRequest(url,{headers:{authorization:'Bearer '+secret}});
   return advance(authRequest,!!(body.from&&body.to));
  }catch(e){return NextResponse.json({error:e instanceof Error?e.message:'Нет доступа'},{status:403});}
+}
+
+// Persist a terminal receipt before returning a scheduled v8 response.
+export async function GET(request:NextRequest) {
+ if(request.headers.get("X-Panda-Scheduler-Engine")==="8" && request.headers.get("X-Panda-Scheduler-Route")==="/api/agents/ozon-finance-ads" && !!process.env.CRON_SECRET && request.headers.get("authorization")==="Bearer "+process.env.CRON_SECRET){
+  const {withSchedulerV8Receipt}=await import("@/lib/server/scheduler-v8-receipt");
+  return withSchedulerV8Receipt("/api/agents/ozon-finance-ads",request,()=>executeSchedulerGet(request));
+ }
+ return executeSchedulerGet(request);
 }

@@ -8,7 +8,7 @@ export const runtime="nodejs";
 export const dynamic="force-dynamic";
 export const maxDuration=300;
 
-export async function GET(request:NextRequest) {
+async function executeSchedulerGet(request:NextRequest) {
   const secret=process.env.CRON_SECRET;
   if(!secret||request.headers.get("authorization")!=="Bearer "+secret)
     return NextResponse.json({ok:false,error:"Unauthorized"},{status:401});
@@ -68,4 +68,13 @@ export async function GET(request:NextRequest) {
     const message=error instanceof Error?error.message:"Unexpected failure";
     return NextResponse.json({ok:false,error:message.slice(0,310)},{status:503});
   }
+}
+
+// Persist a terminal receipt before returning a scheduled v8 response.
+export async function GET(request:NextRequest) {
+ if(request.headers.get("X-Panda-Scheduler-Engine")==="8" && request.headers.get("X-Panda-Scheduler-Route")==="/api/agents/ozon-finance-support-cron" && !!process.env.CRON_SECRET && request.headers.get("authorization")==="Bearer "+process.env.CRON_SECRET){
+  const {withSchedulerV8Receipt}=await import("@/lib/server/scheduler-v8-receipt");
+  return withSchedulerV8Receipt("/api/agents/ozon-finance-support-cron",request,()=>executeSchedulerGet(request));
+ }
+ return executeSchedulerGet(request);
 }

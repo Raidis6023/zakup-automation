@@ -6,7 +6,7 @@ import {financeAccess} from '../../../../lib/yandex/finance-access';
 import {readPromotionWarning} from '../../../../lib/yandex/promotion-warning';
 export const runtime='nodejs';export const dynamic='force-dynamic';export const maxDuration=300;
 const shift=(day:string,n:number)=>new Date(Date.parse(day+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);
-export async function GET(req:NextRequest){
+async function executeSchedulerGet(req:NextRequest){
  const auth=req.headers.get('authorization');
  if(!auth||!((process.env.CRON_SECRET&&auth==='Bearer '+process.env.CRON_SECRET)||
    (process.env.YANDEX_FINANCE_CRON_SECRET&&auth==='Bearer '+process.env.YANDEX_FINANCE_CRON_SECRET)))
@@ -33,6 +33,7 @@ export async function GET(req:NextRequest){
    const phase=String(result.phase);
    if(['busy','finance_loading','idle','waiting'].includes(phase))break;
    if(phase==='requested'||phase==='cooldown'){
+    if(req.headers.get('X-Panda-Scheduler-Engine')==='8')break;
     if(deadline-Date.now()<137000)break;
     await new Promise(resolve=>setTimeout(resolve,129000));
    }
@@ -70,3 +71,12 @@ export async function POST(req:NextRequest){try{
  if(body.to)url.searchParams.set('to',body.to);
  return GET(new NextRequest(url,{headers:{authorization:'Bearer '+secret}}));
 }catch(e){return NextResponse.json({error:e instanceof Error?e.message:'Нет доступа'},{status:403});}}
+
+// Persist a terminal receipt before returning a scheduled v8 response.
+export async function GET(request:NextRequest) {
+ if(request.headers.get("X-Panda-Scheduler-Engine")==="8" && request.headers.get("X-Panda-Scheduler-Route")==="/api/agents/yandex-finance-campaigns-cron" && !!process.env.CRON_SECRET && request.headers.get("authorization")==="Bearer "+process.env.CRON_SECRET){
+  const {withSchedulerV8Receipt}=await import("@/lib/server/scheduler-v8-receipt");
+  return withSchedulerV8Receipt("/api/agents/yandex-finance-campaigns-cron",request,()=>executeSchedulerGet(request));
+ }
+ return executeSchedulerGet(request);
+}

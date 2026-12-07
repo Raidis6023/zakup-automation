@@ -155,3 +155,92 @@ export function queueSafety(ledger,now) {
   const remaining=Object.fromEntries(Object.entries(ledger).filter(([key])=>!ozonSlots.includes(key)));
   return {ozonSlots,blocked:hasUnconfirmedAttempt(remaining,now)};
 }
+
+
+// v8: one executor per independent lane, six logical queues in one process.
+// Aliases always share the canonical worker's lane.
+export const LANES = Object.freeze(["ozon_core","ozon_ads","wildberries_core","wildberries_ads","yandex_market_core","yandex_market_ads"]);
+const ROUTE_LANES=new Map([
+ ["/api/ozon/daily-sync","ozon_core"],
+ ["/api/agents/ozon-finance-plan","ozon_core"],
+ ["/api/agents/ozon-finance-cron","ozon_core"],
+ ["/api/agents/ozon-finance-support-cron","ozon_core"],
+ ["/api/agents/ozon-finance-ads","ozon_ads"],
+ ["/api/wb/daily-sync","wildberries_core"],
+ ["/api/agents/wb-finance-cron","wildberries_core"],
+ ["/api/china/wb-operational-sales-sync","wildberries_core"],
+ ["/api/agents/wb-finance-history-cron","wildberries_core"],
+ ["/api/agents/wb-finance-ads-cron","wildberries_ads"],
+ ["/api/yandex/daily-sync","yandex_market_core"],
+ ["/api/agents/yandex-finance-cron","yandex_market_core"],
+ ["/api/agents/yandex-finance-campaigns-cron","yandex_market_ads"],
+]);
+export const MAX_ACTIVE_LANES=LANES.length;
+export function workerLane(path){return ROUTE_LANES.get(workerKey(path))??null;}
+// Finance and promotion generation share Yandex's report quota. Ordinary
+// product/stock/sales requests are not the asynchronous report generator.
+const ymReports=new Set(["/api/agents/yandex-finance-cron","/api/agents/yandex-finance-campaigns-cron"]);
+export function laneConflict(a,b){
+ const left=workerKey(a),right=workerKey(b),lane=workerLane(left);
+ return !lane||!workerLane(right)||lane===workerLane(right)||(ymReports.has(left)&&ymReports.has(right));
+}
+export function parallelEligibleJobs(jobs,date){
+ const m=localMinute(date),key=minuteKey(date),daily=[],recovery=[];
+ // Preserve original first dispatch times, but remove inter-market handoffs.
+ if(m>=480-HANDOFF_BUFFER_MINUTES)return [];
+ for(const job of jobs){
+  const w=marketWindow(job.path);
+  if(!workerLane(job.path)||m<w.start)continue;
+  if(job.cron.kind==="daily"){
+   const slot=localDailyMinute(job.cron);
+   if(slot<=m)daily.push({job,key:minuteKey(new Date(date.getTime()-(m-slot)*60000)),slot});
+  }else if(m>=(RECOVERY_NOT_BEFORE.get(job.path)??w.start)&&dueJobs([job],date).length)
+   recovery.push({job,key,slot:m});
+ }
+ return [...daily.sort((a,b)=>a.slot-b.slot),...recovery];
+}
+// Preserve the v2 on-disk minute ledger, including unresolved old entries.
+// The marker belongs to its exact preceding route, never to the whole minute.
+export function scanAttempts(ledger,active=new Map()){
+ const unknown=[],seen=new Set();let malformed=false;
+ for(const [key,paths] of Object.entries(ledger)){
+  for(let i=0;i<paths.length;i++){
+   if(paths[i]!==UNCONFIRMED_ATTEMPT)continue;
+   const path=paths[i-1],route=typeof path==="string"?workerKey(path):null;
+   if(!route||!workerLane(route)||seen.has(route)){malformed=true;continue;}
+   seen.add(route);
+   if(active.get(route)!==key)unknown.push({key,path,route,lane:workerLane(route)});
+  }
+ }
+ return {unknown,malformed};
+}
+export function parallelSafety(ledger,active=new Map()){
+ const {unknown,malformed}=scanAttempts(ledger,active);
+ const lanes=[...new Set(unknown.map(x=>x.lane))];
+ const routes=[...ROUTE_LANES.keys()].filter(route=>unknown.some(x=>laneConflict(route,x.route)));
+ return {blocked:malformed,unknown,lanes,routes};
+}
+export function reserveLedgerAttempt(ledger,key,attemptKey,path){
+ const worker=workerKey(path);
+ if(!workerLane(worker)||ledger[key]?.some(p=>workerKey(p)===worker)||
+    ledger[attemptKey]?.some(p=>workerKey(p)===worker))return false;
+ if(key!==attemptKey)ledger[key]=[...(ledger[key]??[]),path];
+ ledger[attemptKey]=[...(ledger[attemptKey]??[]),path,UNCONFIRMED_ATTEMPT];
+ return true;
+}
+export function finishLedgerAttempt(ledger,attemptKey,path){
+ const entries=ledger[attemptKey]??[];
+ const indices=entries.flatMap((p,i)=>p===UNCONFIRMED_ATTEMPT&&entries[i-1]===path?[i]:[]);
+ if(indices.length!==1)throw Error("Missing or ambiguous ledger reservation");
+ const next=[...entries];next.splice(indices[0],1);ledger[attemptKey]=next;
+}
+export function cancelLedgerAttempt(ledger,key,attemptKey,path){
+ finishLedgerAttempt(ledger,attemptKey,path);
+ for(const slot of new Set([key,attemptKey])){
+  const entries=ledger[slot]??[];
+  const idx=entries.lastIndexOf(path);
+  if(idx<0)throw Error("Missing unsent reservation");
+  const next=[...entries];next.splice(idx,1);
+  if(next.length)ledger[slot]=next;else delete ledger[slot];
+ }
+}
