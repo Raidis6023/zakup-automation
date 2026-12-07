@@ -14,7 +14,7 @@ const compiled=ts.transpileModule(source+'\nexport { executeAds };',{
   compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}
 }).outputText;
 
-function workerFixture(ids, replies, accountType=3, listingReply){
+function workerFixture(ids, replies, accountType=3, listingReply, metadataReply, charges=[]){
   let now=start;
   const records=new Map(), calls=[], snapshots=[];
   const db={from(table){
@@ -37,8 +37,8 @@ function workerFixture(ids, replies, accountType=3, listingReply){
     if(url.pathname==='/adv/v1/promotion/count')return Response.json({
       adverts:[{status:9,advert_list:ids.map(advertId=>({advertId}))}]
     });
-    if(url.pathname==='/adv/v1/upd')return Response.json([]);
-    if(url.pathname==='/api/advert/v3/adverts'||url.pathname==='/api/advert/v2/adverts')return Response.json({adverts:[]});
+    if(url.pathname==='/adv/v1/upd')return Response.json(charges);
+    if(url.pathname==='/api/advert/v3/adverts'||url.pathname==='/api/advert/v2/adverts')return Response.json({adverts:metadataReply?.(url)??[]});
     assert.ok(['/adv/v3/fullstats','/api/advert/v4/fullstats'].includes(url.pathname));
     const requested=url.searchParams.get(url.pathname.includes('/v4/')?'advertIds':'ids').split(',').map(Number);
     calls.push({ids:requested,at:now,path:url.pathname});
@@ -253,4 +253,30 @@ test('v2 metadata maps id but does not invent an ended timestamp',()=>{
  const rows=recovery.normalizeCampaignMetadata({adverts:[{id:1001,status:7,timestamps:{created:'2025-01-01T10:00:00Z',updated:'2025-02-01T10:00:00Z'}}]},[1001],2);
  assert.equal(rows[0].advertId,1001);assert.equal(rows[0].timestamps.ended,null);
  assert.deepEqual(recovery.activityEvidence([1001],rows,{charges:{}},from,to).outside,[]);
+});
+
+
+test('v8 prefilters terminal campaigns across all pending and cooling batches, preserving billed and confirmed IDs',async()=>{
+ const ids=Array.from({length:105},(_,i)=>i+1000);
+ const archived=ids.slice(0,100),billed=ids[0],verified=ids[1],unknown=ids.at(-1);
+ const metaCalls=[];
+ const fixture=workerFixture(ids,batch=>Response.json({rows:[]}),3,undefined,url=>{
+  const batch=url.searchParams.get(url.pathname.includes('/v3/')?'advertIds':'ids').split(',').map(Number);
+  metaCalls.push(batch);
+  return batch.filter(id=>archived.includes(id)).map(id=>({advertId:id,status:7,timestamps:{created:'2025-01-01T10:00:00Z',ended:'2025-02-01T10:00:00Z'}}));
+ },[{updNum:10,advertId:billed,updSum:50,updTime:to+'T13:00:00+03:00'}]);
+ fixture.records.set('v8',{stage:'partial',last_message:JSON.stringify({from,to,ids,next:ids.length,deferred:ids.filter(id=>id!==verified),stats:{[verified]:15},retry_after_by_campaign:Object.fromEntries(ids.filter(id=>id!==billed&&id!==unknown).map(id=>[id,start+3600000]))})});
+ await fixture.run('v8',true,undefined,true);
+ const cp=JSON.parse(fixture.records.get('v8').last_message);
+ assert.equal(cp.excluded.length,98);
+ assert.ok(!cp.excluded.includes(billed)&&!cp.excluded.includes(verified));
+ assert.equal(cp.stats[verified],15);
+ assert.ok(cp.deferred.includes(unknown)&&cp.deferred.includes(billed));
+ assert.equal(cp.billing_scope.charged_campaigns,1);
+ assert.equal(cp.billing_scope.charged_pending,1);
+ assert.equal(cp.billing_scope.charged_pending_rub,50);
+ assert.deepEqual(cp.billing_scope.charged_pending_ids,[billed]);
+ assert.ok(fixture.calls.every(x=>x.ids.every(id=>!cp.excluded.includes(id))));
+ assert.ok(metaCalls.flat().includes(archived[98]),'scan reaches cooled archived IDs before statistics');
+ assert.equal(fixture.snapshots.length,0);
 });
