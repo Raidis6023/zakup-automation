@@ -422,11 +422,11 @@ export async function runHistoricalAdvertising(request:NextRequest){
   };
   let ready:Response;
   try{ready=await api(access,"/api/client/statistics/"+encodeURIComponent(task.report_uuid));}
-  catch(error){if(message(error).includes("HTTP 404"))return terminalFailure("NOT_FOUND");throw error;}
+  catch(error){if(message(error).includes("HTTP 404"))return await terminalFailure("NOT_FOUND");throw error;}
   const report=await ready.json() as {state?:string;error?:string;UUID?:string};
   if(report.UUID&&report.UUID!==task.report_uuid)throw Error("Ozon returned a different report UUID");
   const state=reportState(report.state);
-  if(state==="terminal_error")return terminalFailure(String(report.state));
+  if(state==="terminal_error")return await terminalFailure(String(report.state));
   if(state==="poll"){
    phase="report_processing";delay=3*60*1000;
    return json({ok:true,phase,task_id:task.id,state:report.state,report_id:task.report_uuid,retryAt:new Date(Date.now()+delay).toISOString()});

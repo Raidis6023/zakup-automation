@@ -50,6 +50,7 @@ async function executeAdvance(request:NextRequest,manual=false){
   const days=new Set((data??[]).map(x=>x.day));
   historyMissing=28-days.size;coverageComplete=historyMissing===0;yesterdayHistory=days.has(yesterday);
  }
+ if(scheduled&&dailyRan&&daily&&"retryAt" in daily&&typeof daily.retryAt==="string"&&Date.parse(daily.retryAt)>Date.now()){last.retryAt=daily.retryAt;last.retry_scope="provider";}
  const historyRetry=Date.parse(String(last.retryAt??""));
  const scope=last.retry_scope==="provider"||last.diagnostic_code==="AUTH"?"provider":"history";
  if(scheduled&&scope==="history"&&dailyRetryAt>Date.now()&&historyRetry>dailyRetryAt)last.retryAt=new Date(dailyRetryAt).toISOString();

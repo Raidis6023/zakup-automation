@@ -24,7 +24,7 @@ export async function GET(req:NextRequest){
   const jobs=await db.from('wb_finance_cache_jobs').select('run_day,date_from,date_to,status,rows_saved,completed_at').gt('rows_saved',0).lte('date_from',to).gte('date_to',from).order('run_day',{ascending:false}).limit(30);if(jobs.error)throw jobs.error;
   const job=(jobs.data??[]).sort((a,b)=>(b.status==='complete'?1:0)-(a.status==='complete'?1:0)||b.rows_saved-a.rows_saved)[0];
   const finance:Json[]=[];
-  if(job){const records=await pages<{payload:Json}>(async(a,b)=>db.from('wb_finance_cache_lines').select('payload').eq('run_day',job.run_day).order('line_index').range(a,b));for(const record of records){const d=dayOf(record.payload);if(d>=from&&d<=to)finance.push(record.payload);}}
+  if(job){const records=await pages<{payload:Json}>(async(a,b)=>db.from('wb_finance_cache_lines').select('payload').eq('run_day',job.run_day).lt('line_index',job.rows_saved).order('line_index').range(a,b));for(const record of records){const d=dayOf(record.payload);if(d>=from&&d<=to)finance.push(record.payload);}}
   const [ads,storage,orders,adCoverage,storageCoverage]=await Promise.all([
    pages<Json>(async(a,b)=>db.from('wb_finance_ad_daily').select('*').gte('snapshot_day',from).lte('snapshot_day',to).order('snapshot_day').range(a,b)),
    pages<Json>(async(a,b)=>db.from('wb_finance_storage_daily').select('*').gte('snapshot_day',from).lte('snapshot_day',to).order('snapshot_day').range(a,b)),

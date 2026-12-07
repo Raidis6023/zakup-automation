@@ -1,4 +1,4 @@
-import { reserveSellerSlot,noteSellerLimit,OzonRateLimited } from "@/lib/server/ozon-seller-limits";
+import { reserveSellerSlot,noteSellerLimit,observeSellerQuota,OzonRateLimited } from "@/lib/server/ozon-seller-limits";
 import { exclusiveOperation } from "@/lib/server/operation-guard";
 import { getOzonCredentials } from "../../../../lib/integrations/secrets";
 import {NextRequest,NextResponse} from "next/server";
@@ -37,6 +37,7 @@ async function ozon<T>(path:string,body:unknown,client:string,key:string):Promis
   body:JSON.stringify(body),signal:AbortSignal.timeout(24000)
  });
  if(response.status===429)throw noteSellerLimit(path,response);
+ observeSellerQuota(path,response);
  if(!response.ok)throw new Error(path+" HTTP "+response.status+": "+(await response.text()).slice(0,220));
  return await response.json() as T;
 }

@@ -149,10 +149,13 @@ async function loadFinance(token:string,history?:{run_day:string;from:string;to:
   }
   if(response.status===204){
    const check=verifyFinanceTotals(cp,from,to);
-   if(!rowsSaved||check.absent.length||check.differences.length){
+   const prior=await db.from("wb_finance_daily_snapshots").select("snapshot_day,line_count").gte("snapshot_day",from).lte("snapshot_day",to);
+   if(prior.error)throw Error("Не удалось проверить сохранённые финансовые дни");
+   const lost=(prior.data??[]).filter(x=>Number(x.line_count)>0&&!cp.days[x.snapshot_day]);
+   if(!rowsSaved||check.absent.length||check.differences.length||lost.length){
     // No invented zero days or double counting across reporting periods.
     // Retry a fresh list and detail sequence after upstream data stabilizes.
-    const mismatch={missing_reports:check.absent.length,differences:check.differences.length,uncompared:check.uncompared.length};
+    const mismatch={missing_reports:check.absent.length,differences:check.differences.length,uncompared:check.uncompared.length,missing_report_days:lost.map(x=>x.snapshot_day)};
     rowsSaved=0;cp=initial(from,to,period);cp.error="WB_FINANCE_RECONCILIATION_REQUIRED";
     const retryAt=new Date(Math.max(Date.parse(reserve),Date.now()+3600000)).toISOString();
     await persist("waiting",retryAt);

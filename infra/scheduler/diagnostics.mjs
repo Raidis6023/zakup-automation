@@ -20,9 +20,10 @@ export function safeDiagnosticContext(x){
   const v=x&&typeof x==="object"?x:{};
   return {report_day:isDay(v.report_day)?v.report_day:null,report_from:isDay(v.report_from)?v.report_from:isDay(v.window_from)?v.window_from:null,report_to:isDay(v.report_to)?v.report_to:isDay(v.window_to)?v.window_to:null,
     report_kind:["sales","shows"].includes(v.report_kind)?v.report_kind:null,report_id:safeId(v.report_id),report_retry_at:typeof v.report_retry_at==="string"&&Number.isFinite(Date.parse(v.report_retry_at))?new Date(v.report_retry_at).toISOString():null,
-    provider_sub_status:["NO_DATA","TOO_LARGE","RESOURCE_NOT_FOUND"].includes(v.provider_sub_status)?v.provider_sub_status:null,
+    provider_sub_status:["NO_DATA","TOO_LARGE","RESOURCE_NOT_FOUND","NOT_STARTED","IN_PROGRESS","ERROR","FAILED","TIMEOUT","CANCEL"].includes(v.provider_sub_status)?v.provider_sub_status:null,
     phase:["queue","generate","poll","download","parse","publish","waiting","partial","invalid_response","cooldown","requested","idle","saved"].includes(v.phase??v.status)?v.phase??v.status:null,
     failed_reports:count(v.failed_reports),complete_reports:count(v.complete_reports),total_reports:count(v.total_reports),processed:count(v.processed),total:count(v.total),unconfirmed:count(v.unconfirmed),
+    finance_phase:["list","detail","publish"].includes(v.finance_phase)?v.finance_phase:null,rows_saved:count(v.rowsSaved??v.rows_saved),report_count:count(v.report_count),missing_reports:count(v.missing_reports),differences:count(v.differences),uncompared:count(v.uncompared),missing_report_days:Array.isArray(v.missing_report_days)?v.missing_report_days.filter(isDay).slice(0,62):[],
     campaign_ids:Array.isArray(v.campaign_ids)?v.campaign_ids.filter(n=>Number.isSafeInteger(n)&&n>0).slice(0,50):[],
     stack:Array.isArray(v.stack)?v.stack.filter(s=>typeof s==="string"&&/^(?:\.next\/server\/|app\/|lib\/)[a-zA-Z0-9_./[\]-]{1,160}:\d+:\d+$/.test(s)).slice(0,15):[]};
 }
