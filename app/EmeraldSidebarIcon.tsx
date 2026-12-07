@@ -10,6 +10,9 @@ type Kind =
   | "ym"
   | "orders"
   | "offers"
+  | "sales"
+  | "finance"
+  | "supply"
   | "registry"
   | "documents"
   | "references"
@@ -67,7 +70,7 @@ export default function EmeraldSidebarIcon({ kind }: { kind: Kind }) {
     );
   }
 
-  if (kind === "offers") {
+  if (kind === "offers" || kind === "sales") {
     return (
       <svg className="emerald-sidebar-glyph" viewBox="0 0 32 32" aria-hidden="true" fill="none">
         <text
@@ -80,8 +83,25 @@ export default function EmeraldSidebarIcon({ kind }: { kind: Kind }) {
           fontWeight="500"
           fontFamily="Arial, sans-serif"
         >
-          ¥
+          {kind === "sales" ? "₽" : "¥"}
         </text>
+      </svg>
+    );
+  }
+
+  if (kind === "supply" || kind === "finance") {
+    return (
+      <svg className="emerald-sidebar-glyph" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
+        {kind === "supply" ? <>
+          <path d="M3.5 6.5h10.2v10H3.5z" />
+          <path d="M13.7 9h3.1l3.7 4.1v3.4h-6.8z" />
+          <path d="M16.8 9v4.1h3.7" />
+          <circle cx="7" cy="17.5" r="1.8" />
+          <circle cx="17.5" cy="17.5" r="1.8" />
+        </> : <>
+          <path d="M4 19V13M9 19V10M14 19V7M19 19V4" />
+          <path d="m4 9 5-3 4 1.5L20 3M17 3h3v3" />
+        </>}
       </svg>
     );
   }

@@ -1,21 +1,15 @@
 import Link from "next/link";
+import { marketplaceSections, type MarketplaceSlug, type MarketplaceSection } from "./marketplace-navigation";
 
-type Market = "ozon" | "wildberries" | "yandex-market";
-type Section = "overview" | "heatmap" | "ab-test" | "repricer";
-
-const sections = [
-  ["overview", "Обзор"],
-  ["heatmap", "Тепловая карта"],
-  ["repricer", "Репрайсер"],
-] as const;
-
-export default function MarketplaceTabs({ market, active = "overview" }: { market: Market; active?: Section }) {
+type Section = "overview" | "ab-test" | MarketplaceSection;
+export default function MarketplaceTabs({ market, active = "overview" }: { market: MarketplaceSlug; active?: Section }) {
+  const current = active === "overview" ? "sales" : active;
   return (
     <nav className="my-4 flex flex-wrap gap-2" aria-label="Разделы площадки">
-      {sections.filter(([section]) => section !== "repricer" || market === "ozon").map(([section, label]) => (
-        <Link key={section} href={"/" + market + (section === "overview" ? "" : "/" + section)}
-          className={"rounded-md border border-current/20 px-3 py-2" + (section === active ? " font-semibold" : "")}
-          aria-current={section === active ? "page" : undefined}>{label}</Link>
+      {marketplaceSections(market).map(({path, label}) => (
+        <Link key={path} href={"/" + market + "/" + path}
+          className={"rounded-md border border-current/20 px-3 py-2" + (path === current ? " font-semibold" : "")}
+          aria-current={path === current ? "page" : undefined}>{label}</Link>
       ))}
     </nav>
   );

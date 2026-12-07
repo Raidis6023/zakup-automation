@@ -43,6 +43,7 @@ import {
 } from "./WorkspaceNavIcons";
 
 import EmeraldSidebarIcon from "./EmeraldSidebarIcon";
+import { MARKETPLACES, marketplaceSections, marketplaceSectionForPath, type MarketplaceNavKey } from "./ui/marketplace-navigation";
 
 import "./home.css";
 import "./workspace-shell.css";
@@ -191,7 +192,8 @@ type WorkspaceNavKey =
   | "unit-economics"
   | "ozon"
   | "wildberries"
-  | "yandex-market";
+  | "yandex-market"
+  | MarketplaceNavKey;
 
 
 type VedOrderSource =
@@ -209,7 +211,8 @@ export default function WorkspaceShell({
   module = false,
 }: WorkspaceShellProps) {
 
-  const pathname = canonicalWorkspacePath(usePathname() ?? "/");
+  const rawPathname = usePathname() ?? "/";
+  const pathname = canonicalWorkspacePath(rawPathname);
 
   // One consistent accent across each marketplace's page and shell.
   // All other routes, including China procurement and VED, use emerald.
@@ -279,6 +282,12 @@ export default function WorkspaceShell({
   const isVedOrderDetail =
     pathname.startsWith("/orders/");
 
+
+  // A deep link or browser history navigation should reveal its marketplace menu.
+  useEffect(() => {
+    const market = MARKETPLACES.find(({ slug }) => pathname === "/" + slug || pathname.startsWith("/" + slug + "/"));
+    if (market) setMarketplaceMenus(previous => previous[market.slug] ? previous : ({ ...previous, [market.slug]: true }));
+  }, [pathname]);
 
   // Keep VED subnavigation visible on its own pages; other modules stay uncluttered.
   useEffect(() => {
@@ -370,7 +379,7 @@ export default function WorkspaceShell({
 
     },
     [
-      pathname,
+      rawPathname,
     ]
   );
 
@@ -417,6 +426,7 @@ export default function WorkspaceShell({
     if (pendingNavKey !== null) {
       // The parent VED section must stay selected while a nested link is loading.
       if (key === "ved" && pendingNavKey.startsWith("ved-")) return true;
+      if (MARKETPLACES.some(({slug}) => key === slug && pendingNavKey.startsWith(slug + ":"))) return true;
       return key === pendingNavKey;
     }
 
@@ -1021,27 +1031,21 @@ export default function WorkspaceShell({
                   <span className="home-workspace-label">Юнит-экономика</span>
                 </Link>
 
-                {([
-                  ["ozon", "Ozon", "ozon"],
-                  ["wildberries", "Wildberries", "wb"],
-                  ["yandex-market", "Яндекс Маркет", "ym"],
-                ] as const).map(([market, label, icon]) => {
+                {MARKETPLACES.map(({slug: market, label, icon}) => {
                   const active = isNavActive(market);
                   const expanded = marketplaceMenus[market] ?? active;
-                  const sections = [
-                    { path: "heatmap", label: "Тепловая карта", icon: "registry" },
-                    ...(market === "ozon" ? [{ path: "repricer", label: "Репрайсер", icon: "calculator" } as const] : []),
-                  ] as const;
+                  const sections = marketplaceSections(market);
+                  const activeSection = marketplaceSectionForPath(market, pathname);
+                  const salesHref = "/" + market + "/sales";
                   return (
                     <div className="home-ved-nav-group" key={market}>
                       <div className="home-ved-nav-parent">
-                        <Link href={"/" + market} data-marketplace={market}
+                        <Link href={salesHref} data-marketplace={market}
                           onClick={event => {
                             setMarketplaceMenus(previous => ({ ...previous, [market]: true }));
-                            handleNavClick(event, market);
+                            if (rawPathname !== salesHref) handleNavClick(event, `${market}:sales`);
                           }}
                           className={navClass(market)}
-                          aria-current={pathname === "/" + market ? "page" : undefined}
                           aria-label={label} title={label}>
                           <span className="home-brand-icon"><EmeraldSidebarIcon kind={icon} /></span>
                           <span className="home-workspace-label">{label}</span>
@@ -1052,20 +1056,27 @@ export default function WorkspaceShell({
                           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>
                         </button>
                       </div>
-                      <div id={"workspace-market-" + market}
+                      <nav id={"workspace-market-" + market}
+                        aria-label={"Подразделы " + label}
                         className={`home-ved-subnav${expanded ? "" : " home-ved-subnav--hidden"}`}>
                         {sections.map(section => {
                           const href = "/" + market + "/" + section.path;
-                          const current = pathname === href;
+                          const key: MarketplaceNavKey = `${market}:${section.path}`;
+                          const current = pendingNavKey !== null ? pendingNavKey === key : activeSection === section.path;
                           return (
                             <Link key={section.path} href={href} aria-current={current ? "page" : undefined}
+                              onClick={event => {
+                                setMarketplaceMenus(previous => ({ ...previous, [market]: true }));
+                                if (rawPathname !== href) handleNavClick(event, key);
+                              }}
+                              title={section.label}
                               className={`home-ved-subnav-link${current ? " home-ved-subnav-link--active" : ""}`}>
                               <span className="home-ved-subnav-icon home-brand-icon"><EmeraldSidebarIcon kind={section.icon} /></span>
                               <span className="home-ved-subnav-label">{section.label}</span>
                             </Link>
                           );
                         })}
-                      </div>
+                      </nav>
                     </div>
                   );
                 })}

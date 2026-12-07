@@ -5,10 +5,7 @@ import type {
 
 
 
-import MarketplaceSuppliesPanel
-from "../MarketplaceSuppliesPanel";
 
-import MarketplaceFinancePanel from "../MarketplaceFinancePanel";
 
 import WbSyncClient
 from "../WbSyncClient";
@@ -1001,7 +998,7 @@ export default async function WildberriesPage() {
 
         <PageHeader
           variant="wildberries"
-          title="Wildberries"
+          title="Выгрузка продаж"
           description="Продажи, аналитические отмены и доступные FBW-остатки Wildberries."
         />
 
@@ -1339,9 +1336,6 @@ export default async function WildberriesPage() {
 
                 </section>
 
-
-                <MarketplaceFinancePanel marketplace="wildberries" />
-
                 {/* =================================================
                     INFO PANEL
                     ================================================= */}
@@ -1413,18 +1407,6 @@ export default async function WildberriesPage() {
                   </div>
 
                 </section>
-
-
-                {/* =================================================
-                    УПРАВЛЕНИЕ ПОСТАВКАМИ
-                    ================================================= */}
-
-                <MarketplaceSuppliesPanel
-                  marketplace="wildberries"
-                  endpoint="/api/wb/supplies"
-                  title="Поставки Wildberries"
-                  headerLink={{ href: "/wildberries/fbw-supplies", label: "Сформировать поставку" }}
-                />
 
 
                 {/* =================================================

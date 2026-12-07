@@ -4,10 +4,7 @@ import {
 } from "react";
 
 
-import MarketplaceFinancePanel from "../MarketplaceFinancePanel";
 
-import MarketplaceSuppliesPanel
-  from "../MarketplaceSuppliesPanel";
 
 import WorkspaceCollapsiblePanel
   from "../WorkspaceCollapsiblePanel";
@@ -21,11 +18,7 @@ import YandexSyncActionsClient
 import YandexProductsSectionClient
   from "./YandexProductsSectionClient";
 
-import YandexFbySupplyPlanner
-  from "./YandexFbySupplyPlanner";
 
-import YandexEligibilityPrecheck
-  from "./YandexEligibilityPrecheck";
 
 import YandexProductsTableClient, {
   type YandexProductsTableItem,
@@ -1405,7 +1398,7 @@ export default async function YandexMarketPage() {
 
         <PageHeader
           variant="yandex-market"
-          title="Яндекс Маркет"
+          title="Выгрузка продаж"
           description="Продажи, возвраты и доступные FBY-остатки Яндекс Маркета."
         />
 
@@ -1562,9 +1555,6 @@ export default async function YandexMarketPage() {
 
         </div>
 
-
-        <MarketplaceFinancePanel marketplace="yandex" />
-
         {/* ===================================
             INFO
             =================================== */}
@@ -1634,21 +1624,6 @@ export default async function YandexMarketPage() {
           </div>
 
         </section>
-
-
-        {/* ===================================
-            УПРАВЛЕНИЕ ПОСТАВКАМИ
-            =================================== */}
-
-        <YandexEligibilityPrecheck />
-
-        <YandexFbySupplyPlanner />
-
-        <MarketplaceSuppliesPanel
-          marketplace="yandex"
-          endpoint="/api/yandex/supplies"
-          title="Поставки Яндекс Маркета"
-        />
 
 
         {/* ===================================

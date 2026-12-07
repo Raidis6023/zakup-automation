@@ -60,3 +60,48 @@ assert.doesNotMatch(read("app/ved/commercial-offers/ved-offer-upload.css"),/\.ve
 assert.doesNotMatch(read("app/ved/registry/calculator/ved-whole-offer.css"),/\.ved-offer-actions button/);
 assert.doesNotMatch(read("app/ved/references/ved-tariffs.css"),/\.ved-tariffs-edit-button:hover/);
 console.log("PASS PANDA grouped headers, VED shared buttons and static finance panels");
+
+const navTs = require("typescript");
+function loadTs(source, deps = {}) {
+  const mod = { exports: {} };
+  const output = navTs.transpileModule(read(source), { compilerOptions: { module: navTs.ModuleKind.CommonJS, target: navTs.ScriptTarget.ES2022 } }).outputText;
+  new Function("module","exports","require",output)(mod, mod.exports, id => {
+    if (Object.hasOwn(deps,id)) return deps[id];
+    throw Error("Unexpected import: " + id);
+  });
+  return mod.exports;
+}
+const mpNav = loadTs("app/ui/marketplace-navigation.ts");
+const crumbs = loadTs("app/ui/workspace-breadcrumb-routes.ts", {"./marketplace-navigation":mpNav});
+assert.equal(mpNav.MARKETPLACES.length,3);
+for (const {slug,label,suppliesLabel} of mpNav.MARKETPLACES) {
+  const entries = mpNav.marketplaceSections(slug);
+  const rootPath = "/" + slug;
+  assert.deepEqual(entries.map(e => e.path),["sales","financier","supplies","heatmap","repricer"]);
+  assert.deepEqual(entries.map(e => e.label),["Выгрузка продаж","Финансы",suppliesLabel,"Тепловая карта","Репрайсер"]);
+  assert.equal(mpNav.marketplaceSectionForPath(slug,rootPath),"sales");
+  assert.equal(crumbs.canonicalWorkspacePath(rootPath),rootPath+"/sales");
+  for (const entry of entries) {
+    const href = rootPath+"/"+entry.path;
+    assert.ok(fs.existsSync(path.join(root,"app",slug,entry.path,"page.tsx")),href+" route must exist");
+    assert.equal(mpNav.marketplaceSectionForPath(slug,href),entry.path);
+    assert.deepEqual(crumbs.workspaceBreadcrumbs(href).map(c=>c.label),["Главная",label,entry.label]);
+  }
+  const sales = read("app/"+slug+"/page.tsx");
+  assert.match(sales,/title="Выгрузка продаж"/);
+  assert.doesNotMatch(sales,/<MarketplaceFinancePanel|<MarketplaceSuppliesPanel|<OzonFboSupplyClient|<YandexEligibilityPrecheck|<YandexFbySupplyPlanner/);
+  assert.match(read("app/"+slug+"/sales/page.tsx"),/from "\.\.\/page"/);
+  assert.match(read("app/"+slug+"/supplies/page.tsx"),/<MarketplaceSuppliesPanel/);
+}
+assert.equal(mpNav.marketplaceSectionForPath("wildberries","/wildberries/fbw-supplies"),"supplies");
+assert.deepEqual(crumbs.workspaceBreadcrumbs("/wildberries/fbw-supplies").map(c=>c.label),["Главная","Wildberries","Поставки FBW","Формирование поставок"]);
+assert.equal(mpNav.marketplaceSectionForPath("ozon","/ozon/financier/settings"),"financier");
+assert.deepEqual(crumbs.workspaceBreadcrumbs("/ozon/financier/settings").map(c=>c.label),["Главная","Ozon","Финансы","Настройки финансиста"]);
+assert.match(shell,/const salesHref = "\/" \+ market \+ "\/sales"/);
+assert.match(shell,/marketplaceSectionForPath\(market, pathname\)/);
+assert.match(read("app/EmeraldSidebarIcon.tsx"),/kind === "sales" \? "₽" : "¥"/);
+assert.match(read("app/ozon/supplies/page.tsx"),/<OzonFboSupplyClient/);
+assert.match(read("app/yandex-market/supplies/page.tsx"),/<YandexFbySupplyPlanner/);
+assert.match(read("app/wildberries/supplies/page.tsx"),/href: "\/wildberries\/fbw-supplies"/);
+assert.doesNotMatch(read("app/ui/RepricerUnavailable.tsx"),/fetch\(|onClick=|price.*update/i);
+console.log("PASS marketplace navigation: five real routes per marketplace, nested active state, breadcrumbs and preserved supply workflows");
