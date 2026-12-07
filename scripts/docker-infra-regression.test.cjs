@@ -44,7 +44,9 @@ assert.match(cron, /profiles: \["cutover"\]/);
 assert.match(cron, /SCHEDULER_ENABLED/);
 assert.match(cron, /CRON_SECRET_FILE/);
 assert.match(schedule, /CUTOVER_CONFIRMED/);
-assert.match(schedule, /Persist BEFORE a request/);
+assert.match(schedule, /await mutateLedger\(next=>reserveLedgerAttempt\(next,key,currentKey,job\.path\)\)/);
+assert.ok(schedule.indexOf("await mutateLedger(next=>reserveLedgerAttempt")<schedule.indexOf("void callJob(job,key,currentKey)"),"Persist reservation before each network dispatch");
+assert.match(schedule,/await rename\(temp,statePath\)/);
 assert.doesNotMatch(cron, /ports:/);
 
 assert.match(reverseProxy, /listen 443 ssl/);
