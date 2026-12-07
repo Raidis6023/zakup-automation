@@ -67,6 +67,16 @@ export function classifyResult(path, httpOk, body, targetDay, status) {
     const labels={products:"товары",stocks:"остатки",sales:"продажи",sales_daily:"суточные продажи"};
     return failed((labels[body.failed_step]??"синхронизация")+" (HTTP "+status+")");
   }
+  if(key==="/api/agents/wb-finance-cron"&&body.wb_components===true){
+    const names=componentNames(key),name=body.performed_component,value=body.results?.[name];
+    if(!names.includes(name)||!value||typeof value.ok!=="boolean")return failed("Не подтверждён результат компонента WB");
+    const labels={finance:"финансы",orders:"заказы",storage:"хранение"};
+    const missing=names.filter(n=>body.results?.[n]?.complete!==true);
+    const f=diagnosticFacts(value);
+    const detail=labels[name]+(f.category!=="UNCONFIRMED"?": "+diagnosticLabel(f):"")+(missing.length?"; не завершены: "+missing.map(n=>labels[n]).join(", "):"");
+    if(value.ok!==true||!httpOk) return isExpectedWait(f.category)?waiting(detail):failed(detail);
+    return missing.length?waiting(detail):complete();
+  }
   const grouped=(key==="/api/agents/wb-finance-cron" && body.finance && body.auxiliary);
   const facts=diagnosticFacts(body);
   if (!grouped && (body.ok===false || !httpOk)) {
@@ -144,32 +154,57 @@ export function recoveryCandidates(jobs,status,now) {
 
 
 const supportNames=["mapping","transit","crossdock"];
-export function supportNext(stage,now){
- const start=(supportNames.indexOf(stage?.lastComponent)+1)%supportNames.length;
- for(let i=0;i<supportNames.length;i++){
-  const name=supportNames[(start+i)%supportNames.length],part=stage?.components?.[name];
+const wbCoreNames=["finance","orders","storage"];
+export function componentNames(route){return route==="/api/agents/wb-finance-cron"?wbCoreNames:route==="/api/agents/ozon-finance-support-cron"?supportNames:[];}
+export function isExpectedWait(category){return ["RATE_LIMIT","REPORT_NOT_READY","REPORT_RECONCILIATION","BUSY","EMPTY_RESPONSE","WB_EMPTY_RESPONSE"].includes(category);}
+function namesFor(route){return route?componentNames(route):supportNames;}
+export function supportNext(stage,now,route){
+ const names=namesFor(route);
+ const start=(names.indexOf(stage?.lastComponent)+1)%names.length;
+ for(let i=0;i<names.length;i++){
+  const name=names[(start+i)%names.length],part=stage?.components?.[name];
   if(part?.complete!==true&&!(Date.parse(part?.retryAt)>now))return name;
  }
  return null;
 }
-export function supportCompleted(stage){return supportNames.filter(name=>stage?.components?.[name]?.complete===true);}
-export function supportUpdate(stage,body,now){
+export function supportCompleted(stage,route){return namesFor(route).filter(name=>stage?.components?.[name]?.complete===true);}
+export function componentResult(body,now,route){
  const name=body?.performed_component;
- if(!supportNames.includes(name))return;
+ if(!namesFor(route).includes(name))return null;
  const value=body?.results?.[name];
- const complete=value?.ok===true&&(name==="mapping"?value.more!==true&&!(Number(value.unresolved??0)>0):["complete","fresh"].includes(value.status??value.state));
- const next=Date.parse(value?.retryAt);
- stage.components={...stage.components,[name]:{complete,retryAt:!complete&&next>now?new Date(next).toISOString():null}};
- stage.lastComponent=name;
+ if(!value||typeof value.ok!=="boolean")return null;
+ const complete=value.ok===true&&(route==="/api/agents/wb-finance-cron"?value.complete===true:name==="mapping"?value.more!==true&&!(Number(value.unresolved??0)>0):["complete","fresh"].includes(value.status??value.state));
+ const next=Date.parse(value.retryAt??value.report_retry_at);
+ const facts=diagnosticFacts(value);
+ const state=complete?"complete":value.ok!==true&&!isExpectedWait(facts.category)?"failed":"waiting";
+ return {name,complete,state,retryAt:!complete&&next>now?new Date(next).toISOString():null};
 }
-export function supportRetryAt(stage,now){
- if(supportNext(stage,now))return null;
- const due=supportNames.filter(n=>stage.components?.[n]?.complete!==true).map(n=>Date.parse(stage.components?.[n]?.retryAt)).filter(n=>n>now);
+export function applyComponentResult(stage,part,route){
+ if(!part||!namesFor(route).includes(part.name)||typeof part.complete!=="boolean"||!["complete","failed","waiting"].includes(part.state)||part.complete!==(part.state==="complete"))return false;
+ const retryAt=typeof part.retryAt==="string"&&Number.isFinite(Date.parse(part.retryAt))?new Date(part.retryAt).toISOString():null;
+ stage.components={...stage.components,[part.name]:{complete:part.complete,state:part.state,retryAt:part.complete?null:retryAt}};
+ stage.lastComponent=part.name;
+ return true;
+}
+export function supportUpdate(stage,body,now,route){
+ return applyComponentResult(stage,componentResult(body,now,route),route);
+}
+export function supportRetryAt(stage,now,route){
+ if(supportNext(stage,now,route))return null;
+ const due=namesFor(route).filter(n=>stage.components?.[n]?.complete!==true).map(n=>Date.parse(stage.components?.[n]?.retryAt)).filter(n=>n>now);
  return due.length?new Date(Math.min(...due)).toISOString():null;
+}
+export function componentSummary(stage,route){
+ const names=componentNames(route);
+ if(!names.length)return null;
+ const labels={finance:"финансы",orders:"заказы",storage:"хранение",mapping:"SKU",transit:"товары в пути",crossdock:"кросс-докинг"};
+ const failed=names.filter(n=>stage.components?.[n]?.state==="failed");
+ const pending=names.filter(n=>stage.components?.[n]?.complete!==true);
+ return {state:failed.length?"failed":pending.length?"waiting":"complete",detail:(failed.length?"Ошибки: "+failed.map(n=>labels[n]).join(", ")+"; ":"")+(pending.length?"Ожидают: "+pending.map(n=>labels[n]).join(", "):"")};
 }
 
 // A persisted no-progress counter, separate from provider cooldowns.
-const progressFields=["finance_phase","report_count","processed","total","unconfirmed","rows_saved","rowsSaved","pages","pages_processed","bundle_pages","remaining_days","complete_reports","failed_reports","total_reports","history_missing_days","records_saved","campaigns","sku_day_rows","report_id","remote_task_id","uuid","report_day","report_from","report_to","period","coverage_complete","recent_coverage_complete","finance_coverage_complete","storage_coverage_complete","phase","status"];
+const progressFields=["finance_phase","report_count","processed","total","unconfirmed","rows_saved","rowsSaved","pages","pages_processed","bundle_pages","remaining_days","completed_days","pages_completed","reports_processed","received","rows","complete_reports","failed_reports","total_reports","history_missing_days","records_saved","campaigns","sku_day_rows","report_id","remote_task_id","uuid","report_day","report_from","report_to","period","coverage_complete","recent_coverage_complete","finance_coverage_complete","storage_coverage_complete","phase","status"];
 function progressValue(body,depth=0){
  if(!body||typeof body!=="object"||depth>3)return null;
  const value={};
@@ -177,7 +212,7 @@ function progressValue(body,depth=0){
   const v=body[k];
   if(typeof v==="number"&&Number.isFinite(v)||typeof v==="boolean"||typeof v==="string"&&v.length<=80&&/^[a-zA-Z0-9_:. +–-]+$/.test(v))value[k]=v;
  }
- for(const k of ["finance","auxiliary","advertising","storage","orders","daily_sku","results","mapping","transit","crossdock"]){
+ for(const k of ["finance","auxiliary","advertising","storage","orders","daily_sku","results","mapping","transit","crossdock","last"]){
   const sub=progressValue(body[k],depth+1);
   if(sub&&Object.keys(sub).length)value[k]=sub;
  }
@@ -189,7 +224,8 @@ export function retryPolicy(previous,body,state,now,category){
  const same=previous?.signature===signature;
  const recent=[...(Array.isArray(previous?.recent)?previous.recent:previous?.signature?[previous.signature]:[]),signature].slice(-8);
  const unchanged=Math.max(same?Math.min(100,(previous.unchanged??0)+1):1,recent.filter(x=>x===signature).length);
- const minutes=category==="AUTH"?360:unchanged>=6?360:unchanged>=3?120:0;
+ const providerWait=["RATE_LIMIT","REPORT_NOT_READY","BUSY"].includes(category)&&Date.parse(body?.retryAt??body?.report_retry_at??body?.finance?.retryAt??body?.advertising?.retryAt)>now;
+ const minutes=providerWait?0:category==="AUTH"?360:unchanged>=6?360:unchanged>=3?120:0;
  return {signature,recent,unchanged,nextAt:minutes?new Date(now+minutes*60000).toISOString():null,
   deferred:minutes>0,lastProgressAt:same?(previous.lastProgressAt??new Date(now).toISOString()):new Date(now).toISOString()};
 }
@@ -208,7 +244,7 @@ export function parallelRecoveryCandidates(jobs,status,now){
    const s=status.stages[j.path],slot=(j.cron.hour*60+j.cron.minute+420)%1440;
    if(!s||s.state==="complete"||s.state==="running"||m<marketWindow(j.path).start||m<slot)return false;
    if(m<480&&!s.updatedAt)return false;
-   const gap=j.path==="/api/agents/ozon-finance-support-cron"&&s.components&&m<480?60000:900000;
+   const gap=componentNames(j.path).length&&s.components&&supportNext(s,now.getTime(),j.path)?60000:900000;
    return !s.updatedAt||now.getTime()-Date.parse(s.updatedAt)>=gap;
   }).sort((a,b)=>(status.stages[a.path].updatedAt??"").localeCompare(status.stages[b.path].updatedAt??""))
   .map(job=>({job,key:minuteKey(now)}));

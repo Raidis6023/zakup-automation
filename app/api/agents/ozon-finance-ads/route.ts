@@ -1,4 +1,5 @@
 import {getIntegrationStatuses} from "@/lib/integrations/secrets";
+import {seedOzonAdvertising} from "@/lib/server/ozon-advertising-plan";
 import {exclusiveOperation,busyResponse} from "@/lib/server/operation-guard";
 import {observeRoute} from "@/lib/server/system-diagnostics";
 import {NextRequest,NextResponse} from 'next/server';
@@ -30,6 +31,10 @@ async function executeAdvance(request:NextRequest,manual=false){
   else if(state?.status==='failed'&&Date.now()-checked<2*3600000&&(Date.parse((await getIntegrationStatuses()).ozonPerformance.updatedAt??'')||0)<=checked)
    {daily={ok:false,day:yesterday,rows_saved:state.rows_saved??0,state:'retry_cooldown'};dailyRetryAt=checked+2*3600000;}
   else {dailyRan=true;daily=await runDailySkuAdvertising();}
+ }
+ if(scheduled&&!dailyRan){
+  try{await seedOzonAdvertising(today);}
+  catch{return NextResponse.json({ok:false,scheduler_v2:true,daily_sku:daily,coverage_complete:false,diagnostic_code:"DATABASE",diagnostic_step:"advertising_plan",provider_http_status:null},{status:503});}
  }
  let processed=0,last:Record<string,unknown>=scheduled&&dailyRan?{ok:true,phase:'daily_sku_step',retry_scope:'history'}:{phase:'idle'},status=200;
  for(let i=0;i<18&&Date.now()-started<240000&&!(scheduled&&dailyRan);i++){

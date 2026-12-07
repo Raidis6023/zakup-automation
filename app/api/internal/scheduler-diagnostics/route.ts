@@ -52,7 +52,7 @@ export async function POST(request:NextRequest){
       const details=r.data?.length===1?r.data[0].details as Record<string,unknown>:null;
       if(!details||typeof details.state!=="string"||!["complete","failed","waiting"].includes(details.state))return NextResponse.json({ok:true,verified:false,state:null});
       const warning=details.warning as {reports?:number}|undefined;
-      return NextResponse.json({ok:true,verified:true,state:details.state,retryAt:typeof details.retry_at==="string"?details.retry_at:null,warning:promotionWarning(route,warning?.reports,warning)});
+      return NextResponse.json({ok:true,verified:true,state:details.state,retryAt:typeof details.retry_at==="string"?details.retry_at:null,component:details.component??null,warning:promotionWarning(route,warning?.reports,warning)});
     }catch{return NextResponse.json({ok:false},{status:503});}
   }
   if(body?.action==="reconcile_ozon"){

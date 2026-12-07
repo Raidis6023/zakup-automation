@@ -1,6 +1,6 @@
 import "server-only";
 import {createAdminClient} from "@/lib/supabase/admin";
-import {STAGES,reportDay,classifyResult,promotionWarning} from "@/infra/scheduler/status.mjs";
+import {STAGES,reportDay,classifyResult,promotionWarning,componentResult} from "@/infra/scheduler/status.mjs";
 import {parseSchedulerAttemptKey} from "@/infra/scheduler/reconciliation.mjs";
 
 // A receipt confirms that the specific handler returned, not that data coverage
@@ -8,7 +8,7 @@ import {parseSchedulerAttemptKey} from "@/infra/scheduler/reconciliation.mjs";
 export async function withSchedulerV8Receipt<T extends Response>(route:string,request:Request,work:()=>Promise<T>):Promise<T>{
  const key=request.headers.get("X-Panda-Scheduler-Attempt"),attemptAt=parseSchedulerAttemptKey(key);
  const valid=request.method==="GET"&&request.headers.get("X-Panda-Scheduler-Engine")==="8"&&request.headers.get("X-Panda-Scheduler-Route")===route&&!!process.env.CRON_SECRET&&request.headers.get("authorization")==="Bearer "+process.env.CRON_SECRET&&STAGES.some(row=>row[1]===route)&&attemptAt!==null&&attemptAt<=Date.now()&&Date.now()-attemptAt<86400000;
- const response=await work();
+ const response=await work().catch(error=>{if(!valid)throw error;return Response.json({ok:false,diagnostic_code:"UNCONFIRMED",diagnostic_step:"handler_exception",provider_http_status:null},{status:503}) as T;});
  if(!valid||attemptAt===null)return response;
  try{
   const body=await response.clone().json();
@@ -22,7 +22,7 @@ export async function withSchedulerV8Receipt<T extends Response>(route:string,re
   const warning=promotionWarning(route,body.warning_reports,body.report_warning);
   await createAdminClient().from("app_audit_events").insert({
    module:"system",action:"sync_terminal_receipt",result:"success",object_type:"system_route",object_id:route,title:"Завершён запрос Планировщика v8",
-   details:{engine_version:8,source:"scheduler",attempt_key:key,target_day:target,state:classified.state,retry_at:retryAt,...(warning?{warning}:{})}
+   details:{engine_version:8,source:"scheduler",attempt_key:key,target_day:target,state:classified.state,retry_at:retryAt,component:componentResult(body,now,route),...(warning?{warning}:{})}
   }).abortSignal(AbortSignal.timeout(2500));
  }catch{/* No receipt: the affected lane stays isolated until verified. */}
  return response;
