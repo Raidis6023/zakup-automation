@@ -30,13 +30,60 @@ function readCheckpoint(job:Job,period:"daily"|"weekly"):Checkpoint|null{
   !/^(0|[1-9]\d{0,18})$/.test(x.cursor)||!x.seen||!x.sums||!x.days||!Number.isSafeInteger(x.pages))throw Error("WB_FINANCE_CHECKPOINT_INVALID");
  return x;
 }
-async function work(req:NextRequest,_attempt:number,_started:number,history?:{run_day:string;from:string;to:string}){
+// Recover only the scheduler's daily cache. Never trust a legacy offset or
+// republish a legacy completed source; published rows live in separate tables.
+async function reconcileScheduledComplete(db:ReturnType<typeof createAdminClient>,job:Job,from:string,to:string){
+ const scope={report_from:from,report_to:to};
+ const fail=()=>reply({ok:false,diagnostic_code:"DATABASE",diagnostic_step:"finance_coverage",provider_http_status:null,...scope},503);
+ const snapshots=await db.from("wb_finance_daily_snapshots")
+  .select("snapshot_day,source_run_day,line_count,captured_at").gte("snapshot_day",from).lte("snapshot_day",to).abortSignal(AbortSignal.timeout(8000));
+ if(snapshots.error||!Array.isArray(snapshots.data))return fail();
+ const byDay=new Map(snapshots.data.map(row=>[row.snapshot_day,row]));
+ const expected=financeDays(from,to),missing:string[]=[];
+ let publishedRows=0;
+ // An existing snapshot is evidence of prior publication, not evidence that
+ // the current database rows still exist. Exact HEAD counts are bounded and
+ // do not transfer the financial payload. Zero is not evidence of coverage.
+ for(let i=0;i<expected.length;i+=4){
+  const checks=await Promise.all(expected.slice(i,i+4).map(async day=>{
+   const snapshot=byDay.get(day),n=Number(snapshot?.line_count);
+   const afterClose=Date.parse(shift(day,1)+"T00:00:00+03:00");
+   if(!snapshot||!Number.isSafeInteger(n)||n<=0||typeof snapshot.source_run_day!=="string"||
+    !Number.isFinite(Date.parse(snapshot.captured_at))||Date.parse(snapshot.captured_at)<afterClose)return {day,missing:true,rows:0,error:false};
+   const [all,same]=await Promise.all([
+    db.from("wb_finance_daily_lines").select("line_index",{head:true,count:"exact"}).eq("snapshot_day",day).abortSignal(AbortSignal.timeout(8000)),
+    db.from("wb_finance_daily_lines").select("line_index",{head:true,count:"exact"}).eq("snapshot_day",day).eq("source_run_day",snapshot.source_run_day).abortSignal(AbortSignal.timeout(8000))
+   ]);
+   if(all.error||same.error||!Number.isSafeInteger(all.count)||!Number.isSafeInteger(same.count))return {day,missing:false,rows:0,error:true};
+   return {day,missing:all.count!==n||same.count!==n,rows:n,error:false};
+  }));
+  if(checks.some(x=>x.error))return fail();
+  for(const x of checks){if(x.missing)missing.push(x.day);else publishedRows+=x.rows;}
+ }
+ if(!missing.length)return reply({ok:true,status:"complete",from,to,...scope,rowsSaved:publishedRows,verified_coverage:true,legacy_reused:!job.last_error?.startsWith(PREFIX)});
+ // Reuse the current day's job identity, with compare-and-set against the
+ // exact inspected job. Do not delete any rows here. Old staging is
+ // overwritten from offset zero only as new validated pages arrive; existing
+ // published rows and their snapshots remain intact until the existing
+ // transactional publisher is invoked after provider reconciliation.
+ const restartFrom=missing[0],cp=initial(restartFrom,to,"daily");
+ const retryAt=new Date(Math.max(Date.now()+60000,Date.parse(job.retry_at??"")||0)).toISOString();
+ const reset=await db.from("wb_finance_cache_jobs").update({
+  date_from:restartFrom,date_to:to,status:"waiting",next_offset:0,rows_saved:0,completed_at:null,
+  retry_at:retryAt,last_error:PREFIX+JSON.stringify(cp),updated_at:new Date().toISOString()
+ }).eq("run_day",job.run_day).eq("status","complete").eq("updated_at",job.updated_at).select("run_day").abortSignal(AbortSignal.timeout(8000));
+ if(reset.error)return reply({ok:false,diagnostic_code:"DATABASE",diagnostic_step:"finance_legacy_recovery",provider_http_status:null,missing_report_days:missing,...scope},503);
+ if(!reset.data?.length)return reply({ok:true,status:"busy",diagnostic_code:"BUSY",diagnostic_step:"finance_job_lock",provider_http_status:null,retryAt,...scope});
+ return reply({ok:true,status:"recovery_scheduled",diagnostic_code:"REPORT_RECONCILIATION",diagnostic_step:"finance_legacy_recovery",provider_http_status:null,
+  from:restartFrom,to,report_from:restartFrom,report_to:to,finance_phase:"list",rowsSaved:0,pages_processed:0,missing_report_days:missing,retryAt});
+}
+async function work(req:NextRequest,_attempt:number,_started:number,history?:{run_day:string;from:string;to:string},scheduledRecovery=false){
  if(!process.env.CRON_SECRET||req.headers.get("authorization")!=="Bearer "+process.env.CRON_SECRET)return reply({ok:false,error:"Unauthorized"},401);
  const token=await getIntegrationSecret("wb_finance_token");
  if(!token)return reply({ok:false,error:"Missing WB_FINANCE_TOKEN",diagnostic_code:"AUTH",diagnostic_step:"finance_token",provider_http_status:null},503);
- return exclusiveOperation("wb-finance-detailed",()=>loadFinance(token,history),()=>reply({ok:true,status:"busy",diagnostic_code:"BUSY",retryAt:new Date(Date.now()+60000).toISOString()}));
+ return exclusiveOperation("wb-finance-detailed",()=>loadFinance(token,history,scheduledRecovery),()=>reply({ok:true,status:"busy",diagnostic_code:"BUSY",retryAt:new Date(Date.now()+60000).toISOString()}));
 }
-async function loadFinance(token:string,history?:{run_day:string;from:string;to:string}){
+async function loadFinance(token:string,history?:{run_day:string;from:string;to:string},scheduledRecovery=false){
  const db=createAdminClient(),currentDay=todayKras(),day=history?.run_day??currentDay,to=history?.to??shift(currentDay,-1);
  const period=history?"weekly":"daily";
  let from=history?.from??shift(currentDay,-31);
@@ -44,6 +91,10 @@ async function loadFinance(token:string,history?:{run_day:string;from:string;to:
  if(read.error)return reply({ok:false,error:"Не удалось прочитать финансовое задание WB",diagnostic_code:"DATABASE",diagnostic_step:"finance_job_read",provider_http_status:null},503);
  let job=read.data as Job|null;
  if(job?.status==="complete"){
+  // A legacy job may have been published by an older source or only partly
+  // published. Scheduled recovery checks actual daily coverage, not source
+  // run_day ordering. The old manual path remains unchanged.
+  if(scheduledRecovery&&!history&&!job.last_error?.startsWith(PREFIX))return reconcileScheduledComplete(db,job,from,to);
   // A completed legacy job must not be rewritten or silently republished.
   const published=await db.from("wb_finance_daily_snapshots").select("snapshot_day").gte("source_run_day",job.run_day).gte("snapshot_day",job.date_from).lte("snapshot_day",job.date_to);
   if(published.error)return reply({ok:false,error:"Не удалось проверить опубликованные финансы WB",diagnostic_code:"DATABASE",diagnostic_step:"finance_coverage",provider_http_status:null},503);
@@ -53,6 +104,10 @@ async function loadFinance(token:string,history?:{run_day:string;from:string;to:
    const p=await db.rpc("finance_publish_wb_daily",{p_run_day:job.run_day});
    if(p.error)return reply({ok:false,status:"complete_unpublished",error:p.error.message,diagnostic_code:"DATABASE",diagnostic_step:"finance_publish",provider_http_status:null},503);
   }
+  // A current-format job can be complete for its own range but still leave
+  // other dates missing in the rolling window. Repair those gaps as well,
+  // rather than returning an eternal "complete source / incomplete stage".
+  if(scheduledRecovery&&!history)return reconcileScheduledComplete(db,job,from,to);
   return reply({ok:true,status:"complete",from:job.date_from,to:job.date_to,rowsSaved:job.rows_saved});
  }
  if(job?.retry_at&&Date.parse(job.retry_at)>Date.now())return reply({ok:true,status:"waiting",from:job.date_from,to:job.date_to,rowsSaved:job.rows_saved,retryAt:job.retry_at});
@@ -71,7 +126,7 @@ async function loadFinance(token:string,history?:{run_day:string;from:string;to:
   cp=job?readCheckpoint(job,period)??initial(from,to,period):initial(from,to,period);
  }catch(e){return reply({ok:false,error:e instanceof Error?e.message:"Не удалось прочитать контрольную точку",diagnostic_code:"REPORT_PARSE_FAILED",diagnostic_step:"finance_checkpoint",provider_http_status:null},503);}
  from=cp.from;
- if(cp.to!==to)return reply({ok:false,error:"Период финансового задания изменился"},409);
+ if(cp.to!==to)return reply({ok:false,error:"Период финансового задания изменился",diagnostic_code:"REPORT_PARSE_FAILED",diagnostic_step:"finance_checkpoint",provider_http_status:null,report_from:cp.from,report_to:cp.to,finance_phase:cp.phase},409);
  // Legacy partial offset is not a valid rrdId. Restart only unpublished
  // staging rows, keeping all published daily snapshots intact.
  if(!job){
@@ -99,6 +154,7 @@ async function loadFinance(token:string,history?:{run_day:string;from:string;to:
    await persist("complete",null,{completed_at:new Date().toISOString()});
    const published=await db.rpc("finance_publish_wb_daily",{p_run_day:day});
    if(published.error)return reply({ok:false,status:"complete_unpublished",error:published.error.message,diagnostic_code:"DATABASE",diagnostic_step:"finance_publish",provider_http_status:null,...facts()},503);
+   if(scheduledRecovery&&!history)return reply({ok:true,status:"published",...facts(),retryAt:new Date(Date.now()+60000).toISOString()});
    return reply({ok:true,status:"complete",...facts()});
   }
   const slot=await db.from("wb_sync_state").select("next_allowed_at,last_http_status").eq("sync_key","finance_detailed").maybeSingle();
@@ -229,9 +285,10 @@ async function runScheduledComponent(req:NextRequest,component:"finance"|"orders
  let value:Record<string,unknown>,status=200;
  try{
   if(component==="finance"){
-   const response=await work(req,0,Date.now());
+   const response=await work(req,0,Date.now(),undefined,true);
    value=await response.json();status=response.status;
-   if(value.ok===true&&value.status==="complete"&&value.to===to){
+   if(value.ok===true&&value.status==="complete"&&value.to===to&&value.verified_coverage===true)value.complete=true;
+   else if(value.ok===true&&value.status==="complete"&&value.to===to){
     const r=await createAdminClient().from("wb_finance_daily_snapshots").select("snapshot_day").gte("snapshot_day",shift(to,-30)).lte("snapshot_day",to).gt("line_count",0);
     if(r.error){value={ok:false,diagnostic_code:"DATABASE",diagnostic_step:"finance_coverage",provider_http_status:null};status=503;}
     else value.complete=new Set((r.data??[]).map(x=>x.snapshot_day)).size===31;
@@ -248,7 +305,9 @@ async function runScheduledComponent(req:NextRequest,component:"finance"|"orders
    status=value.ok===true?200:503;
   }
  }catch(e){
-  value={ok:false,diagnostic_code:"UNCONFIRMED",diagnostic_step:"handler_exception",provider_http_status:null};
+  const error=e as {message?:string;name?:string;code?:string}|null;
+  const network=error?.name==="TimeoutError"||/fetch failed|timeout|ECONNRESET|ENOTFOUND/i.test(error?.message??"");
+  value={ok:false,diagnostic_code:network?"NETWORK":error?.code?"DATABASE":"UNCONFIRMED",diagnostic_step:"handler_exception",provider_http_status:null};
   status=503;
  }
  results[component]={...value,component,complete:value.ok===true&&value.complete===true};

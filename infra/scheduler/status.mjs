@@ -224,7 +224,7 @@ export function retryPolicy(previous,body,state,now,category){
  const same=previous?.signature===signature;
  const recent=[...(Array.isArray(previous?.recent)?previous.recent:previous?.signature?[previous.signature]:[]),signature].slice(-8);
  const unchanged=Math.max(same?Math.min(100,(previous.unchanged??0)+1):1,recent.filter(x=>x===signature).length);
- const providerWait=["RATE_LIMIT","REPORT_NOT_READY","BUSY"].includes(category)&&Date.parse(body?.retryAt??body?.report_retry_at??body?.finance?.retryAt??body?.advertising?.retryAt)>now;
+ const providerWait=["RATE_LIMIT","REPORT_NOT_READY","REPORT_RECONCILIATION","BUSY"].includes(category)&&Date.parse(body?.retryAt??body?.report_retry_at??body?.finance?.retryAt??body?.advertising?.retryAt)>now;
  const minutes=providerWait?0:category==="AUTH"?360:unchanged>=6?360:unchanged>=3?120:0;
  return {signature,recent,unchanged,nextAt:minutes?new Date(now+minutes*60000).toISOString():null,
   deferred:minutes>0,lastProgressAt:same?(previous.lastProgressAt??new Date(now).toISOString()):new Date(now).toISOString()};
