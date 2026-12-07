@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -50,6 +51,7 @@ function workerFixture(ids, replies, accountType=3, listingReply){
   const token='header.'+Buffer.from(JSON.stringify({acc:accountType})).toString('base64url')+'.signature';
   const exports={};
   const imports=name=>{
+    if(name==='node:crypto')return {createHash};
     if(name.endsWith('advertising-recovery.mjs'))return recovery;
     if(name.endsWith('advertising-retry.mjs'))return retry;
     if(name.endsWith('diagnostics.mjs'))return diagnostics;

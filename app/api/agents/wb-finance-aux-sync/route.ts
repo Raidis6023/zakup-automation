@@ -125,7 +125,7 @@ async function executeAds(from:string,to:string,deadline:number,key:string,sched
   const stats:Record<number,number>=continuing&&previous.stats&&typeof previous.stats==='object'?previous.stats:{};
    const versions:Record<number,string>=continuing&&previous.versions&&typeof previous.versions==='object'?previous.versions:{};
    type Meta=ReturnType<typeof normalizeCampaignMetadata>[number];
-   const metaKey='wb_ad_campaign_metadata_'+createHash('sha256').update(token).digest('hex').slice(0,16);
+   const metaKey=preferV4?'wb_ad_campaign_metadata_'+createHash('sha256').update(token).digest('hex').slice(0,16):'';
    let metaState:{checkedAt?:string;entries?:Record<number,{at:number;value:Meta}>;retryAt?:string}={};
    if(preferV4){try{const row=await readProgress(metaKey);metaState=JSON.parse(row?.last_message??'{}')??{};}catch{}}
    const metadata=async(batch:number[],timeout:number)=>{

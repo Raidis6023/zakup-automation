@@ -74,7 +74,7 @@ async function crossdockResumeTest(){
  }};
  class Rate extends Error{constructor(path){super('HTTP 429');this.path=path;this.retryAt='2026-12-07T04:00:00Z';this.actual=true}}
  const handlers={
-  '@/lib/server/ozon-seller-limits':{reserveSellerSlot:async()=>{},noteSellerLimit:path=>new Rate(path),OzonRateLimited:Rate},
+  '@/lib/server/ozon-seller-limits':{reserveSellerSlot:async()=>{},noteSellerLimit:path=>new Rate(path),observeSellerQuota:()=>{},OzonRateLimited:Rate},
   '@/lib/server/operation-guard':{exclusiveOperation:async(_,fn)=>fn()},
   '../../../../lib/integrations/secrets':{getOzonCredentials:async()=>({sellerClientId:'fixture',sellerApiKey:'fixture'})},
   '../../../../lib/supabase/admin':{createAdminClient:()=>db},

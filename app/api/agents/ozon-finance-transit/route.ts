@@ -40,7 +40,7 @@ export async function GET(request:NextRequest) {
  const runId=run.run_id;
  // Keep the search bounds fixed throughout cursor pagination, including retries.
  const anchor=Date.parse(run.started_at);
- const moscowDay=(ms:number)=>new Date(ms+3*3600000).toISOString().slice(0,10);
+ const moscowDay=(ms:number)=>new Date(ms).toISOString().slice(0,10);
  const since=moscowDay(anchor-30*86400000)+"T00:00:00+03:00";
  const to=moscowDay(anchor)+"T23:59:59+03:00";
  const prefix="PANDA_TRANSIT_V1:";
