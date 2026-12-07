@@ -16,7 +16,7 @@ function fixture(route) {
           data: { admin_level: "admin", is_blocked: false },
         }) }) }) };
       }
-      return { select: () => ({ gte: () => ({ lte: async () => ({ data: [] }) }) }) };
+      const q={select:()=>q,gte:()=>q,lte:()=>q,gt:()=>q,then:(resolve,reject)=>Promise.resolve({data:[]}).then(resolve,reject)};return q;
     },
   };
   function stub(name) {
