@@ -39,4 +39,8 @@ let waiting=null;
 for(let i=0;i<6;i++)waiting=retryPolicy(waiting,{retryAt:new Date(now+(i+1)*60000).toISOString()},"waiting",now+i*60000,"RATE_LIMIT");
 assert.equal(waiting.nextAt,null);
 assert.equal(waiting.deferred,false);
+let reconciliation=null;
+for(let i=0;i<6;i++)reconciliation=retryPolicy(reconciliation,{retryAt:new Date(now+(i+1)*60000).toISOString(),diagnostic_step:"finance_legacy_recovery"},"waiting",now+i*60000,"REPORT_RECONCILIATION");
+assert.equal(reconciliation.nextAt,null);
+assert.equal(diagnosticFacts({diagnostic_code:"REPORT_RECONCILIATION",diagnostic_step:"finance_legacy_recovery",provider_http_status:null}).context.diagnostic_step,"finance_legacy_recovery");
 console.log("PASS scheduler resilience: WB component isolation, safe diagnostics, per-component cooldown, progress and receipt validation");
