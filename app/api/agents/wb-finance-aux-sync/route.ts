@@ -33,8 +33,10 @@ async function request(url:string,token:string,init?:RequestInit,mark204=false,t
  if(response.status===204)return mark204?decodeWbStatsResponse(204,''):null;
  const text=await response.text();let body:unknown=null;try{body=text.trim()?JSON.parse(text):null;}catch{body={raw:text.slice(0,500)};}
  if(!response.ok){
-  const err=new Error('WB HTTP '+response.status+' ('+new URL(url).pathname+'): '+text.slice(0,260)) as Error&{httpStatus?:number;retryAt?:string};
+  const err=new Error('WB HTTP '+response.status+' ('+new URL(url).pathname+'): '+text.slice(0,260)) as Error&{httpStatus?:number;retryAt?:string;providerPath?:string};
   err.httpStatus=response.status;
+  const providerPath=new URL(url).pathname.replace(/(\/api\/v1\/paid_storage\/tasks\/)[^/]+\/(status|download)$/,'$1{taskId}/$2');
+  err.providerPath=providerPath;
   if(response.status===429){const raw=response.headers.get("x-ratelimit-retry")??response.headers.get("retry-after");const remote=raw&&/^\d+$/.test(raw)?Date.now()+Number(raw)*1000:Date.parse(raw??"");err.retryAt=new Date(Math.max(Date.now()+60000,Number.isFinite(remote)&&remote<Date.now()+7*86400000?remote:0)).toISOString();}
   throw err;
  }
@@ -416,6 +418,13 @@ async function syncAds(from:string,to:string,deadline:number,scheduled=false,pre
   return {...result,report_from:selected.from,report_to:selected.to};
  },()=>({ok:true,status:"busy",reason:"SYNC_BUSY",retryAt:new Date(Date.now()+60000).toISOString()}));
 }
+function scheduledAuxError(error:unknown,component:'orders'|'storage',from:string,to:string){
+ const e=error as {message?:string;httpStatus?:number;retryAt?:string;providerPath?:string;code?:string;name?:string}|null;
+ const http=typeof e?.httpStatus==='number'?e.httpStatus:null;
+ const message=e?.message??"";
+ const category=http===429?"RATE_LIMIT":http===401||http===403||/WB_READ_TOKEN/.test(message)?"AUTH":http!==null?"PROVIDER_HTTP":/fetch failed|timeout|ECONNRESET|ENOTFOUND/i.test(message)||e?.name==="TimeoutError"?"NETWORK":/неожиданный формат|не содержит подтверждённых|taskId отсутствует/.test(message)?"REPORT_PARSE_FAILED":e?.code?"DATABASE":"UNCONFIRMED";
+ return {ok:false,component,diagnostic_code:category,diagnostic_step:category==="DATABASE"?component+"_write":component+"_provider",provider_http_status:http,provider_path:e?.providerPath??null,report_from:from,report_to:to,retryAt:e?.retryAt??null};
+}
 const storageDay=(row:Json)=>String(row.date??row.dt??row.originalDate??'').slice(0,10);
 async function saveStorage(localId:string,from:string,to:string,remoteId:string,body:unknown){
  const list=Array.isArray(body)?body:Array.isArray((body as {data?:unknown})?.data)?(body as {data:Json[]}).data:null;
@@ -444,17 +453,18 @@ async function syncStorage(from:string,to:string,deadline:number,scheduled=false
   const dateTo=missing.length?missing.filter(day=>day>=dateFrom&&day<=shift(dateFrom,7)).at(-1)!:to;
   const created=await db.from('wb_finance_storage_tasks').upsert({date_from:dateFrom,date_to:dateTo,status:'pending',remote_task_id:null,retry_at:null,last_error:null,updated_at:new Date().toISOString()},{onConflict:'date_from,date_to'}).select('*').single();if(created.error)throw created.error;task=created.data;
  }
+ if(scheduled&&task.retry_at&&Date.parse(task.retry_at)>Date.now())return {ok:true,status:'generating',from:task.date_from,to:task.date_to,remote_task_id:task.remote_task_id,retryAt:task.retry_at};
  let remote=task.remote_task_id as string|null;
  if(!remote){const url=new URL('https://seller-analytics-api.wildberries.ru/api/v1/paid_storage');url.searchParams.set('dateFrom',task.date_from);url.searchParams.set('dateTo',task.date_to);const created=await request(url.toString(),token) as Json|null;remote=String((created?.data as Json|undefined)?.taskId??created?.taskId??'');if(!remote)throw Error('WB storage: taskId отсутствует в ответе');const saved=await db.from('wb_finance_storage_tasks').update({remote_task_id:remote,status:'generating',updated_at:new Date().toISOString()}).eq('id',task.id);if(saved.error)throw saved.error;}
  while(Date.now()<deadline-47000){const status=await request('https://seller-analytics-api.wildberries.ru/api/v1/paid_storage/tasks/'+encodeURIComponent(remote)+'/status',token) as Json|null;const value=String((status?.data as Json|undefined)?.status??status?.status??'').toLowerCase();if(['done','completed','ready','success'].includes(value)){const downloaded=await request('https://seller-analytics-api.wildberries.ru/api/v1/paid_storage/tasks/'+encodeURIComponent(remote)+'/download',token);return saveStorage(task.id,task.date_from,task.date_to,remote,downloaded);}await sleep(5500);}
  await db.from('wb_finance_storage_tasks').update({status:'generating',retry_at:new Date(Date.now()+60000).toISOString(),updated_at:new Date().toISOString()}).eq('id',task.id);
- return {ok:true,status:'generating',from:task.date_from,to:task.date_to,remote_task_id:remote};
+ return {ok:true,status:'generating',from:task.date_from,to:task.date_to,remote_task_id:remote,retryAt:new Date(Date.now()+60000).toISOString()};
 }
 
-export async function runAuxiliarySync(scope:'all'|'ads'|'core'='all', scheduled=false,preferV4=false){
+export async function runAuxiliarySync(scope:'all'|'ads'|'core'|'orders'|'storage'='all', scheduled=false,preferV4=false){
  const today=date(new Date(Date.now()+7*3600000)),to=shift(today,-1),from=shift(to,-27),deadline=Date.now()+155000;
  if(scope==='ads'){const advertising=await syncAds(from,to,deadline,scheduled,preferV4);return {ok:advertising.ok,from,to,advertising};}
- const orders=await Promise.resolve().then(async()=>{
+ const orders=scope==='storage'?{ok:true,status:'separate'}:await Promise.resolve().then(async()=>{
   if(!scheduled)return syncOrders(from,to);
   const db=createAdminClient(),key='wb_scheduler_orders_'+to;
   const cached=await db.from('wb_sync_state').select('stage,last_message').eq('sync_key',key).maybeSingle();
@@ -466,12 +476,12 @@ export async function runAuxiliarySync(scope:'all'|'ads'|'core'='all', scheduled
   const value=await syncOrders(from,to);
   if(value.complete){const saved=await db.from('wb_sync_state').upsert({sync_key:key,stage:'complete',last_message:JSON.stringify(value),updated_at:new Date().toISOString()},{onConflict:'sync_key'});if(saved.error)throw saved.error;}
   return value;
- }).catch(e=>({ok:false,error:e instanceof Error?e.message:String(e)}));
+ }).catch(e=>scheduled?scheduledAuxError(e,'orders',from,to):({ok:false,error:e instanceof Error?e.message:String(e)}));
  const [advertising,storage]=await Promise.all([
-  scope==='core'?Promise.resolve({ok:true,status:'separate'}):Promise.resolve().then(()=>syncAds(from,to,deadline,scheduled)).catch(e=>({ok:false,error:e instanceof Error?e.message:String(e)})),
-  Promise.resolve().then(()=>syncStorage(from,to,deadline,scheduled)).catch(e=>({ok:false,error:e instanceof Error?e.message:String(e)}))
+  scope!=='all'?Promise.resolve({ok:true,status:'separate'}):Promise.resolve().then(()=>syncAds(from,to,deadline,scheduled)).catch(e=>({ok:false,error:e instanceof Error?e.message:String(e)})),
+  scope==='orders'?Promise.resolve({ok:true,status:'separate'}):Promise.resolve().then(()=>syncStorage(from,to,deadline,scheduled)).catch(e=>scheduled?scheduledAuxError(e,'storage',from,to):({ok:false,error:e instanceof Error?e.message:String(e)}))
  ]);
- return {ok:Boolean(orders.ok||(scope!=="core"&&advertising.ok)||storage.ok),from,to,orders,advertising,storage};
+ return {ok:scope==='orders'?orders.ok:scope==='storage'?storage.ok:Boolean(orders.ok||(scope!=="core"&&advertising.ok)||storage.ok),from,to,orders,advertising,storage};
 }
 
 export async function GET(req:NextRequest){if(!process.env.CRON_SECRET||req.headers.get('authorization')!=='Bearer '+process.env.CRON_SECRET)return json({ok:false,error:'Unauthorized'},401);const scope=req.nextUrl.searchParams.get('scope')==='ads'?'ads':'all';const result=await runAuxiliarySync(scope);return json(result,result.ok?200:503);}

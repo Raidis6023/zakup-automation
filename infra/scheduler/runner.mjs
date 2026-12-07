@@ -3,7 +3,7 @@ import { readFile, writeFile, rename, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { validateJobs, validateMorningJobs, parallelEligibleJobs, workerKey, UNCONFIRMED_ATTEMPT, parallelSafety, workerLane, laneConflict, MAX_ACTIVE_LANES, reserveLedgerAttempt, finishLedgerAttempt, cancelLedgerAttempt, localMinute, SCHEDULER_REQUEST_TIMEOUT_MS } from "./schedule.mjs";
 
-import { reportDay, createStatus, classifyResult, parallelRecoveryCandidates, promotionWarning, retryPolicy, maxRetryAt, supportNext, supportCompleted, supportUpdate, supportRetryAt } from "./status.mjs";
+import { reportDay, createStatus, classifyResult, parallelRecoveryCandidates, promotionWarning, retryPolicy, maxRetryAt, supportNext, supportCompleted, supportUpdate, supportRetryAt, componentNames, componentSummary, componentResult, applyComponentResult } from "./status.mjs";
 import { initialControl, parseSavedControl, parseControlReply, applyControlCommand, controlSnapshot } from "./control.mjs";
 
 const ENABLE_VALUE = "CUTOVER_CONFIRMED";
@@ -60,8 +60,20 @@ function newCycle(now, previous) {
   const next = createStatus(reportDay(now));
   next.engineVersion=8;next.quarantinedLanes=[];next.isolatedRoutes=[];
   for (const [route, row] of Object.entries(next.stages)) {
-    const until = previous?.stages?.[route]?.retryAt;
-    if (Date.parse(until) > now.getTime() && !["window","history"].includes(previous?.stages?.[route]?.retryScope)) row.retryAt = until;
+    const prior=previous?.stages?.[route],names=componentNames(route);
+    if(names.length&&prior?.components){
+      // A new date requires fresh completion, but not a violation of the
+      // previous component's provider cooldown or an all-sibling delay.
+      for(const name of names){
+        const part=prior.components[name];
+        if(part?.complete!==true&&Date.parse(part?.retryAt)>now.getTime())
+          row.components={...row.components,[name]:{complete:false,state:"waiting",retryAt:part.retryAt}};
+      }
+      row.retryAt=supportRetryAt(row,now.getTime(),route);
+      continue;
+    }
+    const until = prior?.retryAt;
+    if (Date.parse(until) > now.getTime() && !["window","history"].includes(prior?.retryScope)) row.retryAt = until;
   }
   return next;
 }
@@ -179,7 +191,7 @@ function canDispatch(worker){
 function retryDeadline(response, body) {
   const header = response.headers.get("retry-after");
   const headerTime = header && /^\d+$/.test(header) ? Date.now() + Number(header) * 1000 : Date.parse(header);
-  const until = Math.max(0, ...[headerTime, Date.parse(body?.retryAt), Date.parse(body?.advertising?.retryAt)].filter(Number.isFinite));
+  const until = Math.max(0, ...[headerTime, Date.parse(body?.retryAt), Date.parse(body?.report_retry_at), Date.parse(body?.advertising?.retryAt), Date.parse(body?.finance?.retryAt), Date.parse(body?.auxiliary?.retryAt)].filter(Number.isFinite));
   return until > Date.now() && until <= 8.64e15 ? new Date(until).toISOString() : null;
 }
 
@@ -191,7 +203,8 @@ function nextPossibleRetry(job,providerRetry){
   for(let t=Math.ceil(start/60000)*60000;t<now.getTime()+86400000;t+=60000){
     const future=new Date(t),m=localMinute(future);
     if(reportDay(future)!==report.day)break;
-    if(m>=480&&m<1430&&t>=now.getTime()+900000)return future.toISOString();
+    const state=report.stages[route],gap=componentNames(route).length&&state?.components&&supportNext(state,t,route)?60000:900000;
+    if(m>=480&&m<1430&&t>=now.getTime()+gap)return future.toISOString();
     if(matchesAt(future).some(x=>workerKey(x.job.path)===route&&!ledger[x.key]?.some(p=>workerKey(p)===route)))return future.toISOString();
   }
   return providerRetry;
@@ -199,12 +212,12 @@ function nextPossibleRetry(job,providerRetry){
 async function callJob(job, key, attemptKey) {
   const start = Date.now();
   const route=workerKey(job.path),before=report.stages[route];
-  const support=route==="/api/agents/ozon-finance-support-cron"?supportNext(before,start):null;
+  const support=componentNames(route).length?supportNext(before,start,route):null;
   try {
     const response = await fetch(origin.origin + job.path, {
       method: "GET",
       redirect: "error",
-      headers: { Authorization: "Bearer " + secret, Accept: "application/json", "X-Panda-Scheduler-Attempt": attemptKey, "X-Panda-Scheduler-Engine":"8", "X-Panda-Scheduler-Route":route, ...(support?{"X-Panda-Scheduler-Component":support,"X-Panda-Scheduler-Completed":supportCompleted(before).join(",")}:{}) },
+      headers: { Authorization: "Bearer " + secret, Accept: "application/json", "X-Panda-Scheduler-Attempt": attemptKey, "X-Panda-Scheduler-Engine":"8", "X-Panda-Scheduler-Route":route, ...(support?{"X-Panda-Scheduler-Component":support,"X-Panda-Scheduler-Completed":supportCompleted(before,route).join(",")}:{}) },
       signal: AbortSignal.timeout(SCHEDULER_REQUEST_TIMEOUT_MS),
     });
     let logicalSuccess = response.ok;
@@ -228,26 +241,28 @@ async function callJob(job, key, attemptKey) {
     updateStage(job,outcome.state,outcome.detail);
     const stage = report.stages[workerKey(job.path)];
     const facts=diagnosticFacts(body);
-    if(support)supportUpdate(stage,body,Date.now());
-    const providerRetry=outcome.state==="complete"?null:support?supportRetryAt(stage,Date.now()):retryDeadline(response, body);
+    const componentProtocol=!!support&&body?.performed_component===support&&supportUpdate(stage,body,Date.now(),route);
+    const providerRetry=outcome.state==="complete"?null:componentProtocol?supportRetryAt(stage,Date.now(),route):retryDeadline(response, body);
     stage.retryAt=providerRetry;
     const scope=body?.retry_scope??body?.advertising?.retry_scope;
     stage.retryScope=["window","history","provider"].includes(scope)?scope:(support?"window":"provider");
-    const previous=support?stage.componentPolicies?.[support]:stage.retryPolicy;
-    const policy=retryPolicy(previous,support?body?.results?.[support]:body,outcome.state,Date.now(),facts.category);
-    if(support){
+    const previous=componentProtocol?stage.componentPolicies?.[support]:stage.retryPolicy;
+    const policy=retryPolicy(previous,componentProtocol?body?.results?.[support]:body,componentProtocol?(stage.components?.[support]?.state??outcome.state):outcome.state,Date.now(),facts.category);
+    if(componentProtocol){
       stage.componentPolicies={...stage.componentPolicies,[support]:stage.components?.[support]?.complete?null:policy};
       if(policy?.nextAt&&!stage.components?.[support]?.complete){
-        stage.components={...stage.components,[support]:{complete:false,retryAt:maxRetryAt(stage.components?.[support]?.retryAt,policy.nextAt)}};
+        stage.components={...stage.components,[support]:{...stage.components?.[support],complete:false,retryAt:maxRetryAt(stage.components?.[support]?.retryAt,policy.nextAt)}};
         stage.lastComponent=support;
       }
-      stage.retryAt=supportRetryAt(stage,Date.now());
+      stage.retryAt=supportRetryAt(stage,Date.now(),route);
       stage.retryPolicy=null;
     }else stage.retryPolicy=policy;
+    // Do not hide a previous component failure while progressing a sibling.
+    if(componentProtocol){const summary=componentSummary(stage,route);if(summary){stage.state=summary.state;stage.detail=summary.detail+(outcome.detail?"; "+outcome.detail:"");}}
     if(policy?.deferred){
-      stage.detail=(outcome.detail?outcome.detail+"; ":"")+(facts.category==="AUTH"?"Отложено: ошибка авторизации":"Отложено: "+policy.unchanged+" попыток без изменения результата");
+      stage.detail=(stage.detail?stage.detail+"; ":"")+(facts.category==="AUTH"?"Отложено: ошибка авторизации":"Отложено: "+policy.unchanged+" попыток без изменения результата");
     }
-    const retryAt=outcome.state==="complete"?null:nextPossibleRetry(job,maxRetryAt(stage.retryAt,stage.retryPolicy?.nextAt));
+    const retryAt=stage.state==="complete"?null:nextPossibleRetry(job,maxRetryAt(stage.retryAt,stage.retryPolicy?.nextAt));
     if (workerKey(job.path)==="/api/agents/yandex-finance-campaigns-cron" && Number.isSafeInteger(body?.warning_reports)) {
       stage.warning = promotionWarning(workerKey(job.path), body.warning_reports, body.report_warning);
     }
@@ -255,10 +270,13 @@ async function callJob(job, key, attemptKey) {
     // Only a completed HTTP exchange confirms the handler returned.
     await mutateLedger(next=>finishLedgerAttempt(next,attemptKey,job.path));
     // Send normalized metadata only; telemetry cannot block a completed job.
-    if(outcome.state==="failed"||outcome.state==="complete"||diagnosticFacts(body).category!=="UNCONFIRMED"){
+    // A successful sibling must neither close another component's error
+    // nor generate a spurious UNCONFIRMED error just because the group failed.
+    const telemetryState=componentProtocol?(stage.state==="complete"?"complete":stage.components?.[support]?.state==="failed"?"failed":"waiting"):outcome.state;
+    if(telemetryState==="failed"||telemetryState==="complete"||facts.category!=="UNCONFIRMED"){
       try { await fetch(origin.origin+"/api/internal/scheduler-diagnostics",{
         method:"POST",redirect:"error",headers:{Authorization:"Bearer "+secret,"Content-Type":"application/json"},
-        body:JSON.stringify({route:workerKey(job.path),state:outcome.state,httpStatus:response.status,targetDay,retryAt,schedulerVersion,warning:stage.warning,...diagnosticFacts(body)}),
+        body:JSON.stringify({route:workerKey(job.path),state:telemetryState,httpStatus:response.status,targetDay,retryAt,schedulerVersion,warning:stage.warning,...diagnosticFacts(body)}),
         signal:AbortSignal.timeout(6000),
       }); } catch { /* Scheduler status remains on disk. */ }
     }
@@ -309,7 +327,11 @@ async function reconcileUnknown(unknown,now){
       if(cycle===report.day){
         const job=jobs.find(j=>j.path===route);
         updateStage(job,evidence.state,evidence.state==="complete"?"Результат подтверждён по журналу":"Предыдущий запрос завершён; разрешено штатное восстановление");
-        if(Date.parse(evidence.retryAt)>now.getTime())report.stages[route].retryAt=evidence.retryAt;
+        if(applyComponentResult(report.stages[route],evidence.component,route)){
+          const stage=report.stages[route],summary=componentSummary(stage,route);
+          if(summary)Object.assign(stage,summary);
+          stage.retryAt=supportRetryAt(stage,now.getTime(),route);
+        }else if(Date.parse(evidence.retryAt)>now.getTime())report.stages[route].retryAt=evidence.retryAt;
         if(route==="/api/agents/yandex-finance-campaigns-cron")report.stages[route].warning=promotionWarning(route,evidence.warning?.reports,evidence.warning);
         await saveReport();
       }
@@ -351,7 +373,7 @@ async function tick() {
       now=new Date();
       if (Date.parse(report.stages[worker]?.retryAt) > now.getTime()) continue;
       if(Date.parse(report.stages[worker]?.retryPolicy?.nextAt)>now.getTime()&&!retryRequests.some(r=>r.targetDay===targetDay&&r.route===worker))continue;
-      if(worker==="/api/agents/ozon-finance-support-cron"&&!supportNext(report.stages[worker],now.getTime()))continue;
+      if(componentNames(worker).length&&!supportNext(report.stages[worker],now.getTime(),worker))continue;
       if(worker==="/api/agents/ozon-finance-cron"&&report.stages["/api/agents/ozon-finance-plan"].state!=="complete")continue;
       if(running.has(worker) || ledger[key]?.some(path => workerKey(path) === worker))continue;
       const requested=retryRequests.find(r=>r.targetDay===targetDay&&r.route===worker);
