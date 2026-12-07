@@ -169,7 +169,7 @@ export function supportRetryAt(stage,now){
 }
 
 // A persisted no-progress counter, separate from provider cooldowns.
-const progressFields=["finance_phase","report_count","processed","total","unconfirmed","rows_saved","rowsSaved","pages","pages_processed","remaining_days","complete_reports","failed_reports","total_reports","history_missing_days","records_saved","campaigns","sku_day_rows","report_id","remote_task_id","uuid","report_day","report_from","report_to","period","coverage_complete","recent_coverage_complete","finance_coverage_complete","storage_coverage_complete","phase","status"];
+const progressFields=["finance_phase","report_count","processed","total","unconfirmed","rows_saved","rowsSaved","pages","pages_processed","bundle_pages","remaining_days","complete_reports","failed_reports","total_reports","history_missing_days","records_saved","campaigns","sku_day_rows","report_id","remote_task_id","uuid","report_day","report_from","report_to","period","coverage_complete","recent_coverage_complete","finance_coverage_complete","storage_coverage_complete","phase","status"];
 function progressValue(body,depth=0){
  if(!body||typeof body!=="object"||depth>3)return null;
  const value={};

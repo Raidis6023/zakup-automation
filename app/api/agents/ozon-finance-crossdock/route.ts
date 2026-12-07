@@ -77,7 +77,7 @@ async function execute(request:NextRequest){
    }).eq("run_id",runId);
    if(put.error)throw put.error;
   };
-  const pending=()=>result({ok:true,status:"running",pages:basePage,processed:cp?.done.length??0,total:cp?.supplies?.length??0,rows_saved:cp?.active?.quantities.length??0});
+  const pending=()=>result({ok:true,status:"running",pages:basePage,bundle_pages:cp?.active?.pages??0,processed:cp?.done.length??0,total:cp?.supplies?.length??0,rows_saved:cp?.active?.quantities.length??0});
   try{
    cp=checkpointFrom(run.last_error,basePage,cursor);
    if(!cp){
@@ -159,8 +159,8 @@ async function execute(request:NextRequest){
    // Do not overwrite or advance the durable checkpoint after a failure.
    if(!cp&&!String(run.last_error??"").startsWith(CHECKPOINT))
     await db.from("ozon_finance_crossdock_runs").update({status:"failed",last_error:msg,updated_at:new Date().toISOString()}).eq("run_id",runId);
-   if(error instanceof OzonRateLimited)return result({ok:false,status:"waiting",diagnostic_code:"RATE_LIMIT",provider_path:error.path,provider_http_status:error.actual?429:null,retryAt:error.retryAt,error:msg,pages:basePage,processed:cp?.done.length??0},429);
-   return result({ok:false,status:"failed",error:msg,pages:basePage,processed:cp?.done.length??0},502);
+   if(error instanceof OzonRateLimited)return result({ok:false,status:"waiting",diagnostic_code:"RATE_LIMIT",provider_path:error.path,provider_http_status:error.actual?429:null,retryAt:error.retryAt,error:msg,pages:basePage,bundle_pages:cp?.active?.pages??0,processed:cp?.done.length??0},429);
+   return result({ok:false,status:"failed",error:msg,pages:basePage,bundle_pages:cp?.active?.pages??0,processed:cp?.done.length??0},502);
   }
  }
  try{

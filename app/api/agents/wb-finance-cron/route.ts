@@ -195,8 +195,8 @@ async function runAll(req:NextRequest, scheduled=false){
   const days=new Set((data??[]).map(x=>x.snapshot_day));
   return Array.from({length:count},(_,i)=>shift(to,i+1-count)).filter(day=>!days.has(day));
  }
- const [financeCoverage,adsCoverage,storageCoverage]=await Promise.all([covered('wb_finance_daily_snapshots',31),covered('wb_finance_ad_snapshots',28),covered('wb_finance_storage_snapshots',28)]);
- return reply({ok,finance,auxiliary,...(typeof finance.retryAt==="string"&&finance.status!=="complete"?{retryAt:finance.retryAt}:{}),...(scheduled?{advertising_separate:true}:{}),finance_coverage_complete:financeCoverage.length===0,finance_missing_days:financeCoverage,ads_coverage_complete:adsCoverage.length===0,ads_missing_days:adsCoverage,storage_coverage_complete:storageCoverage.length===0,storage_missing_days:storageCoverage,backfill:{status:'separate_daily_job',period:recoveryStart+' – '+recoveryEnd}},ok?200:503);
+ const [financeCoverage,adsCoverage,storageCoverage]=await Promise.all([covered('wb_finance_daily_snapshots',31),scheduled?Promise.resolve(null):covered('wb_finance_ad_snapshots',28),covered('wb_finance_storage_snapshots',28)]);
+ return reply({ok,finance,auxiliary,...(typeof finance.retryAt==="string"&&finance.status!=="complete"?{retryAt:finance.retryAt}:{}),...(scheduled?{advertising_separate:true}:{}),finance_coverage_complete:financeCoverage.length===0,finance_missing_days:financeCoverage,...(adsCoverage?{ads_coverage_complete:adsCoverage.length===0,ads_missing_days:adsCoverage}:{}),storage_coverage_complete:storageCoverage.length===0,storage_missing_days:storageCoverage,backfill:{status:'separate_daily_job',period:recoveryStart+' – '+recoveryEnd}},ok?200:503);
 }
 async function runHistoricalWbFinance(req:NextRequest){
  const db=createAdminClient();

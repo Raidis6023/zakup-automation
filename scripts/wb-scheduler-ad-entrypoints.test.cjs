@@ -8,9 +8,10 @@ const { NextRequest } = require("next/server");
 // Exercise the real HTTP handlers with local stand-ins for the finance DB and
 // the shared advertising worker. No tokens or marketplace requests are used.
 function fixture(route) {
-  const calls = [];
+  const calls = [], tables=[];
   const db = {
     from(table) {
+      tables.push(table);
       if (table === "app_user_access") {
         return { select: () => ({ eq: () => ({ maybeSingle: async () => ({
           data: { admin_level: "admin", is_blocked: false },
@@ -46,7 +47,7 @@ function fixture(route) {
     stub, moduleValue, moduleValue.exports, { env: { CRON_SECRET: "local-fixture" } },
   );
   const request = (method, headers) => new NextRequest("http://localhost/api/agents/" + route, { method, headers });
-  return { handlers: moduleValue.exports, calls, request };
+  return { handlers: moduleValue.exports, calls, request, tables };
 }
 
 for (const [route, scope] of [["wb-finance-cron", "all"], ["wb-finance-ads-cron", "ads"]]) {
@@ -66,4 +67,12 @@ test("manual WB finance POST keeps the usual advertising worker even with a sche
   const f = fixture("wb-finance-cron");
   await f.handlers.POST(f.request("POST", { "X-Panda-Scheduler-Attempt": "2026-12-04T03:37" }));
   assert.deepEqual(f.calls, [{ scope: "all", scheduled: false }]);
+});
+
+
+test("scheduled core finance never reads advertising coverage",async()=>{
+ const f=fixture("wb-finance-cron");
+ await f.handlers.GET(f.request("GET",{authorization:"Bearer local-fixture","X-Panda-Scheduler-Attempt":"2026-12-04T03:37"}));
+ assert.ok(f.tables.includes("wb_finance_daily_snapshots"));
+ assert.ok(!f.tables.includes("wb_finance_ad_snapshots"));
 });
