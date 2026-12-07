@@ -231,7 +231,7 @@ export default function OzonProductsTableClient({
     );
 
 
-  const { expanded, toggle: toggleTable } = useWorkspaceDisclosure();
+  const { expanded, toggle: toggleTable } = useWorkspaceDisclosure(true);
   const [ready, setReady] = useState(false);
 
   const [
@@ -248,8 +248,7 @@ export default function OzonProductsTableClient({
   const [sortKey, setSortKey] = useState<OzonSortKey>("sales_28_days");
   const [sortDirection, setSortDirection] = useState<SortDirection>("desc");
 
-  // The section is closed on every visit, even with a focusStockDays link.
-  // Keep the focus target queued until the visitor manually expands the table.
+  // The sales table opens by default; keep the notification focus behavior.
   useEffect(() => {
     const focus = new URLSearchParams(window.location.search).get("focusStockDays");
     if (focus) setNotificationFocus(focus);

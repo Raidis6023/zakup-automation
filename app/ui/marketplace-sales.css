@@ -1,0 +1,73 @@
+/* Sales screens only. The three status facts replace the old manual-action column. */
+.home-shell .workspace-content--module .marketplace-sales-page :is(.ozon-sync-hero, .wb-sync-hero, .ym-sync-hero) {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.marketplace-sales-page > .container {
+  min-width: 0;
+}
+@media (max-width: 900px) {
+  .home-shell .workspace-content--module .marketplace-sales-page :is(.ozon-sync-hero, .wb-sync-hero, .ym-sync-hero) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* Fit the normal desktop view to the actual viewport. The fixed topbar's
+   existing home-main padding is included in its border-box height.
+   No page overflow is hidden: a smaller screen, error or expanded unlinked
+   list can still scroll naturally. */
+@media (min-width: 1050px) and (min-height: 640px) {
+  .home-shell:has(.marketplace-sales-page):not(:has(.marketplace-sales-unlinked [aria-expanded="true"])) > .home-main {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    min-height: 0;
+  }
+  .home-shell:has(.marketplace-sales-page):not(:has(.marketplace-sales-unlinked [aria-expanded="true"])) > .home-main > .home-content {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    box-sizing: border-box;
+    padding-bottom: 12px;
+  }
+  .home-shell .workspace-content--module .marketplace-sales-page:not(:has(.marketplace-sales-unlinked [aria-expanded="true"])),
+  .home-shell .workspace-content--module .marketplace-sales-page:not(:has(.marketplace-sales-unlinked [aria-expanded="true"])) > .container {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    min-width: 0;
+  }
+  .home-shell .workspace-content--module .marketplace-sales-page:not(:has(.marketplace-sales-unlinked [aria-expanded="true"])) > .container {
+    gap: var(--ui-surface-grid-gap);
+  }
+  .home-shell .workspace-content--module .marketplace-sales-page:not(:has(.marketplace-sales-unlinked [aria-expanded="true"])) > .container > * {
+    flex: 0 0 auto;
+    margin-block: 0 !important;
+  }
+  .home-shell .workspace-content--module .marketplace-sales-page:not(:has(.marketplace-sales-unlinked [aria-expanded="true"])) .marketplace-sales-products:has(.mp-products-header button[aria-expanded="true"]) {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+    min-height: 160px;
+    min-width: 0;
+    padding: 0;
+  }
+  .home-shell .marketplace-sales-page:not(:has(.marketplace-sales-unlinked [aria-expanded="true"])) .marketplace-sales-products :is(.ozon-products-collapsible, .ozon-products-table-content, .wb-products-table-content, .ym-products-table-content) {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    min-width: 0;
+  }
+  .home-shell .marketplace-sales-page .marketplace-sales-products :is(.mp-products-header, .mp-products-export-error) {
+    flex: 0 0 auto;
+  }
+  .home-shell .marketplace-sales-page:not(:has(.marketplace-sales-unlinked [aria-expanded="true"])) .marketplace-sales-products :is(.ozon-products-scroll, .wb-products-scroll, .ym-products-table-shell) {
+    flex: 1 1 0;
+    min-height: 0;
+    max-height: none;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+}

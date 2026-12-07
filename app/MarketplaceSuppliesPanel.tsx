@@ -1172,8 +1172,10 @@ export default function MarketplaceSuppliesPanel({
           <button
             type="button"
 
-            className=
-              "secondary-button"
+            className={`secondary-button ${styles.refreshButton}`}
+            aria-label="Обновить поставки"
+            title={refreshing ? "Обновляем поставки…" : "Обновить поставки"}
+            aria-busy={refreshing}
 
             disabled={
               loading
@@ -1194,11 +1196,10 @@ export default function MarketplaceSuppliesPanel({
               }
             }
           >
-            {
-              refreshing
-                ? "Обновляем..."
-                : "Обновить поставки"
-            }
+            <svg className={refreshing ? styles.refreshSpinning : undefined} viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M20 7v5h-5M4 17v-5h5" />
+              <path d="M6.1 7a7 7 0 0 1 11.7-1.2L20 12M4 12l2.2 6.2A7 7 0 0 0 18 17" />
+            </svg>
           </button>
         </div>
 

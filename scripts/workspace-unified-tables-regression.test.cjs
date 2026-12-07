@@ -85,7 +85,7 @@ for (const {slug,label,suppliesLabel} of mpNav.MARKETPLACES) {
     const href = rootPath+"/"+entry.path;
     assert.ok(fs.existsSync(path.join(root,"app",slug,entry.path,"page.tsx")),href+" route must exist");
     assert.equal(mpNav.marketplaceSectionForPath(slug,href),entry.path);
-    assert.deepEqual(crumbs.workspaceBreadcrumbs(href).map(c=>c.label),["Главная",label,entry.label]);
+    assert.deepEqual(crumbs.workspaceBreadcrumbs(href).map(c=>c.label),["Главная",entry.label]);
   }
   const sales = read("app/"+slug+"/page.tsx");
   assert.match(sales,/title="Выгрузка продаж"/);
@@ -94,9 +94,9 @@ for (const {slug,label,suppliesLabel} of mpNav.MARKETPLACES) {
   assert.match(read("app/"+slug+"/supplies/page.tsx"),/<MarketplaceSuppliesPanel/);
 }
 assert.equal(mpNav.marketplaceSectionForPath("wildberries","/wildberries/fbw-supplies"),"supplies");
-assert.deepEqual(crumbs.workspaceBreadcrumbs("/wildberries/fbw-supplies").map(c=>c.label),["Главная","Wildberries","Поставки FBW","Формирование поставок"]);
+assert.deepEqual(crumbs.workspaceBreadcrumbs("/wildberries/fbw-supplies").map(c=>c.label),["Главная","Поставки FBW","Формирование поставок"]);
 assert.equal(mpNav.marketplaceSectionForPath("ozon","/ozon/financier/settings"),"financier");
-assert.deepEqual(crumbs.workspaceBreadcrumbs("/ozon/financier/settings").map(c=>c.label),["Главная","Ozon","Финансы","Настройки финансиста"]);
+assert.deepEqual(crumbs.workspaceBreadcrumbs("/ozon/financier/settings").map(c=>c.label),["Главная","Финансы","Настройки финансиста"]);
 assert.match(shell,/const salesHref = "\/" \+ market \+ "\/sales"/);
 assert.match(shell,/marketplaceSectionForPath\(market, pathname\)/);
 assert.match(read("app/EmeraldSidebarIcon.tsx"),/kind === "sales" \? "₽" : "¥"/);
@@ -105,3 +105,42 @@ assert.match(read("app/yandex-market/supplies/page.tsx"),/<YandexFbySupplyPlanne
 assert.match(read("app/wildberries/supplies/page.tsx"),/href: "\/wildberries\/fbw-supplies"/);
 assert.doesNotMatch(read("app/ui/RepricerUnavailable.tsx"),/fetch\(|onClick=|price.*update/i);
 console.log("PASS marketplace navigation: five real routes per marketplace, nested active state, breadcrumbs and preserved supply workflows");
+
+const salesCss = read("app/ui/marketplace-sales.css");
+const salesComponents = [
+  ["ozon","OzonProductsTableClient","OzonUnlinkedProductsClient"],
+  ["wildberries","WbProductsTableClient","WbUnmappedProductsTable"],
+  ["yandex-market","YandexProductsSectionClient","YandexUnlinkedProductsClient"]
+];
+for (const [market,products,unlinked] of salesComponents) {
+  const page = read("app/"+market+"/page.tsx");
+  assert.ok(page.includes("marketplace-sales-page"));
+  assert.doesNotMatch(page,/Безопасный режим|Как сверять с кабинетом Ozon|Как теперь считаются данные Wildberries|Как считаются данные Яндекс Маркета|title="Продажи по дням"|<OzonUnifiedSyncClient|<WbSyncClient|label="Обновить данные"/);
+  assert.ok(page.indexOf("<"+products) >= 0 && page.indexOf("<"+products) < page.indexOf("<"+unlinked),market+" product table must precede unlinked products");
+  assert.match(read("app/"+market+"/"+products+".tsx"),/useWorkspaceDisclosure\(true\)/);
+  const rootHref="/"+market;
+  assert.deepEqual(crumbs.workspaceBreadcrumbs(rootHref).map(c=>c.label),["Главная","Выгрузка продаж"]);
+}
+assert.match(read("app/ui/useWorkspaceDisclosure.ts"),/initiallyExpanded = false/);
+assert.doesNotMatch(read("app/yandex-market/YandexSyncActionsClient.tsx"),/fetch\(|<button|Обновить данные/);
+assert.match(salesCss,/grid-template-columns: repeat\(3, minmax\(0, 1fr\)\)/);
+assert.match(salesCss,/height: 100dvh/);
+assert.match(salesCss,/marketplace-sales-unlinked \[aria-expanded="true"\]/);
+assert.match(salesCss,/overflow: auto/);
+assert.match(salesCss,/max-height: none/);
+const supplies = read("app/MarketplaceSuppliesPanel.tsx");
+assert.match(supplies,/aria-label="Обновить поставки"/);
+assert.match(supplies,/aria-busy=\{refreshing\}/);
+assert.match(supplies,/void loadOverview\(\s*true/);
+assert.match(supplies,/wbRateLimited/);
+assert.match(read("app/MarketplaceSuppliesPanel.module.css"),/\.body\s*\{[^}]*padding: var\(--ui-surface-section-padding\)/);
+for (const file of ["app/order-heatmap/heatmap.module.css","app/ozon/repricer/repricer.module.css"]) {
+  const themed=read(file);
+  assert.match(themed,/background: var\(--ws-surface\)/);
+  assert.doesNotMatch(themed,/prefers-color-scheme|currentColor 5%/);
+}
+assert.match(read("app/order-heatmap/HeatmapChart.tsx"),/<DateField/);
+assert.match(read("app/order-heatmap/HeatmapChart.tsx"),/<ChoiceField/);
+assert.match(read("app/order-heatmap/HeatmapChart.tsx"),/workspace-search-field/);
+assert.doesNotMatch(shell,/home-market-theme/);
+console.log("PASS marketplace sales first view, automatic-sync status, compact supplies and shared theme");

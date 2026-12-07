@@ -1387,7 +1387,7 @@ export default async function YandexMarketPage() {
   return (
     <main
       className=
-        "page yandex-reference-page"
+        "page yandex-reference-page marketplace-sales-page"
     >
 
       <div className="container">
@@ -1555,86 +1555,30 @@ export default async function YandexMarketPage() {
 
         </div>
 
-        {/* ===================================
-            INFO
-            =================================== */}
+        {/* PRODUCTS */}
 
-        <section
-          className=
-            "section ym-info-panel"
-        >
+        <YandexProductsSectionClient items={productTableItems} periodDays={salesPeriodDays}>
 
-          <div
-            className=
-              "ym-panel-icon"
-          >
-            <InfoIcon />
-          </div>
+          <YandexProductsTableClient
+            items={
+              productTableItems
+            }
 
+            periodDays={
+              salesPeriodDays
+            }
+          />
 
-          <div>
+        </YandexProductsSectionClient>
 
-            <h2
-              className=
-                "section-title"
-            >
-              Как считаются данные Яндекс Маркета
-            </h2>
-
-
-            <div
-              className=
-                "ym-info-list"
-            >
-
-              <div className="reason-text">
-                Продажи за 28 дней — количество
-                проданных товаров за последние
-                28 дней.
-              </div>
-
-
-              <div className="reason-text">
-                Отмены — количество товаров,
-                которые были отменены или
-                не выкуплены за тот же период.
-              </div>
-
-
-              <div className="reason-text">
-                Остаток FBY — доступное количество
-                товаров на складах Яндекс Маркета
-                на момент последнего обновления.
-              </div>
-
-
-              <div className="reason-text">
-                Связанных ЕНОТ — количество карточек
-                Яндекс Маркета, для которых указан ЕНОТ.
-              </div>
-
-
-              <div className="reason-text">
-                Артикулов ЯМ — количество активных
-                карточек Яндекс Маркета.
-              </div>
-
-            </div>
-
-          </div>
-
-        </section>
-
-
-        {/* ===================================
-            UNLINKED
-            =================================== */}
+        {/* UNLINKED */}
 
         <WorkspaceCollapsiblePanel
           tone="yandex"
           icon="unlinked"
           title="Товары без ЕНОТ"
           subtitle="Новые товары Яндекс Маркета, для которых пока не указан ЕНОТ."
+          className="marketplace-sales-unlinked"
           meta={
             `Непривязанных: ${unlinkedProducts.length}`
           }
@@ -1664,25 +1608,6 @@ export default async function YandexMarketPage() {
           }
 
         </WorkspaceCollapsiblePanel>
-
-
-        {/* ===================================
-            PRODUCTS
-            =================================== */}
-
-        <YandexProductsSectionClient items={productTableItems} periodDays={salesPeriodDays}>
-
-          <YandexProductsTableClient
-            items={
-              productTableItems
-            }
-
-            periodDays={
-              salesPeriodDays
-            }
-          />
-
-        </YandexProductsSectionClient>
 
       </div>
 

@@ -10,7 +10,6 @@ import type {
 import WorkspaceCollapsiblePanel
 from "../WorkspaceCollapsiblePanel";
 
-import OzonUnifiedSyncClient from "./OzonUnifiedSyncClient";
 
 
 import OzonProductsTableClient, {
@@ -1114,11 +1113,6 @@ export default async function OzonPage() {
     null;
 
 
-  const dailySales =
-    dashboard
-      ?.daily_sales
-    ??
-    [];
 
 
   const products =
@@ -1139,7 +1133,7 @@ export default async function OzonPage() {
 
     <main
       className=
-        "page ozon-reference-page"
+        "page ozon-reference-page marketplace-sales-page"
     >
 
       <div
@@ -1232,10 +1226,7 @@ export default async function OzonPage() {
         }
 
 
-        {/* =====================================================
-            ЧЕТЫРЕ БЛОКА, ПО ВИЗУАЛЬНОМУ ОБРАЗЦУ WB.
-            Ozon сохраняет раздельные операции обновления.
-            ===================================================== */}
+        {/* Состояние автоматической синхронизации */}
         <section className="card ozon-sync-hero" aria-label="Состояние данных Ozon">
           <div className="ozon-sync-hero-quarter">
             <div className={latestSync?.status === "success"
@@ -1280,9 +1271,7 @@ export default async function OzonPage() {
               </div>
             </div>
           </div>
-          <div className="ozon-sync-hero-quarter ozon-sync-hero-quarter--border">
-            <OzonUnifiedSyncClient />
-          </div>
+
         </section>
 
         {/* ===================================
@@ -1365,244 +1354,27 @@ export default async function OzonPage() {
 
         </section>
 
+        {/* PRODUCTS */}
 
-        {/* ===================================
-            HOW TO COMPARE
-            =================================== */}
+        <section className="section ozon-products-section marketplace-sales-products">
+          <OzonProductsTableClient
+            products={
+              products as
+                OzonProductRow[]
+            }
 
-        <section
-          className=
-            "section ozon-info-panel"
-        >
-
-          <span
-            className=
-              "ozon-panel-icon"
-          >
-
-            <OzonReferenceIcon
-              name="info"
-            />
-
-          </span>
-
-
-          <div>
-
-            <h2
-              className=
-                "section-title"
-            >
-              Как сверять с кабинетом Ozon
-            </h2>
-
-
-            <div
-              className=
-                "ozon-info-list"
-            >
-
-              <div
-                className=
-                  "reason-text"
-              >
-                Продажи: FBO за период,
-                указанный выше. Отменённые
-                отправления в продажи не входят.
-              </div>
-
-
-              <div
-                className=
-                  "reason-text"
-              >
-                Отмены считаются отдельно
-                и отображаются отдельным показателем.
-              </div>
-
-
-              <div
-                className=
-                  "reason-text"
-              >
-                Остаток: доступный FBO-остаток
-                из /v1/analytics/stocks,
-                поле available_stock_count.
-              </div>
-
-
-              <div
-                className=
-                  "reason-text"
-              >
-                Для корректного сравнения
-                в кабинете Ozon нужно выбирать
-                тот же период и FBO.
-              </div>
-
-            </div>
-
-          </div>
-
+            clusterRowsByMasterCode={
+              clusterRowsByMasterCode
+            }
+            calculationLabel={
+              replenishment.run
+                ? `Расшифровка по расчёту ${replenishment.run.calculation_version} от ${formatDateTimeKrasnoyarsk(replenishment.run.created_at)}`
+                : undefined
+            }
+          />
         </section>
 
-
-        {/* ===================================
-            DAILY SALES
-            =================================== */}
-
-        <WorkspaceCollapsiblePanel
-          tone="ozon"
-          icon="daily"
-          title="Продажи по дням"
-          subtitle="Контрольная сверка с кабинетом Ozon."
-          className="ozon-daily-section"
-        >
-
-          <div
-            className=
-              "ozon-daily-table-shell"
-          >
-
-            <table
-              className=
-                "ozon-daily-table"
-            >
-
-              <thead>
-
-                <tr>
-
-                  <th
-                    style={{
-                      textAlign:
-                        "left",
-                    }}
-                  >
-                    Дата
-                  </th>
-
-
-                  <th
-                    style={{
-                      textAlign:
-                        "right",
-                    }}
-                  >
-                    Продажи, шт.
-                  </th>
-
-
-                  <th
-                    style={{
-                      textAlign:
-                        "right",
-                    }}
-                  >
-                    Отмены, шт.
-                  </th>
-
-
-                  <th
-                    style={{
-                      textAlign:
-                        "right",
-                    }}
-                  >
-                    Строк в БД
-                  </th>
-
-                </tr>
-
-              </thead>
-
-
-              <tbody>
-
-                {
-                  dailySales.map(
-                    row => (
-
-                      <tr
-                        key={
-                          row.sale_date
-                        }
-                      >
-
-                        <td>
-                          <strong>
-                            {
-                              formatDate(
-                                row.sale_date
-                              )
-                            }
-                          </strong>
-                        </td>
-
-
-                        <td
-                          style={{
-                            textAlign:
-                              "right",
-                          }}
-                        >
-
-                          <strong>
-                            {
-                              formatNumber(
-                                row.sales_quantity
-                              )
-                            }
-                          </strong>
-
-                        </td>
-
-
-                        <td
-                          style={{
-                            textAlign:
-                              "right",
-                          }}
-                        >
-                          {
-                            formatNumber(
-                              row.cancelled_quantity
-                            )
-                          }
-                        </td>
-
-
-                        <td
-                          style={{
-                            textAlign:
-                              "right",
-                          }}
-                        >
-                          {
-                            formatNumber(
-                              row.rows_count
-                            )
-                          }
-                        </td>
-
-                      </tr>
-
-                    )
-                  )
-                }
-
-              </tbody>
-
-            </table>
-
-          </div>
-
-        </WorkspaceCollapsiblePanel>
-
-
-        {/* ===================================
-            UNLINKED
-            =================================== */}
+        {/* UNLINKED */}
 
         <WorkspaceCollapsiblePanel
           tone="ozon"
@@ -1614,7 +1386,7 @@ export default async function OzonPage() {
               ? `Требуют привязки: ${unlinkedProducts.length}`
               : "Все товары привязаны"
           }
-          className="ozon-unlinked-section"
+          className="ozon-unlinked-section marketplace-sales-unlinked"
         >
 
           <div
@@ -1653,121 +1425,6 @@ export default async function OzonPage() {
           </div>
 
         </WorkspaceCollapsiblePanel>
-
-
-        {/* ===================================
-            PRODUCTS
-            =================================== */}
-
-        <section className="section ozon-products-section">
-          <OzonProductsTableClient
-            products={
-              products as
-                OzonProductRow[]
-            }
-
-            clusterRowsByMasterCode={
-              clusterRowsByMasterCode
-            }
-            calculationLabel={
-              replenishment.run
-                ? `Расшифровка по расчёту ${replenishment.run.calculation_version} от ${formatDateTimeKrasnoyarsk(replenishment.run.created_at)}`
-                : undefined
-            }
-          />
-        </section>
-
-        {/* ===================================
-            SAFE MODE
-            =================================== */}
-
-        <section
-          className=
-            "section ozon-safe-section"
-        >
-
-          <span
-            className=
-              "ozon-safe-icon"
-          >
-
-            <OzonReferenceIcon
-              name="shield"
-            />
-
-          </span>
-
-
-          <div>
-
-            <h2
-              className=
-                "section-title"
-            >
-              Безопасный режим
-            </h2>
-
-
-            <div
-              className=
-                "ozon-info-list"
-            >
-
-              <div
-                className=
-                  "reason-text"
-              >
-                Сначала система полностью
-                получает и проверяет данные Ozon.
-              </div>
-
-
-              <div
-                className=
-                  "reason-text"
-              >
-                Только после успешного завершения
-                всех запросов продажи и остатки
-                записываются в Supabase одной транзакцией.
-              </div>
-
-
-              <div
-                className=
-                  "reason-text"
-              >
-                После успешной записи автоматически
-                запускается расчёт потребности FBO.
-                Реальные заявки на поставку создаются
-                только после отдельного нажатия кнопки
-                «Создать заявки по кластерам».
-              </div>
-
-
-              <div
-                className=
-                  "reason-text"
-              >
-                Один расчёт потребности можно обработать
-                только один раз: повторное открытие страницы
-                продолжает существующую очередь и не создаёт
-                второй комплект заявок.
-              </div>
-
-
-              <div
-                className=
-                  "reason-text"
-              >
-                Ошибка API не считается
-                нулевым остатком.
-              </div>
-
-            </div>
-
-          </div>
-
-        </section>
 
 
 
