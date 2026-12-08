@@ -43,3 +43,63 @@ export function parseCampaignCSV(text:string,from:string,to:string):CampaignLine
 
 /** Consistent observed-day totals; unknown source columns stay unknown. */
 export function observedCampaignMetrics<T extends MetricTotals<number|null> & {available:boolean}>(rows:T[]){const known=rows.filter(x=>x.available);return campaignMetrics(known.length?sumCampaignMetrics(known):{expense:0,views:null,clicks:null,carts:null,orders:null,revenue:null});}
+
+
+// Only the documented campaign-level product report, not arbitrary SKU
+// rows. If the provider shape is unknown, fail closed and keep discovery
+// pending (or use the existing campaign list fallback).
+export function productCampaignReportIds(input:unknown):string[]{
+ const validId=(x:unknown)=>typeof x==="string"&&/^\d{4,20}$/.test(x)||typeof x==="number"&&Number.isSafeInteger(x)&&x>=1000;
+ const parseCsvIds=(value:string):string[]=>{
+  const rows=csv(value.replace(/^\uFEFF/,''));
+  const keys=['id кампании','идентификатор кампании','номер кампании','campaign id','campaignid','id рекламной кампании'];
+  const index=(row:string[])=>{
+   const h=row.map(norm);
+   if(h.some(x=>['sku','озон sku','код sku','product id','артикул'].includes(x)))return -1;
+   const explicit=h.findIndex(x=>keys.includes(x));
+   if(explicit>=0)return explicit;
+   return h.some(x=>['название кампании','campaign name','campaign title','кампания','название рекламной кампании'].includes(x))?h.indexOf('id'):-1;
+  };
+  const header=rows.slice(0,20).findIndex(row=>index(row)>=0);
+  if(header<0)return [];
+  const col=index(rows[header]),ids=new Set<string>();
+  for(const row of rows.slice(header+1)){
+   const id=row[col]??'';
+   if(!id&&row.every(x=>!x))continue;
+   if(/^(итого|всего|total)$/i.test(id))continue;
+   if(!validId(id))return [];
+   ids.add(String(id));
+  }
+  return [...ids];
+ };
+ let value=input;
+ for(let depth=0;depth<6;depth++){
+  if(typeof value==="string"){
+   const s=value.trim();
+   if(s.startsWith('[')||s.startsWith('{')){try{value=JSON.parse(s);continue;}catch{return [];}}
+   return parseCsvIds(s);
+  }
+  if(Array.isArray(value)){
+   const ids=new Set<string>();
+   if(value.length>10000)return [];
+   for(const item of value){
+    if(!item||typeof item!=="object"||Array.isArray(item))return [];
+    const row=item as Record<string,unknown>;
+    // Never use an ordinary product or SKU identifier as a campaign.
+    if(row.sku!=null||row.nmId!=null||row.productId!=null)return [];
+    const id=row.campaignId??row.campaign_id??row.campaignID??row['ID кампании']??row['Идентификатор кампании']??
+     (row.title!=null||row.name!=null||row.campaignName!=null||row.campaignTitle!=null||row['Название кампании']!=null?row.id:undefined);
+    if(!validId(id))return [];
+    ids.add(String(id));
+   }
+   return [...ids];
+  }
+  if(!value||typeof value!=="object")return [];
+  const obj=value as Record<string,unknown>;
+  if(obj.error||obj.errors||obj.next||obj.hasNext===true||obj.has_next===true)return [];
+  const candidates=['rows','list','data','report','result','items','campaigns','content'].filter(k=>obj[k]!=null&&typeof obj[k]!=="number");
+  if(candidates.length!==1)return [];
+  value=obj[candidates[0]];
+ }
+ return [];
+}

@@ -2,7 +2,7 @@ import {getPerformanceToken,PerformanceTokenFailure} from "@/lib/server/ozon-per
 import {reportRetry,nextReportRetry,reportState,jobWait,readJobWait,reusableStatisticsReport} from "@/lib/ozon/report-retry.mjs";
 import { getOzonCredentials } from "../../../../lib/integrations/secrets";
 import { NextRequest, NextResponse } from "next/server";
-import {parseCampaignCSV,campaignHeaders,type CampaignLine} from "../../../../lib/ozon/campaign-metrics";
+import {parseCampaignCSV,campaignHeaders,productCampaignReportIds,type CampaignLine} from "../../../../lib/ozon/campaign-metrics";
 import { inflateRawSync } from "node:zlib";
 import { createAdminClient } from "../../../../lib/supabase/admin";
 
@@ -156,6 +156,23 @@ async function discoverCampaigns(auth:string,job:Job,scheduled=false):Promise<st
   console.warn("Ozon advertising expense discovery unavailable:",message(error).slice(0,180));
  }
  if(fromExpense.length)return fromExpense;
+ if(scheduled){
+  // The expense report may be empty or unavailable even though today's
+  // CPC data exists. The product campaign report is the documented
+  // aggregate CPC method and does not consume report-generation quota.
+  // Keep the older discovery path only as a last resort.
+  const query="?dateFrom="+encodeURIComponent(job.date_from)+"&dateTo="+encodeURIComponent(job.date_to);
+  for(const endpoint of ["/api/client/statistics/campaign/product/json","/api/client/statistics/campaign/product"]){
+   try{
+    const response=await api(auth,endpoint+query);
+    const fromProduct=productCampaignReportIds(await response.text());
+    if(fromProduct.length)return fromProduct;
+   }catch(error){
+    if(error instanceof PerformanceLimit)throw error;
+    console.warn("Ozon product campaign discovery unavailable:",message(error).slice(0,180));
+   }
+  }
+ }
  const ids=new Set<string>();
  for(let page=1;page<=30;page++){
   const path="/api/client/campaign?page="+page+"&pageSize=100";

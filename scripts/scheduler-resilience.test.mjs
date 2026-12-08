@@ -57,3 +57,10 @@ assert.equal(recoveryInterval(wbAds,{state:"waiting"},now),900000);
 assert.equal(recoveryInterval(route,{state:"waiting"},now),900000);
 assert.equal(retryPolicy(null,{retryAt:priorDeadline},"failed",now,"AUTH",wbAds).nextAt,new Date(now+21600000).toISOString());
 console.log("PASS advertising scheduler: worker deadline without duplicate backoff; other routes and real quota unchanged");
+
+
+const priorityResult={ok:true,coverage_complete:false,recent_coverage_complete:false,history_missing_days:28,advertising:{ok:true,status:"waiting",report_from:"2026-12-05",report_to:"2026-12-05",billing_ledger_verified:true,billed_campaigns:12,billed_confirmed:12,billed_pending:0,priority_pending:3,background_pending:358}};
+const priorityStatus=classifyResult("/api/agents/wb-finance-ads-cron",true,priorityResult,"2026-12-07",200);
+assert.equal(priorityStatus.state,"waiting");
+assert.match(priorityStatus.detail,/12\/12/);assert.match(priorityStatus.detail,/фон: 358/);
+console.log("PASS WB billing scope is independent from advertising completeness");

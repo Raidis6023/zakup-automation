@@ -153,3 +153,51 @@ async function verifyReportReuse(){
  console.log('PASS Ozon report request branch: reuse avoids POST; manual, failed-task and true quota paths preserve original safety');
 }
 verifyReportReuse().catch(error=>{console.error(error);process.exitCode=1;});
+
+
+// Product campaign report supplies the known closed-day campaign scope
+// without falling into the throttled generic campaign list.
+const productCode=ts.transpileModule(fs.readFileSync('lib/ozon/campaign-metrics.ts','utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
+const productModule={exports:{}};new Function('module','exports',productCode)(productModule,productModule.exports);
+const {productCampaignReportIds}=productModule.exports;
+assert.deepEqual(productCampaignReportIds({rows:[{campaignId:'12345'},{id:'12346',title:'CPC'}]}),['12345','12346']);
+assert.deepEqual(productCampaignReportIds({contentType:'text/csv',content:'ID кампании;Название кампании;Расход\n12345;CPC;1,50'}),['12345']);
+assert.deepEqual(productCampaignReportIds({rows:[{campaignId:'12345'},{sku:'12346',id:'12346'}]}),[]);
+assert.deepEqual(productCampaignReportIds({rows:[{campaignId:'12345'}],next:'more'}),[]);
+const discoveryBegin=src.indexOf('function campaignIds('),discoveryEnd=src.indexOf('async function storeTasks',discoveryBegin);
+assert(discoveryBegin>=0&&discoveryEnd>discoveryBegin);
+const discoveryCode=ts.transpileModule(src.slice(discoveryBegin,discoveryEnd),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
+const discoveryFactory=new Function('api','PerformanceLimit','productCampaignReportIds',discoveryCode+'\nreturn discoverCampaigns;');
+async function verifyDiscovery(){
+ const job={date_from:'2026-12-07',date_to:'2026-12-07'},calls=[];
+ class Limit extends Error{}
+ const api=async(_auth,path)=>{calls.push(path);if(path.includes('expense/json'))return Response.json({rows:[]});if(path.includes('product/json'))return Response.json({rows:[{campaignId:'12345'},{campaignId:'12346'}]});throw new Limit('HTTP 429');};
+ assert.deepEqual(await discoveryFactory(api,Limit,productCampaignReportIds)('fixture',job,true),['12345','12346']);
+ assert.equal(calls.length,2);assert.ok(!calls.some(path=>path.startsWith('/api/client/campaign?')));
+ calls.length=0;
+ await assert.rejects(discoveryFactory(api,Limit,productCampaignReportIds)('fixture',job,false),Limit);
+ assert.ok(calls[1].startsWith('/api/client/campaign?'));
+ const limited=async(_auth,path)=>{if(path.includes('expense/json'))return Response.json({rows:[]});throw new Limit('HTTP 429');};
+ await assert.rejects(discoveryFactory(limited,Limit,productCampaignReportIds)('fixture',job,true),Limit);
+ console.log('PASS Ozon dated campaign discovery: product report bypasses generic campaign list; manual and real quota unchanged');
+}
+verifyDiscovery().catch(error=>{console.error(error);process.exitCode=1;});
+
+
+testProductCsvFallback();
+function testProductCsvFallback(){
+ assert.deepEqual(productCampaignReportIds('id;sku;expense\n12345;987654;12'),[]);
+ assert.deepEqual(productCampaignReportIds('ID;Название кампании;Расход\n12345;CPC;10'),['12345']);
+ const calls=[],job={date_from:'2026-12-07',date_to:'2026-12-07'};
+ class Limit extends Error{}
+ const api=async(_auth,path)=>{
+  calls.push(path);
+  if(path.includes('expense/json')||path.includes('product/json'))return Response.json({rows:[]});
+  if(path.includes('statistics/campaign/product?'))return new Response('ID кампании;Название кампании;Расход\n12345;CPC;10');
+  throw new Limit('HTTP 429');
+ };
+ discoveryFactory(api,Limit,productCampaignReportIds)('fixture',job,true).then(ids=>{
+  assert.deepEqual(ids,['12345']);assert.equal(calls.length,3);assert.ok(!calls.some(path=>path.startsWith('/api/client/campaign?')));
+  console.log('PASS Ozon documented CSV fallback, no SKU confusion');
+ }).catch(error=>{console.error(error);process.exitCode=1;});
+}
