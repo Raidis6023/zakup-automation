@@ -1,5 +1,5 @@
 import {getPerformanceToken,PerformanceTokenFailure} from "@/lib/server/ozon-performance-token";
-import {reportRetry,nextReportRetry,reportState,jobWait,readJobWait} from "@/lib/ozon/report-retry.mjs";
+import {reportRetry,nextReportRetry,reportState,jobWait,readJobWait,reusableStatisticsReport} from "@/lib/ozon/report-retry.mjs";
 import { getOzonCredentials } from "../../../../lib/integrations/secrets";
 import { NextRequest, NextResponse } from "next/server";
 import {parseCampaignCSV,campaignHeaders,type CampaignLine} from "../../../../lib/ozon/campaign-metrics";
@@ -262,9 +262,15 @@ export async function runHistoricalAdvertising(request:NextRequest){
  if(!claim.data){
     const {data:control}=await db.from("ozon_finance_ad_worker_control").select("last_phase,last_error,retry_after").eq("account_key","main").maybeSingle();
     if(control?.last_phase==="auth_failed")return json({ok:false,phase:"cooldown",diagnostic_code:"AUTH",provider_http_status:null,report_retry_at:control.retry_after,error:"Сохранённый отказ авторизации Performance; новый запрос не выполнялся"},502);
-    return json({ok:true,phase:"lease_or_cooldown",retryAt:control?.retry_after,...(scheduled?{retry_scope:control?.last_phase==="ozon_global_quota"&&!control?.last_error?.startsWith("Performance /api/client/statistics HTTP 429")?"provider":"history"}:{}),message:"Account-level Performance report is already running or rate-limited"});
+    const quota=control?.last_phase==="ozon_global_quota";
+    const path=control?.last_error?.match(/^Performance (\/api\/client\/[a-zA-Z/{}]+) HTTP 429/)?.[1];
+    return json({ok:true,phase:"lease_or_cooldown",retryAt:control?.retry_after,...(scheduled?{
+      retry_scope:quota&&!control?.last_error?.startsWith("Performance /api/client/statistics HTTP 429")?"provider":"history",
+      ...(quota?{diagnostic_code:"RATE_LIMIT",provider_http_status:null,provider_path:path??null}:{diagnostic_code:"BUSY",provider_http_status:null})
+    }:{}),message:"Account-level Performance report is already running or rate-limited"});
   }
  let phase="starting",failure:string|null=null,delay=0;
+ let reportFrom:string|undefined,reportTo:string|undefined,reportId:string|undefined;
  try{
   // A live UUID report must be polled and finalized BEFORE requesting a
   // new day. Then prioritize freshest missing dates over stale historical jobs.
@@ -305,6 +311,7 @@ export async function runHistoricalAdvertising(request:NextRequest){
    }
   }
   const selected=job as Job;
+  reportFrom=selected.date_from;reportTo=selected.date_to;
   const covered=await db.from("ozon_finance_ad_coverage").select("day")
    .eq("account_key","main").gte("day",selected.date_from).lte("day",selected.date_to);
   if(covered.error)throw covered.error;
@@ -371,6 +378,7 @@ export async function runHistoricalAdvertising(request:NextRequest){
     phase="checking_coverage";return json({ok:true,...await finishedJob(db,selected)});
   }
   const task=q.data[0] as Task;
+  reportFrom=task.day;reportTo=task.date_to;reportId=task.report_uuid??undefined;
   const access=await token();
   if(task.status==="pending"){
     // Account-level concurrency stays ONE report. Inside it Ozon supports
@@ -389,12 +397,29 @@ export async function runHistoricalAdvertising(request:NextRequest){
     const batch=(batchResult.data??[]) as Task[];
     if(!batch.length)throw new Error("Pending batch disappeared");
     const campaigns=batch.map(x=>x.campaign_id);
-    const created=await api(access,"/api/client/statistics",{
+    // Recover an exact recent external report before consuming another
+    // generation slot. Failed single-campaign retries must not replay
+    // their rejected UUID. The existing account lease stays in force.
+    let reused:ReturnType<typeof reusableStatisticsReport>=null;
+    if(scheduled&&!forceSingle){
+     try{
+      const list=await api(access,"/api/client/statistics/externallist?page=1&pageSize=100");
+      reused=reusableStatisticsReport(await list.json(),campaigns,task.day,task.date_to);
+     }catch(error){
+      if(error instanceof PerformanceLimit)throw error;
+      // Optional list is not available on all accounts; no unknown report
+      // is treated as coverage. Fall back to the original generator.
+     }
+    }
+    let uuid:string;
+    if(reused)uuid=reused.uuid;
+    else{
+     const created=await api(access,"/api/client/statistics",{
       method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({campaigns,
-        dateFrom:task.day,dateTo:task.date_to,groupBy:"DATE"})});
-    const raw=await created.json() as {UUID?:string;uuid?:string};
-    const uuid=String(raw.UUID??raw.uuid??"");
+      body:JSON.stringify({campaigns,dateFrom:task.day,dateTo:task.date_to,groupBy:"DATE"})});
+     const raw=await created.json() as {UUID?:string;uuid?:string};
+     uuid=String(raw.UUID??raw.uuid??"");
+    }
     if(!/^[A-Fa-f0-9-]{36}$/.test(uuid))throw new Error("Statistics returned no report UUID");
     const updated=await db.from("ozon_finance_ad_campaign_tasks")
       .update({status:"requested",report_uuid:uuid,last_error:forceSingle?task.last_error:null,
@@ -404,9 +429,12 @@ export async function runHistoricalAdvertising(request:NextRequest){
     if(updated.error)throw updated.error;
     if(updated.data?.length!==batch.length)
       throw new Error("Batch UUID was not persisted to every campaign");
-    phase="report_requested";delay=2*60*1000;
+    phase="report_requested";delay=reused?.state==="OK"?60000:2*60*1000;
     return json({ok:true,phase,uuid,batch_size:campaigns.length,
-      campaigns,period:task.day+".."+task.date_to});
+      campaigns,period:task.day+".."+task.date_to,
+      ...(scheduled?{report_id:uuid,report_from:task.day,report_to:task.date_to,
+       reused_report:!!reused,retryAt:new Date(Date.now()+delay).toISOString(),
+       diagnostic_code:"REPORT_NOT_READY",provider_http_status:200,provider_path:reused?"/api/client/statistics/externallist":"/api/client/statistics"}:{})});
   }
   if(!task.report_uuid)throw new Error("Missing UUID for pending report");
   const terminalFailure=async(reason:string)=>{
@@ -430,7 +458,8 @@ export async function runHistoricalAdvertising(request:NextRequest){
   if(state==="terminal_error")return await terminalFailure(String(report.state));
   if(state==="poll"){
    phase="report_processing";delay=3*60*1000;
-   return json({ok:true,phase,task_id:task.id,state:report.state,report_id:task.report_uuid,retryAt:new Date(Date.now()+delay).toISOString()});
+   return json({ok:true,phase,task_id:task.id,state:report.state,report_id:task.report_uuid,retryAt:new Date(Date.now()+delay).toISOString(),
+     ...(scheduled?{diagnostic_code:"REPORT_NOT_READY",provider_http_status:200,provider_path:"/api/client/statistics/{UUID}",provider_sub_status:report.state,report_from:task.day,report_to:task.date_to}:{})});
   }
   if(state!=="ready")throw Error("Unexpected campaign report state: "+String(report.state));
   const grouped=await db.from("ozon_finance_ad_campaign_tasks")
@@ -507,7 +536,7 @@ export async function runHistoricalAdvertising(request:NextRequest){
   else phase="sync_error";
   console.warn("Ozon Performance finance worker",phase,failure);
   // Preserve pending tasks and UUID across failures. No parallel resend.
-  return json({ok:false,phase,retry_minutes:delay/60000,retryAt:auth?null:new Date(Date.now()+delay).toISOString(),report_retry_at:auth?new Date(Date.now()+delay).toISOString():null,...(scheduled&&(error instanceof PerformanceLimit||error instanceof PerformanceTokenFailure&&error.status===429)?{diagnostic_code:"RATE_LIMIT",provider_path:error.path,retry_scope:error.path==="/api/client/statistics"?"history":"provider"}:auth?{diagnostic_code:"AUTH",provider_path:failure.startsWith("Performance token:")?"/api/client/token":null}:{}),provider_http_status:auth?Number(failure.match(/HTTP (401|403)\b/)?.[1]??401):phase==="ozon_global_quota"?429:null,error:failure},phase==="ozon_global_quota"?429:502);
+  return json({ok:false,phase,retry_minutes:delay/60000,retryAt:auth?null:new Date(Date.now()+delay).toISOString(),report_retry_at:auth?new Date(Date.now()+delay).toISOString():null,...(scheduled&&(error instanceof PerformanceLimit||error instanceof PerformanceTokenFailure&&error.status===429)?{diagnostic_code:"RATE_LIMIT",provider_path:error.path,retry_scope:error.path==="/api/client/statistics"?"history":"provider"}:auth?{diagnostic_code:"AUTH",provider_path:failure.startsWith("Performance token:")?"/api/client/token":null}:{}),provider_http_status:auth?Number(failure.match(/HTTP (401|403)\b/)?.[1]??401):phase==="ozon_global_quota"?429:null,...(scheduled?{report_from:reportFrom,report_to:reportTo,report_id:reportId}:{}),error:failure},phase==="ozon_global_quota"?429:502);
  }finally{
   await db.from("ozon_finance_ad_worker_control").update({
     lease_until:new Date().toISOString(),

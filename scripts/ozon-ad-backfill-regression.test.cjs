@@ -106,3 +106,50 @@ crossdockResumeTest().catch(error=>{console.error(error);process.exitCode=1;});
 
 const {reportState,nextReportRetry,reportRetry}=require("../lib/ozon/report-retry.mjs");
 assert.equal(reportState("NOT_STARTED"),"poll");assert.equal(reportState("ERROR"),"terminal_error");assert.equal(reportState("OK"),"ready");const firstRetry=nextReportRetry(null,"uuid","ERROR",0);assert.equal(reportRetry(firstRetry.value).count,1);assert.equal(reportRetry(nextReportRetry(firstRetry.value,"uuid2","ERROR",Date.parse(firstRetry.retryAt)).value).count,2);
+
+
+// The report list does not authorize coverage: reuse only exact CSV scope
+// after the reporting day has closed and keep existing download validation.
+const {reusableStatisticsReport}=require("../lib/ozon/report-retry.mjs");
+const adNow=Date.parse("2026-12-08T01:20:00Z"),uuid="a1111111-2222-4333-8444-555555555555";
+const meta={UUID:uuid,state:"OK",kind:"STATS",createdAt:"2026-12-07T22:00:00Z",request:{campaigns:["1001","1002"],dateFrom:"2026-12-07",dateTo:"2026-12-07",groupBy:"DATE"}};
+const reuse=x=>reusableStatisticsReport({items:[{meta:x}]},["1002","1001"],"2026-12-07","2026-12-07",adNow);
+assert.equal(reuse(meta).uuid,uuid);
+assert.equal(reuse({...meta,state:"IN_PROGRESS"}).state,"IN_PROGRESS");
+for(const invalid of [{...meta,kind:"ATTRIBUTION"},{...meta,state:"ERROR"},{...meta,createdAt:"2026-12-07T20:59:00Z"},{...meta,request:{...meta.request,campaigns:["1001"]}},{...meta,request:{...meta.request,groupBy:"NO_GROUP_BY"}},{...meta,request:{...meta.request,lang:"JSON"}},{...meta,request:{...meta.request,dateTo:"2026-12-06"}}])assert.equal(reuse(invalid),null);
+assert.match(src,/\/api\/client\/statistics\/externallist\?page=1&pageSize=100/);
+assert.match(src,/if\(scheduled&&!forceSingle\)/);
+console.log("PASS Ozon reuse: exact closed-period report, type, scope and freshness; no reuse of terminal or mismatched reports");
+
+
+// Verify actual scheduled request branch, not merely the matching helper.
+const begin=src.indexOf('    // Recover an exact recent external report before consuming another');
+const finish=src.indexOf('    if(!/^[A-Fa-f0-9-]{36}$/.test(uuid))',begin);
+assert(begin>=0&&finish>begin);
+const branch=ts.transpileModule('async function choose(api,access,task,campaigns,scheduled,forceSingle,PerformanceLimit,reusableStatisticsReport){'+src.slice(begin,finish)+'\nreturn {uuid,reused};}',{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
+const choose=new Function(branch+'\nreturn choose;')();
+async function verifyReportReuse(){
+ const realNow=Date.now();
+ const closed=new Date(realNow-86400000).toISOString().slice(0,10);
+ // A closed period independent of the fixture machine's current date.
+ const period=new Date(Date.parse(closed+'T00:00:00Z')-86400000).toISOString().slice(0,10);
+ const m={...meta,createdAt:new Date(realNow-60000).toISOString(),request:{...meta.request,dateFrom:period,dateTo:period}};
+ let calls=[];
+ class Limit extends Error{}
+ const api=async(_access,path)=>{calls.push(path);return Response.json(path.includes('externallist')?{items:[{meta:m}]}:{UUID:'b1111111-2222-4333-8444-555555555555'});};
+ const task={day:period,date_to:period},campaigns=['1001','1002'];
+ const selected=await choose(api,'fixture',task,campaigns,true,false,Limit,reusableStatisticsReport);
+ assert.equal(selected.uuid,uuid);assert.equal(selected.reused.state,'OK');assert.equal(calls.length,1);
+ calls=[];
+ const manual=await choose(api,'fixture',task,campaigns,false,false,Limit,reusableStatisticsReport);
+ assert.equal(manual.reused,null);assert.deepEqual(calls,['/api/client/statistics']);
+ calls=[];
+ await choose(api,'fixture',task,campaigns,true,true,Limit,reusableStatisticsReport);
+ assert.deepEqual(calls,['/api/client/statistics']);
+ const denied=async(_access,path)=>{calls.push(path);throw new Limit('HTTP 429');};
+ calls=[];
+ await assert.rejects(choose(denied,'fixture',task,campaigns,true,false,Limit,reusableStatisticsReport),Limit);
+ assert.equal(calls.length,1);
+ console.log('PASS Ozon report request branch: reuse avoids POST; manual, failed-task and true quota paths preserve original safety');
+}
+verifyReportReuse().catch(error=>{console.error(error);process.exitCode=1;});

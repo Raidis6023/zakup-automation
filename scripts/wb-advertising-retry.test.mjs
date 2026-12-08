@@ -280,3 +280,45 @@ test('v8 prefilters terminal campaigns across all pending and cooling batches, p
  assert.ok(metaCalls.flat().includes(archived[98]),'scan reaches cooled archived IDs before statistics');
  assert.equal(fixture.snapshots.length,0);
 });
+
+
+test('v8 empty v4 promptly tries only unresolved IDs on v3, respecting the shared rate limit',async()=>{
+ const ids=[1001,1002],fixture=workerFixture(ids,(batch,call)=>call===1?new Response('',{status:200}):completed(batch));
+ const first=await fixture.run('fast-v8',true,undefined,true);
+ assert.equal(first.status,'waiting');assert.equal(first.retryAt,new Date(fixture.calls[0].at+60000).toISOString());
+ assert.equal(fixture.calls.length,1);assert.equal(fixture.snapshots.length,0);
+ fixture.advanceTo(Date.parse(first.retryAt));
+ const second=await fixture.run('fast-v8',true,undefined,true);
+ assert.equal(fixture.calls[1].path,'/adv/v3/fullstats');assert.deepEqual(fixture.calls[1].ids,ids);
+ assert.ok(fixture.calls[1].at-fixture.calls[0].at>=21000);
+ assert.equal(second.status,'complete');assert.equal(fixture.snapshots.length,28);
+});
+test('v8 persistent missing campaigns use bounded individual recovery, not false zero',async()=>{
+ assert.equal(retry.v8CampaignRetryDelay(1,'v4'),60000);
+ assert.equal(retry.v8CampaignRetryDelay(2,'v3'),300000);
+ assert.equal(retry.v8CampaignRetryDelay(10,'v3'),3600000);
+ assert.deepEqual(retry.primaryAdvertisingBatch([1,2],{1:3,2:3},{},{1:'v4',2:'v4'}),{batch:[1],v4:false});
+ const fixture=workerFixture([1001],()=>Response.json({rows:[]}));
+ const result=await fixture.run('empty-v8',true,undefined,true);
+ assert.equal(result.unconfirmed,1);assert.equal(fixture.snapshots.length,0);
+});
+
+
+test('v8 does not shorten a shared 429 deadline when falling back or selecting another window',async()=>{
+ const ids=[1001,1002],fixture=workerFixture(ids,()=>new Response('limited',{status:429,headers:{'X-Ratelimit-Retry':'800'}}));
+ const result=await fixture.run('v8-quota',true,undefined,true);
+ assert.equal(result.diagnostic_code,'RATE_LIMIT');
+ assert.equal(result.provider_http_status,429);
+ assert.equal(result.retryAt,new Date(fixture.calls[0].at+800000).toISOString());
+ const next=await fixture.run('v8-other',true,undefined,true);
+ assert.equal(next.diagnostic_code,'RATE_LIMIT');
+ assert.equal(next.retryAt,result.retryAt);assert.equal(fixture.calls.length,1);
+});
+test('independent WB window receives a v8 turn while another campaign waits; provider quota remains global',()=>{
+ const selected={key:recovery.advertisingWindowKey(to,to),from:to,to};
+ const waiting={retryAt:new Date(start+3600000).toISOString(),diagnostic_code:'WB_EMPTY_RESPONSE'};
+ const covered=new Set();
+ const retryAt=recovery.advertisingRouteRetryAt(selected,waiting,from,to,covered,[],start,true,60000);
+ assert.equal(Date.parse(retryAt),start+60000);
+ assert.equal(recovery.advertisingRouteRetryAt(selected,{...waiting,diagnostic_code:'RATE_LIMIT',provider_http_status:429},from,to,covered,[],start,true,60000),waiting.retryAt);
+});
