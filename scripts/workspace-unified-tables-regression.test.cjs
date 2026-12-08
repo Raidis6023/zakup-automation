@@ -167,3 +167,31 @@ assert.match(tokens,/html:has\(body > \.home-shell\[data-accent-area\]:not\(\.ho
 assert.match(sharedHeaders,/\.mp-products-header:is\(:hover, :focus-within\)\s*\{\s*background: var\(--ws-surface-hover\)/);
 assert.match(sharedHeaders,/\.mp-products-header > :is\(\.ozon-products-toggle, \.wb-products-toggle, \.ym-products-toggle\)\s*\{\s*background: transparent/);
 console.log("PASS workspace independent sidebar scrolling, full canvas background and complete product-header hover");
+
+const tableScrollCss = read("app/workspace-unified-tables.css");
+for (const selector of [".ozon-products-scroll",".wb-products-scroll",".ym-products-table-shell",".sku-list-table-scroll",".ozf-financial-scroll",".unit-table-scroller",".ved-registry-scroll",".tasks-table-scroll",".logs-table-viewport",":has(> table)"]) {
+  assert.ok(tableScrollCss.includes(selector), "Shared table scrollport: "+selector);
+}
+assert.match(tableScrollCss,/--panda-table-scroll-size: 10px/);
+assert.match(tableScrollCss,/--panda-table-scroll-track: #eee1ce/);
+assert.match(tableScrollCss,/--panda-table-scroll-track: #212b35/);
+assert.match(tableScrollCss,/@supports selector\(::-webkit-scrollbar\)/);
+assert.match(tableScrollCss,/::-webkit-scrollbar-thumb\s*\{\s*background: var\(--panda-table-scroll-thumb\)/);
+assert.match(tableScrollCss,/scrollbar-color: var\(--panda-table-scroll-thumb\) var\(--panda-table-scroll-track\)/);
+for (const [file, cls] of [["app/ozon/ozon-reference.css",".ozon-products-scroll"],["app/wildberries/wb-products-table.css",".wb-products-scroll"],["app/sku-list/sku-list.css",".sku-list-table-scroll"]]) {
+  assert.ok(!read(file).includes(cls+"::-webkit-scrollbar"),file+" no competing scrollbar colors");
+}
+const fbo = read("app/ozon/OzonFboSupplyClient.tsx");
+const fboPage = read("app/ozon/supplies/page.tsx");
+assert.doesNotMatch(fbo,/Автосоздание поставок FBO|Сначала тест показывает потребность|Маршрут: МСК ФБС|<WorkspaceCollapsiblePanel/);
+assert.match(fbo,/<section className="section ozon-fbo-supply-section" aria-labelledby="ozon-fbo-supply-title">/);
+assert.match(fbo,/<h1 id="ozon-fbo-supply-title" className="title ozon-page-title">Поставки FBO<\/h1>/);
+assert.match(fbo,/void runPreview\(\)/);
+assert.match(fboPage,/<OzonFboSupplyClient/);
+assert.doesNotMatch(fboPage,/<PageHeader/);
+assert.match(supplies,/<RefreshSuppliesIcon className=\{refreshing \? styles.refreshSpinning : undefined\}/);
+assert.match(supplies,/M3 12a9 9 0 0 1 15\.36-6\.36L21 8/);
+assert.match(supplies,/M21 12a9 9 0 0 1-15\.36 6\.36L3 16/);
+assert.match(supplies,/M21 3v5h-5/);
+assert.match(supplies,/M3 21v-5h5/);
+console.log("PASS shared table scrollbars, permanent FBO section and symmetrical supply refresh glyph");

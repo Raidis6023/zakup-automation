@@ -738,54 +738,6 @@ strong {
    SCROLLBAR — LIGHT
    ============================================================ */
 
-.wb-reference-page
-.wb-products-scroll::-webkit-scrollbar {
-  width:
-    10px;
-
-  height:
-    10px;
-}
-
-
-.wb-reference-page
-.wb-products-scroll::-webkit-scrollbar-track {
-  background:
-    var(--ws-surface-soft);
-}
-
-
-.wb-reference-page
-.wb-products-scroll::-webkit-scrollbar-thumb {
-  border:
-    2px solid
-    var(--ws-surface-soft);
-
-  border-radius:
-    999px;
-
-  background:
-    rgba(
-      201,
-      30,
-      216,
-      0.28
-    );
-}
-
-
-.wb-reference-page
-.wb-products-scroll::-webkit-scrollbar-thumb:hover {
-  background:
-    rgba(
-      201,
-      30,
-      216,
-      0.42
-    );
-}
-
-
 /* ============================================================
    DARK
    ============================================================ */
@@ -824,50 +776,6 @@ html[data-theme="dark"]
    Делаем ручку заметно ярче,
    чтобы она не терялась на тёмном фоне.
    ============================================================ */
-
-html[data-theme="dark"]
-.wb-reference-page
-.wb-products-scroll {
-  scrollbar-color:
-    rgba(
-      223,
-      114,
-      232,
-      0.68
-    )
-    var(--ws-surface-soft);
-}
-
-
-html[data-theme="dark"]
-.wb-reference-page
-.wb-products-scroll::-webkit-scrollbar-thumb {
-  border:
-    2px solid
-    var(--ws-surface-soft);
-
-  background:
-    rgba(
-      223,
-      114,
-      232,
-      0.68
-    );
-}
-
-
-html[data-theme="dark"]
-.wb-reference-page
-.wb-products-scroll::-webkit-scrollbar-thumb:hover {
-  background:
-    rgba(
-      234,
-      94,
-      242,
-      0.90
-    );
-}
-
 
 /* ============================================================
    RESPONSIVE

@@ -740,37 +740,6 @@ tr:hover {
    СКРОЛЛ ТАБЛИЦ
    ============================================================ */
 
-.workspace-content--module
-.table-wrapper::-webkit-scrollbar {
-  height:
-    7px;
-}
-
-
-.workspace-content--module
-.table-wrapper::-webkit-scrollbar-track {
-  background:
-    var(--ws-surface-soft);
-}
-
-
-.workspace-content--module
-.table-wrapper::-webkit-scrollbar-thumb {
-  background:
-    var(--ws-border);
-
-  border-radius:
-    20px;
-}
-
-
-.workspace-content--module
-.table-wrapper::-webkit-scrollbar-thumb:hover {
-  background:
-    var(--ws-text-muted);
-}
-
-
 /* ============================================================
    ADJUSTMENT CARDS
    ============================================================ */

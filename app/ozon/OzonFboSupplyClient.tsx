@@ -11,8 +11,6 @@ import {
   useRouter,
 } from "next/navigation";
 
-import WorkspaceCollapsiblePanel
-from "../WorkspaceCollapsiblePanel";
 
 
 type SupplyRequestStatus =
@@ -2275,14 +2273,7 @@ export default function OzonFboSupplyClient({
 
   return (
 
-    <WorkspaceCollapsiblePanel
-      tone="ozon"
-      icon="supply"
-      title="Автосоздание поставок FBO"
-      subtitle="Потребность, короба, склад и таймслоты по кластерам."
-      className=
-        "ozon-fbo-supply-section"
-    >
+    <section className="section ozon-fbo-supply-section" aria-labelledby="ozon-fbo-supply-title">
 
       <div
         className=
@@ -2294,32 +2285,7 @@ export default function OzonFboSupplyClient({
             "ozon-fbo-supply-head"
         >
 
-          <div>
-
-            <div
-              className=
-                "reason-text"
-            >
-            Сначала тест показывает потребность,
-            короба, склад и таймслоты по кластерам.
-            Сначала автоматически показываем все варианты
-            с расчётом потребности. Реальная cross-dock заявка
-            создаётся только по кнопке выбранного кластера.
-            Статусы существующих заявок автоматически
-            сверяются с Ozon каждые 15 секунд.
-          </div>
-
-
-          <div
-            className=
-              "reason-text"
-          >
-            Маршрут: МСК ФБС → Внуково →
-            кластер размещения. Таймслот ищем
-            не раньше +3 суток и берём ближайший доступный.
-          </div>
-
-        </div>
+          <h1 id="ozon-fbo-supply-title" className="title ozon-page-title">Поставки FBO</h1>
 
 
         <div
@@ -4700,7 +4666,7 @@ export default function OzonFboSupplyClient({
 
       </div>
 
-    </WorkspaceCollapsiblePanel>
+    </section>
 
   );
 

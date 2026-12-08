@@ -314,46 +314,7 @@
   min-height: 320px;
   max-height: 68vh;
   scrollbar-gutter: stable;
-  scrollbar-color:
-    color-mix(
-      in srgb,
-      var(--sku-ozon-scroll) 65%,
-      transparent
-    )
-    var(--ws-surface-soft);
   background: var(--ws-surface);
-}
-
-
-.sku-list-table-scroll::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-
-
-.sku-list-table-scroll::-webkit-scrollbar-track {
-  background: var(--ws-surface-soft);
-}
-
-
-.sku-list-table-scroll::-webkit-scrollbar-thumb {
-  border-radius: 12px;
-  background:
-    color-mix(
-      in srgb,
-      var(--sku-ozon-scroll) 55%,
-      transparent
-    );
-}
-
-
-.sku-list-table-scroll::-webkit-scrollbar-thumb:hover {
-  background:
-    color-mix(
-      in srgb,
-      var(--sku-ozon-scroll) 78%,
-      transparent
-    );
 }
 
 
