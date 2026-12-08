@@ -964,30 +964,6 @@ button {
    ПОЛОСА ПРОКРУТКИ
    ============================================ */
 
-.table-wrapper::-webkit-scrollbar {
-  height: 9px;
-}
-
-.table-wrapper::-webkit-scrollbar-track {
-  background:
-    var(--surface-soft);
-
-  border-radius: 20px;
-}
-
-.table-wrapper::-webkit-scrollbar-thumb {
-  background:
-    var(--border-strong);
-
-  border-radius: 20px;
-}
-
-.table-wrapper::-webkit-scrollbar-thumb:hover {
-  background:
-    var(--text-muted);
-}
-
-
 /* ============================================
    ПЛАНШЕТЫ
    ============================================ */

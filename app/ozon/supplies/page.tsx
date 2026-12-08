@@ -1,4 +1,3 @@
-import PageHeader from "../../ui/PageHeader";
 import MarketplaceSuppliesPanel from "../../MarketplaceSuppliesPanel";
 import OzonFboSupplyClient from "../OzonFboSupplyClient";
 import { getLatestReplenishmentRun, type ReplenishmentRun } from "../replenishment-data";
@@ -13,7 +12,8 @@ export default async function OzonSuppliesPage() {
   try { run = await getLatestReplenishmentRun(); } catch { error = true; }
 
   return <main className="page ozon-reference-page"><div className="container">
-    <PageHeader variant="ozon" title="Поставки FBO" description="Формирование и управление поставками Ozon." />
+    {/* Keep the fixed breadcrumb/decoration rail clear; the single page heading is inside the supply block. */}
+    <div className="ozon-fbo-page-header-space" aria-hidden="true" />
     {error && <section className="section ozon-error-section" role="alert">
       <div className="ozon-error-title">Не удалось загрузить расчёт потребности FBO</div>
       <p>Обновите страницу и повторите попытку.</p>

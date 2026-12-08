@@ -22,6 +22,10 @@
   --panda-table-code: #101820;
   --panda-table-discontinued: #efe5d8;
   --panda-table-selected: #e8dece;
+  --panda-table-scroll-track: #eee1ce;
+  --panda-table-scroll-thumb: #82725e;
+  --panda-table-scroll-hover: #615342;
+  --panda-table-scroll-size: 10px;
 }
 
 html[data-theme="dark"] .home-shell[data-accent-area] {
@@ -35,6 +39,9 @@ html[data-theme="dark"] .home-shell[data-accent-area] {
   --panda-table-code: #d9b27c;
   --panda-table-discontinued: #202831;
   --panda-table-selected: #293440;
+  --panda-table-scroll-track: #212b35;
+  --panda-table-scroll-thumb: #b89a72;
+  --panda-table-scroll-hover: #d9b27c;
 }
 
 /* Одни геометрия и поверхность для обычных HTML-таблиц на всех
@@ -304,4 +311,262 @@ html[data-theme="dark"] .home-shell[data-accent-area] {
 }
 .home-shell[data-accent-area] .zakup-products-table-content .zakup-sortable-table tbody > tr > td:hover {
   background: var(--panda-table-selected) !important;
+}
+
+/* Single visual contract for all table scrollports in work and admin modes.
+   Explicit entries also cover the Yandex CSS-grid table and wrappers with
+   nested table content; direct-table wrappers cover CSS modules and new
+   ordinary tables. This never enables scrolling or changes table heights.
+   Sidebar, selectors, calendars and page-level scrollbars are unaffected. */
+.home-shell[data-accent-area] .workspace-content :is(
+  .workspace-table-scroll,
+  .table-wrapper,
+  .sku-list-table-scroll,
+  .sku-new-scroll,
+  .ozon-products-scroll,
+  .ozon-products-table-shell,
+  .wb-products-scroll,
+  .wb-products-table-shell,
+  .ym-products-table-shell,
+  .ozon-cluster-table-shell,
+  .ozon-unlinked-table-shell,
+  .wb-unmapped-table-shell,
+  .yandex-unlinked-table-shell,
+  .ozf-financial-scroll,
+  .ozf-table-scroll,
+  .ozf-rates-scroll,
+  .unit-table-scroller,
+  .unit-pilot-scroller,
+  .unit-constants-scroller,
+  .ved-registry-scroll,
+  .ved-offer-calculation-scroll,
+  .tasks-table-wrapper,
+  .tasks-table-scroll,
+  .logs-table-viewport,
+  .admin-users-table-wrap,
+  :has(> table)
+) {
+  scrollbar-color: var(--panda-table-scroll-thumb) var(--panda-table-scroll-track);
+  scrollbar-width: thin;
+}
+.home-shell[data-accent-area] .workspace-content :is(.ozon-products-scroll, .wb-products-scroll, .ym-products-table-shell) {
+  scrollbar-gutter: stable;
+  background: var(--panda-table-background);
+}
+/* Chromium/WebKit: native scrollbar-color/width override pseudo-elements
+   when non-auto. Reset those only in engines supporting the exact skin.
+   Other engines use the standards-based color and thin-width fallback. */
+@supports selector(::-webkit-scrollbar) {
+.home-shell[data-accent-area] .workspace-content :is(
+  .workspace-table-scroll,
+  .table-wrapper,
+  .sku-list-table-scroll,
+  .sku-new-scroll,
+  .ozon-products-scroll,
+  .ozon-products-table-shell,
+  .wb-products-scroll,
+  .wb-products-table-shell,
+  .ym-products-table-shell,
+  .ozon-cluster-table-shell,
+  .ozon-unlinked-table-shell,
+  .wb-unmapped-table-shell,
+  .yandex-unlinked-table-shell,
+  .ozf-financial-scroll,
+  .ozf-table-scroll,
+  .ozf-rates-scroll,
+  .unit-table-scroller,
+  .unit-pilot-scroller,
+  .unit-constants-scroller,
+  .ved-registry-scroll,
+  .ved-offer-calculation-scroll,
+  .tasks-table-wrapper,
+  .tasks-table-scroll,
+  .logs-table-viewport,
+  .admin-users-table-wrap,
+  :has(> table)
+) {
+  scrollbar-color: auto;
+  scrollbar-width: auto;
+}
+.home-shell[data-accent-area] .workspace-content :is(
+  .workspace-table-scroll,
+  .table-wrapper,
+  .sku-list-table-scroll,
+  .sku-new-scroll,
+  .ozon-products-scroll,
+  .ozon-products-table-shell,
+  .wb-products-scroll,
+  .wb-products-table-shell,
+  .ym-products-table-shell,
+  .ozon-cluster-table-shell,
+  .ozon-unlinked-table-shell,
+  .wb-unmapped-table-shell,
+  .yandex-unlinked-table-shell,
+  .ozf-financial-scroll,
+  .ozf-table-scroll,
+  .ozf-rates-scroll,
+  .unit-table-scroller,
+  .unit-pilot-scroller,
+  .unit-constants-scroller,
+  .ved-registry-scroll,
+  .ved-offer-calculation-scroll,
+  .tasks-table-wrapper,
+  .tasks-table-scroll,
+  .logs-table-viewport,
+  .admin-users-table-wrap,
+  :has(> table)
+)::-webkit-scrollbar {
+  width: var(--panda-table-scroll-size);
+  height: var(--panda-table-scroll-size);
+  background: var(--panda-table-scroll-track);
+}
+.home-shell[data-accent-area] .workspace-content :is(
+  .workspace-table-scroll,
+  .table-wrapper,
+  .sku-list-table-scroll,
+  .sku-new-scroll,
+  .ozon-products-scroll,
+  .ozon-products-table-shell,
+  .wb-products-scroll,
+  .wb-products-table-shell,
+  .ym-products-table-shell,
+  .ozon-cluster-table-shell,
+  .ozon-unlinked-table-shell,
+  .wb-unmapped-table-shell,
+  .yandex-unlinked-table-shell,
+  .ozf-financial-scroll,
+  .ozf-table-scroll,
+  .ozf-rates-scroll,
+  .unit-table-scroller,
+  .unit-pilot-scroller,
+  .unit-constants-scroller,
+  .ved-registry-scroll,
+  .ved-offer-calculation-scroll,
+  .tasks-table-wrapper,
+  .tasks-table-scroll,
+  .logs-table-viewport,
+  .admin-users-table-wrap,
+  :has(> table)
+)::-webkit-scrollbar-track,
+.home-shell[data-accent-area] .workspace-content :is(
+  .workspace-table-scroll,
+  .table-wrapper,
+  .sku-list-table-scroll,
+  .sku-new-scroll,
+  .ozon-products-scroll,
+  .ozon-products-table-shell,
+  .wb-products-scroll,
+  .wb-products-table-shell,
+  .ym-products-table-shell,
+  .ozon-cluster-table-shell,
+  .ozon-unlinked-table-shell,
+  .wb-unmapped-table-shell,
+  .yandex-unlinked-table-shell,
+  .ozf-financial-scroll,
+  .ozf-table-scroll,
+  .ozf-rates-scroll,
+  .unit-table-scroller,
+  .unit-pilot-scroller,
+  .unit-constants-scroller,
+  .ved-registry-scroll,
+  .ved-offer-calculation-scroll,
+  .tasks-table-wrapper,
+  .tasks-table-scroll,
+  .logs-table-viewport,
+  .admin-users-table-wrap,
+  :has(> table)
+)::-webkit-scrollbar-corner {
+  background: var(--panda-table-scroll-track);
+}
+.home-shell[data-accent-area] .workspace-content :is(
+  .workspace-table-scroll,
+  .table-wrapper,
+  .sku-list-table-scroll,
+  .sku-new-scroll,
+  .ozon-products-scroll,
+  .ozon-products-table-shell,
+  .wb-products-scroll,
+  .wb-products-table-shell,
+  .ym-products-table-shell,
+  .ozon-cluster-table-shell,
+  .ozon-unlinked-table-shell,
+  .wb-unmapped-table-shell,
+  .yandex-unlinked-table-shell,
+  .ozf-financial-scroll,
+  .ozf-table-scroll,
+  .ozf-rates-scroll,
+  .unit-table-scroller,
+  .unit-pilot-scroller,
+  .unit-constants-scroller,
+  .ved-registry-scroll,
+  .ved-offer-calculation-scroll,
+  .tasks-table-wrapper,
+  .tasks-table-scroll,
+  .logs-table-viewport,
+  .admin-users-table-wrap,
+  :has(> table)
+)::-webkit-scrollbar-thumb {
+  background: var(--panda-table-scroll-thumb);
+  border: 2px solid var(--panda-table-scroll-track);
+  border-radius: 999px;
+  background-clip: padding-box;
+}
+.home-shell[data-accent-area] .workspace-content :is(
+  .workspace-table-scroll,
+  .table-wrapper,
+  .sku-list-table-scroll,
+  .sku-new-scroll,
+  .ozon-products-scroll,
+  .ozon-products-table-shell,
+  .wb-products-scroll,
+  .wb-products-table-shell,
+  .ym-products-table-shell,
+  .ozon-cluster-table-shell,
+  .ozon-unlinked-table-shell,
+  .wb-unmapped-table-shell,
+  .yandex-unlinked-table-shell,
+  .ozf-financial-scroll,
+  .ozf-table-scroll,
+  .ozf-rates-scroll,
+  .unit-table-scroller,
+  .unit-pilot-scroller,
+  .unit-constants-scroller,
+  .ved-registry-scroll,
+  .ved-offer-calculation-scroll,
+  .tasks-table-wrapper,
+  .tasks-table-scroll,
+  .logs-table-viewport,
+  .admin-users-table-wrap,
+  :has(> table)
+)::-webkit-scrollbar-thumb:hover,
+.home-shell[data-accent-area] .workspace-content :is(
+  .workspace-table-scroll,
+  .table-wrapper,
+  .sku-list-table-scroll,
+  .sku-new-scroll,
+  .ozon-products-scroll,
+  .ozon-products-table-shell,
+  .wb-products-scroll,
+  .wb-products-table-shell,
+  .ym-products-table-shell,
+  .ozon-cluster-table-shell,
+  .ozon-unlinked-table-shell,
+  .wb-unmapped-table-shell,
+  .yandex-unlinked-table-shell,
+  .ozf-financial-scroll,
+  .ozf-table-scroll,
+  .ozf-rates-scroll,
+  .unit-table-scroller,
+  .unit-pilot-scroller,
+  .unit-constants-scroller,
+  .ved-registry-scroll,
+  .ved-offer-calculation-scroll,
+  .tasks-table-wrapper,
+  .tasks-table-scroll,
+  .logs-table-viewport,
+  .admin-users-table-wrap,
+  :has(> table)
+)::-webkit-scrollbar-thumb:active {
+  background-color: var(--panda-table-scroll-hover);
+}
 }

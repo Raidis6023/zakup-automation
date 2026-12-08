@@ -1351,15 +1351,6 @@ html[data-theme="dark"]
 .ozon-reference-page .ozon-products-sort-table .ozon-products-master-code {
   color: var(--ws-icon);
 }
-.ozon-reference-page .ozon-products-scroll {
-  scrollbar-color: color-mix(in srgb, var(--ws-icon) 65%, transparent) var(--ws-surface-soft);
-}
-.ozon-reference-page .ozon-products-scroll::-webkit-scrollbar { height: 8px; width: 8px; }
-.ozon-reference-page .ozon-products-scroll::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--ws-icon) 55%, transparent);
-  border-radius: 12px;
-}
-
 /* Preserve independent expanded cluster breakdown and its contrast. */
 .ozon-reference-page .ozon-products-sort-table > tbody > tr > td.ozon-products-expanded-cell {
   background: var(--ws-surface-soft);
@@ -2233,4 +2224,20 @@ html[data-theme="dark"]
 > td.ozon-products-stock-days--notification-focus {
   background: rgba(236, 135, 153, 0.18) !important;
   color: #ff8fa2;
+}
+
+/* Ozon FBO is a permanent section, not a second collapsible page heading. */
+.home-shell .workspace-content--module .ozon-reference-page .ozon-fbo-page-header-space {
+  height: var(--workspace-module-header-height, 98px);
+}
+.home-shell .workspace-content--module .ozon-reference-page .ozon-fbo-supply-section {
+  padding: 0;
+}
+.ozon-reference-page .ozon-fbo-supply-content { padding: var(--ui-surface-section-padding); }
+.ozon-reference-page .ozon-fbo-supply-head { align-items: center; }
+.ozon-reference-page .ozon-fbo-supply-head > .title { margin: 0; min-width: 0; }
+@media (max-width: 800px) {
+  .home-shell .workspace-content--module .ozon-reference-page .ozon-fbo-page-header-space { height: 12px; }
+  .ozon-reference-page .ozon-fbo-supply-head { align-items: stretch; }
+  .ozon-reference-page .ozon-fbo-supply-head > div { min-width: 0 !important; }
 }
