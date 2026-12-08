@@ -164,7 +164,8 @@ assert.match(sidebarScrollSource,/removeEventListener\("wheel", wheel\)/);
 assert.match(tokens,/html:has\(body > \.home-shell\[data-accent-area\]\)[\s\S]*?--panda-document-page: #f1e7d6/);
 assert.match(tokens,/html\[data-theme="dark"\]:has\(body > \.home-shell\[data-accent-area\]\)[\s\S]*?--panda-document-page: #101820/);
 assert.match(tokens,/html:has\(body > \.home-shell\[data-accent-area\]:not\(\.home-shell--dashboard\)\)\s*\{\s*background:/);
-assert.match(sharedHeaders,/\.mp-products-header:is\(:hover, :focus-within\)\s*\{\s*background: var\(--ws-surface-hover\)/);
+assert.match(sharedHeaders,/\.mp-products-header:hover\s*\{\s*background: var\(--ws-surface-hover\)/);
+assert.doesNotMatch(sharedHeaders,/\.mp-products-header[^{\n]*:focus-within/);
 assert.match(sharedHeaders,/\.mp-products-header > :is\(\.ozon-products-toggle, \.wb-products-toggle, \.ym-products-toggle\)\s*\{\s*background: transparent/);
 console.log("PASS workspace independent sidebar scrolling, full canvas background and complete product-header hover");
 
@@ -195,3 +196,28 @@ assert.match(supplies,/M21 12a9 9 0 0 1-15\.36 6\.36L3 16/);
 assert.match(supplies,/M21 3v5h-5/);
 assert.match(supplies,/M3 21v-5h5/);
 console.log("PASS shared table scrollbars, permanent FBO section and symmetrical supply refresh glyph");
+
+const commonFinance = read("app/components/finance/finance-workspace.css");
+const orderSchemes = read("app/components/finance/order-fulfillment.css");
+const financeCharts = read("app/components/finance/bi-charts.css");
+for (const market of ["ozon","wildberries","yandex-market"]) {
+  const page=read("app/"+market+"/financier/page.tsx");
+  assert.match(page,/ozf-workspace-finance/);
+  assert.match(page,/components\/finance\/finance-workspace\.css/);
+}
+assert.match(commonFinance,/\.ozf-kpi-grid\s*\{[^}]*grid-template-columns: repeat\(auto-fit/);
+assert.match(commonFinance,/\.ozf-kpi\.ozf-good/);
+assert.match(commonFinance,/\.ozf-kpi\.ozf-bad/);
+assert.match(commonFinance,/\.bi-switches button\[aria-pressed="true"\]\s*\{[^}]*color: var\(--button-text\)/);
+assert.match(commonFinance,/\.ozf-collapsible-register > summary:hover/);
+assert.match(orderSchemes,/\.ozf-scheme-panel\s*\{[^}]*background:var\(--ws-surface\)/);
+assert.doesNotMatch(orderSchemes,/#142638|#101d30|#e7f2ff|#37c98e/);
+assert.match(financeCharts,/\.bi-structure-modal\s*\{[^}]*background:var\(--ws-surface\)/);
+const wbFin=read("app/wildberries/financier/WbFinancierClient.tsx");
+assert.ok(wbFin.indexOf('<OrderFulfillmentPanels market="wb"') < wbFin.indexOf('<h2 id="wb-finance-main"'));
+assert.match(wbFin,/className="ozf-kpi-grid"/);
+assert.match(wbFin,/id="wb-unallocated"/);
+assert.match(read("app/yandex-market/financier/YandexFinancierClient.tsx"),/reportActions=\{/);
+assert.match(read("app/yandex-market/financier/YandexFinanceTable.tsx"),/\{reportActions\}/);
+assert.match(read("app/components/finance/WbAdvertisingCharts.tsx"),/className="ozf-kpi-grid"/);
+console.log("PASS transient sales-header hover and one three-market finance presentation contract");

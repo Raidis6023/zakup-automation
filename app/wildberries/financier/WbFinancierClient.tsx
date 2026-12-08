@@ -183,9 +183,9 @@ return <div className="ozf-layout">
 <button className="ozf-btn" disabled={busy||syncing} onClick={()=>void syncAll()}>{syncing?"Выгружаем все данные…":"Загрузить все данные WB"}</button>
 <button className="ozf-btn" disabled={adsSyncing} onClick={()=>void syncAdvertising()}>{adsSyncing?'Загружаем рекламу…':'Загрузить рекламу WB'}</button>
 <button className="ozf-btn" disabled={historyBusy} onClick={()=>void restoreOctober()}>{historyBusy?'Восстанавливаем…':'Восстановить 1–2 октября'}</button>
-<button className="ozf-btn" disabled={!data} onClick={()=>void exportFinancialResult()}>Скачать финрез XLSX</button>
+{(!data||busy)&&<div className="ozf-report-actions"><button className="ozf-btn" disabled={!data} onClick={()=>void exportFinancialResult()}>Скачать финрез XLSX</button>
 <button className="ozf-btn" disabled={!data} onClick={()=>void exportMissingData()}>Недостающие данные XLSX · {missingRows.length}</button>
-<a className="ozf-btn" aria-disabled={!data} href={data?`/api/agents/wb-finance-export?from=${from}&to=${to}`:undefined}>Скачать исходные данные XLSX</a>
+<a className="ozf-btn" aria-disabled={!data} href={data?`/api/agents/wb-finance-export?from=${from}&to=${to}`:undefined}>Скачать исходные данные XLSX</a></div>}
 </div>
 {error&&<p className="ozf-error" role="alert">{error}</p>}
 {progress&&<p className="ozf-progress" role="status">{progress}</p>}
@@ -193,11 +193,14 @@ return <div className="ozf-layout">
 </section>
 {busy&&<div className="bi-skeleton" role="status">Подготавливаем полный отчёт…</div>}
 {data&&!busy&&<>
-<section className="ozf-panel">
-<h2 id="wb-finance-main">Результаты по артикулам</h2>
-<p>Данные за {data.from} – {data.to} включительно. Нажми на артикул для расшифровки.</p>
-<div className="ozf-metrics" style={{marginTop:14}}>
-{[{label:'Операционная прибыль',value:allRatesFilled?profitTotal:null,unit:'₽'},{label:'Выручка',value:sum(r=>r.gross_retail),unit:'₽'},{label:'Реклама',value:data.attributed?.advertising??null,unit:'₽'},{label:'Хранение',value:data.attributed?.storage??null,unit:'₽'},{label:'Заказы',value:sum(r=>r.order_count),unit:'шт.'},{label:'Выкупы',value:sum(r=>r.buyouts),unit:'шт.'}].map(item=><div className="ozf-panel" key={item.label}><span>{item.label}</span><strong>{item.value===null?'Нет данных':item.unit==='шт.'?qty(item.value):money(item.value)} {item.unit}</strong></div>)}
+<p className="ozf-report-period">Показан период: <b>{data.from} — {data.to}</b> включительно.</p>
+<OrderFulfillmentPanels market="wb" from={data.from} to={data.to}/>
+<section className="ozf-panel ozf-financial-summary">
+<div className="ozf-section-heading"><div><h2 id="wb-finance-main">Результаты по артикулам</h2><p>Нажми на артикул для расшифровки.</p></div><div className="ozf-report-actions"><button className="ozf-btn" disabled={!data} onClick={()=>void exportFinancialResult()}>Скачать финрез XLSX</button>
+<button className="ozf-btn" disabled={!data} onClick={()=>void exportMissingData()}>Недостающие данные XLSX · {missingRows.length}</button>
+<a className="ozf-btn" aria-disabled={!data} href={data?`/api/agents/wb-finance-export?from=${from}&to=${to}`:undefined}>Скачать исходные данные XLSX</a>{Boolean(data.unallocated?.length)&&<a className="ozf-btn ozf-jump" href="#wb-unallocated">Нераспределённые расходы ↓</a>}</div></div>
+<div className="ozf-kpi-grid">
+{[{label:'Операционная прибыль',value:allRatesFilled?profitTotal:null,unit:'₽'},{label:'Выручка',value:sum(r=>r.gross_retail),unit:'₽'},{label:'Реклама',value:data.attributed?.advertising??null,unit:'₽'},{label:'Хранение',value:data.attributed?.storage??null,unit:'₽'},{label:'Заказы',value:sum(r=>r.order_count),unit:'шт.'},{label:'Выкупы',value:sum(r=>r.buyouts),unit:'шт.'}].map(item=><div className={"ozf-kpi "+(item.value===null?"":item.label==="Операционная прибыль"?(item.value<0?"ozf-bad":item.value>0?"ozf-good":""):item.label==="Выручка"&&item.value>0?"ozf-good":(item.label==="Реклама"||item.label==="Хранение")&&item.value!==0?"ozf-bad":"")} key={item.label}><span>{item.label}</span><strong>{item.value===null?'Нет данных':(item.unit==='шт.'?qty(item.value):money(item.value))+' '+item.unit}</strong></div>)}
 </div>
 {(data.cache?.status!=="complete"||Boolean(data.finance_missing_days?.length))&&<p className="ozf-error" role="alert">НЕПОЛНАЯ ФИНАНСОВАЯ ИСТОРИЯ: отчёт WB ещё не отдал операции за {data.finance_missing_days?.slice(0,7).join(', ')||'указанные дни'}. Сохранено {data.cache?.rowsSaved?.toLocaleString("ru-RU")??"?"} строк. Финансовые итоги предварительные и не пригодны для решений.</p>}
 {data.finance_identity_audit&&<p className={data.finance_identity_audit.duplicates||data.finance_identity_audit.unidentified?"ozf-error":"ozf-notice"}>Проверка идентификаторов финансовых операций: {data.finance_identity_audit.rows.toLocaleString("ru-RU")} строк, повторов {data.finance_identity_audit.duplicates.toLocaleString("ru-RU")}, без проверяемого ID {data.finance_identity_audit.unidentified.toLocaleString("ru-RU")}. {data.finance_identity_audit.duplicates||data.finance_identity_audit.unidentified?"Исторические данные требуют сверки; суммы автоматически не изменены.":"Проверка не заменяет сверку с отчётом из кабинета WB."}</p>}
@@ -205,12 +208,12 @@ return <div className="ozf-layout">
 <p className="ozf-notice">Все расходы WB учитываются в финансовом результате один раз. Хранение и продвижение распределяются по артикулам при наличии подтверждённой детализации.</p>
  {(Boolean(data.pending_allocation?.advertising)||Boolean(data.pending_allocation?.storage))&&<p className="ozf-error">Уже включены в общий финансовый результат, но ожидают распределения по артикулам: реклама {money(data.pending_allocation?.advertising??0)} ₽, хранение {money(data.pending_allocation?.storage??0)} ₽.</p>}
 <p className="ozf-notice">Артикулов с недостающими ставками: <b>{missingRateArticles}</b>. {allRatesFilled?<>Предварительный итог за выбранный период (с нераспределёнными расходами): <b>{money(profitTotal)} ₽</b>. Рекламные расходы учитываются в итоговой сумме один раз.</>:<>После заполнения ставок по всем артикулам здесь появится предварительный итог.</>}</p>
-<OrderFulfillmentPanels market="wb" from={data.from} to={data.to}/>
+
  <FinanceDynamics marketplace="wb" from={data.from} to={data.to} provided={wholeSeries} selected="revenue" expectedProfit={allRatesFilled?profitTotal:null}/>
  <WbAdvertisingCharts rows={data.ads.items} from={data.from} to={data.to} complete={data.ads.coverage==='cached_complete'} revenues={totalAdRevenueByDay}/>
  <p className="ozf-notice">Статус рекламной выгрузки: <b>{data.ad_sync?.stage??'не запускалась'}</b>{data.ad_sync?.last_error?' · '+data.ad_sync.last_error:''}. В столбце рекламы не показываем ноль, пока нет подтверждённых данных WB.</p>
 
-<div className="ozf-toolbar" style={{marginTop:18}}><input className="workspace-search-field" aria-label="Поиск товара WB" value={filter} onChange={e=>setFilter(e.target.value)}/><span>Артикулов: {rows.length} · Финансовых операций: {data.financial_rows}</span></div>
+<div className="ozf-section-tools"><input className="workspace-search-field" aria-label="Поиск товара WB" value={filter} onChange={e=>setFilter(e.target.value)}/><span>Артикулов: {rows.length} · Финансовых операций: {data.financial_rows}</span></div>
 <div className="ozf-financial-scroll" role="region" aria-label="Финансовый результат WB">
 <table className="ozf-table ozf-financial-table" style={{minWidth:1950}}>
 <thead><tr>{columns.map(([k,label])=><th key={k}><button type="button" className="ozf-sort-control" onClick={()=>setSort(old=>({key:k,dir:old.key===k&&old.dir===-1?1:-1}))}>{label}{sort.key===k?(sort.dir===-1?' ↓':' ↑'):' ↕'}</button></th>)}</tr></thead>
@@ -237,8 +240,8 @@ return <div className="ozf-layout">
 {totalFor(k)===null?'Нет данных':k==='drr'?totalFor(k)!.toLocaleString('ru-RU',{maximumFractionDigits:2})+' %':k==='orders'||k==='cancels'||k==='buyouts'?qty(totalFor(k)!):money(['advertising','storage','delivery','acceptance','penalty','cogs','mayak'].includes(k)?-totalFor(k)!:totalFor(k)!)}
 </th>)}</tr></tfoot>
 </table></div>
- {Boolean(data.unallocated?.length)&&<details className="ozf-panel ozf-collapsible-register" style={{marginTop:14}}><summary>Нераспределённые прочие расходы WB · детализация по датам и ID</summary><AccrualBreakdownList market="wb" from={data.from} to={data.to} items={data.unallocated??[]} total={(data.unallocated??[]).reduce((s,x)=>s+x.amount,0)} totalLabel="Итого нераспределённые операции"/></details>}
 </section>
+ {Boolean(data.unallocated?.length)&&<details id="wb-unallocated" className="ozf-panel ozf-collapsible-register"><summary><strong>Нераспределённые расходы</strong><span>Детализация по датам и ID</span></summary><div className="ozf-register-content"><AccrualBreakdownList market="wb" from={data.from} to={data.to} items={data.unallocated??[]} total={(data.unallocated??[]).reduce((s,x)=>s+x.amount,0)} totalLabel="Итого нераспределённые операции"/></div></details>}
 </>}
 </div>;
 }

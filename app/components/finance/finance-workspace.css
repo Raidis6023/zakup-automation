@@ -1,0 +1,272 @@
+/* PANDA finance presentation contract. Only the three financier screens
+   opt in. Keep numerical calculations, data visibility and table geometry
+   independent from these visual rules. */
+.home-shell[data-accent-area] .ozf-workspace-finance {
+  color: var(--ws-text);
+  font-family: inherit;
+  font-size: var(--ui-font-size);
+  line-height: 1.45;
+  min-width: 0;
+}
+.home-shell[data-accent-area] .ozf-workspace-finance .ozf-layout {
+  display: grid;
+  gap: var(--ui-surface-grid-gap);
+  min-width: 0;
+}
+.home-shell[data-accent-area] .ozf-workspace-finance :is(.ozf-panel, .ozf-dynamics, .ozf-trend-card, .bi-card, .ozf-job, .ozf-cost-unit) {
+  box-sizing: border-box;
+  min-width: 0;
+  background: var(--ws-surface) !important;
+  border: 1px solid var(--ws-border) !important;
+  border-radius: var(--ui-surface-radius) !important;
+  box-shadow: none !important;
+  padding: var(--ui-surface-section-padding) !important;
+  color: var(--ws-text);
+  margin: 0;
+}
+.home-shell[data-accent-area] .ozf-workspace-finance :is(.ozf-panel, .ozf-dynamics, .ozf-trend-card) :is(h2,h3,h4) {
+  font-family: inherit;
+  letter-spacing: normal;
+  color: var(--ws-text);
+}
+.home-shell[data-accent-area] .ozf-workspace-finance .ozf-panel h2 {
+  font-size: var(--ui-panel-title-size);
+  font-weight: 750;
+  line-height: 1.3;
+  margin: 0;
+}
+.home-shell[data-accent-area] .ozf-workspace-finance .ozf-panel h3 {
+  font-size: var(--ui-panel-title-size);
+  font-weight: 700;
+  margin: 0 0 8px;
+}
+.home-shell[data-accent-area] .ozf-workspace-finance :is(.ozf-panel p, .ozf-report-period, .ozf-progress, .ozf-footnote, .bi-note) {
+  font-size: var(--ui-font-size-compact);
+  line-height: 1.5;
+  opacity: 1;
+  color: var(--ws-text-secondary);
+}
+.home-shell[data-accent-area] .ozf-workspace-finance .ozf-report-period { margin: 0; }
+.home-shell[data-accent-area] .ozf-workspace-finance .ozf-section-heading {
+  align-items: center;
+  gap: var(--ui-control-gap);
+  margin: 0 0 var(--ui-surface-grid-gap);
+}
+.home-shell[data-accent-area] .ozf-workspace-finance :is(.ozf-report-actions, .ozf-section-heading .ozf-toolbar) {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--ui-control-gap);
+  margin: 0;
+  min-width: 0;
+}
+.home-shell[data-accent-area] .ozf-workspace-finance .ozf-filters {
+  gap: var(--ui-control-gap);
+  align-items: end;
+}
+.home-shell[data-accent-area] .ozf-workspace-finance :is(.ozf-filters, .ozf-edit, .ymf-rate-fields) label {
+  gap: 5px;
+  font-size: var(--ui-font-size-compact);
+  color: var(--ws-text-secondary);
+  opacity: 1;
+}
+.home-shell[data-accent-area] .ozf-workspace-finance :is(.ozf-btn, .ymf-controls button, .ymf-warning button) {
+  box-sizing: border-box;
+  min-height: var(--ui-control-height-compact);
+  border: 1px solid var(--ws-border);
+  border-radius: var(--ui-control-radius);
+  padding: var(--ui-control-padding-y-compact) var(--ui-control-padding-x-compact);
+  background: var(--ws-surface-soft);
+  color: var(--ws-text);
+  box-shadow: none;
+  font-family: inherit;
+  font-size: var(--ui-font-size-compact) !important;
+  font-weight: var(--ui-font-weight-secondary) !important;
+}
+.home-shell[data-accent-area] .ozf-workspace-finance .ozf-btn.ozf-primary {
+  background: var(--button);
+  border-color: var(--ws-blue);
+  color: var(--button-text);
+}
+.home-shell[data-accent-area] .ozf-workspace-finance .ozf-btn:hover:not(:disabled):not([aria-disabled="true"]) {
+  background: var(--ws-surface-hover);
+  border-color: var(--ws-blue);
+}
+.home-shell[data-accent-area] .ozf-workspace-finance .ozf-btn.ozf-primary:hover:not(:disabled) {
+  background: var(--button-hover);
+  color: var(--button-text);
+}
+.home-shell[data-accent-area] .ozf-workspace-finance .ozf-btn:is(:disabled,[aria-disabled="true"]) {
+  opacity: .55;
+  cursor: not-allowed;
+}
+.home-shell[data-accent-area] .ozf-workspace-finance :is(.ozf-btn, .bi-switches button, summary):focus-visible {
+  outline: 2px solid var(--ws-blue);
+  outline-offset: -2px;
+}
+.home-shell[data-accent-area] .ozf-workspace-finance :is(input:not([type="checkbox"]):not([type="radio"]), select) {
+  box-sizing: border-box;
+  min-height: var(--ui-control-height-compact);
+  border-color: var(--ws-border);
+  border-radius: var(--ui-control-radius);
+  color: var(--ws-text);
+  background-color: var(--ws-surface-soft);
+  font: inherit;
+  font-size: var(--ui-font-size-compact);
+}
+.home-shell[data-accent-area] .ozf-workspace-finance input[type="checkbox"] { accent-color: var(--ws-blue); }
+.home-shell[data-accent-area] .ozf-workspace-finance .ozf-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,150px),1fr));
+  gap: var(--ui-metric-grid-gap);
+  margin: 0 0 var(--ui-surface-grid-gap);
+}
+.home-shell[data-accent-area] .ozf-workspace-finance .ozf-kpi {
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: var(--ui-summary-card-min-height);
+  padding: var(--ui-surface-card-padding);
+  border: 1px solid var(--ws-border) !important;
+  border-radius: var(--ui-surface-radius);
+  background: var(--ws-surface-soft) !important;
+  color: var(--ws-text);
+  text-align: center;
+  gap: 6px;
+}
+.home-shell[data-accent-area] .ozf-workspace-finance .ozf-kpi.ozf-good {
+  color: var(--ozf-positive) !important;
+  border-color: color-mix(in srgb,var(--ozf-positive) 28%,var(--ws-border)) !important;
+  background: color-mix(in srgb,var(--ozf-positive) 10%,var(--ws-surface)) !important;
+}
+.home-shell[data-accent-area] .ozf-workspace-finance .ozf-kpi.ozf-bad {
+  color: var(--ozf-negative) !important;
+  border-color: color-mix(in srgb,var(--ozf-negative) 28%,var(--ws-border)) !important;
+  background: color-mix(in srgb,var(--ozf-negative) 10%,var(--ws-surface)) !important;
+}
+.home-shell[data-accent-area] .ozf-workspace-finance .ozf-kpi > :is(span,.ozf-kpi-link) {
+  font-size: var(--ui-font-size-compact) !important;
+  font-weight: 600 !important;
+  text-align: center;
+  line-height: 1.35;
+  opacity: 1;
+}
+.home-shell[data-accent-area] .ozf-workspace-finance .ozf-kpi > strong {
+  font-size: 21px;
+  font-weight: 750;
+  line-height: 1.2;
+}
+.home-shell[data-accent-area] .ozf-workspace-finance :is(.ozf-notice,.ozf-error,.ymf-warning,.ozf-progress) {
+  box-sizing: border-box;
+  margin: 6px 0 !important;
+  padding: 9px 12px;
+  border-radius: var(--ui-control-radius);
+  font-size: var(--ui-font-size-compact);
+  line-height: 1.5;
+  opacity: 1;
+}
+.home-shell[data-accent-area] .ozf-workspace-finance :is(.ozf-notice,.ymf-warning) {
+  border-left: 3px solid var(--ui-feedback-warning);
+  color: var(--ws-text-secondary);
+  background: color-mix(in srgb,var(--ui-feedback-warning) 7%,var(--ws-surface));
+}
+.home-shell[data-accent-area] .ozf-workspace-finance .ozf-error {
+  border-left: 3px solid var(--ui-feedback-error);
+  color: var(--ozf-negative) !important;
+  background: color-mix(in srgb,var(--ozf-negative) 8%,var(--ws-surface)) !important;
+}
+.home-shell[data-accent-area] .ozf-workspace-finance .ozf-progress {
+  color: var(--ws-text-secondary);
+  background: var(--ws-surface);
+  border: 1px solid var(--ws-border);
+}
+.home-shell[data-accent-area] .ozf-workspace-finance :is(.ozf-dynamics,.ozf-advertising-panel) {
+  margin: var(--ui-surface-grid-gap) 0 !important;
+}
+.home-shell[data-accent-area] .ozf-workspace-finance .bi-switches {
+  background: var(--ws-surface-soft);
+  border: 1px solid var(--ws-border);
+  border-radius: var(--ui-control-radius);
+  gap: 4px;
+  margin-bottom: 12px;
+}
+.home-shell[data-accent-area] .ozf-workspace-finance .bi-switches button {
+  color: var(--ws-text-secondary) !important;
+  border-radius: calc(var(--ui-control-radius) - 2px);
+}
+.home-shell[data-accent-area] .ozf-workspace-finance .bi-switches button:hover:not([aria-pressed="true"]) {
+  background: var(--ws-surface-hover);
+  color: var(--ws-text) !important;
+}
+.home-shell[data-accent-area] .ozf-workspace-finance .bi-switches button[aria-pressed="true"] {
+  background: var(--button);
+  color: var(--button-text) !important;
+  box-shadow: none;
+}
+.home-shell[data-accent-area] .ozf-workspace-finance :is(.bi-structure-modal,.bi-tooltip,.ozf-chart-tooltip) {
+  background: var(--ws-surface);
+  border-color: var(--ws-border);
+  color: var(--ws-text);
+  border-radius: var(--ui-surface-radius);
+}
+.home-shell[data-accent-area] .ozf-workspace-finance :is(.ozf-financial-scroll,.ozf-scroll,.ozf-table-scroll,.ozf-rates-scroll) {
+  background: var(--panda-table-background);
+  border-color: var(--panda-table-border);
+  border-radius: var(--ui-control-radius);
+}
+.home-shell[data-accent-area] .ozf-workspace-finance .ozf-scroll {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+}
+.home-shell[data-accent-area] .ozf-workspace-finance .ozf-section-tools {
+  flex-wrap: wrap;
+  margin: var(--ui-surface-grid-gap) 0;
+  font-size: var(--ui-font-size-compact);
+}
+.home-shell[data-accent-area] .ozf-workspace-finance .ozf-collapsible-register {
+  padding: 0 !important;
+  overflow: hidden;
+}
+.home-shell[data-accent-area] .ozf-workspace-finance .ozf-collapsible-register > summary {
+  box-sizing: border-box;
+  min-height: var(--ui-panel-header-height);
+  padding: var(--ui-panel-header-padding-block) var(--ui-panel-header-padding-inline);
+  gap: var(--ui-panel-header-gap);
+  font-family: inherit;
+  font-size: var(--ui-panel-title-size);
+  color: var(--ws-text);
+}
+.home-shell[data-accent-area] .ozf-workspace-finance .ozf-collapsible-register > summary:hover {
+  background: var(--ws-surface-hover);
+}
+.home-shell[data-accent-area] .ozf-workspace-finance .ozf-collapsible-register > summary > strong {
+  min-width: 0;
+  white-space: normal;
+  margin-right: auto;
+  font-weight: 750;
+}
+.home-shell[data-accent-area] .ozf-workspace-finance .ozf-register-content {
+  min-width: 0;
+  padding: var(--ui-surface-section-padding);
+  border-top: 1px solid var(--ws-border);
+}
+.home-shell[data-accent-area] .ozf-workspace-finance .ozf-register-content > .ozf-accrual-list { margin-top: 0; }
+.home-shell[data-accent-area] .ozf-workspace-finance .ozf-accrual-list {
+  border-color: var(--ws-border);
+  border-radius: var(--ui-surface-radius);
+}
+.home-shell[data-accent-area] .ozf-workspace-finance .ozf-accrual-item > summary {
+  color: var(--ws-text);
+  font-size: var(--ui-font-size);
+}
+.home-shell[data-accent-area] .ozf-workspace-finance .ozf-accrual-item > summary:hover { background: var(--ws-surface-hover); }
+.home-shell[data-accent-area] .ozf-workspace-finance .ozf-accrual-total { background: var(--panda-table-heading); }
+.home-shell[data-accent-area] .ozf-workspace-finance .ozf-guard { border-radius: var(--ui-control-radius); }
+@media(max-width:700px) {
+  .home-shell[data-accent-area] .ozf-workspace-finance :is(.ozf-panel,.ozf-dynamics,.ozf-trend-card,.bi-card) { padding: 12px !important; }
+  .home-shell[data-accent-area] .ozf-workspace-finance .ozf-collapsible-register { padding: 0 !important; }
+  .home-shell[data-accent-area] .ozf-workspace-finance :is(.ozf-report-actions,.ozf-section-heading .ozf-toolbar) { justify-content: flex-start; }
+  .home-shell[data-accent-area] .ozf-workspace-finance .ozf-kpi-grid { grid-template-columns: repeat(auto-fit,minmax(min(100%,130px),1fr)); }
+}

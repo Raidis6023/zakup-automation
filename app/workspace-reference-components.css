@@ -1804,7 +1804,7 @@ html[data-theme="dark"]
 .home-shell .mp-products-header {
   transition: background-color .12s ease;
 }
-.home-shell .mp-products-header:is(:hover, :focus-within) {
+.home-shell .mp-products-header:hover {
   background: var(--ws-surface-hover);
 }
 .home-shell .mp-products-header > :is(.ozon-products-toggle, .wb-products-toggle, .ym-products-toggle) {

@@ -20,11 +20,11 @@ export default function WbAdvertisingCharts({rows,from,to,complete=false,nmId,re
  },[filtered,from,to,revenues]);
  const totals=filtered.reduce((a,x)=>({spend:a.spend+x.spend,views:a.views+x.views,clicks:a.clicks+x.clicks,carts:a.carts+x.atbs,orders:a.orders+x.orders}),{spend:0,views:0,clicks:0,carts:0,orders:0});
  const unavailable=['ctr','cartCR','cr','cpc','cpo','drr'].includes(metric)&&daily.every(x=>x.values[metric]===null);
- return <section className="ozf-panel" style={{marginTop:16,padding:16}}>
-  <h3 style={{marginBottom:12}}>Реклама WB · {nmId?'по выбранному товару':'по всем артикулам'}</h3>
+ return <section className="ozf-panel ozf-advertising-panel">
+  <h3>Реклама WB · {nmId?'по выбранному товару':'по всем артикулам'}</h3>
   {!complete&&<p className="ozf-error" role="status">Рекламная статистика ещё не завершена. Частичные данные не считаются полным финансовым итогом.</p>}
   {!filtered.length?<p className="ozf-notice">Нет подтверждённых строк рекламной статистики. Запусти выгрузку рекламных кампаний. Нули здесь не означают отсутствие расходов.</p>:<>
-   <div className="ozf-metrics">{[['Расход',money(totals.spend)+' ₽'],['Показы',money(totals.views)],['Клики',money(totals.clicks)],['Корзины',money(totals.carts)],['Заказы с рекламы',money(totals.orders)]].map(([label,value])=><div key={label} className="ozf-panel"><span>{label}</span><strong>{value}</strong></div>)}</div>
+   <div className="ozf-kpi-grid">{[['Расход',money(totals.spend)+' ₽'],['Показы',money(totals.views)],['Клики',money(totals.clicks)],['Корзины',money(totals.carts)],['Заказы с рекламы',money(totals.orders)]].map(([label,value])=><div key={label} className="ozf-kpi"><span>{label}</span><strong>{value}</strong></div>)}</div>
    <div className="bi-switches" style={{marginTop:14,flexWrap:'wrap'}}>{(Object.keys(options) as Metric[]).map(k=><button key={k} aria-pressed={metric===k} onClick={()=>setMetric(k)}>{options[k].label}</button>)}</div>
    {unavailable?<p className="ozf-notice">Для этой метрики нет знаменателя или исходных данных. Подставлять ноль неправильно.</p>:<BiChart key={metric} points={daily.map(p=>({day:p.day,values:{[metric]:p.values[metric]}}))} series={[{key:metric,label:options[metric].label,color:'#5de0bd'}]} unit={options[metric].unit} label={options[metric].label}/>}
    <p className="ozf-footnote">Графики показывают аналитические расходы кампаний, а не дополнительное списание из прибыли. ДРР рассчитан по обороту WB за день; без оборота значение не определяется.</p>
