@@ -270,3 +270,22 @@
   .home-shell[data-accent-area] .ozf-workspace-finance :is(.ozf-report-actions,.ozf-section-heading .ozf-toolbar) { justify-content: flex-start; }
   .home-shell[data-accent-area] .ozf-workspace-finance .ozf-kpi-grid { grid-template-columns: repeat(auto-fit,minmax(min(100%,130px),1fr)); }
 }
+
+/* The native KM select formerly had 12px vertical padding while dates
+   used the shared picker button. Align all filter fields and actions to
+   one compact control height, without changing their values/handlers. */
+.home-shell[data-accent-area] .ozf-workspace-finance .ozf-filters label > :is(select, input:not([type="checkbox"]):not([type="radio"]), button[data-workspace-field]),
+.home-shell[data-accent-area] .ozf-workspace-finance .ozf-filters > .ozf-btn {
+  box-sizing: border-box;
+  height: var(--ui-control-height-compact);
+  min-height: var(--ui-control-height-compact);
+  padding-block: 0;
+  font-size: var(--ui-font-size-compact) !important;
+  line-height: 1.25 !important;
+}
+.home-shell[data-accent-area] .ozf-workspace-finance .ozf-filters label > select {
+  padding-inline-start: 10px;
+}
+.home-shell[data-accent-area] .ozf-workspace-finance .ozf-filters label > button[data-workspace-field] {
+  border-radius: var(--ui-control-radius);
+}

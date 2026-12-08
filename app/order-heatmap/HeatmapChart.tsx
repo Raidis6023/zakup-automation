@@ -115,7 +115,7 @@ export default function HeatmapChart({ market, label, articleLabel, source, from
         <fieldset className={styles.filters} disabled={loading}>
           <div className={styles.field}><span>С даты</span><DateField value={draft.from} required disabled={loading} aria-label="С даты" onChange={event => setDraft(current => ({ ...current, from: event.target.value }))} /></div>
           <div className={styles.field}><span>По дату</span><DateField value={draft.to} required disabled={loading} aria-label="По дату" onChange={event => setDraft(current => ({ ...current, to: event.target.value }))} /></div>
-          <div className={styles.field}><span>Часовой пояс</span><ChoiceField value={draft.zone} disabled={loading} label="Часовой пояс"
+          <div className={styles.field}><span>Часовой пояс</span><ChoiceField variant="field" value={draft.zone} disabled={loading} label="Часовой пояс"
             options={[{value:"krsk",label:"Красноярск (UTC+7)"},{value:"msk",label:"Москва (UTC+3)"}]}
             onChange={zone => setDraft(current => ({ ...current, zone }))} /></div>
           <Button type="submit" disabled={loading}>Обновить графики</Button>
