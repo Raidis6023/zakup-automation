@@ -204,7 +204,7 @@ export function componentSummary(stage,route){
 }
 
 // A persisted no-progress counter, separate from provider cooldowns.
-const progressFields=["finance_phase","report_count","processed","total","unconfirmed","rows_saved","rowsSaved","pages","pages_processed","bundle_pages","remaining_days","completed_days","pages_completed","reports_processed","received","rows","complete_reports","failed_reports","total_reports","history_missing_days","records_saved","campaigns","sku_day_rows","report_id","remote_task_id","uuid","report_day","report_from","report_to","period","coverage_complete","recent_coverage_complete","finance_coverage_complete","storage_coverage_complete","phase","status"];
+const progressFields=["finance_phase","report_count","processed","total","unconfirmed","rows_saved","rowsSaved","pages","pages_processed","bundle_pages","remaining_days","completed_days","pages_completed","reports_processed","received","rows","complete_reports","failed_reports","total_reports","history_missing_days","records_saved","campaigns","confirmed_campaigns","excluded_campaigns","sku_day_rows","report_id","remote_task_id","uuid","report_day","report_from","report_to","period","coverage_complete","recent_coverage_complete","finance_coverage_complete","storage_coverage_complete","phase","status"];
 function progressValue(body,depth=0){
  if(!body||typeof body!=="object"||depth>3)return null;
  const value={};
@@ -218,14 +218,34 @@ function progressValue(body,depth=0){
  }
  return value;
 }
-export function retryPolicy(previous,body,state,now,category){
+const advertisingRoutes=["/api/agents/ozon-finance-ads","/api/agents/wb-finance-ads-cron"];
+export function advertisingRetryManaged(route,body,state,now){
+ return advertisingRoutes.includes(route)&&state==="waiting"&&
+ [body?.retryAt,body?.report_retry_at,body?.advertising?.retryAt].some(value=>Date.parse(value)>now);
+}
+// Older journals stored a separate synthetic penalty. Its removal for
+// WB's explicitly managed empty response does not touch the actual
+// stage deadline or the provider's durable rate/campaign guards.
+export function restoreAdvertisingStage(route,stage){
+ if(route!==advertisingRoutes[1]||!Number.isFinite(Date.parse(stage?.retryAt)))return;
+ let category;
+ try{category=JSON.parse(stage.retryPolicy?.signature??"null")?.[0];}catch{}
+ if(category==="WB_EMPTY_RESPONSE"||category==="WB_INVALID_RESPONSE")stage.retryPolicy=null;
+}
+export function recoveryInterval(route,stage,now){
+ if(componentNames(route).length&&stage?.components&&supportNext(stage,now,route))return 60000;
+ if(advertisingRoutes.includes(route)&&Number.isFinite(Date.parse(stage?.retryAt))&&stage?.state==="waiting")return 60000;
+ return 900000;
+}
+export function retryPolicy(previous,body,state,now,category,route=undefined){
  if(state==="complete")return null;
  const signature=JSON.stringify([category,progressValue(body)]);
  const same=previous?.signature===signature;
  const recent=[...(Array.isArray(previous?.recent)?previous.recent:previous?.signature?[previous.signature]:[]),signature].slice(-8);
  const unchanged=Math.max(same?Math.min(100,(previous.unchanged??0)+1):1,recent.filter(x=>x===signature).length);
  const providerWait=["RATE_LIMIT","REPORT_NOT_READY","REPORT_RECONCILIATION","BUSY"].includes(category)&&Date.parse(body?.retryAt??body?.report_retry_at??body?.finance?.retryAt??body?.advertising?.retryAt)>now;
- const minutes=providerWait?0:category==="AUTH"?360:unchanged>=6?360:unchanged>=3?120:0;
+ const managed=category!=="AUTH"&&advertisingRetryManaged(route,body,state,now);
+ const minutes=providerWait||managed?0:category==="AUTH"?360:unchanged>=6?360:unchanged>=3?120:0;
  return {signature,recent,unchanged,nextAt:minutes?new Date(now+minutes*60000).toISOString():null,
   deferred:minutes>0,lastProgressAt:same?(previous.lastProgressAt??new Date(now).toISOString()):new Date(now).toISOString()};
 }
@@ -244,7 +264,7 @@ export function parallelRecoveryCandidates(jobs,status,now){
    const s=status.stages[j.path],slot=(j.cron.hour*60+j.cron.minute+420)%1440;
    if(!s||s.state==="complete"||s.state==="running"||m<marketWindow(j.path).start||m<slot)return false;
    if(m<480&&!s.updatedAt)return false;
-   const gap=componentNames(j.path).length&&s.components&&supportNext(s,now.getTime(),j.path)?60000:900000;
+   const gap=recoveryInterval(j.path,s,now.getTime());
    return !s.updatedAt||now.getTime()-Date.parse(s.updatedAt)>=gap;
   }).sort((a,b)=>(status.stages[a.path].updatedAt??"").localeCompare(status.stages[b.path].updatedAt??""))
   .map(job=>({job,key:minuteKey(now)}));

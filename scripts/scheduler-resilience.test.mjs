@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {classifyResult,componentResult,applyComponentResult,componentSummary,supportNext,supportCompleted,supportRetryAt,retryPolicy,parallelRecoveryCandidates,createStatus} from "../infra/scheduler/status.mjs";
+import {classifyResult,componentResult,applyComponentResult,componentSummary,supportNext,supportCompleted,supportRetryAt,retryPolicy,parallelRecoveryCandidates,createStatus,recoveryInterval,restoreAdvertisingStage} from "../infra/scheduler/status.mjs";
 import {diagnosticFacts} from "../infra/scheduler/diagnostics.mjs";
 const route="/api/agents/wb-finance-cron",day="2026-12-06",now=Date.parse("2026-12-07T07:45:00Z");
 const stage={};
@@ -44,3 +44,16 @@ for(let i=0;i<6;i++)reconciliation=retryPolicy(reconciliation,{retryAt:new Date(
 assert.equal(reconciliation.nextAt,null);
 assert.equal(diagnosticFacts({diagnostic_code:"REPORT_RECONCILIATION",diagnostic_step:"finance_legacy_recovery",provider_http_status:null}).context.diagnostic_step,"finance_legacy_recovery");
 console.log("PASS scheduler resilience: WB component isolation, safe diagnostics, per-component cooldown, progress and receipt validation");
+
+const wbAds="/api/agents/wb-finance-ads-cron",ozAds="/api/agents/ozon-finance-ads";
+let adPolicy=null;
+for(let i=0;i<8;i++)adPolicy=retryPolicy(adPolicy,{advertising:{processed:10,total:10,unconfirmed:3,retryAt:new Date(now+(i+1)*60000).toISOString()}},"waiting",now+i*60000,"WB_EMPTY_RESPONSE",wbAds);
+assert.equal(adPolicy.nextAt,null);
+const priorDeadline=new Date(now+3600000).toISOString();
+const oldAd={state:"waiting",retryAt:priorDeadline,retryPolicy:{signature:JSON.stringify(["WB_EMPTY_RESPONSE",{}]),nextAt:new Date(now+7200000).toISOString(),deferred:true}};
+restoreAdvertisingStage(wbAds,oldAd);assert.equal(oldAd.retryAt,priorDeadline);assert.equal(oldAd.retryPolicy,null);
+assert.equal(recoveryInterval(ozAds,{state:"waiting",retryAt:new Date(now+120000).toISOString()},now),60000);
+assert.equal(recoveryInterval(wbAds,{state:"waiting"},now),900000);
+assert.equal(recoveryInterval(route,{state:"waiting"},now),900000);
+assert.equal(retryPolicy(null,{retryAt:priorDeadline},"failed",now,"AUTH",wbAds).nextAt,new Date(now+21600000).toISOString());
+console.log("PASS advertising scheduler: worker deadline without duplicate backoff; other routes and real quota unchanged");

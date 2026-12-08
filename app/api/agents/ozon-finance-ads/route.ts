@@ -47,20 +47,21 @@ async function executeAdvance(request:NextRequest,manual=false){
   // UUID on the next scheduled invocation after provider cooldown instead.
   if(result.phase==='report_requested')break;
  }
- let coverageComplete=false,historyMissing=28,yesterdayHistory=false;
+ let coverageComplete=false,historyMissing=28,yesterdayHistory=false,missingDates:string[]=[];
  if(!manual){
   const from=new Date(Date.parse(yesterday+'T00:00:00Z')-27*86400000).toISOString().slice(0,10);
   const {data,error}=await createAdminClient().from('ozon_finance_ad_coverage').select('day').eq('account_key','main').gte('day',from).lte('day',yesterday);
   if(error)throw error;
   const days=new Set((data??[]).map(x=>x.day));
-  historyMissing=28-days.size;coverageComplete=historyMissing===0;yesterdayHistory=days.has(yesterday);
+  missingDates=Array.from({length:28},(_,i)=>new Date(Date.parse(from+'T00:00:00Z')+i*86400000).toISOString().slice(0,10)).filter(day=>!days.has(day));
+  historyMissing=missingDates.length;coverageComplete=historyMissing===0;yesterdayHistory=days.has(yesterday);
  }
  if(scheduled&&dailyRan&&daily&&"retryAt" in daily&&typeof daily.retryAt==="string"&&Date.parse(daily.retryAt)>Date.now()){last.retryAt=daily.retryAt;last.retry_scope="provider";}
  const historyRetry=Date.parse(String(last.retryAt??""));
  const scope=last.retry_scope==="provider"||last.diagnostic_code==="AUTH"?"provider":"history";
  if(scheduled&&scope==="history"&&dailyRetryAt>Date.now()&&historyRetry>dailyRetryAt)last.retryAt=new Date(dailyRetryAt).toISOString();
  return NextResponse.json({...last,reports_processed:processed,coverage_complete:coverageComplete,
-  ...(scheduled?{scheduler_v2:true,history_missing_days:historyMissing,yesterday_history_complete:yesterdayHistory,retry_scope:scope}:{}),
+  ...(scheduled?{scheduler_v2:true,history_missing_days:historyMissing,missing_report_days:missingDates,yesterday_history_complete:yesterdayHistory,retry_scope:scope}:{}),
   ...(daily?{daily_sku:daily}:{}),
   ...(manual?{historical_period:request.nextUrl.searchParams.get('from')+' — '+request.nextUrl.searchParams.get('to')}:{})},
   {status,headers:{'Cache-Control':'no-store'}});

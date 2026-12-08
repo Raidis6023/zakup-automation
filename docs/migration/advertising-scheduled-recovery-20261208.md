@@ -1,0 +1,11 @@
+# Targeted scheduled advertising recovery (Ozon and WB)
+
+Observed 2026-12-08: Ozon CPC current complete with one historical day missing, HTTP 429; WB main complete, ad coverage pending, HTTP 200 without complete campaign evidence. The exact live method and body are not accessible in GitHub; these changes fix the confirmed control-flow defects without declaring unconfirmed campaigns empty.
+
+Ozon: for a scheduled fresh batch, read the documented GET /api/client/statistics/externallist, reuse only a recent, closed-period STATS report with exact campaign set, dates, DATE grouping and compatible CSV format. No reuse for failed single-campaign retries. Preserve the existing one-account lease, UUID persistence, CSV validation and publication. Real 429 deadlines remain authoritative; optional list availability does not prevent the original generator except actual 429. Report creation and polling expose their own due times; log exact report period and missing dates.
+
+WB: v4 remains preferred, with alternate v3 for unresolved campaigns. For v8 only, first alternate after one minute, then bounded per-campaign backoff (5/15/30/60 minutes); repeated v3 failures use smaller batches. No change to account-wide 20-second/one-hour token guard or 429 behavior. Explicit worker deadlines do not get an additional 2/6-hour route penalty; existing synthetic WB empty-response pause can be removed on restart while preserving the original worker deadline. A real missing campaign is not zero; publication still requires confirmed coverage. No financial formula or manual refresh change, no migration.
+
+Official references: https://dev.wildberries.ru/docs/openapi/promotion ; https://dev.wildberries.ru/news/365/daidzhest-wb-api-noiabr-2026 ; https://dev.ozon.ru/news/795-Performance-API-poluchaite-otchety-ne-raskhoduia-limity/ ; https://dev.ozon.ru/news/487-Daidzhest-obnovlenii-oktiabr . The live marketplace response must still be verified after deployment.
+
+Independent ready WB windows receive a turn after one minute rather than 15 minutes; the shared provider deadline always wins. The tests compare the fallback deadline to the actual provider call timestamp (including metadata request delays).

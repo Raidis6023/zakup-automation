@@ -63,7 +63,7 @@ export function stageWait(data, group, stage, nowMs=Date.now()) {
   const now = new Date(nowMs);
   if (!queueAcceptanceWindow(now)) return {kind:"closed"};
   if (priorityWindow(now)) {
-    const retryAt = validTime(stage.updatedAt) ? Date.parse(stage.updatedAt) + 900000 : 0;
+    const retryAt = validTime(stage.updatedAt) ? Date.parse(stage.updatedAt) + (data.engineVersion===8&&stage.recoveryIntervalMs===60000?60000:900000) : 0;
     return retryAt > nowMs ? {kind:"interval", at:new Date(retryAt).toISOString()} : {kind:"queue"};
   }
   // Morning starts remain governed by the stage's own schedule and handoff.

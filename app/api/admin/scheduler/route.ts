@@ -7,6 +7,7 @@ import {CONTROL_PROTOCOL,CONTROL_ACTION,commandId,controlCommand,readSchedulerCo
 import {STAGES,MARKETPLACES,reportDay,promotionWarning} from "@/infra/scheduler/status.mjs";
 import {STAGE_STATES,QUEUE_STATES,validDay,validTime,shiftDay,journalHealth,priorityWindow,queueAcceptanceWindow,commandRoutes} from "@/app/admin/scheduler/model.mjs";
 import {workerLane,LANES} from "@/infra/scheduler/schedule.mjs";
+import {recoveryInterval} from "@/infra/scheduler/status.mjs";
 import {readSchedulerCoverage} from "./coverage";
 
 export const runtime="nodejs";
@@ -114,6 +115,7 @@ async function snapshot(includeEvidence=true){
         updatedAt:validTime(row?.updatedAt)?row!.updatedAt!:null,
         retryAt:currentReport?[row?.retryAt,row?.retryPolicy?.nextAt].filter((v):v is string=>validTime(v)).sort().at(-1)??null:null,
         deferred:currentReport&&row?.retryPolicy?.deferred===true&&validTime(row.retryPolicy.nextAt)&&Date.parse(row.retryPolicy.nextAt!)>now.getTime(),
+        recoveryIntervalMs:recoveryInterval(route,row,now.getTime()),
         attempts,queued:queue.routes.has(route),canQueue,
         canRetry:canQueue&&["waiting","failed"].includes(state),
         confirmed:evidence.found[route]??null

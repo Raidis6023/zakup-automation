@@ -3,7 +3,7 @@ import { readFile, writeFile, rename, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { validateJobs, validateMorningJobs, parallelEligibleJobs, workerKey, UNCONFIRMED_ATTEMPT, parallelSafety, workerLane, laneConflict, MAX_ACTIVE_LANES, reserveLedgerAttempt, finishLedgerAttempt, cancelLedgerAttempt, localMinute, SCHEDULER_REQUEST_TIMEOUT_MS } from "./schedule.mjs";
 
-import { reportDay, createStatus, classifyResult, parallelRecoveryCandidates, promotionWarning, retryPolicy, maxRetryAt, supportNext, supportCompleted, supportUpdate, supportRetryAt, componentNames, componentSummary, componentResult, applyComponentResult } from "./status.mjs";
+import { reportDay, createStatus, classifyResult, parallelRecoveryCandidates, promotionWarning, retryPolicy, maxRetryAt, supportNext, supportCompleted, supportUpdate, supportRetryAt, componentNames, componentSummary, componentResult, applyComponentResult, recoveryInterval, restoreAdvertisingStage } from "./status.mjs";
 import { initialControl, parseSavedControl, parseControlReply, applyControlCommand, controlSnapshot } from "./control.mjs";
 
 const ENABLE_VALUE = "CUTOVER_CONFIRMED";
@@ -86,6 +86,7 @@ try {
       const old=saved.stages[path];
       if(old && ["pending","running","waiting","failed","complete"].includes(old.state)) {
         Object.assign(report.stages[path],old);
+        restoreAdvertisingStage(path,report.stages[path]);
         if(old.state==="running") Object.assign(report.stages[path],{state:"failed",detail:"Прерванный запуск требует проверки"});
       }
     }
@@ -203,7 +204,7 @@ function nextPossibleRetry(job,providerRetry){
   for(let t=Math.ceil(start/60000)*60000;t<now.getTime()+86400000;t+=60000){
     const future=new Date(t),m=localMinute(future);
     if(reportDay(future)!==report.day)break;
-    const state=report.stages[route],gap=componentNames(route).length&&state?.components&&supportNext(state,t,route)?60000:900000;
+    const state=report.stages[route],gap=recoveryInterval(route,state,t);
     if(m>=480&&m<1430&&t>=now.getTime()+gap)return future.toISOString();
     if(matchesAt(future).some(x=>workerKey(x.job.path)===route&&!ledger[x.key]?.some(p=>workerKey(p)===route)))return future.toISOString();
   }
@@ -247,7 +248,7 @@ async function callJob(job, key, attemptKey) {
     const scope=body?.retry_scope??body?.advertising?.retry_scope;
     stage.retryScope=["window","history","provider"].includes(scope)?scope:(support?"window":"provider");
     const previous=componentProtocol?stage.componentPolicies?.[support]:stage.retryPolicy;
-    const policy=retryPolicy(previous,componentProtocol?body?.results?.[support]:body,componentProtocol?(stage.components?.[support]?.state??outcome.state):outcome.state,Date.now(),facts.category);
+    const policy=retryPolicy(previous,componentProtocol?body?.results?.[support]:body,componentProtocol?(stage.components?.[support]?.state??outcome.state):outcome.state,Date.now(),facts.category,route);
     if(componentProtocol){
       stage.componentPolicies={...stage.componentPolicies,[support]:stage.components?.[support]?.complete?null:policy};
       if(policy?.nextAt&&!stage.components?.[support]?.complete){
