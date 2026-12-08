@@ -242,3 +242,18 @@ test("v8 commands and receipt reconciliation isolate only the matching lane",asy
  f.rows.push({...structuredClone(receipt),id:"99999"});
  assert.equal((await (await reconcile()).json()).verified,false,"ambiguous receipts must not release a lane");
 });
+
+
+test("WB warning and background receipt retain typed evidence and distinguish actual daily invalidation",async()=>{
+ const f=fixture(),ads="/api/agents/wb-finance-ads-cron",target=f.target();
+ const request=(key,background=false)=>new NextRequest("http://panda-web:3000"+ads,{headers:{authorization:"Bearer "+process.env.CRON_SECRET,"X-Panda-Scheduler-Engine":"8","X-Panda-Scheduler-Route":ads,"X-Panda-Scheduler-Attempt":key,...(background?{"X-Panda-Scheduler-Background":"1"}:{})}});
+ const {withSchedulerV8Receipt}=f.load("lib/server/scheduler-v8-receipt.ts");
+ const warning={kind:"WB_ADVERTISING_PARTIAL",report_day:target,daily_coverage:"billing_verified",billed_campaigns:11,billed_confirmed:11,pending_campaigns:364};
+ const body={ok:true,coverage_complete:false,wb_daily_accepted:true,wb_daily_confirmation:{day:target,state:"billing_verified"},warning_reports:28,report_warning:warning};
+ await withSchedulerV8Receipt(ads,request("2026-12-03T07:10"),()=>Promise.resolve(Response.json(body)));
+ const first=f.rows.find(r=>r.action==="sync_terminal_receipt");assert.equal(first.details.state,"complete");assert.equal(first.details.warning.kind,"WB_ADVERTISING_PARTIAL");
+ await withSchedulerV8Receipt(ads,request("2026-12-03T07:11",true),()=>Promise.resolve(Response.json({ok:true,wb_daily_confirmation:{day:target,state:"incomplete"},advertising:{ok:true,status:"waiting"}})));
+ const reconcile=async key=>(await (await f.internal.POST(new NextRequest("http://panda-web:3000/api/internal/scheduler-diagnostics",{method:"POST",headers:{authorization:"Bearer "+process.env.CRON_SECRET,"content-type":"application/json"},body:JSON.stringify({action:"reconcile_lane",route:ads,attemptKey:key,targetDay:target})}))).json());
+ const saved=await reconcile("2026-12-03T07:10");assert.equal(saved.verified,true);assert.equal(saved.warning.kind,"WB_ADVERTISING_PARTIAL");
+ const bg=await reconcile("2026-12-03T07:11");assert.equal(bg.verified,true);assert.equal(bg.background,true);assert.equal(bg.daily_invalidated,true);assert.equal(bg.state,"waiting");
+});

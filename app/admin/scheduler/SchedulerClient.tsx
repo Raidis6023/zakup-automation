@@ -4,7 +4,7 @@ import type {ReactNode} from "react";
 import Link from "next/link";
 import {commandAcknowledgement,schedulerControls,stageWait} from "./model.mjs";
 
-type Warning={reports:number;report_day:string|null;offer_id:string|null;row:number|null};
+type Warning={reports:number;report_day:string|null;offer_id:string|null;row:number|null;kind?:"WB_ADVERTISING_PARTIAL";daily_coverage?:"full"|"billing_verified";billed_campaigns?:number|null;billed_confirmed?:number|null;pending_campaigns?:number|null};
 type Evidence={at:string;day:string;source:string;warning:Warning|null};
 type Stage={lane?:string|null;isolated?:boolean;deferred?:boolean;warning:Warning|null;route:string;label:string;state:string;lastState:string;detail:string;updatedAt:string|null;retryAt:string|null;attempts:number|null;canQueue:boolean;canRetry:boolean;queued:boolean;confirmed:Evidence|null};
 type Group={id:string;label:string;isolated:boolean;stages:Stage[]};
@@ -31,6 +31,10 @@ const causes:Record<string,string>={
 const time=(v:string|null)=>v?new Intl.DateTimeFormat("ru-RU",{timeZone:"Asia/Krasnoyarsk",day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit"}).format(new Date(v)):"—";
 const day=(v:string|null)=>v?v.split("-").reverse().join("."):"—";
 function warningText(warning:Warning){
+  if(warning.kind==="WB_ADVERTISING_PARTIAL"){
+    const billing=warning.daily_coverage==="billing_verified"?"Списания за "+day(warning.report_day)+": кампании "+warning.billed_confirmed+"/"+warning.billed_campaigns+"; ":"Статистика за "+day(warning.report_day)+" подтверждена; ";
+    return billing+"неполное покрытие рекламы — "+warning.reports+" дн."+(warning.pending_campaigns!=null?"; ожидают сверки "+warning.pending_campaigns+" камп.":"")+". Фоновая сверка; распределение расходов ожидает полного покрытия.";
+  }
   const sample=[warning.report_day&&day(warning.report_day),warning.offer_id&&"SKU «"+warning.offer_id+"»",warning.row&&"строка "+warning.row].filter(Boolean).join(" · ");
   return "Отчётов с пропущенным расходом — "+warning.reports+(sample?" · "+sample:"");
 }
@@ -196,7 +200,7 @@ export default function SchedulerClient(){
               const retry=stage.state==="failed"||stage.state==="waiting",historical=!data.currentReport&&stage.lastState!=="unknown";
               const waiting=waitingText(stageWait(data,group,stage));
               const completedWithWarning=stage.state==="complete"&&!!stage.warning;
-              return <tr key={stage.route}><td><strong>{stage.label}</strong>{stage.detail&&<small>{historical?"Последний журнал: ":""}{stage.detail}</small>}{stage.warning&&<small className="scheduler-wait-reason">{historical?"Последний журнал · ":""}{warningText(stage.warning)}</small>}{waiting&&<small className="scheduler-wait-reason">{waiting}</small>}{stage.confirmed&&<small>Подтверждено за {day(stage.confirmed.day)} · {stage.confirmed.source==="manual"?"ручная загрузка":"планировщик"}{stage.confirmed.warning&&!stage.warning&&" · "+warningText(stage.confirmed.warning)}</small>}</td>
+              return <tr key={stage.route}><td><strong>{stage.label}</strong>{stage.detail&&<small>{historical?"Последний журнал: ":""}{stage.detail}</small>}{stage.warning&&<small className="scheduler-wait-reason">{historical?"Последний журнал · ":""}{warningText(stage.warning)}{!historical&&stage.warning.kind==="WB_ADVERTISING_PARTIAL"&&stage.state==="complete"&&stage.retryAt&&" · Фоновая попытка не раньше "+time(stage.retryAt)}</small>}{waiting&&<small className="scheduler-wait-reason">{waiting}</small>}{stage.confirmed&&<small>Подтверждено за {day(stage.confirmed.day)} · {stage.confirmed.source==="manual"?"ручная загрузка":"планировщик"}{stage.confirmed.warning&&!stage.warning&&" · "+warningText(stage.confirmed.warning)}</small>}</td>
               <td><span className={"scheduler-status scheduler-"+(completedWithWarning?"warning":stage.state)}><i/>{completedWithWarning?"Загружено с предупреждением":stage.deferred&&["waiting","failed"].includes(stage.state)?"Пауза: нет прогресса":labels[stage.state]??"Нет данных"}</span>{historical&&<small>Ранее: {stage.lastState==="complete"&&stage.warning?"Загружено с предупреждением":labels[stage.lastState]}</small>}{stage.queued&&<small>Запрос сохранён</small>}</td>
               <td>{time(stage.updatedAt)}{historical&&<small>Предыдущий цикл</small>}{stage.confirmed&&<small>Подтверждение: {time(stage.confirmed.at)}</small>}</td><td>{stage.attempts??"—"}</td>
               <td><Action compact icon={stage.state==="complete"?"check":retry?"retry":"play"} disabled={queueDisabled||!stage.canQueue||stage.queued} title={stage.queued?"Запрос уже в очереди":stage.state==="complete"?"Этап завершён":(stage.isolated||group.isolated)?"Требуется сверка очередей":queueReason} onClick={()=>void command(retry?"retry":"start_stage",stage.route)}>{stage.state==="complete"?"Завершено":stage.queued?"В очереди":stage.state==="running"?"Выполняется":retry?"Повторить":"Запустить"}</Action></td></tr>;

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {classifyResult,componentResult,applyComponentResult,componentSummary,supportNext,supportCompleted,supportRetryAt,retryPolicy,parallelRecoveryCandidates,createStatus,recoveryInterval,restoreAdvertisingStage} from "../infra/scheduler/status.mjs";
+import {classifyResult,componentResult,applyComponentResult,componentSummary,supportNext,supportCompleted,supportRetryAt,retryPolicy,parallelRecoveryCandidates,createStatus,recoveryInterval,restoreAdvertisingStage,promotionWarning,wbBackgroundStage,wbBackgroundDue,wbBackgroundDeadline,wbDailyInvalidated} from "../infra/scheduler/status.mjs";
 import {diagnosticFacts} from "../infra/scheduler/diagnostics.mjs";
 const route="/api/agents/wb-finance-cron",day="2026-12-06",now=Date.parse("2026-12-07T07:45:00Z");
 const stage={};
@@ -64,3 +64,22 @@ const priorityStatus=classifyResult("/api/agents/wb-finance-ads-cron",true,prior
 assert.equal(priorityStatus.state,"waiting");
 assert.match(priorityStatus.detail,/12\/12/);assert.match(priorityStatus.detail,/фон: 358/);
 console.log("PASS WB billing scope is independent from advertising completeness");
+
+
+const partialWarning={kind:"WB_ADVERTISING_PARTIAL",report_day:"2026-12-07",daily_coverage:"billing_verified",billed_campaigns:11,billed_confirmed:11,pending_campaigns:364};
+const acceptedBody={...priorityResult,wb_daily_accepted:true,wb_daily_confirmation:{state:"billing_verified",day:"2026-12-07"},warning_reports:28,report_warning:partialWarning};
+assert.equal(classifyResult(wbAds,true,acceptedBody,"2026-12-07",200).state,"complete");
+assert.equal(classifyResult(wbAds,true,acceptedBody,"2026-12-06",200).state,"waiting");
+assert.equal(classifyResult(wbAds,false,{...acceptedBody,ok:false}, "2026-12-07",503).state,"failed");
+assert.equal(classifyResult(wbAds,true,{...acceptedBody,report_warning:{...partialWarning,billed_confirmed:10}},"2026-12-07",200).state,"waiting");
+const wbWarning=promotionWarning(wbAds,28,partialWarning);
+assert.equal(wbWarning.kind,"WB_ADVERTISING_PARTIAL");
+assert.equal(promotionWarning(ozAds,28,partialWarning),null);
+const completedAd={state:"complete",warning:wbWarning,updatedAt:new Date(now).toISOString(),retryAt:wbBackgroundDeadline(now,new Date(now+3600000).toISOString())};
+assert.equal(wbBackgroundStage(wbAds,completedAd),true);
+assert.equal(wbBackgroundDue(wbAds,completedAd,now+3599999),false);
+assert.equal(wbBackgroundDue(wbAds,completedAd,now+3600000),true);
+assert.equal(wbBackgroundDue(wbAds,{...completedAd,warning:null},now+3600000),false);
+assert.equal(wbDailyInvalidated({wb_daily_confirmation:{day:"2026-12-07",state:"incomplete"}},"2026-12-07"),true);
+assert.equal(wbDailyInvalidated({wb_daily_confirmation:{day:"2026-12-06",state:"incomplete"}},"2026-12-07"),false);
+console.log("PASS WB daily warning: exact date, verified billed scope, honest partial coverage and independent recovery deadline");

@@ -438,7 +438,7 @@ async function executeAds(from:string,to:string,deadline:number,key:string,sched
   return {ok:false,error,provider_http_status:typed.httpStatus??null,report_from:from,report_to:to,progress:state,stack:safeStackFrames(e)};
  }
 }
-async function syncAds(from:string,to:string,deadline:number,scheduled=false,preferV4=false){
+async function syncAds(from:string,to:string,deadline:number,scheduled=false,preferV4=false,background=false){
  return exclusiveOperation("wb-advertising",async()=>{
   const db=createAdminClient();
   if(scheduled){
@@ -449,9 +449,9 @@ async function syncAds(from:string,to:string,deadline:number,scheduled=false,pre
    ]);
    if(saved.error)throw saved.error;
    const covered=new Set((saved.data??[]).map(r=>r.snapshot_day));
-   const selected=chooseSchedulerAdvertisingWindow(from,to,covered,windows,Date.now(),true);
+   const selected=chooseSchedulerAdvertisingWindow(from,to,covered,windows,Date.now(),!background);
    const result=await executeAds(selected.from,selected.to,deadline,selected.key,true,selected.seedKey,preferV4);
-   const retryAt=advertisingRouteRetryAt(selected,result,from,to,covered,windows,Date.now(),true,preferV4?60000:900000);
+   const retryAt=advertisingRouteRetryAt(selected,result,from,to,covered,windows,Date.now(),!background,preferV4?60000:900000);
    return {...result,...(retryAt?{retryAt}:{}),retry_scope:result.provider_http_status===429||result.diagnostic_code==='RATE_LIMIT'?'provider':'window',report_from:selected.from,report_to:selected.to};
   }
   const [states,saved]=await Promise.all([
@@ -511,9 +511,9 @@ async function syncStorage(from:string,to:string,deadline:number,scheduled=false
  return {ok:true,status:'generating',from:task.date_from,to:task.date_to,remote_task_id:remote,retryAt:new Date(Date.now()+60000).toISOString()};
 }
 
-export async function runAuxiliarySync(scope:'all'|'ads'|'core'|'orders'|'storage'='all', scheduled=false,preferV4=false){
+export async function runAuxiliarySync(scope:'all'|'ads'|'core'|'orders'|'storage'='all', scheduled=false,preferV4=false,background=false){
  const today=date(new Date(Date.now()+7*3600000)),to=shift(today,-1),from=shift(to,-27),deadline=Date.now()+155000;
- if(scope==='ads'){const advertising=await syncAds(from,to,deadline,scheduled,preferV4);return {ok:advertising.ok,from,to,advertising};}
+ if(scope==='ads'){const advertising=await syncAds(from,to,deadline,scheduled,preferV4,background);return {ok:advertising.ok,from,to,advertising};}
  const orders=scope==='storage'?{ok:true,status:'separate'}:await Promise.resolve().then(async()=>{
   if(!scheduled)return syncOrders(from,to);
   const db=createAdminClient(),key='wb_scheduler_orders_'+to;
