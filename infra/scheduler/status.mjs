@@ -125,8 +125,15 @@ export function classifyResult(path, httpOk, body, targetDay, status) {
     }
     case "/api/china/wb-operational-sales-sync": return body.complete===true&&body.dateTo===targetDay?complete():waiting("Оперативные продажи");
     case "/api/agents/wb-finance-history-cron": return body.status==="complete"?complete():waiting("Исторический отчёт");
-    case "/api/agents/wb-finance-ads-cron":
-      return body.advertising?.status==="complete"&&body.coverage_complete===true?complete():waiting((typeof body.recent_coverage_complete==="boolean"?"За вчера: "+(body.recent_coverage_complete?"загружено":"не подтверждено")+"; история: "+body.history_missing_days+" дн. без покрытия; ":"")+(facts.category==="UNCONFIRMED"?"Реклама":diagnosticLabel(facts)));
+    case "/api/agents/wb-finance-ads-cron": {
+      if(body.advertising?.status==="complete"&&body.coverage_complete===true)return complete();
+      const a=body.advertising??{};
+      const billing=a.billing_ledger_verified===true&&Number.isSafeInteger(a.billed_campaigns)&&Number.isSafeInteger(a.billed_confirmed)?
+        "Списания ("+(a.report_from===a.report_to?a.report_from:a.report_from+"–"+a.report_to)+"): кампании "+a.billed_confirmed+"/"+a.billed_campaigns+"; ":"";
+      const pending=Number.isSafeInteger(a.priority_pending)&&Number.isSafeInteger(a.background_pending)?
+        "Приоритет: "+a.priority_pending+"; фон: "+a.background_pending+"; ":"";
+      return waiting((typeof body.recent_coverage_complete==="boolean"?"За вчера: "+(body.recent_coverage_complete?"загружено":"не подтверждено")+"; история: "+body.history_missing_days+" дн. без покрытия; ":"")+billing+pending+(facts.category==="UNCONFIRMED"?"Реклама":diagnosticLabel(facts)));
+    }
     case "/api/yandex/daily-sync": return body.steps?.sales_daily?.body?.ok===true?complete():failed("Суточные продажи");
     case "/api/agents/yandex-finance-cron":
       return (body.status==="ready"||body.phase==="cached")&&body.to===targetDay&&body.coverage_complete===true?complete():waiting("Финансовый отчёт ещё не опубликован");
@@ -204,7 +211,7 @@ export function componentSummary(stage,route){
 }
 
 // A persisted no-progress counter, separate from provider cooldowns.
-const progressFields=["finance_phase","report_count","processed","total","unconfirmed","rows_saved","rowsSaved","pages","pages_processed","bundle_pages","remaining_days","completed_days","pages_completed","reports_processed","received","rows","complete_reports","failed_reports","total_reports","history_missing_days","records_saved","campaigns","confirmed_campaigns","excluded_campaigns","sku_day_rows","report_id","remote_task_id","uuid","report_day","report_from","report_to","period","coverage_complete","recent_coverage_complete","finance_coverage_complete","storage_coverage_complete","phase","status"];
+const progressFields=["finance_phase","report_count","processed","total","unconfirmed","rows_saved","rowsSaved","pages","pages_processed","bundle_pages","remaining_days","completed_days","pages_completed","reports_processed","received","rows","complete_reports","failed_reports","total_reports","history_missing_days","records_saved","campaigns","confirmed_campaigns","excluded_campaigns","priority_pending","background_pending","billed_campaigns","billed_confirmed","billed_pending","sku_day_rows","report_id","remote_task_id","uuid","report_day","report_from","report_to","period","coverage_complete","recent_coverage_complete","finance_coverage_complete","storage_coverage_complete","phase","status"];
 function progressValue(body,depth=0){
  if(!body||typeof body!=="object"||depth>3)return null;
  const value={};

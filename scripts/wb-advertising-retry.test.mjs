@@ -322,3 +322,35 @@ test('independent WB window receives a v8 turn while another campaign waits; pro
  assert.equal(Date.parse(retryAt),start+60000);
  assert.equal(recovery.advertisingRouteRetryAt(selected,{...waiting,diagnostic_code:'RATE_LIMIT',provider_http_status:429},from,to,covered,[],start,true,60000),waiting.retryAt);
 });
+
+
+test('v8 prioritizes active, billed and recent campaigns without treating the inactive remainder as zero',async()=>{
+ const ids=Array.from({length:580},(_,i)=>1000+i);
+ const active=ids.slice(0,3),billed=ids.slice(10,22),recent=ids[40];
+ const listing=()=>Response.json({adverts:[
+  {status:9,advert_list:active.map(advertId=>({advertId}))},
+  {status:11,advert_list:ids.slice(3).map(advertId=>({advertId,changeTime:advertId===recent?to+'T12:00:00+03:00':'2025-01-01T00:00:00Z'}))}
+ ]});
+ const charges=billed.map((advertId,i)=>({updNum:i+1,advertId,updSum:100,updTime:to+'T13:00:00+03:00'}));
+ const fixture=workerFixture(ids,(batch,call)=>call===1?Response.json({rows:batch.map(advertId=>({advertId,nmId:100,date:to,placement:'search',conversionType:'direct',currency:'RUB',views:20,clicks:2,sum:12,orders:1,atbs:1,shks:1,sumPrice:100}))}):new Response('',{status:200}),3,listing,undefined,charges);
+ const first=await fixture.run('focused-v8',true,undefined,true);
+ assert.deepEqual(new Set(fixture.calls[0].ids),new Set([...active,...billed,recent]));
+ assert.equal(fixture.calls.length,2,'only one low priority batch after the priority batch');
+ assert.equal(first.priority_pending,0);assert.equal(first.background_pending,564);
+ assert.equal(first.billing_ledger_verified,true);assert.equal(first.billed_campaigns,12);assert.equal(first.billed_confirmed,12);
+ assert.equal(fixture.snapshots.length,0,'financial scope is not full advertising coverage');
+ const saved=JSON.parse(fixture.records.get('focused-v8').last_message);
+ assert.equal(saved.deferred.length,564);assert.equal(saved.priority_scope.billed_pending,0);
+ assert.ok(saved.background_next_at>=fixture.calls[1].at+900000);
+ fixture.advanceTo(Date.parse(first.retryAt)-1);
+ await fixture.run('focused-v8',true,undefined,true);
+ assert.equal(fixture.calls.length,2,'persisted background deadline survives the next call');
+});
+test('WB priority selection never infers inactivity from missing charges and preserves pending IDs',()=>{
+ const groups=[{status:9,advert_list:[{advertId:1}]},{status:11,advert_list:[{advertId:2},{advertId:3,changeTime:to+'T10:00:00Z'},{advertId:4},{advertId:5}]}];
+ const priority=recovery.advertisingPriorityIds(groups,{charges:{2:{events:1}}},[4],from);
+ assert.deepEqual(new Set(priority),new Set([1,2,3,4]));
+ assert.deepEqual(recovery.splitAdvertisingPending([1,2,3,4,5],2,[2],[],priority),{priority:[3,4,2],background:[5]});
+ assert.equal(recovery.focusedAdvertisingRetry({priority:[2],background:[5]},{2:start+300000},start+900000,start),new Date(start+300000).toISOString());
+ assert.equal(recovery.focusedAdvertisingRetry({priority:[],background:[5]},{5:start+60000},start+900000,start),new Date(start+900000).toISOString());
+});
