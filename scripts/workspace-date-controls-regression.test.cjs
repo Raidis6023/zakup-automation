@@ -63,3 +63,13 @@ assert.match(workspaceCss, /\.home-shell--dashboard \.home-marketplace-board\s*\
 assert.ok(workspaceCss.includes("@media (min-width: 801px) and (min-height: 471px)"), "Short/mobile screens retain scrolling");
 console.log("PASS Time selection: hour stays open, minute commits; homepage avoids unnecessary scrolling");
 console.log("PASS Unified calendars/time: theme, navigation, 13 date modules, notes and SKU month/year");
+
+assert.match(shared,/variant = "inline"/);
+assert.match(shared,/variant\?: "inline" \| "field"/);
+assert.match(shared,/data-workspace-field="date"/);
+assert.match(css,/\.choiceTrigger\.fieldTrigger\s*\{[^}]*height: var\(--ui-control-height-compact\);[^}]*border: 1px solid var\(--ws-border/);
+const heatmap = get("app/order-heatmap/HeatmapChart.tsx");
+assert.match(heatmap,/<ChoiceField variant="field" value=\{draft.zone\}/);
+assert.doesNotMatch(sku,/<ChoiceField variant="field"/);
+assert.match(get("app/order-heatmap/heatmap.module.css"),/\.filters \.field > button\[data-workspace-field\]\s*\{[^}]*height: var\(--ui-control-height-compact\)/);
+console.log("PASS framed standalone timezone and equal finance/heatmap picker geometry, unchanged inline SKU chips");

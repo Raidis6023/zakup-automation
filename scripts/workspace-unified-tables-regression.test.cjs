@@ -185,11 +185,13 @@ for (const [file, cls] of [["app/ozon/ozon-reference.css",".ozon-products-scroll
 const fbo = read("app/ozon/OzonFboSupplyClient.tsx");
 const fboPage = read("app/ozon/supplies/page.tsx");
 assert.doesNotMatch(fbo,/Автосоздание поставок FBO|Сначала тест показывает потребность|Маршрут: МСК ФБС|<WorkspaceCollapsiblePanel/);
-assert.match(fbo,/<section className="section ozon-fbo-supply-section" aria-labelledby="ozon-fbo-supply-title">/);
-assert.match(fbo,/<h1 id="ozon-fbo-supply-title" className="title ozon-page-title">Поставки FBO<\/h1>/);
+assert.match(fbo,/<section className="section ozon-fbo-supply-section" aria-label="Формирование поставок FBO">/);
+assert.doesNotMatch(fbo,/<h1|ozon-fbo-supply-head/);
 assert.match(fbo,/void runPreview\(\)/);
 assert.match(fboPage,/<OzonFboSupplyClient/);
-assert.doesNotMatch(fboPage,/<PageHeader/);
+assert.match(fboPage,/<PageHeader variant="ozon" title="Поставки FBO"/);
+assert.doesNotMatch(fboPage,/ozon-fbo-page-header-space/);
+assert.ok(fbo.indexOf('"ozon-fbo-supply-facts"') < fbo.indexOf('className="ozon-fbo-supply-actions"'));
 assert.match(supplies,/<RefreshSuppliesIcon className=\{refreshing \? styles.refreshSpinning : undefined\}/);
 assert.match(supplies,/M3 12a9 9 0 0 1 15\.36-6\.36L21 8/);
 assert.match(supplies,/M21 12a9 9 0 0 1-15\.36 6\.36L3 16/);
@@ -221,3 +223,19 @@ assert.match(read("app/yandex-market/financier/YandexFinancierClient.tsx"),/repo
 assert.match(read("app/yandex-market/financier/YandexFinanceTable.tsx"),/\{reportActions\}/);
 assert.match(read("app/components/finance/WbAdvertisingCharts.tsx"),/className="ozf-kpi-grid"/);
 console.log("PASS transient sales-header hover and one three-market finance presentation contract");
+
+const skuFit = read("app/sku-list/sku-list.css");
+assert.match(skuFit,/\.sku-list-page:has\(\.sku-list-table-scroll\):not\(:has\(\.sku-new-section \[aria-expanded="true"\]\)\)/);
+assert.match(skuFit,/height: 100dvh;/);
+assert.match(skuFit,/\.sku-list-table-scroll\s*\{\s*flex: 1 1 0;\s*height: auto;\s*min-height: 0;\s*max-height: none;\s*overflow: auto;/);
+const fboStyle = read("app/ozon/ozon-reference.css");
+assert.doesNotMatch(fboStyle,/ozon-fbo-page-header-space/);
+assert.match(fboStyle,/\.ozon-fbo-supply-facts\s*\{[^}]*grid-template-columns: repeat\(4, minmax\(0, 1fr\)\) minmax\(235px, 1.5fr\)/);
+for (const [market,label] of [["ozon","FBO"],["wildberries","FBW"],["yandex-market","FBY"]]) {
+  assert.match(read("app/"+market+"/supplies/page.tsx"),new RegExp('<PageHeader[^>]*title="Поставки '+label+'"'));
+}
+assert.match(commonFinance,/\.ozf-filters label > :is\(select, input[^\n]+button\[data-workspace-field\]\)[\s\S]*?height: var\(--ui-control-height-compact\);\s*min-height: var\(--ui-control-height-compact\);\s*padding-block: 0;/);
+console.log("PASS viewport-fit SKU, restored supply titles, uniform finance filter controls");
+
+assert.ok(skuFit.includes('.home-shell:has(.sku-list-page .sku-list-table-scroll):not(:has(.sku-list-page .sku-new-section [aria-expanded="true"])) > .home-main'), "Viewport rule must use valid non-nested :has selectors");
+assert.doesNotMatch(skuFit,/\.home-shell:has\(\.sku-list-page:has\(/);

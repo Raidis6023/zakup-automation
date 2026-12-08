@@ -2273,91 +2273,12 @@ export default function OzonFboSupplyClient({
 
   return (
 
-    <section className="section ozon-fbo-supply-section" aria-labelledby="ozon-fbo-supply-title">
+    <section className="section ozon-fbo-supply-section" aria-label="Формирование поставок FBO">
 
       <div
         className=
           "ozon-fbo-supply-content"
       >
-
-        <div
-          className=
-            "ozon-fbo-supply-head"
-        >
-
-          <h1 id="ozon-fbo-supply-title" className="title ozon-page-title">Поставки FBO</h1>
-
-
-        <div
-          style={{
-            display:
-              "flex",
-
-            flexDirection:
-              "column",
-
-            gap:
-              "8px",
-
-            minWidth:
-              "250px",
-          }}
-        >
-
-          <button
-            type="button"
-
-            className=
-              "secondary-button"
-
-            disabled={
-              previewLoading
-              ||
-              starting
-              ||
-              processing
-              ||
-              !calculationRunId
-              ||
-              pairsWithNeed <=
-                0
-            }
-
-            onClick={
-              () => {
-                void runPreview();
-              }
-            }
-          >
-            {
-              previewLoading
-                ? "Считаем потребность и короба..."
-                : "Тест: потребность по кластерам"
-            }
-          </button>
-
-
-          <div
-            className=
-              "reason-text"
-
-            style={{
-              textAlign:
-                "right",
-
-              fontSize:
-                "11px",
-            }}
-          >
-            Тест только считает потребность и короба.
-            Склад размещения и таймслот Ozon определяем
-            уже при создании конкретной заявки.
-          </div>
-
-        </div>
-
-      </div>
-
 
       <div
         className=
@@ -2437,6 +2358,59 @@ export default function OzonFboSupplyClient({
                 : "не раньше +3 суток"
             }
           </strong>
+        </div>
+
+        <div className="ozon-fbo-supply-actions">
+          <button
+            type="button"
+
+            className=
+              "secondary-button"
+
+            disabled={
+              previewLoading
+              ||
+              starting
+              ||
+              processing
+              ||
+              !calculationRunId
+              ||
+              pairsWithNeed <=
+                0
+            }
+
+            onClick={
+              () => {
+                void runPreview();
+              }
+            }
+          >
+            {
+              previewLoading
+                ? "Считаем потребность и короба..."
+                : "Тест: потребность по кластерам"
+            }
+          </button>
+
+
+          <div
+            className=
+              "reason-text"
+
+            style={{
+              textAlign:
+                "right",
+
+              fontSize:
+                "11px",
+            }}
+          >
+            Тест только считает потребность и короба.
+            Склад размещения и таймслот Ozon определяем
+            уже при создании конкретной заявки.
+          </div>
+
         </div>
 
       </div>

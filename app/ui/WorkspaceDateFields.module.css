@@ -114,3 +114,20 @@
   cursor: pointer;
 }
 .clearButton:hover { background: var(--picker-soft); color: var(--picker-accent); }
+
+/* Standalone dropdowns use the standard workspace field, not the
+   borderless trigger intended for controls inside an existing chip. */
+.choiceTrigger.fieldTrigger {
+  box-sizing: border-box;
+  height: var(--ui-control-height-compact);
+  min-height: var(--ui-control-height-compact);
+  padding: 0 10px;
+  border: 1px solid var(--ws-border, var(--border, #d5e2ec));
+  border-radius: var(--ui-control-radius);
+  background: var(--ws-surface-soft, var(--surface-soft, #f3f8fc));
+  color: var(--ws-text, var(--text, #18324d));
+  font-weight: var(--ui-font-weight-secondary);
+  font-size: var(--ui-font-size-compact);
+  line-height: 1.25;
+}
+.choiceTrigger.fieldTrigger .chevron { flex-shrink: 0; margin-left: auto; }

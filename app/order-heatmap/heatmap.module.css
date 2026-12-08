@@ -45,3 +45,17 @@
 .events summary { cursor: pointer; color: var(--ws-text); font-weight: 600; }
 .events summary:focus-visible { outline: 2px solid var(--ws-blue); outline-offset: 2px; }
 .events ol { max-height: 12rem; overflow: auto; columns: 12rem auto; }
+
+/* Date and standalone choice controls share an exact border-box height. */
+.filters .field > button[data-workspace-field] {
+  box-sizing: border-box;
+  height: var(--ui-control-height-compact);
+  min-height: var(--ui-control-height-compact);
+  padding-block: 0;
+  border-radius: var(--ui-control-radius);
+  font-size: var(--ui-font-size-compact);
+}
+.filters .field:has(> button[data-workspace-field="choice"]) {
+  min-width: min(100%, 210px);
+}
+.filters > button { min-height: var(--ui-control-height-compact); height: var(--ui-control-height-compact); padding-block: 0; }

@@ -229,6 +229,7 @@ export function DateField({
   return <>
     <button ref={button} type="button"
       className={[styles.trigger, className].filter(Boolean).join(" ")}
+      data-workspace-field="date"
       style={style} title={title}
       aria-label={ariaLabel || "Выберите дату"}
       aria-haspopup="dialog" aria-expanded={open}
@@ -353,19 +354,21 @@ export function DateTimeField({ value, onChange, disabled = false, className = "
   </div>;
 }
 
-export function ChoiceField({ value, onChange, options, disabled = false, label }: {
+export function ChoiceField({ value, onChange, options, disabled = false, label, variant = "inline" }: {
   value: string;
   onChange: (next: string) => void;
   options: ChoiceOption[];
   disabled?: boolean;
   label: string;
+  variant?: "inline" | "field";
 }) {
   const button = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const selected = options.find(option => option.value === value);
   return <>
     <button ref={button} type="button" disabled={disabled}
-      className={styles.choiceTrigger}
+      className={[styles.choiceTrigger, variant === "field" ? styles.fieldTrigger : ""].filter(Boolean).join(" ")}
+      data-workspace-field={variant === "field" ? "choice" : undefined}
       aria-label={label} aria-haspopup="listbox" aria-expanded={open}
       onClick={() => setOpen(v => !v)}>
       <span>{selected?.label || value}</span><Chevron />

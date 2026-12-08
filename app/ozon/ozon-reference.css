@@ -2226,18 +2226,32 @@ html[data-theme="dark"]
   color: #ff8fa2;
 }
 
-/* Ozon FBO is a permanent section, not a second collapsible page heading. */
-.home-shell .workspace-content--module .ozon-reference-page .ozon-fbo-page-header-space {
-  height: var(--workspace-module-header-height, 98px);
-}
+/* PageHeader owns the page title. The first content row holds the
+   four facts and the existing preview action, without an empty header. */
 .home-shell .workspace-content--module .ozon-reference-page .ozon-fbo-supply-section {
   padding: 0;
 }
 .ozon-reference-page .ozon-fbo-supply-content { padding: var(--ui-surface-section-padding); }
-.ozon-reference-page .ozon-fbo-supply-head { align-items: center; }
-.ozon-reference-page .ozon-fbo-supply-head > .title { margin: 0; min-width: 0; }
-@media (max-width: 800px) {
-  .home-shell .workspace-content--module .ozon-reference-page .ozon-fbo-page-header-space { height: 12px; }
-  .ozon-reference-page .ozon-fbo-supply-head { align-items: stretch; }
-  .ozon-reference-page .ozon-fbo-supply-head > div { min-width: 0 !important; }
+.ozon-reference-page .ozon-fbo-supply-facts {
+  grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(235px, 1.5fr);
+  align-items: stretch;
+  margin-top: 0;
+}
+.ozon-reference-page .ozon-fbo-supply-actions {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+}
+.ozon-reference-page .ozon-fbo-supply-actions > button {
+  width: 100%;
+  white-space: normal;
+}
+@media (max-width: 1100px) {
+  .ozon-reference-page .ozon-fbo-supply-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ozon-reference-page .ozon-fbo-supply-actions { grid-column: 1 / -1; }
+}
+@media (max-width: 560px) {
+  .ozon-reference-page .ozon-fbo-supply-facts { grid-template-columns: minmax(0, 1fr); }
 }

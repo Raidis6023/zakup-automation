@@ -997,3 +997,64 @@ html[data-theme="dark"]
   .sku-list-search { flex: 1 1 100%; }
   .sku-list-filter-status { flex: 1 1 100%; }
 }
+
+/* A populated SKU table owns the remaining viewport height, like the sales
+   screens. The lower registry stays visible. Opening it restores natural
+   page scrolling; no overflow is hidden on the document or workspace. */
+@media (min-width: 801px) and (min-height: 640px) {
+  .home-shell:has(.sku-list-page .sku-list-table-scroll):not(:has(.sku-list-page .sku-new-section [aria-expanded="true"])) > .home-main {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    min-height: 0;
+  }
+  .home-shell:has(.sku-list-page .sku-list-table-scroll):not(:has(.sku-list-page .sku-new-section [aria-expanded="true"])) > .home-main > .home-content {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    box-sizing: border-box;
+    padding-bottom: 12px;
+  }
+  .home-shell .workspace-content--module .sku-list-page:has(.sku-list-table-scroll):not(:has(.sku-new-section [aria-expanded="true"])),
+  .home-shell .workspace-content--module .sku-list-page:has(.sku-list-table-scroll):not(:has(.sku-new-section [aria-expanded="true"])) > .sku-list-container {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    min-width: 0;
+  }
+  .home-shell .workspace-content--module .sku-list-page:has(.sku-list-table-scroll):not(:has(.sku-new-section [aria-expanded="true"])) > .sku-list-container {
+    gap: var(--ui-surface-grid-gap);
+  }
+  .home-shell .workspace-content--module .sku-list-page:has(.sku-list-table-scroll):not(:has(.sku-new-section [aria-expanded="true"])) > .sku-list-container > * {
+    flex: 0 0 auto;
+    margin-block: 0 !important;
+  }
+  .home-shell .workspace-content--module .sku-list-page:has(.sku-list-table-scroll):not(:has(.sku-new-section [aria-expanded="true"])) .sku-list-data-section {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+    min-height: 160px;
+    min-width: 0;
+  }
+  .home-shell .sku-list-page:has(.sku-list-table-scroll):not(:has(.sku-new-section [aria-expanded="true"])) :is(.sku-list-toolbar, .sku-list-filters) {
+    flex: 0 0 auto;
+  }
+  .home-shell .sku-list-page:has(.sku-list-table-scroll):not(:has(.sku-new-section [aria-expanded="true"])) :is(.sku-list-table-shell, .sku-list-table-card) {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    min-width: 0;
+  }
+  .home-shell .sku-list-page:has(.sku-list-table-scroll):not(:has(.sku-new-section [aria-expanded="true"])) .sku-list-table-scroll {
+    flex: 1 1 0;
+    height: auto;
+    min-height: 0;
+    max-height: none;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+}
