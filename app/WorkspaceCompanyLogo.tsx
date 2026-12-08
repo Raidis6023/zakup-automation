@@ -4,8 +4,8 @@ import Image from "next/image";
  * Утверждённый горизонтальный логотип ПАНДА.
  * Маскот и график сохраняют прежний размер 194x65 исходного изображения:
  * левую часть просто показываем через окно шириной 73px.
- * Надпись является отдельным прозрачным изображением исходного шрифта,
- * уменьшенным на ~10%, без серой тени.
+ * Надпись в векторе с рыже-золотым градиентом слева направо.
+ * Исходная растровая иллюстрация сохранена, чтобы не подменять маскота.
  */
 export default function WorkspaceCompanyLogo() {
   return (
@@ -23,7 +23,7 @@ export default function WorkspaceCompanyLogo() {
       </span>
       <Image
         className="workspace-panda-clean-wordmark"
-        src="/panda/panda-workspace-wordmark-clean.webp"
+        src="/panda/panda-workspace-wordmark-gradient.svg"
         alt=""
         width={108}
         height={26}

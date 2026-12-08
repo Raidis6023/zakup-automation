@@ -3617,6 +3617,7 @@ export default function HomeHeaderActions() {
                 className="
                   home-popup
                   home-notifications-popup
+                  home-bell-popup
                 "
               >
 

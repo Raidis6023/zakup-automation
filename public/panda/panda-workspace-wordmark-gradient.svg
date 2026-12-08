@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 26" role="img" aria-label="ПАНДА">
+  <defs>
+    <!-- Warm shades sampled from the bars of the original logo, dark to light. -->
+    <linearGradient id="panda-orange-bars" x1="0" y1="0" x2="108" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ad572c"/>
+      <stop offset=".37" stop-color="#e4843c"/>
+      <stop offset=".68" stop-color="#e89a45"/>
+      <stop offset="1" stop-color="#ebba85"/>
+    </linearGradient>
+  </defs>
+  <!-- The five outlines are reconstructed from the original transparent
+       wordmark's alpha contours, including its triangular Cyrillic Д. -->
+  <g fill="url(#panda-orange-bars)" fill-rule="evenodd" stroke="#ad572c" stroke-width=".25" stroke-linejoin="round" paint-order="stroke fill">
+    <path d="M.35 .4H18.7V22.3H14.2V4.3H4.9V22.3H.35Z"/>
+    <path d="M29.3 .3H33.6L41.9 22.4H37.4L35.4 18H27.1L25.3 22.4H21ZM31.5 6.1L28.3 14H34.5Z"/>
+    <path d="M43.7 .4H48V9.1H57.1V.4H61.6V22.3H57.1V13.1H48V22.3H43.7Z"/>
+    <path d="M72.5 .3H77.5L83.8 18.4H85.8V25.6H81.1V22.4H68.3V25.6H63.9V18.4H66.2ZM74.8 6.4L70.9 18.3H79Z"/>
+    <path d="M94.9 .3H99.1L107.7 22.4H103.1L101.2 18H93.1L91.3 22.4H87.1ZM97.1 6.1L94.1 14H100.1Z"/>
+  </g>
+</svg>

@@ -69,7 +69,6 @@
 @media(max-width:850px){.unit-pilot-backdrop{padding:5px}.unit-pilot-modal{width:99vw;max-height:98vh}.unit-pilot-columns{grid-template-columns:1fr}.unit-pilot-views{margin-left:0}.unit-pilot-metrics strong{font-size:17px}.unit-pilot-modal-foot{flex-wrap:wrap}.unit-version-controls{flex-wrap:wrap}}
 
 .unit-version-root{position:relative;min-width:0}
-.unit-version-controls{position:absolute;z-index:5;right:0;top:47px;margin:0}
 .unit-version-root .unit-body,.unit-version-root .unit-pilot{position:relative}
 .unit-pilot-price-input{width:100%;min-height:38px;background:var(--ws-page);color:var(--ws-text);border:1px solid var(--ws-border);border-radius:8px;padding:9px;margin-top:6px;font-size:14px}
 .unit-pilot-price-input:focus{outline:2px solid #37c98e;outline-offset:1px}
@@ -114,9 +113,6 @@
   flex-wrap:wrap;gap:16px;margin:0 0 15px;
   padding:0;font-size:15px;
 }
-.unit-pilot-title-group{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
-.unit-pilot-title-group>strong{font-size:18px;line-height:1.3;color:var(--ws-text)}
-.unit-pilot-title-group>span{font-size:13px;font-weight:400;color:var(--ws-text-secondary)}
 .unit-pilot-top-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .unit-pilot-top-actions button,.unit-pilot-top-actions a{
   appearance:none;min-height:38px;display:inline-flex;align-items:center;
@@ -144,18 +140,6 @@
   border-radius:9px;min-height:41px;padding:9px 17px;
   font-size:14px;line-height:1.25;font-weight:650;
 }
-.unit-pilot-help{
-  margin:0 0 16px;border:1px solid var(--ws-border);
-  background:var(--ws-surface);border-radius:10px;
-}
-.unit-pilot-help>summary{
-  display:flex;align-items:center;cursor:pointer;
-  padding:10px 14px;font-size:13px;font-weight:600;
-  color:var(--ws-text-secondary);
-}
-.unit-pilot-help>summary:hover{background:var(--ws-surface-hover)}
-.unit-pilot-help>p{margin:0;padding:12px 14px 15px;
-  border-top:1px solid var(--ws-border-soft);font-size:13px;line-height:1.55}
 .unit-pilot-error{padding:12px 14px;margin:10px 0;border:1px solid #bb5555;
   border-radius:9px;color:#f0a3a3;background:rgba(186,66,66,.07);font-size:13px}
 .unit-version-root .unit-pilot .unit-table-toolbar{
@@ -210,8 +194,7 @@
 @media(max-width:900px){
   .unit-version-root .unit-version-controls{justify-content:flex-start;flex-wrap:wrap}
   .unit-version-root .unit-pilot-top{align-items:flex-start}
-  .unit-pilot-title-group{flex-direction:column;align-items:flex-start;gap:3px}
-  .unit-version-root .unit-pilot-tabs{gap:10px}
+    .unit-version-root .unit-pilot-tabs{gap:10px}
   .unit-version-root .unit-pilot .unit-market-tabs button,
   .unit-version-root .unit-pilot .unit-model-tabs button{font-size:13px;min-height:39px;padding:8px 12px}
   .unit-version-root .unit-pilot .unit-table-toolbar input{min-width:min(100%,250px)}
@@ -358,3 +341,117 @@
  resize:vertical}
 .unit-ved-full-name-input:focus{outline:2px solid #37c98e;outline-offset:1px}
 @media(max-width:650px){.unit-ved-full-description-content dl>div{grid-template-columns:1fr;gap:3px}}
+
+/* Main unit-economics workspace: shared real rows, not absolute offsets.
+   The small-screen fallback wraps whole groups rather than hiding controls. */
+.unit-version-root .unit-version-row,
+.unit-version-root .unit-market-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--ui-control-gap);
+  margin: 0;
+  min-width: 0;
+}
+.unit-version-root .unit-version-row {
+  margin-bottom: var(--ui-control-gap);
+}
+.unit-version-root .unit-version-controls {
+  position: static;
+  flex: 0 1 auto;
+  min-height: 0;
+  margin: 0 0 0 auto;
+  padding: 0;
+  justify-content: flex-end;
+}
+.unit-version-root .unit-market-models {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  border: 0;
+}
+.unit-version-root .unit-market-models :is(.unit-market-tabs, .unit-model-bar, .unit-model-tabs) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 0;
+}
+.unit-version-root .unit-market-row > :is(.unit-external, .unit-pilot-top-actions) {
+  margin-left: auto;
+}
+.unit-version-root :is(.unit-version-row, .unit-market-row) :is(button, a.unit-button, a.unit-external, .unit-pilot-top-actions a) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  height: var(--ui-control-height-compact);
+  min-height: var(--ui-control-height-compact);
+  padding-block: 0;
+  white-space: nowrap;
+  font-size: var(--ui-font-size-compact);
+  line-height: 1.25;
+}
+.unit-version-root > :is(.unit-body, .unit-pilot) > .unit-table-toolbar {
+  margin: 8px 0;
+  padding: 0;
+  min-height: var(--ui-control-height-compact);
+}
+.unit-version-root > .unit-body > :is(.unit-notice,.unit-warning) {
+  margin: 8px 0 0;
+}
+/* Fit both versions when their primary table is present. Expanded constants
+   and editing/settings keep natural page scrolling. No document overflow
+   is suppressed, so zoom, long notices and very small screens stay usable.
+   Do not nest :has() inside another :has(); Chromium rejects that selector. */
+@media (min-width: 801px) and (min-height: 640px) {
+  .home-shell:has(.unit-page > .unit-version-root :is(.unit-table-scroller,.unit-pilot-scroller)):not(:has(.unit-page > .unit-version-root :is(.unit-constants[open],.unit-settings-panel))) > .home-main {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    min-height: 0;
+  }
+  .home-shell:has(.unit-page > .unit-version-root :is(.unit-table-scroller,.unit-pilot-scroller)):not(:has(.unit-page > .unit-version-root :is(.unit-constants[open],.unit-settings-panel))) > .home-main > .home-content {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    box-sizing: border-box;
+    padding-bottom: 12px;
+  }
+  .home-shell .workspace-content--module .unit-page:has(> .unit-version-root :is(.unit-table-scroller,.unit-pilot-scroller)):not(:has(> .unit-version-root :is(.unit-constants[open],.unit-settings-panel))),
+  .home-shell .workspace-content--module .unit-page:has(> .unit-version-root :is(.unit-table-scroller,.unit-pilot-scroller)):not(:has(> .unit-version-root :is(.unit-constants[open],.unit-settings-panel))) > .unit-version-root,
+  .home-shell .workspace-content--module .unit-page:has(> .unit-version-root :is(.unit-table-scroller,.unit-pilot-scroller)):not(:has(> .unit-version-root :is(.unit-constants[open],.unit-settings-panel))) > .unit-version-root > :is(.unit-body,.unit-pilot) {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    min-width: 0;
+  }
+  .home-shell .workspace-content--module .unit-page:has(> .unit-version-root :is(.unit-table-scroller,.unit-pilot-scroller)):not(:has(> .unit-version-root :is(.unit-constants[open],.unit-settings-panel))) {
+    box-sizing: border-box;
+    padding-bottom: 0;
+  }
+  .home-shell .workspace-content--module .unit-page:has(> .unit-version-root :is(.unit-table-scroller,.unit-pilot-scroller)):not(:has(> .unit-version-root :is(.unit-constants[open],.unit-settings-panel))) > .workspace-page-header {
+    flex: 0 0 auto;
+  }
+  .home-shell .workspace-content--module .unit-page > .unit-version-root:not(:has(.unit-constants[open],.unit-settings-panel)) > :is(.unit-body,.unit-pilot) > *:not(.unit-table-scroller,.unit-pilot-scroller) {
+    flex: 0 0 auto;
+  }
+  .home-shell .workspace-content--module .unit-page > .unit-version-root:not(:has(.unit-constants[open],.unit-settings-panel)) > :is(.unit-body,.unit-pilot) > :is(.unit-table-scroller,.unit-pilot-scroller) {
+    flex: 1 1 0;
+    height: auto;
+    min-height: 140px;
+    max-height: none;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  .home-shell .workspace-content--module .unit-page > .unit-version-root .unit-constants:not([open]) { margin-top: 8px; }
+  .home-shell .workspace-content--module .unit-page > .unit-version-root .unit-pilot-no-data { margin: 8px 0 0; padding: 12px; }
+}
