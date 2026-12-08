@@ -435,22 +435,17 @@ export default function UnitEconomicsPilotClient(){
  useEffect(()=>{if(!sku)return;const previous=document.body.style.overflow;document.body.style.overflow="hidden";return()=>{document.body.style.overflow=previous}},[sku]);
  const tabs=<><div className="unit-market-tabs" role="tablist">{(["ozon","wb","ym"] as const).map(k=><button key={k} role="tab" aria-selected={k===market} className={k===market?"active":""} onClick={()=>changeMarket(k)}>{MARKET_NAMES[k]}</button>)}</div><div className="unit-model-tabs" role="tablist">{TABS[market].map(k=><button key={k} role="tab" aria-selected={k===model} className={k===model?"active":""} onClick={()=>changeModel(k)}>{LABEL[k]}</button>)}</div></>;
  return <section className="unit-pilot">
-  <div className="unit-pilot-top">
-   <div className="unit-pilot-title-group"><strong>Новая юнит-экономика</strong><span>Все товары в одной таблице</span></div>
+  <div className="unit-market-row unit-pilot-top">
+   <div className="unit-market-models unit-pilot-tabs">{tabs}</div>
    <div className="unit-pilot-top-actions">
     <button type="button" disabled={vedLoading||vedBusy} onClick={()=>{setVedLoading(true);setVedRevision(x=>x+1)}}>Обновить</button>
     <button type="button" disabled={vedBusy} onClick={()=>void reloadPendingVed()}>
-     {vedBusy?"Синхронизация…":"Загрузить ожидающие ВЭД"}
+     {vedBusy?"Синхронизация…":"Загрузить из ВЭД"}
     </button>
     <Link href={WORKBOOK_URL} target="_blank">Контрольная книга ↗</Link>
    </div>
   </div>
-  <div className="unit-pilot-tabs">{tabs}</div>
-  <details className="unit-pilot-help"><summary>Источники и правила расчётов</summary>
-   <p>Новые товары подгружаются из сохранённых расчётов ВЭД. Пять контрольных товаров из Google Таблиц сохраняются для сравнения.
-   Чистая прибыль, НДС и ROI вычисляются новым движком. Отсутствующие категории, выкупы и СПП WB не заменяются нулями.
-   Исходный реестр ВЭД и старая версия юнитки не изменяются.</p>
-  </details>
+
   {vedError&&<p className="unit-pilot-error" role="alert"><strong>Синхронизация ВЭД:</strong> {vedError}</p>}
   {costUpdating&&<p className="unit-pilot-notice" role="status">Пересчитываем себестоимость и подбор цен по тарифным ступеням…</p>}
   {costUpdateError&&<p className="unit-pilot-error" role="alert"><strong>Пересчёт себестоимости:</strong> {costUpdateError}</p>}

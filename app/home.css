@@ -2805,3 +2805,84 @@ html[data-theme="dark"] .home-header-sync-notification--marketplace.home-header-
 .home-header-sync-notification--marketplace.home-header-sync-notification--alert .home-header-sync-notification-copy strong {color:#d74449;}
 html[data-theme="dark"] .home-header-sync-notification--marketplace.home-header-sync-notification--alert .home-header-sync-notification-copy strong {color:#ff8187;}
 .home-header-sync-notification--marketplace:not(.home-header-sync-notification--alert):not(.home-header-sync-notification--progress) .home-header-sync-notification-copy strong {color:#15965f;}
+
+/* Compact bell notifications only. Keep messages readable, preserve status
+   colors, row navigation and a separate accessible dismiss hit target. */
+.home-shell .home-bell-popup .home-popup-header {
+  padding: 10px 14px;
+}
+.home-shell .home-bell-popup .home-notifications-list {
+  max-height: min(440px, calc(100dvh - 148px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.home-shell .home-bell-popup .home-header-sync-notification {
+  box-sizing: border-box;
+  grid-template-columns: 28px minmax(0, 1fr) 64px;
+  align-items: center;
+  gap: 7px;
+  min-height: 49px;
+  max-height: none;
+  padding: 6px 10px;
+}
+.home-shell .home-bell-popup .home-header-sync-notification-icon {
+  width: 27px;
+  height: 27px;
+}
+.home-shell .home-bell-popup .home-header-sync-notification-icon svg {
+  width: 18px;
+  height: 18px;
+}
+.home-shell .home-bell-popup .home-header-sync-notification-copy strong {
+  font-size: 12px;
+  line-height: 1.25;
+}
+.home-shell .home-bell-popup .home-header-sync-notification-copy span {
+  margin-top: 2px;
+  font-size: 11px;
+  line-height: 1.25;
+}
+.home-shell .home-bell-popup .home-header-sync-notification-meta {
+  width: 64px;
+  min-width: 0;
+  align-self: center;
+  justify-content: flex-end;
+  gap: 0;
+}
+.home-shell .home-bell-popup .home-header-sync-notification-time {
+  width: auto;
+  max-width: 100%;
+  font-size: 10px;
+  line-height: 1.25;
+  text-align: right;
+  white-space: normal;
+}
+.home-shell .home-bell-popup .home-header-sync-notification-dismiss {
+  position: static;
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  transform: none;
+  order: 2;
+}
+.home-shell .home-bell-popup .home-header-sync-notification-dismiss svg {
+  width: 13px;
+  height: 13px;
+}
+.home-shell .home-bell-popup .home-header-sync-notification:hover .home-header-sync-notification-dismiss,
+.home-shell .home-bell-popup .home-header-sync-notification:focus-within .home-header-sync-notification-dismiss {
+  transform: none;
+}
+.home-shell .home-bell-popup .home-header-sync-notification--exiting {
+  min-height: 0;
+  max-height: 0;
+  padding-block: 0;
+  overflow: hidden;
+}
+.home-shell .home-bell-popup .home-notification-item {
+  gap: 2px;
+  padding: 7px 12px;
+}
+.home-shell .home-bell-popup .home-notification-item strong { font-size: 12px; line-height: 1.3; }
+.home-shell .home-bell-popup .home-notification-item span { font-size: 11px; line-height: 1.3; }

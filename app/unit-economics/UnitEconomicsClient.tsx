@@ -1,5 +1,4 @@
 "use client";
-import Link from "next/link";
 import {useEffect,useMemo,useState} from "react";
 import type {DragEvent} from "react";
 import {MODELS,MARKET_NAMES,WORKBOOK_URL,type ModelKey,type Marketplace,type SheetData} from "@/lib/unit-economics/model-config";
@@ -65,12 +64,13 @@ export default function UnitEconomicsClient(){
  }
  const constants=(data?.constants??[]).map((value,i)=>({value,cell:colName(i)+"2",title:data?.headers[i]??""})).filter(item=>item.value&&/(\d|%|₽)/.test(item.value)&&!item.value.includes("////"));
  return <section className="unit-body">
-  <div className="unit-actions">
-   <div className="unit-actions-main"><Link href="/unit-economics/commissions" className="unit-button">Комиссии</Link><Link href="/unit-economics/logistics" className="unit-button">Логистика и тарифы</Link></div>
+  <div className="unit-market-row">
+   <div className="unit-market-models">
+    <div className="unit-market-tabs" role="tablist" aria-label="Маркетплейс">{marketplaces.map(m=><button role="tab" aria-selected={m===market} className={m===market?"active":""} onClick={()=>setMarket(m)} key={m}>{MARKET_NAMES[m]}</button>)}</div>
+    <div className="unit-model-bar"><span>Модель продаж</span><div className="unit-model-tabs" role="tablist">{choices[market].map(k=><button role="tab" aria-selected={k===model} key={k} onClick={()=>setSelected(x=>({...x,[market]:k}))} className={k===model?"active":""}>{MODELS[k].label}</button>)}</div></div>
+   </div>
    <a href={WORKBOOK_URL} target="_blank" rel="noopener noreferrer" className="unit-external">Открыть исходные Google Таблицы ↗</a>
   </div>
-  <div className="unit-market-tabs" role="tablist" aria-label="Маркетплейс">{marketplaces.map(m=><button role="tab" aria-selected={m===market} className={m===market?"active":""} onClick={()=>setMarket(m)} key={m}>{MARKET_NAMES[m]}</button>)}</div>
-  <div className="unit-model-bar"><span>Модель продаж</span><div className="unit-model-tabs" role="tablist">{choices[market].map(k=><button role="tab" aria-selected={k===model} key={k} onClick={()=>setSelected(x=>({...x,[market]:k}))} className={k===model?"active":""}>{MODELS[k].label}</button>)}</div></div>
   {payload&&!payload.live&&<div className="unit-notice">Данные: сохранённый снимок от {payload.asOf.slice(0,10)}. {payload.partial?"Он не содержит все строки исходной книги. ":""}Для постоянной синхронизации требуется подключение сервисного аккаунта Google в настройках сервера.</div>}
   {payload?.warning&&<div className="unit-warning">{payload.warning}</div>}
   <div className="unit-table-toolbar">
