@@ -45,7 +45,8 @@ assert.match(cron, /SCHEDULER_ENABLED/);
 assert.match(cron, /CRON_SECRET_FILE/);
 assert.match(schedule, /CUTOVER_CONFIRMED/);
 assert.match(schedule, /await mutateLedger\(next=>reserveLedgerAttempt\(next,key,currentKey,job\.path\)\)/);
-assert.ok(schedule.indexOf("await mutateLedger(next=>reserveLedgerAttempt")<schedule.indexOf("void callJob(job,key,currentKey)"),"Persist reservation before each network dispatch");
+const reservation=schedule.indexOf("await mutateLedger(next=>reserveLedgerAttempt"),dispatch=schedule.indexOf("void callJob(job,key,currentKey,background)");
+assert.ok(reservation>=0&&dispatch>reservation,"Persist reservation before each network dispatch, including background recovery");
 assert.match(schedule,/await rename\(temp,statePath\)/);
 assert.doesNotMatch(cron, /ports:/);
 

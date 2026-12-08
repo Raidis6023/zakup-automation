@@ -32,6 +32,7 @@ const state=await mkdtemp(join(tmpdir(),"panda-v8-")),clock=join(state,"clock"),
 const runner=fileURLToPath(new URL("../infra/scheduler/runner.mjs",import.meta.url));
 const secret=randomBytes(32).toString("hex"),held=new Map(),calls=[];
 let allowReceipt=false,child,closed,logs="";
+const backgroundHeaders=[];
 const send=(res,body,status=200,headers={})=>{res.writeHead(status,{"Content-Type":"application/json",...headers});res.end(JSON.stringify(body));};
 const server=createServer((req,res)=>{
  assert.equal(req.headers.authorization,"Bearer "+secret);
@@ -49,6 +50,7 @@ const server=createServer((req,res)=>{
  assert.ok(routes.includes(req.url));assert.equal(req.headers["x-panda-scheduler-engine"],"8");
  assert.equal(req.headers["x-panda-scheduler-route"],req.url);
  assert.ok(!held.has(req.url));calls.push(req.url);held.set(req.url,res);
+ if(req.url===wbAds)backgroundHeaders.push(req.headers["x-panda-scheduler-background"]??null);
 });
 async function until(fn){for(let i=0;i<500;i++){if(await fn())return;await sleep(20);}throw Error("v8 fixture timed out: "+logs.slice(-1800));}
 const readReport=async()=>JSON.parse(await readFile(reportFile,"utf8"));
@@ -90,6 +92,30 @@ try{
  allowReceipt=true;await setClock("2026-11-27T02:22:00Z");
  await until(async()=>{const r=await readReport(),l=await readLedger();return r.quarantinedLanes.length===0&&r.stages[wbAds].state==="waiting"&&!Object.values(l).flat().includes(UNCONFIRMED_ATTEMPT);});
  assert.equal(calls.filter(r=>r===wbAds).length,1,"receipt cooldown remains binding");
+ // Verify the live runner, not just classification helpers. The daily
+ // result is accepted while actual coverage is still false. A background
+ // request stays complete, and an actual 429 controls its next deadline.
+ await setClock("2026-11-27T03:30:00Z");
+ await until(()=>held.has(wbAds)&&held.has(ozonAds));
+ reply(ozonAds,{ok:true,coverage_complete:true,daily_sku:{ok:true}});
+ const partial={kind:"WB_ADVERTISING_PARTIAL",report_day:"2026-11-26",daily_coverage:"billing_verified",billed_campaigns:11,billed_confirmed:11,pending_campaigns:364};
+ reply(wbAds,{ok:true,coverage_complete:false,wb_daily_accepted:true,wb_daily_confirmation:{state:"billing_verified",day:"2026-11-26"},warning_reports:28,report_warning:partial,advertising:{ok:true,status:"waiting"}});
+ await until(async()=>{const r=await readReport(),l=await readLedger();return r.stages[wbAds].state==="complete"&&r.stages[wbAds].warning?.kind==="WB_ADVERTISING_PARTIAL"&&!Object.values(l).flat().includes(UNCONFIRMED_ATTEMPT);});
+ const accepted=(await readReport()).stages[wbAds];
+ assert.equal(accepted.retryAt,"2026-11-27T03:45:00.000Z");
+ assert.deepEqual(backgroundHeaders,[null,null]);
+ await setClock("2026-11-27T03:44:00Z");await sleep(100);
+ assert.ok(!held.has(wbAds));
+ await setClock("2026-11-27T03:45:00Z");await until(()=>held.has(wbAds));
+ assert.equal(backgroundHeaders.at(-1),"1");
+ const during=(await readReport()).stages[wbAds];
+ assert.equal(during.state,"complete");assert.equal(during.attempts,accepted.attempts);
+ reply(wbAds,{ok:false,diagnostic_code:"RATE_LIMIT",retryAt:"2026-11-27T04:45:00Z"},429);
+ await until(async()=>{const r=await readReport(),l=await readLedger();return r.stages[wbAds].state==="complete"&&r.stages[wbAds].retryAt==="2026-11-27T04:45:00.000Z"&&!Object.values(l).flat().includes(UNCONFIRMED_ATTEMPT);});
+ assert.equal((await readReport()).stages[wbAds].warning.kind,"WB_ADVERTISING_PARTIAL");
+ await setClock("2026-11-27T04:45:00Z");await until(()=>held.has(wbAds));
+ reply(wbAds,{ok:true,coverage_complete:true,advertising:{ok:true,status:"complete"}});
+ await until(async()=>{const r=await readReport(),l=await readLedger();return r.stages[wbAds].state==="complete"&&r.stages[wbAds].warning===null&&r.stages[wbAds].retryAt===null&&!Object.values(l).flat().includes(UNCONFIRMED_ATTEMPT);});
  child.kill("SIGTERM");assert.equal((await closed)[0],0);
  assert.ok(!logs.includes(secret));
  console.log("PASS scheduler v8: six simultaneous lanes, serialized journal, 429 isolation, SIGKILL isolation and exact receipt recovery");

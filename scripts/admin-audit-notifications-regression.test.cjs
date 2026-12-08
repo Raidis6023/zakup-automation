@@ -40,3 +40,31 @@ assert.ok(sidebar.includes("markSyncNotificationRead(notification.id)"), "Sideba
 assert.ok(header.includes("notification.unread !== false"), "Bell counts unread server notifications");
 assert.ok(!sync.includes("test-stock-zero:"), "Fake stock notifications removed");
 console.log("PASS Admin audit and notifications: RLS, log feed, dedup, reminders, shared inbox and no fake alerts");
+
+
+// Real notification handler: completed-with-warning and clean completed
+// are deliberately identical in title, description, revision and severity.
+const ts=require("typescript"),{createStatus,STAGES}=require("../infra/scheduler/status.mjs");
+const compiledSync=ts.transpileModule(sync,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+async function notificationWarningTest(){
+ const now=Date.parse("2026-12-08T05:42:11Z");
+ class Clock extends Date{constructor(...a){super(...(a.length?a:[now]));}static now(){return now;}}
+ const report=createStatus("2026-12-08");report.checkedAt=new Clock().toISOString();
+ for(const [,route] of STAGES)Object.assign(report.stages[route],{state:"complete",updatedAt:report.checkedAt});
+ const mod={exports:{}};
+ const deps=name=>name==="node:fs/promises"?{readFile:async()=>JSON.stringify(report)}:name==="@/lib/supabase/server"?{createClient:async()=>({auth:{getClaims:async()=>({data:{claims:{sub:"fixture"}}})}})}:name==="@/infra/scheduler/status.mjs"?require("../infra/scheduler/status.mjs"):require(name);
+ new Function("require","module","exports","Date","process",compiledSync)(deps,mod,mod.exports,Clock,{env:{PANDA_SCHEDULER_STATUS_FILE:"fixture"}});
+ const read=async()=>{const r=await mod.exports.GET();assert.equal(r.status,200);return (await r.json()).notifications;};
+ const clean=await read();
+ report.stages["/api/agents/yandex-finance-campaigns-cron"].warning={reports:1,report_day:"2026-12-07"};
+ report.stages["/api/agents/wb-finance-ads-cron"].warning={reports:28,kind:"WB_ADVERTISING_PARTIAL"};
+ report.stages["/api/agents/wb-finance-ads-cron"].detail="Фоновая сверка: предупреждение";
+ const warned=await read();
+ assert.deepEqual(warned,clean);
+ for(const card of warned){assert.equal(card.kind,"sync_success");assert.equal(card.severity,"info");assert.ok(!/предупрежд/i.test(card.title+" "+card.description));}
+ report.stages["/api/wb/daily-sync"].state="failed";
+ const fail=(await read()).find(x=>x.marketplace==="wildberries");
+ assert.equal(fail.kind,"sync_failure");assert.equal(fail.severity,"critical");
+ console.log("PASS notifications: warnings on completed stages have identical green cards; real failures remain visible");
+}
+notificationWarningTest().catch(error=>{console.error(error);process.exitCode=1;});

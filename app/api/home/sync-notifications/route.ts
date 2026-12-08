@@ -37,21 +37,20 @@ export async function GET(){
    const r=report?.stages[path];
    return {label,stage:isStage(r)?r:{state:"pending" as const,detail:"",updatedAt:null}};
   });
-  const completed=stages.filter(x=>x.stage.state==="complete"),incomplete=stages.filter(x=>x.stage.state!=="complete");
+  const incomplete=stages.filter(x=>x.stage.state!=="complete");
   const errors=incomplete.filter(x=>x.stage.state==="failed");
   const active=incomplete.filter(x=>x.stage.state==="running"&&safeTime(x.stage.updatedAt)&&now.getTime()-Date.parse(x.stage.updatedAt)<7*60000);
   const waiting=incomplete.filter(x=>x.stage.state==="waiting");
   const isolated=report?.engineVersion===8?STAGES.some(([market,route])=>market===mp.id&&report?.isolatedRoutes?.includes(route)):Array.isArray(report?.quarantined)&&report.quarantined.includes(mp.id);
   const green=incomplete.length===0&&!isolated;
-  const warned=completed.filter(x=>Number(x.stage.warning?.reports)>0);
   const blocked=!online||!!report?.blocked||isolated;
   const red=!green&&needsAttention({errors:errors.length,blocked:!!report?.blocked||isolated,online,overdue,
    recoveryClosed:localMinute>=1430||day!==currentDay});
   const kind=green?"sync_success":red?"sync_failure":"sync_progress";
-  const title=mp.label+(green&&warned.length?" — данные обновлены с предупреждением":green?" — данные обновлены":red?" — обновление не завершено":" — обновление продолжается");
+  const title=mp.label+(green?" — данные обновлены":red?" — обновление не завершено":" — обновление продолжается");
   const labels=(items:typeof stages)=>items.map(x=>x.label+(x.stage.detail?" ("+x.stage.detail+")":"")).join("; ");
   const parts=[`Данные за ${formatDate(target+"T12:00:00Z")}.`];
-  if(green)parts.push(warned.length?"Загружено с предупреждением · "+warned.map(x=>x.label).join(", ")+".":"Все этапы успешно завершены.");
+  if(green)parts.push("Все этапы успешно завершены.");
   else {
    if(active.length)parts.push("В процессе: "+labels(active)+".");
    if(errors.length)parts.push("Ошибки: "+labels(errors)+".");
@@ -70,7 +69,7 @@ export async function GET(){
   return {id:`marketplace-status:${mp.id}:${day}:${revision}`,kind,marketplace:mp.id,marketplaceLabel:mp.label,title,
    completedAt:at,notificationAt:at,dataDate:formatDate(target+"T12:00:00Z"),updateTime:formatTime(at),
    notificationTime:formatTime(at),notificationDisplay:formatTime(at),description,href:mp.href,
-   severity:green&&!warned.length?"info":red?"critical":"warning"};
+   severity:green?"info":red?"critical":"warning"};
  });
  return NextResponse.json({ok:true,notifications},{headers:{"Cache-Control":"no-store"}});
 }

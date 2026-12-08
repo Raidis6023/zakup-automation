@@ -24,7 +24,7 @@ function fixture(route, options={}) {
     if (name.endsWith("/wb-finance-aux-sync/route")) {
       return { async runAuxiliarySync(scope, scheduled = false) {
         calls.push({ scope, scheduled });
-        return scope==="orders"?{ok:true,orders:{ok:true,complete:true,rows:42}}:scope==="storage"?{ok:true,storage:{ok:true,status:"generating",retryAt:"2099-01-01T00:00:00Z"}}:{ ok: true };
+        return scope==="orders"?{ok:true,orders:{ok:true,complete:true,rows:42}}:scope==="storage"?{ok:true,storage:{ok:true,status:"generating",retryAt:"2099-01-01T00:00:00Z"}}:options.adsResult??{ ok: true };
       } };
     }
     if (name.endsWith("/scheduler-v8-receipt")) return {withSchedulerV8Receipt:async(_route,_req,work)=>work()};
@@ -37,6 +37,7 @@ function fixture(route, options={}) {
     if (name.endsWith("/november-finance-recovery")) return {financeDays:(from,to)=>Array.from({length:Math.max(0,Math.round((Date.parse(to)-Date.parse(from))/86400000)+1)},(_,i)=>new Date(Date.parse(from)+i*86400000).toISOString().slice(0,10)),recoveryStart:"2026-11-01",recoveryEnd:"2026-12-02"};
     if (name.endsWith("/operation-guard")) return {exclusiveOperation:async(_,fn)=>fn()};
     if (name.endsWith("/finance-cursor.mjs")) return require("../lib/wb/finance-cursor.mjs");
+    if (name.endsWith("/advertising-recovery.mjs")) return require("../lib/wb/advertising-recovery.mjs");
     return require(name);
   }
   const filename = path.resolve(__dirname, "../app/api/agents", route, "route.ts");
@@ -250,4 +251,39 @@ test("legacy WB job resumes list/detail and publishes only after provider reconc
  time+=120000;v=await run();assert.equal(v.status,"published");assert.equal(v.complete,false);assert.equal(published,true);
  time+=120000;v=await run();assert.equal(v.complete,true);assert.equal(v.verified_coverage,true);assert.equal(v.rowsSaved,61);
  assert.equal(calls.length,4);assert.ok(operations.filter(o=>o.action!=="select").every(o=>!["wb_finance_daily_lines","wb_finance_daily_snapshots"].includes(o.table)));
+});
+
+
+// audit:1030: exact-day billed campaigns are confirmed, but most campaigns
+// have no statistics. Full coverage stays false and no snapshot is written.
+test("WB scheduled advertising accepts only fresh exact-day billing evidence and persisted SKU rows",async()=>{
+ const target="2026-12-07",time=Date.parse("2026-12-08T05:42:11Z");
+ class Clock extends Date{constructor(...a){super(...(a.length?a:[time]));}static now(){return time;}}
+ const baseline={from:target,to:target,ids:[1,2,3],next:3,deferred:[3],excluded:[],stats:{1:100,2:40},rows_saved:2,
+  ledger_at:"2026-12-08T05:30:00Z",ledger:{charges:{1:{amount:100,events:1},2:{amount:40,events:1}},total:140,events:2}};
+ const headers={authorization:"Bearer local-fixture","X-Panda-Scheduler-Engine":"8","X-Panda-Scheduler-Route":"/api/agents/wb-finance-ads-cron","X-Panda-Scheduler-Attempt":"2026-12-08T05:42"};
+ const {classifyResult}=require("../infra/scheduler/status.mjs");
+ async function run(cp=baseline,{rows=[{campaign_id:1},{campaign_id:2}],scheduled=true,category="WB_EMPTY_RESPONSE",snapshots=[]}={}){
+  const queries=[];
+  const db={from(table){
+   let key;queries.push(table);
+   const q={select:()=>q,gte:()=>q,lte:()=>q,eq:(k,v)=>{key=v;return q;},in:()=>q,order:()=>q,limit:()=>q,abortSignal:()=>q,
+    maybeSingle:async()=>{assert.equal(table,"wb_sync_state");assert.equal(key,"wb_ad_fullstats_scheduler_span_"+target+"_"+target);return {data:{stage:"partial",last_message:JSON.stringify(cp)},error:null};},
+    then:(resolve,reject)=>Promise.resolve({data:table==="wb_finance_ad_snapshots"?snapshots:rows,error:null}).then(resolve,reject)};
+   return q;
+  }};
+  const f=fixture("wb-finance-ads-cron",{db,Date:Clock,adsResult:{ok:true,advertising:{ok:true,status:"waiting",diagnostic_code:category,provider_http_status:category==="RATE_LIMIT"?429:200,report_from:target,report_to:target}}});
+  const response=await f.handlers.GET(f.request("GET",scheduled?headers:{authorization:"Bearer local-fixture"}));
+  assert.equal(response.status,200);return {body:await response.json(),queries};
+ }
+ const {body}=await run();assert.equal(body.coverage_complete,false);assert.equal(body.recent_coverage_complete,false);
+ assert.equal(body.wb_daily_accepted,true);assert.equal(body.warning_reports,28);assert.equal(body.report_warning.billed_confirmed,2);
+ assert.equal(classifyResult("/api/agents/wb-finance-ads-cron",true,body,target,200).state,"complete");
+ for(const bad of [{...baseline,from:"2026-12-06"},{...baseline,ledger_at:"2026-12-08T03:30:00Z"},{...baseline,deferred:[2,3]},{...baseline,stats:{1:100,2:0}},{...baseline,ledger:{charges:{},events:0,total:0}}]){
+  const {body}=await run(bad);assert.equal(body.wb_daily_accepted,false);assert.equal(body.report_warning,null);
+ }
+ assert.equal((await run(baseline,{rows:[{campaign_id:1}]})).body.wb_daily_confirmation.state,"incomplete");
+ assert.equal((await run(baseline,{category:"RATE_LIMIT"})).body.wb_daily_accepted,false);
+ const manual=await run(baseline,{scheduled:false});assert.equal(manual.body.wb_daily_accepted,undefined);assert.ok(!manual.queries.includes("wb_sync_state"));
+ const full=await run(baseline,{snapshots:[{snapshot_day:target}]});assert.equal(full.body.wb_daily_accepted,true);assert.equal(full.body.report_warning.daily_coverage,"full");assert.equal(full.body.warning_reports,27);
 });

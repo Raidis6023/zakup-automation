@@ -3,7 +3,7 @@ import { readFile, writeFile, rename, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { validateJobs, validateMorningJobs, parallelEligibleJobs, workerKey, UNCONFIRMED_ATTEMPT, parallelSafety, workerLane, laneConflict, MAX_ACTIVE_LANES, reserveLedgerAttempt, finishLedgerAttempt, cancelLedgerAttempt, localMinute, SCHEDULER_REQUEST_TIMEOUT_MS } from "./schedule.mjs";
 
-import { reportDay, createStatus, classifyResult, parallelRecoveryCandidates, promotionWarning, retryPolicy, maxRetryAt, supportNext, supportCompleted, supportUpdate, supportRetryAt, componentNames, componentSummary, componentResult, applyComponentResult, recoveryInterval, restoreAdvertisingStage } from "./status.mjs";
+import { reportDay, createStatus, classifyResult, parallelRecoveryCandidates, promotionWarning, retryPolicy, maxRetryAt, supportNext, supportCompleted, supportUpdate, supportRetryAt, componentNames, componentSummary, componentResult, applyComponentResult, recoveryInterval, restoreAdvertisingStage, wbBackgroundStage, wbBackgroundDue, wbBackgroundDeadline, wbDailyInvalidated } from "./status.mjs";
 import { initialControl, parseSavedControl, parseControlReply, applyControlCommand, controlSnapshot } from "./control.mjs";
 
 const ENABLE_VALUE = "CUTOVER_CONFIRMED";
@@ -210,7 +210,7 @@ function nextPossibleRetry(job,providerRetry){
   }
   return providerRetry;
 }
-async function callJob(job, key, attemptKey) {
+async function callJob(job, key, attemptKey, background=false) {
   const start = Date.now();
   const route=workerKey(job.path),before=report.stages[route];
   const support=componentNames(route).length?supportNext(before,start,route):null;
@@ -218,7 +218,7 @@ async function callJob(job, key, attemptKey) {
     const response = await fetch(origin.origin + job.path, {
       method: "GET",
       redirect: "error",
-      headers: { Authorization: "Bearer " + secret, Accept: "application/json", "X-Panda-Scheduler-Attempt": attemptKey, "X-Panda-Scheduler-Engine":"8", "X-Panda-Scheduler-Route":route, ...(support?{"X-Panda-Scheduler-Component":support,"X-Panda-Scheduler-Completed":supportCompleted(before,route).join(",")}:{}) },
+      headers: { Authorization: "Bearer " + secret, Accept: "application/json", "X-Panda-Scheduler-Attempt": attemptKey, "X-Panda-Scheduler-Engine":"8", "X-Panda-Scheduler-Route":route, ...(background?{"X-Panda-Scheduler-Background":"1"}:{}), ...(support?{"X-Panda-Scheduler-Component":support,"X-Panda-Scheduler-Completed":supportCompleted(before,route).join(",")}:{}) },
       signal: AbortSignal.timeout(SCHEDULER_REQUEST_TIMEOUT_MS),
     });
     let logicalSuccess = response.ok;
@@ -239,12 +239,15 @@ async function callJob(job, key, attemptKey) {
     }
     const targetDay=new Date(Date.parse(report.day+"T00:00:00Z")-86400000).toISOString().slice(0,10);
     const outcome=classifyResult(job.path,logicalSuccess,body,targetDay,response.status);
-    updateStage(job,outcome.state,outcome.detail);
+    const preserve=background&&wbBackgroundStage(route,before)&&outcome.state!=="complete"&&!wbDailyInvalidated(body,targetDay);
+    if(preserve)before.detail="Фоновая сверка: "+outcome.detail;
+    else if(background&&outcome.state==="complete")Object.assign(before,{state:"complete",detail:outcome.detail});
+    else updateStage(job,outcome.state,outcome.detail);
     const stage = report.stages[workerKey(job.path)];
     const facts=diagnosticFacts(body);
     const componentProtocol=!!support&&body?.performed_component===support&&supportUpdate(stage,body,Date.now(),route);
-    const providerRetry=outcome.state==="complete"?null:componentProtocol?supportRetryAt(stage,Date.now(),route):retryDeadline(response, body);
-    stage.retryAt=providerRetry;
+    const providerRetry=componentProtocol?supportRetryAt(stage,Date.now(),route):retryDeadline(response,body);
+    stage.retryAt=outcome.state==="complete"?null:providerRetry;
     const scope=body?.retry_scope??body?.advertising?.retry_scope;
     stage.retryScope=["window","history","provider"].includes(scope)?scope:(support?"window":"provider");
     const previous=componentProtocol?stage.componentPolicies?.[support]:stage.retryPolicy;
@@ -263,17 +266,24 @@ async function callJob(job, key, attemptKey) {
     if(policy?.deferred){
       stage.detail=(stage.detail?stage.detail+"; ":"")+(facts.category==="AUTH"?"Отложено: ошибка авторизации":"Отложено: "+policy.unchanged+" попыток без изменения результата");
     }
-    const retryAt=stage.state==="complete"?null:nextPossibleRetry(job,maxRetryAt(stage.retryAt,stage.retryPolicy?.nextAt));
-    if (workerKey(job.path)==="/api/agents/yandex-finance-campaigns-cron" && Number.isSafeInteger(body?.warning_reports)) {
-      stage.warning = promotionWarning(workerKey(job.path), body.warning_reports, body.report_warning);
+    if(route==="/api/agents/wb-finance-ads-cron"){
+      if(!preserve)stage.warning=outcome.state==="complete"?promotionWarning(route,body?.warning_reports,body?.report_warning):null;
+      if(wbBackgroundStage(route,stage)){
+        stage.retryAt=wbBackgroundDeadline(Date.now(),providerRetry,policy?.nextAt);
+        stage.retryScope=scope==="provider"||facts.category==="RATE_LIMIT"||facts.category==="AUTH"?"provider":"window";
+        stage.retryPolicy=null;
+      }
+    }else if (route==="/api/agents/yandex-finance-campaigns-cron" && Number.isSafeInteger(body?.warning_reports)) {
+      stage.warning = promotionWarning(route,body.warning_reports,body.report_warning);
     }
+    const retryAt=stage.state==="complete"?(wbBackgroundStage(route,stage)?stage.retryAt:null):nextPossibleRetry(job,maxRetryAt(stage.retryAt,stage.retryPolicy?.nextAt));
     await saveReport();
     // Only a completed HTTP exchange confirms the handler returned.
     await mutateLedger(next=>finishLedgerAttempt(next,attemptKey,job.path));
     // Send normalized metadata only; telemetry cannot block a completed job.
     // A successful sibling must neither close another component's error
     // nor generate a spurious UNCONFIRMED error just because the group failed.
-    const telemetryState=componentProtocol?(stage.state==="complete"?"complete":stage.components?.[support]?.state==="failed"?"failed":"waiting"):outcome.state;
+    const telemetryState=componentProtocol?(stage.state==="complete"?"complete":stage.components?.[support]?.state==="failed"?"failed":"waiting"):background&&wbBackgroundStage(route,stage)&&outcome.state==="complete"?"waiting":outcome.state;
     if(telemetryState==="failed"||telemetryState==="complete"||facts.category!=="UNCONFIRMED"){
       try { await fetch(origin.origin+"/api/internal/scheduler-diagnostics",{
         method:"POST",redirect:"error",headers:{Authorization:"Bearer "+secret,"Content-Type":"application/json"},
@@ -290,7 +300,9 @@ async function callJob(job, key, attemptKey) {
     running.delete(route);
     refreshSafety();
     const reason=error instanceof Error && error.name==="TimeoutError"?"Превышено время ожидания (330 с)":"Ответ не подтверждён";
-    updateStage(job,"failed",reason+"; требуется сверка");
+    if(background&&wbBackgroundStage(route,report.stages[route])){
+      report.stages[route].detail="Фоновая сверка: "+reason+"; требуется сверка";
+    }else updateStage(job,"failed",reason+"; требуется сверка");
     await saveReport().catch(()=>{});
     console.error(JSON.stringify({
       event: "job_error", minute: key, path: job.path,
@@ -327,13 +339,24 @@ async function reconcileUnknown(unknown,now){
       if(evidence?.verified!==true||!["complete","failed","waiting"].includes(evidence.state))return;
       if(cycle===report.day){
         const job=jobs.find(j=>j.path===route);
-        updateStage(job,evidence.state,evidence.state==="complete"?"Результат подтверждён по журналу":"Предыдущий запрос завершён; разрешено штатное восстановление");
+        const previous=report.stages[route];
+        const preserve=evidence.background===true&&wbBackgroundStage(route,previous)&&evidence.state!=="complete"&&evidence.daily_invalidated!==true;
+        if(preserve)previous.detail="Фоновая сверка: предыдущий запрос завершён; разрешено штатное восстановление";
+        else if(evidence.background===true&&evidence.state==="complete")Object.assign(previous,{state:"complete",detail:"Результат подтверждён по журналу"});
+        else updateStage(job,evidence.state,evidence.state==="complete"?"Результат подтверждён по журналу":"Предыдущий запрос завершён; разрешено штатное восстановление");
         if(applyComponentResult(report.stages[route],evidence.component,route)){
           const stage=report.stages[route],summary=componentSummary(stage,route);
           if(summary)Object.assign(stage,summary);
           stage.retryAt=supportRetryAt(stage,now.getTime(),route);
         }else if(Date.parse(evidence.retryAt)>now.getTime())report.stages[route].retryAt=evidence.retryAt;
-        if(route==="/api/agents/yandex-finance-campaigns-cron")report.stages[route].warning=promotionWarning(route,evidence.warning?.reports,evidence.warning);
+        if(route==="/api/agents/wb-finance-ads-cron"){
+          const stage=report.stages[route];
+          if(!preserve)stage.warning=evidence.state==="complete"?promotionWarning(route,evidence.warning?.reports,evidence.warning):null;
+          if(wbBackgroundStage(route,stage)){
+            stage.retryAt=wbBackgroundDeadline(now.getTime(),evidence.retryAt);
+            stage.retryScope="provider";stage.retryPolicy=null;
+          }else if(stage.state==="complete"){stage.retryAt=null;stage.retryPolicy=null;}
+        }else if(route==="/api/agents/yandex-finance-campaigns-cron")report.stages[route].warning=promotionWarning(route,evidence.warning?.reports,evidence.warning);
         await saveReport();
       }
       await mutateLedger(next=>finishLedgerAttempt(next,key,path));
@@ -370,7 +393,8 @@ async function tick() {
       if(stopping||running.size>=MAX_ACTIVE_LANES||storageFault)break;
       const worker=workerKey(job.path);
       if(!canDispatch(worker))continue;
-      if(report.stages[worker]?.state==="complete")continue;
+      const background=wbBackgroundDue(worker,report.stages[worker],Date.now());
+      if(report.stages[worker]?.state==="complete"&&!background)continue;
       now=new Date();
       if (Date.parse(report.stages[worker]?.retryAt) > now.getTime()) continue;
       if(Date.parse(report.stages[worker]?.retryPolicy?.nextAt)>now.getTime()&&!retryRequests.some(r=>r.targetDay===targetDay&&r.route===worker))continue;
@@ -391,7 +415,7 @@ async function tick() {
       catch(error){running.delete(worker);throw error;}
       if(!reserved){running.delete(worker);continue;}
       // The persisted marker now belongs to this exact active request.
-      updateStage(job,"running");
+      if(!background)updateStage(job,"running");
       try{await saveReport();}catch(error){running.delete(worker);storageFault=true;throw error;}
       const sendNow=new Date();
       const beforeDispatch={...report,stages:{...report.stages,[worker]:previousStage}};
@@ -404,7 +428,7 @@ async function tick() {
         if(stopping)break;
         continue;
       }
-      void callJob(job,key,currentKey);
+      void callJob(job,key,currentKey,background);
       // Do not wait for this handler. Fill other eligible lanes.
     }
   }catch(error){

@@ -36,7 +36,17 @@ export function needsAttention({errors, blocked, online, overdue, recoveryClosed
 // The queue's terminal state stays "complete". Only the quality of the
 // imported metrics changes, so a warning must not dispatch the report again.
 export function promotionWarning(route, count, sample) {
-  if (route!=="/api/agents/yandex-finance-campaigns-cron" || !Number.isSafeInteger(count) || count<1) return null;
+  if(!Number.isSafeInteger(count)||count<1)return null;
+  if(route==="/api/agents/wb-finance-ads-cron"){
+   const day=sample?.report_day,scope=sample?.daily_coverage;
+   const billed=sample?.billed_campaigns,confirmed=sample?.billed_confirmed,pending=sample?.pending_campaigns;
+   if(sample?.kind!=="WB_ADVERTISING_PARTIAL"||count>28||typeof day!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(day)||
+    !Number.isFinite(Date.parse(day))||new Date(day).toISOString().slice(0,10)!==day||!["full","billing_verified"].includes(scope))return null;
+   if(scope==="billing_verified"&&(!Number.isSafeInteger(billed)||billed<=0||confirmed!==billed||!Number.isSafeInteger(pending)||pending<0))return null;
+   return {reports:count,report_day:day,offer_id:null,row:null,kind:"WB_ADVERTISING_PARTIAL",daily_coverage:scope,
+    billed_campaigns:scope==="billing_verified"?billed:null,billed_confirmed:scope==="billing_verified"?confirmed:null,pending_campaigns:scope==="billing_verified"?pending:null};
+  }
+  if(route!=="/api/agents/yandex-finance-campaigns-cron")return null;
   const day=sample?.report_day;
   const offer=typeof sample?.offer_id==="string" ? sample.offer_id.replace(/[\p{Cc}\p{Cf}]/gu," ").trim().slice(0,256) : "";
   return {
@@ -127,6 +137,11 @@ export function classifyResult(path, httpOk, body, targetDay, status) {
     case "/api/agents/wb-finance-history-cron": return body.status==="complete"?complete():waiting("Исторический отчёт");
     case "/api/agents/wb-finance-ads-cron": {
       if(body.advertising?.status==="complete"&&body.coverage_complete===true)return complete();
+      if(body.wb_daily_accepted===true&&body.wb_daily_confirmation?.day===targetDay){
+       if(body.wb_daily_confirmation.state==="full"&&body.coverage_complete===true)return complete();
+       const warning=promotionWarning(key,body.warning_reports,body.report_warning);
+       if(warning?.kind==="WB_ADVERTISING_PARTIAL"&&warning.report_day===targetDay&&warning.daily_coverage===body.wb_daily_confirmation.state)return complete();
+      }
       const a=body.advertising??{};
       const billing=a.billing_ledger_verified===true&&Number.isSafeInteger(a.billed_campaigns)&&Number.isSafeInteger(a.billed_confirmed)?
         "Списания ("+(a.report_from===a.report_to?a.report_from:a.report_from+"–"+a.report_to)+"): кампании "+a.billed_confirmed+"/"+a.billed_campaigns+"; ":"";
@@ -239,6 +254,18 @@ export function restoreAdvertisingStage(route,stage){
  try{category=JSON.parse(stage.retryPolicy?.signature??"null")?.[0];}catch{}
  if(category==="WB_EMPTY_RESPONSE"||category==="WB_INVALID_RESPONSE")stage.retryPolicy=null;
 }
+export function wbBackgroundStage(route,stage){
+ return route===advertisingRoutes[1]&&stage?.state==="complete"&&promotionWarning(route,stage.warning?.reports,stage.warning)?.kind==="WB_ADVERTISING_PARTIAL";
+}
+export function wbBackgroundDue(route,stage,now){
+ return wbBackgroundStage(route,stage)&&Number.isFinite(Date.parse(stage.retryAt))&&Date.parse(stage.retryAt)<=now;
+}
+export function wbBackgroundDeadline(now,...deadlines){
+ return maxRetryAt(new Date(now+900000).toISOString(),...deadlines);
+}
+export function wbDailyInvalidated(body,targetDay){
+ return body?.wb_daily_confirmation?.day===targetDay&&body.wb_daily_confirmation.state==="incomplete";
+}
 export function recoveryInterval(route,stage,now){
  if(componentNames(route).length&&stage?.components&&supportNext(stage,now,route))return 60000;
  if(advertisingRoutes.includes(route)&&Number.isFinite(Date.parse(stage?.retryAt))&&stage?.state==="waiting")return 60000;
@@ -269,7 +296,8 @@ export function parallelRecoveryCandidates(jobs,status,now){
  return jobs.filter(j=>j.cron.kind==="daily"&&workerKey(j.path)===j.path)
   .filter(j=>{
    const s=status.stages[j.path],slot=(j.cron.hour*60+j.cron.minute+420)%1440;
-   if(!s||s.state==="complete"||s.state==="running"||m<marketWindow(j.path).start||m<slot)return false;
+   if(!s||s.state==="running"||m<marketWindow(j.path).start||m<slot)return false;
+   if(s.state==="complete")return wbBackgroundDue(j.path,s,now.getTime());
    if(m<480&&!s.updatedAt)return false;
    const gap=recoveryInterval(j.path,s,now.getTime());
    return !s.updatedAt||now.getTime()-Date.parse(s.updatedAt)>=gap;
