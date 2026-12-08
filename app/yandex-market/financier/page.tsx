@@ -6,6 +6,7 @@ import YandexFinancierClient from './YandexFinancierClient';
 import '../../ozon/financier/financier.css';
 import './finance.css';
 import '../../ozon/financier/campaigns.css';
+import "../../components/finance/finance-workspace.css";
 export const dynamic='force-dynamic';
 export default async function Page(){
  let db;try{db=await financeAccess();}catch{redirect('/yandex-market');}
@@ -17,5 +18,5 @@ export default async function Page(){
   if(latestError)throw latestError;
   if(latest)initial=await readFinance(latest.date_from,latest.date_to);
  }}catch(e){error=e instanceof Error?e.message:'Не удалось прочитать отчёт';}
- return <main className="ozf-page ymf"><PageHeader variant="financier" title="ИИ-финансист Яндекс Маркета" description="Финансовая аналитика, доходы и расходы по артикулам Яндекс Маркета." /><YandexFinancierClient initial={initial} initialError={error}/></main>;
+ return <main className="ozf-page ymf ozf-workspace-finance"><PageHeader variant="financier" title="ИИ-финансист Яндекс Маркета" description="Финансовая аналитика, доходы и расходы по артикулам Яндекс Маркета." /><YandexFinancierClient initial={initial} initialError={error}/></main>;
 }

@@ -1,12 +1,13 @@
 import PageHeader from "../../ui/PageHeader";
 import WbFinancierClient from "./WbFinancierClient";
 import "../../ozon/financier/financier.css";
+import "../../components/finance/finance-workspace.css";
 
 export const dynamic = "force-dynamic";
 
 export default function WildberriesFinancierPage() {
   return (
-    <main className="ozf-page">
+    <main className="ozf-page ozf-workspace-finance">
       <PageHeader
         variant="financier"
         title="ИИ-финансист Wildberries"

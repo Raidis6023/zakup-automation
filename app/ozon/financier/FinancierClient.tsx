@@ -437,7 +437,7 @@ setAdsStatus((daily?(daily.ok?'CPC по SKU за '+daily.day+': '+String(daily.r
  'История кампаний: '+String(j.phase??j.error??'неизвестно')+'. Загружено отчётов: '+String(j.reports_processed??0)+'.');
 if(daily?.ok||['report_saved','complete','already_cached'].includes(String(j.phase))){clearFinanceSeries();void load();}}catch(e){setAdsStatus(String(e))}finally{setAdsBusy(false)}}}>{adsBusy?'Выгружаем рекламу…':'Продолжить рекламу Ozon'}</button><span role="status">{adsStatus}</span>
       </div>
-      {data&&<p>Показан период: <b>{data.from} — {data.to}</b> включительно. Финансовые начисления Seller обновлены: {data.cache_updated_at?new Date(data.cache_updated_at).toLocaleString('ru-RU',{timeZone:'Asia/Krasnoyarsk'}):'—'} (Красноярск). Рекламные отчёты имеют собственное время обновления.</p>}
+      {data&&<p className="ozf-report-period">Показан период: <b>{data.from} — {data.to}</b> включительно. Финансовые начисления Seller обновлены: {data.cache_updated_at?new Date(data.cache_updated_at).toLocaleString('ru-RU',{timeZone:'Asia/Krasnoyarsk'}):'—'} (Красноярск). Рекламные отчёты имеют собственное время обновления.</p>}
       {data?.ads_daily_sync?.length?(()=>{const yesterday=new Date(Date.now()+7*3600000-86400000).toISOString().slice(0,10);
        const latest=data.ads_daily_sync!.find(s=>s.status==='complete'||s.day===yesterday);
        if(!latest)return null;
