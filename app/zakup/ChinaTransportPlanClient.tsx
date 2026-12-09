@@ -3,6 +3,7 @@
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Button from "../ui/Button";
+import Link from "next/link";
 import { createChinaTransportDraft } from "../actions";
 import { dateAt, evaluateDispatch, projectDispatchLine, reviewDays, vehicles, type Dispatch, type PlanLine } from "@/lib/procurement/china-plan";
 
@@ -34,6 +35,8 @@ export default function ChinaTransportPlanClient({ today, runId, plans }: {
   const selectedVolume = selectedLines.reduce((sum, line) => sum + getCartons(line) * line.product.cartonM3, 0);
   const outsideLines = selected?.lines.filter(line => line.dueDay !== null &&
     line.dueDay <= reviewDays && line.need > getCartons(line) * line.product.cartonUnits).length ?? 0;
+  const missingPackaging = selected?.lines.filter(({ product, need, dueDay }) => need > 0 &&
+    dueDay !== null && dueDay <= reviewDays && (!product.cartonUnits || !product.cartonM3)).length ?? 0;
   const selectedCartons = selectedLines.reduce((sum, line) => sum + getCartons(line), 0);
   const volumeMissing = Math.max(0, capacity - 10 - selectedVolume);
   const queryText = query.trim().toLocaleLowerCase("ru");
@@ -103,10 +106,14 @@ export default function ChinaTransportPlanClient({ today, runId, plans }: {
         {volumeMissing > 0 ? " · до минимума " + volume(volumeMissing) + " м³" :
           selectedVolume > capacity ? "" : selectedVolume >= capacity - 1.5 ? " · целевая загрузка" : " · до цели " + volume(capacity - 1.5 - selectedVolume) + " м³"}</p>
       {selected && <p>Под риском около {number(updatedLoss ?? 0)} шт. · укладка по габаритам не проверена</p>}
+      {missingPackaging > 0 && <p className="china-plan-notice">
+        Без данных короба: {missingPackaging} ЕНОТ. Эти товары не входят в расчёт загрузки.{" "}
+        <Link href="/logistics-import">Открыть «Габариты»</Link>
+      </p>}
       <details>
         <summary>Сравнить варианты</summary>
         <div className="china-plan-scroll">
-          <table className="china-plan-table">
+          <table className="china-plan-table china-plan-comparison" aria-label="Сравнение вариантов доставки">
             <thead><tr><th>Отправка</th><th>Передать в ВЭД</th><th>Приход</th><th>Загрузка</th><th>Продажи под риском, шт.</th></tr></thead>
             <tbody>{[...plans.current, ...plans.future, ...plans.split ? [plans.split] : []].map((plan, index) =>
               <tr key={plan.vehicle.id + "-" + index}>
@@ -138,7 +145,8 @@ export default function ChinaTransportPlanClient({ today, runId, plans }: {
       </div>
       {visible.length === 0 ? <p>Нет позиций по выбранному фильтру</p> :
         <div className="china-plan-scroll">
-        <table className="china-plan-table">
+        <table className="china-plan-table china-plan-demand" aria-label="Потребность в закупке">
+          <colgroup><col />{Array.from({ length: 7 }, (_, index) => <col key={index} />)}</colgroup>
           <thead><tr><th>Товар / ЕНОТ</th><th>Темп, шт./день</th><th>На складах / ВЭД</th>
             <th>Заказать до</th><th>Первый дефицит</th><th>Потребность, шт.</th><th>В отправку, кор.</th><th>Объём, м³</th></tr></thead>
           {visible.map(line => {
@@ -146,10 +154,13 @@ export default function ChinaTransportPlanClient({ today, runId, plans }: {
             const key = picked + ":" + product.id;
             const canEdit = product.cartonM3 > 0 && product.cartonUnits > 0 && line.need > 0;
             const cartons = getCartons(line);
+            const missingCarton = product.cartonUnits <= 0
+              ? (product.cartonM3 > 0 ? "Нет вложимости" : "Нет вложимости и объёма")
+              : "Нет объёма короба";
             return <tbody key={key}>
-              <tr>
+              <tr aria-selected={expanded === key}>
                 <td><button className="china-plan-item" type="button" aria-expanded={expanded === key}
-                  onClick={() => setExpanded(expanded === key ? null : key)}>{product.name}</button>
+                  onClick={() => setExpanded(expanded === key ? null : key)}><span aria-hidden="true">{expanded === key ? "▾" : "▸"}</span>{product.name}</button>
                   <small>{product.enot} · {product.article}</small></td>
                 <td>{number(line.rate)} {line.adjustment ? (line.adjustment > 0 ? "↑ +10%" : "↓ −10%") : ""}
                   {Math.abs(line.recentRate - line.rate) >= Math.max(3 / 7, line.rate * 0.3) &&
@@ -166,16 +177,19 @@ export default function ChinaTransportPlanClient({ today, runId, plans }: {
                     const value = Number(event.target.value);
                     if (Number.isInteger(value) && value >= 0 && value <= Math.ceil(line.need / product.cartonUnits))
                       setQuantities(current => ({ ...current, [key]: value }));
-                  }} /> : (line.need ? "Уточнить короб" : "—")}</td>
+                  }} /> : (line.need
+                    ? <Link className="china-plan-carton-link" href="/logistics-import"
+                        aria-label={missingCarton + " для " + product.article + ". Открыть габариты"}>{missingCarton}</Link>
+                    : "—")}</td>
                 <td>{canEdit ? volume(cartons * product.cartonM3) : "—"}</td>
               </tr>
-              {expanded === key && selected && <tr><td colSpan={8}>
+              {expanded === key && selected && <tr className="china-plan-detail-row"><td colSpan={8}><div className="china-plan-detail">
                 <StockProjection today={today} plan={selected} line={{ ...line, cartons }} />
                 <p>Продажи за 4 недели: {product.weeks.join(" / ")} шт. · в коробе {product.cartonUnits || "—"} шт.</p>
                 {firstGap && <p>Под риском около {number(firstGap.units)} шт. до {dateLabel(today, firstGap.end)} включительно.</p>}
                 {product.arrivals.length > 0 && <ul>{product.arrivals.map((entry, index) =>
                   <li key={index}>{entry.orderId ? <a href={"/orders/" + entry.orderId}>{entry.day ?? "Дата не определена"}</a> : (entry.day ?? "Дата не определена")} · {number(entry.units)} шт.</li>)}</ul>}
-              </td></tr>}
+              </div></td></tr>}
             </tbody>;
           })}
         </table>
@@ -188,16 +202,41 @@ function StockProjection({ today, plan, line }: { today: string; plan: Dispatch;
   const projection = projectDispatchLine(today, line, plan.arrivalDay);
   const step = 7;
   const points = projection.startStocks.filter((_, day) => day % step === 0);
-  const max = Math.max(1, ...points);
+  const maximum = Math.max(1, ...points);
+  const width = 720;
+  const height = 152;
+  const chartTop = 12;
+  const chartBottom = 122;
+  const left = 64;
+  const right = 18;
+  const xy = points.map((units, index) => ({
+    x: left + (width - left - right) * index / Math.max(1, points.length - 1),
+    y: chartBottom - (chartBottom - chartTop) * units / maximum,
+  }));
+  const trace = xy.map(({ x, y }) => x + "," + y).join(" ");
+  const ticks = [...new Set([0, ...points.flatMap((_, i) => i > 0 && i < points.length - 3 && i % 6 === 0 ? [i] : []), points.length - 1])];
   return <figure className="china-plan-projection">
-    <figcaption>Прогноз запаса по неделям · приход новой партии {dateLabel(today, plan.arrivalDay)}</figcaption>
-    <div className="china-plan-bars" aria-hidden="true">
-      {points.map((units, index) => <span key={index} style={{ height: Math.max(2, 100 * units / max) + "%" }}
-        title={dateLabel(today, index * step) + " · " + number(units) + " шт."} />)}
+    <figcaption><strong>Прогноз запаса по неделям</strong>
+      <span>{line.cartons > 0 ? "Расчётный приход " + dateLabel(today, plan.arrivalDay) : "Без новой партии"}</span>
+    </figcaption>
+    <div className="china-plan-chart-scroll">
+      <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Линейный прогноз запаса в штуках">
+        {[0, 0.5, 1].map(fraction => {
+          const y = chartBottom - (chartBottom - chartTop) * fraction;
+          return <g key={fraction}><line className="china-plan-gridline" x1={left} x2={width - right} y1={y} y2={y} />
+            <text x={left - 8} y={y + 4} textAnchor="end">{number(maximum * fraction)}</text></g>;
+        })}
+        <polygon className="china-plan-chart-fill" points={`${left},${chartBottom} ${trace} ${xy.at(-1)?.x ?? left},${chartBottom}`} />
+        <polyline className="china-plan-chart-line" points={trace} />
+        {xy.map(({ x, y }, i) => <circle key={i} cx={x} cy={y} r={2.6}>
+          <title>{dateLabel(today, i * step)} · {number(points[i])} шт.</title>
+        </circle>)}
+        {ticks.map(i => <text key={i} textAnchor={i === 0 ? "start" : i === points.length - 1 ? "end" : "middle"}
+          x={xy[i].x} y={height - 7}>{dateLabel(today, i * step).slice(0, 5)}</text>)}
+      </svg>
     </div>
-    <small>{projection.firstGap
-      ? "С выбранным количеством первый дефицит " + dateLabel(today, projection.firstGap.start) +
-        " · всего под риском " + number(projection.loss) + " шт."
-      : "В пределах прогноза дефицита нет."}</small>
+    <p>{projection.firstGap
+      ? "Первый дефицит " + dateLabel(today, projection.firstGap.start) + " · всего под риском " + number(projection.loss) + " шт."
+      : "В пределах прогноза дефицита нет."}</p>
   </figure>;
 }

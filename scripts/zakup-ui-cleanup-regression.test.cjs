@@ -49,3 +49,40 @@ for (const [name,content] of [["app/zakup/page.tsx",page],["app/zakup/ZakupCalcu
   assert.equal(errors.length,0,name+": "+errors.map(e=>e.messageText).join("; "));
 }
 console.log("PASS Закуп UI: справка без подвала, без серых описаний, расчёт и кнопка заказа сохранены");
+
+async function verifyCartonSnapshot() {
+  const script = ts.transpileModule(read("lib/procurement/china-data.ts"), {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  }).outputText;
+  const admin = {
+    rpc: async () => ({ data: { row: { weeks: [1, 2, 3, 4], arrivals: [] } }, error: null }),
+    from(table) {
+      assert.equal(table, "china_calculation_items");
+      return { select: () => ({ eq: (field, run) => {
+        assert.equal(field, "calculation_run_id");
+        assert.equal(run, "snapshot");
+        return { in: async (id, values) => {
+          assert.equal(id, "id");
+          assert.deepEqual(values, ["row"]);
+          return { data: [{ id: "row", units_per_carton: 30, transport_carton_volume_m3: 0.075 }], error: null };
+        } };
+      } }) };
+    },
+  };
+  const exports = {};
+  new Function("require", "exports", script)(name => {
+    assert.equal(name, "@/lib/supabase/admin");
+    return { createAdminClient: () => admin };
+  }, exports);
+  const [product] = await exports.readChinaPlanProducts("snapshot", [{
+    calculation_item_id: "row", master_code: "Q12345", offer_id: "Товар", physical_stock: 1,
+  }]);
+  assert.equal(product.cartonUnits, 30);
+  assert.equal(product.cartonM3, 0.075);
+  console.log("PASS Закуп: вложимость и кубатура берутся из снимка даже при отсутствии полей в дашборде");
+}
+
+verifyCartonSnapshot().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
