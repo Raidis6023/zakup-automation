@@ -831,12 +831,17 @@ export async function GET(
     // 6. RESPONSE
     // ========================================================
 
+    const chinaPlan = order.preparation_department === "procurement" ?
+      await supabaseGet<{ china_plan_vehicle: string | null }[]>(
+        "ved_orders?id=eq." + encodeURIComponent(orderId) + "&select=china_plan_vehicle",
+      ).then(rows => rows[0]?.china_plan_vehicle ?? null).catch(() => null) : null;
+
     return NextResponse.json(
       {
         ok:
           true,
 
-        order,
+        order: { ...order, china_plan_vehicle: chinaPlan },
 
         totals,
 

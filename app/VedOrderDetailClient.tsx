@@ -3,6 +3,7 @@
 import Button from "./ui/Button";
 import VedOrderAddItemsDialog from "./VedOrderAddItemsDialog";
 import VedOrderPreparationBlocks from "./VedOrderPreparationBlocks";
+import { vehicles } from "@/lib/procurement/china-plan";
 
 import {
   useEffect,
@@ -34,6 +35,7 @@ type VedOrder = {
   calculation_scenario: string | null;
   transport_mode: string | null;
   transport_variant: string | null;
+  china_plan_vehicle?: string | null;
 
   transport_units: number | null;
   selected_capacity_m3: number | null;
@@ -979,6 +981,25 @@ export default function VedOrderDetailClient(
 
   const [removingItemId, setRemovingItemId] = useState<string | null>(null);
   const [removeError, setRemoveError] = useState("");
+  const [transportError, setTransportError] = useState("");
+  const [changingTransport, setChangingTransport] = useState(false);
+
+  async function changeChinaVehicle(vehicle: string) {
+    setChangingTransport(true);
+    setTransportError("");
+    try {
+      const response = await fetch("/api/ved-orders/" + encodeURIComponent(orderId) + "/add-items", {
+        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ vehicle }),
+      });
+      const result = await response.json();
+      if (!response.ok || !result.ok) throw new Error(result.error ?? "Не удалось изменить транспорт");
+      await refreshAll();
+    } catch (issue) {
+      setTransportError(issue instanceof Error ? issue.message : "Не удалось изменить транспорт");
+    } finally {
+      setChangingTransport(false);
+    }
+  }
   const [uploadingPhotoId, setUploadingPhotoId] = useState<string | null>(null);
   const [photoUploadError, setPhotoUploadError] = useState("");
 
@@ -3295,9 +3316,9 @@ export default function VedOrderDetailClient(
     order.calculation_scenario ===
       "container"
 
-      ? 100
+      ? (order.china_plan_vehicle ? 90 : 100)
 
-      : 70;
+      : (order.china_plan_vehicle ? 80 : 70);
 
 
   const preparationEditable =
@@ -3328,6 +3349,14 @@ export default function VedOrderDetailClient(
     order.workflow_status ===
       "ved_in_work";
 
+
+  const chinaVehicle = vehicles.find(vehicle => vehicle.id === order.china_plan_vehicle);
+  const shipmentItems = items.filter(item => item.status !== "cancelled" && item.status !== "rejected" && item.order_quantity > 0);
+  const unknownVolume = shipmentItems.filter(item => !(Number(item.carton_volume_m3_snapshot) > 0) || !(Number(item.cartons) > 0));
+  const chinaVolume = shipmentItems.reduce((sum, item) =>
+    sum + Number(item.carton_volume_m3_snapshot ?? 0) * Number(item.cartons ?? 0), 0);
+  const chinaLoadReady = !chinaVehicle || (!unknownVolume.length &&
+    chinaVolume >= chinaVehicle.capacity - 10 - 1e-8 && chinaVolume <= chinaVehicle.capacity + 1e-8);
 
   const canSendToVedStatus =
     preparationEditable;
@@ -5204,6 +5233,26 @@ export default function VedOrderDetailClient(
       )}
 
 
+      {chinaVehicle && (
+        <section className="section">
+          <h2 className="section-title">Загрузка транспорта</h2>
+          {preparationEditable && (
+            <label>Транспорт{" "}
+              <select className="input" value={chinaVehicle.id} disabled={changingTransport}
+                onChange={event => void changeChinaVehicle(event.target.value)}>
+                {vehicles.map(vehicle => <option key={vehicle.id} value={vehicle.id}>{vehicle.label}</option>)}
+              </select>
+            </label>
+          )}
+          <p>{formatNumber(chinaVolume, 3)} / {chinaVehicle.capacity} м³ · цель {formatNumber(chinaVehicle.capacity - 1.5, 1)}–{chinaVehicle.capacity} м³</p>
+          {unknownVolume.length > 0 && <p>Объём предварительный. Уточните параметры коробов: {unknownVolume
+            .map(item => item.our_article_snapshot || item.product_name_snapshot).join(", ")}.</p>}
+          {chinaVolume > chinaVehicle.capacity && <p>Превышение {formatNumber(chinaVolume - chinaVehicle.capacity, 3)} м³</p>}
+          {chinaVolume < chinaVehicle.capacity - 10 && <p>До минимальной загрузки {formatNumber(chinaVehicle.capacity - 10 - chinaVolume, 3)} м³</p>}
+          {transportError && <p role="alert">{transportError}</p>}
+        </section>
+      )}
+
       {/* ======================================================
           ITEMS
           ====================================================== */}
@@ -5786,6 +5835,7 @@ export default function VedOrderDetailClient(
 
                 disabled={
                   !handoff?.ready
+                  || !chinaLoadReady
                   ||
                   sendingHandoff
                   ||

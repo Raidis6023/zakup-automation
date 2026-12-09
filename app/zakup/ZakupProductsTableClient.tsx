@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState, type ReactNode } from "react";
+import { dateAt } from "@/lib/procurement/china-plan";
 
 // The main procurement calculation is unchanged. Both table modes
 // show the same ENOT-linked products and the same inventory snapshot.
@@ -26,7 +27,8 @@ export type ZakupTableItem = {
   wb_stock_quantity?: number | null;
   yandex_stock_quantity?: number | null;
   physical_stock: number;
-  active_ved_quantity: number;
+  active_ved_quantity: number | null;
+  forecast_gap_date?: number;
   effective_stock: number;
   coverage_days: number | null;
 
@@ -112,11 +114,11 @@ const SUMMARY_COLUMNS: readonly Column[] = [
   },
   {
     key: "overall_stock",
-    label: "Общий запас",
+    label: "Физический запас",
     align: "center",
-    hint: "Ozon + WB + ЯМ + АВЕДЭКС + ОХ + Заказано ВЭД",
+    hint: "Ozon + WB + ЯМ + АВЕДЭКС + ОХ",
   },
-  { key: "coverage_days", label: "Покрытие", align: "center" },
+  { key: "coverage_days", label: "Первый дефицит", align: "center" },
 ];
 
 // Exactly 17 columns: 3 common, 3*3 marketplace, 5 inventory.
@@ -131,7 +133,7 @@ const BREAKDOWN_COLUMNS: readonly Column[] = [
   },
   {
     key: "ozon_sales_28_days",
-    label: "Выкуплено товаров",
+    label: "Продажи FBO",
     align: "center",
     hint: "Текущий источник Ozon: неотменённые FBO-отправления за 28 дней. Не финансовый отчёт о выкупах.",
   },
@@ -163,11 +165,11 @@ const BREAKDOWN_COLUMNS: readonly Column[] = [
   },
   {
     key: "overall_stock",
-    label: "Общий запас",
+    label: "Физический запас",
     align: "center",
-    hint: "Ozon + WB + ЯМ + АВЕДЭКС + ОХ + Заказано ВЭД",
+    hint: "Ozon + WB + ЯМ + АВЕДЭКС + ОХ",
   },
-  { key: "coverage_days", label: "Покрытие", align: "center" },
+  { key: "coverage_days", label: "Первый дефицит", align: "center" },
 ];
 
 function quantity(value: number | null | undefined): number {
@@ -186,8 +188,7 @@ function overallStock(item: ZakupTableItem): number {
   return (
     marketplaceStock(item) +
     quantity(item.own_stock_quantity) +
-    quantity(item.responsible_storage_quantity) +
-    quantity(item.active_ved_quantity)
+    quantity(item.responsible_storage_quantity)
   );
 }
 
@@ -222,6 +223,8 @@ function getValue(item: ZakupTableItem, key: SortKey): SortValue {
       return marketplaceStock(item);
     case "overall_stock":
       return overallStock(item);
+    case "coverage_days":
+      return item.forecast_gap_date ?? null;
     case "avg_sales_per_day":
       return item.sales_28_days == null
         ? item.avg_sales_per_day
@@ -255,7 +258,7 @@ function formatDaily(value: SortValue): string {
   });
 }
 
-function renderCell(item: ZakupTableItem, key: SortKey): ReactNode {
+function renderCell(item: ZakupTableItem, key: SortKey, today?: string): ReactNode {
   const value = getValue(item, key);
   if (key === "master_code" || key === "offer_id") {
     return <strong>{value || "—"}</strong>;
@@ -264,7 +267,7 @@ function renderCell(item: ZakupTableItem, key: SortKey): ReactNode {
     return value || "—";
   }
   if (key === "coverage_days") {
-    return value == null ? "—" : <><strong>{formatInteger(value)}</strong> дн.</>;
+    return typeof value === "number" && today ? dateAt(today, value).split("-").reverse().join(".") : "—";
   }
   if (
     key === "avg_sales_per_day" ||
@@ -337,7 +340,7 @@ function columnClass(key: SortKey): string {
   return "zakup-products-col-number";
 }
 
-export default function ZakupProductsTableClient({ items }: { items: ZakupTableItem[] }) {
+export default function ZakupProductsTableClient({ items, today }: { items: ZakupTableItem[]; today?: string }) {
   const [showBreakdown, setShowBreakdown] = useState(false);
   const [sortKey, setSortKey] = useState<SortKey>("avg_sales_per_day");
   const [sortDirection, setSortDirection] = useState<SortDirection>("desc");
@@ -445,7 +448,7 @@ export default function ZakupProductsTableClient({ items }: { items: ZakupTableI
               <tr key={item.calculation_item_id}>
                 {visibleColumns.map(column => (
                   <td key={column.key} className={column.align}>
-                    {renderCell(item, column.key)}
+                    {renderCell(item, column.key, today)}
                   </td>
                 ))}
               </tr>

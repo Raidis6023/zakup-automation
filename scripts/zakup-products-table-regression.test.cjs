@@ -24,7 +24,7 @@ assert.match(source, /quantity\(item\.wb_stock_quantity\)/);
 assert.match(source, /quantity\(item\.yandex_stock_quantity\)/);
 assert.match(source, /quantity\(item\.own_stock_quantity\)/);
 assert.match(source, /quantity\(item\.responsible_storage_quantity\)/);
-assert.match(source, /quantity\(item\.active_ved_quantity\)/);
+assert.doesNotMatch(source, /quantity\(item\.active_ved_quantity\)/);
 assert.match(source, /item\.ozon_name \?\? item\.name/);
 assert.match(source, /item\.sales_28_days\) \/ 28/);
 

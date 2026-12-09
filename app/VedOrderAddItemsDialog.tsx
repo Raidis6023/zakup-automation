@@ -29,11 +29,15 @@ type NewDraft = {
   unit_price_cny: string;
   carton_volume_m3: string;
   carton_weight_kg: string;
+  carton_length_cm: string;
+  carton_width_cm: string;
+  carton_height_cm: string;
 };
 
 const emptyNew: NewDraft = {
   name: "", our_article: "", chinese_article: "", cartons: "",
-  units_per_carton: "", unit_price_cny: "", carton_volume_m3: "", carton_weight_kg: ""
+  units_per_carton: "", unit_price_cny: "", carton_volume_m3: "", carton_weight_kg: "",
+  carton_length_cm: "", carton_width_cm: "", carton_height_cm: ""
 };
 const normalizeNumber = (v: string) => v.replace(/\s/g, "").replace(",", ".");
 
@@ -55,6 +59,12 @@ export default function VedOrderAddItemsDialog({
   const [error, setError] = useState("");
   const [excelActive,setExcelActive] = useState(false);
 
+  const dimensions = [newItem.carton_length_cm, newItem.carton_width_cm, newItem.carton_height_cm]
+    .map(value => Number(normalizeNumber(value)));
+  const dimensionsReady = dimensions.every(value => Number.isFinite(value) && value > 0);
+  const knownVolume = dimensionsReady
+    ? String(Number((dimensions[0] * dimensions[1] * dimensions[2] / 1_000_000).toFixed(6)))
+    : normalizeNumber(newItem.carton_volume_m3);
   const existing = useMemo(() => new Set(existingProductIds), [existingProductIds]);
   const selectedCount = Object.keys(selected).length;
 
@@ -123,7 +133,10 @@ export default function VedOrderAddItemsDialog({
           cartons: newItem.cartons.trim() || "0",
           units_per_carton: normalizeNumber(newItem.units_per_carton),
           unit_price_cny: normalizeNumber(newItem.unit_price_cny),
-          carton_volume_m3: normalizeNumber(newItem.carton_volume_m3),
+          carton_volume_m3: knownVolume,
+          carton_length_cm: normalizeNumber(newItem.carton_length_cm),
+          carton_width_cm: normalizeNumber(newItem.carton_width_cm),
+          carton_height_cm: normalizeNumber(newItem.carton_height_cm),
           carton_weight_kg: normalizeNumber(newItem.carton_weight_kg),
         }];
     if (mode === "catalog" && items.length < 1) {
@@ -261,26 +274,31 @@ export default function VedOrderAddItemsDialog({
                 {!excelActive && <>
                 <div className="ved-add-manual-divider">Или добавьте один товар вручную</div>
                 <p className="ved-add-hint">Позиция будет создана только в этом заказе.
-                  ЕНОТ и новый товар в общем каталоге автоматически не создаются.</p>
+                  Привяжите артикул к ЕНОТу в разделе <a href="/sku-list">«Список артикулов → Новые товары»</a> до приезда груза.</p>
                 <label className="ved-add-label ved-add-full">Название товара *
                   <input autoFocus className="ved-add-input" maxLength={250}
                     placeholder="Название нового товара" value={newItem.name}
                     onChange={event => setNewItem(current => ({ ...current, name: event.target.value }))} />
                 </label>
                 {([
+                  ["our_article", "Наш артикул", "Артикул в 1С и на МП"],
                   ["chinese_article", "Китайский артикул", "Артикул поставщика"],
                   ["cartons", "Количество коробов", "0"],
                   ["units_per_carton", "Штук в коробке", "0"],
                   ["unit_price_cny", "Цена за штуку, CNY", "0,00"],
+                  ["carton_length_cm", "Длина короба, см", "0"],
+                  ["carton_width_cm", "Ширина короба, см", "0"],
+                  ["carton_height_cm", "Высота короба, см", "0"],
                   ["carton_volume_m3", "Объём короба, м³", "0,000"],
                   ["carton_weight_kg", "Вес короба, кг", "0,00"]
                 ] as const).map(([key, title, hint]) => (
                   <label className="ved-add-label" key={key}>{title}
                     <input className="ved-add-input" placeholder={hint}
                       type="text"
-                      inputMode={key === "chinese_article" ? "text" : "decimal"}
-                      maxLength={key === "chinese_article" ? 120 : 24}
-                      value={newItem[key]}
+                      inputMode={key.endsWith("article") ? "text" : "decimal"}
+                      maxLength={key.endsWith("article") ? 120 : 24}
+                      readOnly={key === "carton_volume_m3" && dimensionsReady}
+                      value={key === "carton_volume_m3" ? knownVolume : newItem[key]}
                       onChange={event => setNewItem(current => ({ ...current, [key]: event.target.value }))} />
                   </label>
                 ))}

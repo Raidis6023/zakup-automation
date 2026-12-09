@@ -107,7 +107,18 @@ export async function POST(request: NextRequest, context: Context) {
       return fail("Выберите от 1 до 50 товаров", 400);
     }
 
-    const { data, error } = await access.admin!.rpc("ved_add_draft_items", {
+    const keys = ["carton_length_cm", "carton_width_cm", "carton_height_cm"];
+    const items = body.items.map((row: unknown) => row as Record<string, unknown> | null);
+    const needsDimensions = items.some(row => row?.mode === "new" && keys.some(key => row[key]));
+    for (const row of items) {
+      if (row?.mode !== "new" || !keys.some(key => row[key])) continue;
+      const dimensions = keys.map(key => Number(row[key]));
+      if (dimensions.some(value => !Number.isFinite(value) || value <= 0 || value > 5000)) {
+        return fail("Укажите все три габарита короба в сантиметрах", 400);
+      }
+      row.carton_volume_m3 = Number((dimensions[0] * dimensions[1] * dimensions[2] / 1_000_000).toFixed(6)).toString();
+    }
+    const { data, error } = await access.admin!.rpc(needsDimensions ? "add_ved_draft_items_with_dimensions" : "ved_add_draft_items", {
       p_order_id: id,
       p_items: body.items,
       p_actor_id: access.userId,
@@ -166,5 +177,23 @@ export async function DELETE(request: NextRequest, context: Context) {
   } catch (error) {
     console.error("[VED ADD] remove", error);
     return fail("Ошибка удаления позиции", 500);
+  }
+}
+
+export async function PATCH(request: NextRequest, context: Context) {
+  try {
+    const origin = request.headers.get("origin");
+    const host = request.headers.get("host");
+    if (!origin || !host || new URL(origin).host !== host) return fail("Недопустимый источник запроса", 403);
+    const { id } = await context.params;
+    const access = await authorize(id);
+    if (access.error) return access.error;
+    const { vehicle } = await request.json() as { vehicle?: string };
+    if (!vehicle || !["container","truck_90","truck_100"].includes(vehicle)) return fail("Выберите транспорт", 400);
+    const result = await access.admin!.rpc("set_china_draft_vehicle", { p_order_id: id, p_vehicle: vehicle });
+    if (result.error || result.data !== true) return fail("Не удалось изменить транспорт черновика", 409);
+    return NextResponse.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
+  } catch {
+    return fail("Не удалось изменить транспорт", 500);
   }
 }

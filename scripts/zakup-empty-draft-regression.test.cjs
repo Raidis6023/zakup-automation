@@ -13,8 +13,9 @@ assert.doesNotMatch(button, /confirmedCount|Подтвердите хотя бы
 assert.match(button, /disabled=\{pending\}/);
 // The explanatory paragraph was deliberately removed from the interface.
 // Validate the actual submit path, not the old on-screen copy.
-assert.match(page, /<CreateVedDraftSubmitButton/);
-assert.match(page, /scenario=\{orderScenario\}/);
+assert.match(page, /<ChinaTransportPlanClient/);
+assert.match(read("app/zakup/ChinaTransportPlanClient.tsx"), /items: selectedLines.map/);
+assert.match(read("supabase/migrations/20261209_china_transport_planning.sql"), /jsonb_array_length\(p_items\)>0 AND/);
 assert.doesNotMatch(page, /orderDescription/);
 assert.doesNotMatch(page, /confirmedCount=\{/);
 assert.match(action, /Number\(result\.items_created \?\? 0\) > 0/);

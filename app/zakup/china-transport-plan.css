@@ -1,0 +1,67 @@
+.china-plan-panel {
+  margin-block-end: 14px;
+  padding: 16px;
+  border: 1px solid var(--panda-table-border, var(--border));
+  border-radius: 12px;
+  background: var(--panda-table-background, var(--card));
+  color: var(--panda-table-fg, inherit);
+}
+.china-plan-heading,
+.china-plan-filters,
+.china-plan-vehicle {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.china-plan-heading { justify-content: space-between; }
+.china-plan-heading h2 { font-size: 1.05rem; margin: 0; }
+.china-plan-panel p { margin-block: 6px; }
+.china-plan-panel details { margin-block-start: 10px; }
+.china-plan-panel summary { cursor: pointer; }
+.china-plan-vehicle { margin-block-start: 12px; }
+.china-plan-load strong { font-size: 1.35rem; }
+.china-plan-panel progress {
+  display: block;
+  width: 100%;
+  height: 10px;
+  margin-block: 8px;
+  accent-color: var(--panda-table-code, currentColor);
+}
+.china-plan-scroll { overflow-x: auto; margin-block-start: 10px; }
+.china-plan-table { width: 100%; }
+.china-plan-table :is(th,td) {
+  padding: 8px;
+  text-align: left;
+  border-bottom: 1px solid var(--panda-table-border, var(--border));
+}
+.china-plan-table th { background: var(--panda-table-heading, var(--card)); }
+.china-plan-table tbody:hover { background: var(--panda-table-hover, var(--card)); }
+.china-plan-panel :is(input, select) {
+  min-height: var(--ui-control-height-compact, 32px);
+  padding: 4px 8px;
+  border: 1px solid var(--panda-table-border, var(--border));
+  border-radius: 6px;
+  background: var(--panda-table-background-alt, var(--card));
+  color: var(--panda-table-fg, inherit);
+  font: inherit;
+  color-scheme: light;
+}
+html[data-theme="dark"] .china-plan-panel :is(input, select) { color-scheme: dark; }
+.china-plan-panel :is(input, select)::placeholder { color: var(--panda-table-muted, currentColor); }
+.china-plan-filters input { width: min(230px, 100%); }
+.china-plan-table small { display: block; opacity: .8; }
+.china-plan-table input[type="number"] { width: 84px; }
+.china-plan-item { background: transparent; color: inherit; border: 0; text-align: left; padding: 0; cursor: pointer; }
+.china-plan-item:hover { text-decoration: underline; }
+
+.china-plan-projection { max-width: 650px; margin: 4px 0 8px; }
+.china-plan-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 54px;
+  margin-block: 4px;
+  border-bottom: 1px solid var(--panda-table-border, var(--border));
+}
+.china-plan-bars span { flex: 1; background: var(--panda-table-muted, currentColor); }
