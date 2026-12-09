@@ -175,7 +175,12 @@ export async function runChinaCalculation(
     // NEVER request WB here. Its Order Feed can be limited to one request
     // per three hours, so user clicks must not consume its rate-limit budget.
     // The secured cron imports verified FBW buyout statuses independently.
-    const result = await callSupabaseRpc("run_china_calculation_with_transport") as {
+    const result = await callSupabaseRpc("run_china_transport_planning").catch(error => {
+      if (error instanceof Error && /PGRST202|42883/.test(error.message)) {
+        return callSupabaseRpc("run_china_calculation_with_transport");
+      }
+      throw error;
+    }) as {
       calculation_run_id?: string;
     };
 
@@ -781,4 +786,49 @@ export async function confirmStockImport(
   revalidatePath("/stocks");
   return { ...result, chinaRecalculation };
 
+}
+
+export async function createChinaTransportDraft(input: {
+  runId: string | null;
+  vehicleId: string;
+  requestId: string;
+  items: { calculationItemId: string; cartons: number }[];
+}): Promise<{ orderId?: string; error?: string }> {
+  try {
+    const actor = await requireChinaEditor();
+    const isUuid = (id: string) => /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id);
+    if (!isUuid(input.requestId) || !["container","truck_90","truck_100"].includes(input.vehicleId) ||
+      !Array.isArray(input.items) || input.items.length > 500 ||
+      input.items.some(row => !isUuid(row.calculationItemId) || !Number.isInteger(row.cartons) ||
+        row.cartons <= 0 || row.cartons > 100000) ||
+      new Set(input.items.map(row => row.calculationItemId)).size !== input.items.length) {
+      return { error: "Проверьте транспорт и количество коробов" };
+    }
+    const admin = createAdminClient();
+    const rows = new Map<string, string>();
+    if (input.items.length) {
+      if (!input.runId || !isUuid(input.runId)) return { error: "Откройте свежий расчёт потребности" };
+      const { data, error } = await admin.from("china_calculation_items").select("id,product_id")
+        .eq("calculation_run_id", input.runId).in("id", input.items.map(row => row.calculationItemId));
+      if (error || data?.length !== input.items.length) return { error: "Состав заказа устарел. Обновите расчёт" };
+      for (const row of data) rows.set(row.id, row.product_id);
+    }
+    const { data, error } = await admin.rpc("create_china_transport_draft", {
+      p_run_id: input.runId, p_vehicle: input.vehicleId, p_request_id: input.requestId,
+      p_actor_id: actor.user.id, p_actor_name: actor.displayName,
+      p_items: input.items.map(item => ({
+        mode: "catalog", product_id: rows.get(item.calculationItemId), cartons: item.cartons,
+      })),
+    });
+    if (error || typeof data !== "string" || !isUuid(data)) {
+      console.error("[ZAKUP_DRAFT]", error?.message);
+      return { error: "Не удалось создать черновик. Проверьте актуальность расчёта" };
+    }
+    revalidatePath("/zakup");
+    revalidatePath("/ved");
+    return { orderId: data };
+  } catch (error) {
+    console.error("[ZAKUP_DRAFT]", error);
+    return { error: "Не удалось оформить заказ. Проверьте права на раздел «Закуп»" };
+  }
 }

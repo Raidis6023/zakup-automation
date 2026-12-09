@@ -69,7 +69,7 @@ assert.match(readRoute,/order_block_confirmed: orderBlockConfirmedCount/);
 assert.match(photo,/characteristics_confirmed_at:null/);
 assert.match(photo,/if\(!item\)return/);
 assert.match(dialog,/Из каталога ЕНОТ/);
-assert.doesNotMatch(dialog,/\["our_article", "Наш артикул"/);
+assert.match(dialog,/\["our_article", "Наш артикул"/);
 assert.match(upload,/name:item\.name,our_article:""/);
 assert.match(block,/ved-confirm-groups/);
 assert.match(block,/Основные данные/);

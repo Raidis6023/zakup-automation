@@ -37,7 +37,7 @@ assert.match(route,/profile\.has_admin_access === true/);
 assert.match(route,/order\.preparation_department === "procurement"/);
 assert.match(route,/order\.preparation_department === "analytics"/);
 assert.match(route,/new URL\(origin\)\.host !== host/);
-assert.match(route,/rpc\("ved_add_draft_items"/);
+assert.match(route,/rpc\(needsDimensions \? "add_ved_draft_items_with_dimensions" : "ved_add_draft_items"/);
 assert.match(route,/p_actor_id: access\.userId/);
 assert.match(route,/!Array\.isArray\(body\.items\)/);
 assert.match(route,/max.*50|body\.items\.length > 50/);

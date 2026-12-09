@@ -1,0 +1,203 @@
+"use client";
+
+import { useMemo, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import Button from "../ui/Button";
+import { createChinaTransportDraft } from "../actions";
+import { dateAt, evaluateDispatch, projectDispatchLine, reviewDays, vehicles, type Dispatch, type PlanLine } from "@/lib/procurement/china-plan";
+
+const volume = (value: number) => value.toLocaleString("ru-RU", { maximumFractionDigits: 3 });
+const number = (value: number) => value.toLocaleString("ru-RU", { maximumFractionDigits: 1 });
+const dateLabel = (today: string, day: number) => dateAt(today, day).split("-").reverse().join(".");
+
+export default function ChinaTransportPlanClient({ today, runId, plans }: {
+  today: string;
+  runId: string | null;
+  plans: { best: Dispatch | null; current: Dispatch[]; future: Dispatch[]; split: Dispatch | null };
+}) {
+  const router = useRouter();
+  const [picked, setPicked] = useState(plans.best?.vehicle.id ?? vehicles[0].id);
+  const [only, setOnly] = useState("open");
+  const [query, setQuery] = useState("");
+  const [quantities, setQuantities] = useState<Record<string, number>>({});
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [requestId, setRequestId] = useState<string>();
+  const [error, setError] = useState("");
+  const [pending, startTransition] = useTransition();
+  const selected = plans.current.find(plan => plan.vehicle.id === picked);
+  const capacity = selected?.vehicle.capacity ?? vehicles.find(vehicle => vehicle.id === picked)!.capacity;
+  const getCartons = (line: PlanLine) => quantities[picked + ":" + line.product.id] ?? line.cartons;
+  const updatedLoss = useMemo(() => selected && evaluateDispatch(today, selected.lines.map(line => ({
+    ...line, cartons: quantities[picked + ":" + line.product.id] ?? line.cartons,
+  })), selected.arrivalDay), [today, selected, picked, quantities]);
+  const selectedLines = selected?.lines.filter(line => getCartons(line) > 0) ?? [];
+  const selectedVolume = selectedLines.reduce((sum, line) => sum + getCartons(line) * line.product.cartonM3, 0);
+  const outsideLines = selected?.lines.filter(line => line.dueDay !== null &&
+    line.dueDay <= reviewDays && line.need > getCartons(line) * line.product.cartonUnits).length ?? 0;
+  const selectedCartons = selectedLines.reduce((sum, line) => sum + getCartons(line), 0);
+  const volumeMissing = Math.max(0, capacity - 10 - selectedVolume);
+  const queryText = query.trim().toLocaleLowerCase("ru");
+  const visible = selected?.lines.filter(line => {
+    if (!line.need && !line.firstGap) return false;
+    if (queryText && ![line.product.enot, line.product.article, line.product.name]
+      .some(value => value.toLocaleLowerCase("ru").includes(queryText))) return false;
+    const due = line.dueDay;
+    switch (only) {
+      case "open": return due !== null && due <= reviewDays;
+      case "late": return due !== null && due < 0;
+      case "today": return due === 0;
+      case "soon": return due !== null && due > 0 && due <= reviewDays;
+      case "included": return getCartons(line) > 0;
+      case "outside": return line.need > getCartons(line) * line.product.cartonUnits && due !== null && due <= reviewDays;
+      default: return true;
+    }
+  }).sort((a, b) => (a.dueDay ?? Infinity) - (b.dueDay ?? Infinity) ||
+    a.product.enot.localeCompare(b.product.enot)) ?? [];
+
+  const bestTruck = plans.current.find(plan => plan.vehicle.id !== "container" && plan.volume >= plan.vehicle.capacity - 10);
+  const truckBenefit = plans.best?.vehicle.id === "container" && bestTruck ? plans.best.loss - bestTruck.loss : 0;
+
+  function openDraft() {
+    const id = requestId ?? crypto.randomUUID();
+    setRequestId(id);
+    setError("");
+    startTransition(async () => {
+      const result = await createChinaTransportDraft({
+        runId, vehicleId: picked, requestId: id,
+        items: selectedLines.map(line => ({ calculationItemId: line.product.id, cartons: getCartons(line) })),
+      });
+      if (result.orderId) router.push("/orders/" + result.orderId + "?from=zakup");
+      else setError(result.error ?? "Не удалось открыть заказ");
+    });
+  }
+
+  return <>
+    <section className="china-plan-panel">
+      <div className="china-plan-heading">
+        <div>
+          <h2>{plans.best ? "Рекомендация ПАНДЫ: " + plans.best.vehicle.label : "Транспорт пока не набран"}</h2>
+          {plans.best && <p>Передать сегодня · расчётный приход {dateLabel(today, plans.best.arrivalDay)}</p>}
+          {plans.best?.vehicle.id === "container" && <p>Загрузка в допустимом диапазоне. Контейнер приоритетный по стоимости логистики.</p>}
+          {plans.best && plans.best.vehicle.id !== "container" && <p>Контейнер не набрал минимальную загрузку.</p>}
+          {truckBenefit > 0.1 && <p>Фура сокращает прогнозный дефицит примерно на {number(truckBenefit)} шт.</p>}
+          {!plans.best && plans.future[0] && <p>Ближайший расчётный добор: {dateLabel(today, plans.future[0].orderDay)}</p>}
+        </div>
+        <Button type="button" onClick={openDraft} disabled={pending}>
+          {pending ? "Открываем черновик…" : "Оформить заказ"}
+        </Button>
+      </div>
+      {error && <p role="alert">{error}</p>}
+      <label className="china-plan-vehicle">
+        Транспорт для заказа
+        <select className="input" value={picked} disabled={pending} onChange={event => {
+          const value = vehicles.find(vehicle => vehicle.id === event.target.value);
+          if (value) setPicked(value.id);
+        }}>
+          {vehicles.map(vehicle => <option key={vehicle.id} value={vehicle.id}>{vehicle.label}</option>)}
+        </select>
+      </label>
+      <p className="china-plan-load"><strong>{volume(selectedVolume)} / {capacity} м³</strong> · {selectedCartons} кор. · {selectedLines.length} ЕНОТ · вне отправки {outsideLines}</p>
+      <progress aria-label="Загрузка выбранного транспорта" value={Math.min(selectedVolume, capacity)} max={capacity} />
+      <p>{selectedVolume > capacity ? "Превышение " + volume(selectedVolume - capacity) + " м³" :
+        "Свободно " + volume(capacity - selectedVolume) + " м³"}
+        {volumeMissing > 0 ? " · до минимума " + volume(volumeMissing) + " м³" :
+          selectedVolume > capacity ? "" : selectedVolume >= capacity - 1.5 ? " · целевая загрузка" : " · до цели " + volume(capacity - 1.5 - selectedVolume) + " м³"}</p>
+      {selected && <p>Под риском около {number(updatedLoss ?? 0)} шт. · укладка по габаритам не проверена</p>}
+      <details>
+        <summary>Сравнить варианты</summary>
+        <div className="china-plan-scroll">
+          <table className="china-plan-table">
+            <thead><tr><th>Отправка</th><th>Передать в ВЭД</th><th>Приход</th><th>Загрузка</th><th>Продажи под риском, шт.</th></tr></thead>
+            <tbody>{[...plans.current, ...plans.future, ...plans.split ? [plans.split] : []].map((plan, index) =>
+              <tr key={plan.vehicle.id + "-" + index}>
+                <td>{plan === plans.split ? "Вторая отправка · " : ""}{plan.vehicle.label}</td>
+                <td>{dateLabel(today, plan.orderDay)}</td>
+                <td>{dateLabel(today, plan.arrivalDay)}</td>
+                <td>{volume(plan.volume)} м³
+                  {plan.volume < plan.vehicle.capacity - 10 && (" · не хватает " + volume(plan.vehicle.capacity - 10 - plan.volume) + " м³")}</td>
+                <td>{number(Math.max(0, plan.loss))}</td>
+              </tr>)}</tbody>
+          </table>
+        </div>
+        {selected?.searchLimited && <p>Подбор предварительный. Показан лучший из проверенных составов.</p>}
+      </details>
+    </section>
+    <section className="china-plan-panel">
+      <div className="china-plan-heading">
+        <h2>Потребность в закупке</h2>
+        <div className="china-plan-filters">
+          <input className="input workspace-search-field" type="search" aria-label="Поиск по ЕНОТу, артикулу или названию" placeholder="ЕНОТ, артикул или товар"
+            value={query} onChange={event => setQuery(event.target.value)} />
+          <select className="input" aria-label="Фильтр потребности" value={only} onChange={event => setOnly(event.target.value)}>
+            <option value="open">Закуп и ближайшие 14 дней</option>
+            <option value="late">Срок прошёл</option><option value="today">Пора заказывать</option>
+            <option value="soon">Скоро к заказу</option><option value="included">В отправке</option>
+            <option value="outside">Вне отправки</option><option value="all">Вся потребность</option>
+          </select>
+        </div>
+      </div>
+      {visible.length === 0 ? <p>Нет позиций по выбранному фильтру</p> :
+        <div className="china-plan-scroll">
+        <table className="china-plan-table">
+          <thead><tr><th>Товар / ЕНОТ</th><th>Темп, шт./день</th><th>На складах / ВЭД</th>
+            <th>Заказать до</th><th>Первый дефицит</th><th>Потребность, шт.</th><th>В отправку, кор.</th><th>Объём, м³</th></tr></thead>
+          {visible.map(line => {
+            const { product, firstGap, dueDay } = line;
+            const key = picked + ":" + product.id;
+            const canEdit = product.cartonM3 > 0 && product.cartonUnits > 0 && line.need > 0;
+            const cartons = getCartons(line);
+            return <tbody key={key}>
+              <tr>
+                <td><button className="china-plan-item" type="button" aria-expanded={expanded === key}
+                  onClick={() => setExpanded(expanded === key ? null : key)}>{product.name}</button>
+                  <small>{product.enot} · {product.article}</small></td>
+                <td>{number(line.rate)} {line.adjustment ? (line.adjustment > 0 ? "↑ +10%" : "↓ −10%") : ""}
+                  {Math.abs(line.recentRate - line.rate) >= Math.max(3 / 7, line.rate * 0.3) &&
+                    <small>{line.recentRate > line.rate ? "Рост продаж" : "Снижение продаж"} · {number(line.recentRate)}</small>}</td>
+                <td>{number(product.stock)} / {number(product.arrivals.reduce((sum, entry) => sum + entry.units, 0))}</td>
+                <td>{dueDay === null ? "—" : dateLabel(today, dueDay)}
+                  {dueDay !== null && dueDay <= reviewDays &&
+                    <small>{dueDay < 0 ? "Срок прошёл" : dueDay === 0 ? "Пора заказывать" : "Скоро к заказу"}</small>}</td>
+                <td>{firstGap ? dateLabel(today, firstGap.start) + " · " + (firstGap.end - firstGap.start + 1) + " дн." : "—"}</td>
+                <td>{number(line.need)}</td>
+                <td>{canEdit ? <input className="input" aria-label={"Короба " + product.article} type="number" step={1} min={0}
+                  max={Math.ceil(line.need / product.cartonUnits)} value={cartons}
+                  onChange={event => {
+                    const value = Number(event.target.value);
+                    if (Number.isInteger(value) && value >= 0 && value <= Math.ceil(line.need / product.cartonUnits))
+                      setQuantities(current => ({ ...current, [key]: value }));
+                  }} /> : (line.need ? "Уточнить короб" : "—")}</td>
+                <td>{canEdit ? volume(cartons * product.cartonM3) : "—"}</td>
+              </tr>
+              {expanded === key && selected && <tr><td colSpan={8}>
+                <StockProjection today={today} plan={selected} line={{ ...line, cartons }} />
+                <p>Продажи за 4 недели: {product.weeks.join(" / ")} шт. · в коробе {product.cartonUnits || "—"} шт.</p>
+                {firstGap && <p>Под риском около {number(firstGap.units)} шт. до {dateLabel(today, firstGap.end)} включительно.</p>}
+                {product.arrivals.length > 0 && <ul>{product.arrivals.map((entry, index) =>
+                  <li key={index}>{entry.orderId ? <a href={"/orders/" + entry.orderId}>{entry.day ?? "Дата не определена"}</a> : (entry.day ?? "Дата не определена")} · {number(entry.units)} шт.</li>)}</ul>}
+              </td></tr>}
+            </tbody>;
+          })}
+        </table>
+      </div>}
+    </section>
+  </>;
+}
+
+function StockProjection({ today, plan, line }: { today: string; plan: Dispatch; line: PlanLine }) {
+  const projection = projectDispatchLine(today, line, plan.arrivalDay);
+  const step = 7;
+  const points = projection.startStocks.filter((_, day) => day % step === 0);
+  const max = Math.max(1, ...points);
+  return <figure className="china-plan-projection">
+    <figcaption>Прогноз запаса по неделям · приход новой партии {dateLabel(today, plan.arrivalDay)}</figcaption>
+    <div className="china-plan-bars" aria-hidden="true">
+      {points.map((units, index) => <span key={index} style={{ height: Math.max(2, 100 * units / max) + "%" }}
+        title={dateLabel(today, index * step) + " · " + number(units) + " шт."} />)}
+    </div>
+    <small>{projection.firstGap
+      ? "С выбранным количеством первый дефицит " + dateLabel(today, projection.firstGap.start) +
+        " · всего под риском " + number(projection.loss) + " шт."
+      : "В пределах прогноза дефицита нет."}</small>
+  </figure>;
+}
