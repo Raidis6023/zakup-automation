@@ -7,8 +7,6 @@ type SnapshotItem = {
   offer_id: string;
   name: string | null;
   physical_stock: number;
-  units_per_carton?: number | null;
-  transport_carton_volume_m3?: number | null;
 };
 
 export class ChinaPlanningUnavailable extends Error {}
@@ -23,13 +21,26 @@ export function procurementDay() {
 }
 
 export async function readChinaPlanProducts(runId: string, items: SnapshotItem[]): Promise<PlanProduct[]> {
-  const { data, error } = await createAdminClient().rpc("get_china_transport_plan_inputs", { p_run_id: runId });
+  const admin = createAdminClient();
+  const { data, error } = await admin.rpc("get_china_transport_plan_inputs", { p_run_id: runId });
   if (error?.code === "PGRST202" || error?.code === "42883") throw new ChinaPlanningUnavailable();
   if (error || !data || typeof data !== "object" || Array.isArray(data)) {
     throw new Error("Нет подтверждённых данных для расчёта транспорта");
   }
   const inputs = data as Record<string, Input>;
-  return items.filter(item => item.master_code).map(item => {
+  const products = items.filter(item => item.master_code);
+  const packaging = new Map<string, { units_per_carton: number | null; transport_carton_volume_m3: number | null }>();
+  for (let offset = 0; offset < products.length; offset += 100) {
+    const ids = products.slice(offset, offset + 100).map(item => item.calculation_item_id);
+    const { data: rows, error: snapshotError } = await admin.from("china_calculation_items")
+      .select("id,units_per_carton,transport_carton_volume_m3").eq("calculation_run_id", runId).in("id", ids);
+    if (snapshotError || rows?.length !== ids.length) {
+      throw new Error("Не удалось прочитать данные транспортных коробов из снимка расчёта");
+    }
+    for (const row of rows) packaging.set(row.id, row);
+  }
+  return products.map(item => {
+    const carton = packaging.get(item.calculation_item_id);
     const input = inputs[item.calculation_item_id];
     if (!input || input.weeks?.length !== 4 || !Array.isArray(input.arrivals)) {
       throw new Error("Не удалось сопоставить ЕНОТ со снимком продаж");
@@ -37,7 +48,7 @@ export async function readChinaPlanProducts(runId: string, items: SnapshotItem[]
     return {
       id: item.calculation_item_id, enot: item.master_code!, article: item.offer_id,
       name: item.name ?? item.offer_id, stock: Number(item.physical_stock),
-      cartonUnits: Number(item.units_per_carton ?? 0), cartonM3: Number(item.transport_carton_volume_m3 ?? 0),
+      cartonUnits: Number(carton?.units_per_carton ?? 0), cartonM3: Number(carton?.transport_carton_volume_m3 ?? 0),
       weeks: input.weeks.map(Number), arrivals: input.arrivals, canReduceRate: input.canReduceRate,
     };
   });
