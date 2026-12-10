@@ -3,6 +3,7 @@
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Button from "../ui/Button";
+import ChinaPlanDisclosure from "./ChinaPlanDisclosure";
 import { ChoiceField } from "../ui/WorkspaceDateFields";
 import Link from "next/link";
 import { createChinaTransportDraft } from "../actions";
@@ -113,8 +114,7 @@ export default function ChinaTransportPlanClient({ today, runId, plans }: {
         Без данных короба: {missingPackaging} ЕНОТ. Эти товары не входят в расчёт загрузки.{" "}
         <Link href="/logistics-import">Открыть «Габариты»</Link>
       </p>}
-      <details>
-        <summary>Сравнить варианты</summary>
+      <ChinaPlanDisclosure label="Сравнить варианты">
         <div className="china-plan-scroll">
           <table className="china-plan-table china-plan-comparison" aria-label="Сравнение вариантов доставки">
             <thead><tr><th>Отправка</th><th>Передать в ВЭД</th><th>Приход</th><th>Загрузка</th><th>Продажи под риском, шт.</th></tr></thead>
@@ -130,9 +130,9 @@ export default function ChinaTransportPlanClient({ today, runId, plans }: {
           </table>
         </div>
         {selected?.searchLimited && <p>Подбор предварительный. Показан лучший из проверенных составов.</p>}
-      </details>
+      </ChinaPlanDisclosure>
     </section>
-    <section className="china-plan-panel">
+    <section className="china-plan-panel china-plan-demand-panel">
       <div className="china-plan-heading">
         <h2>Потребность в закупке</h2>
         <div className="china-plan-filters">
@@ -197,7 +197,7 @@ export default function ChinaTransportPlanClient({ today, runId, plans }: {
                 <p>Продажи за 4 недели: {product.weeks.join(" / ")} шт. · в коробе {product.cartonUnits || "—"} шт.</p>
                 {firstGap && <p>Под риском около {number(firstGap.units)} шт. до {dateLabel(today, firstGap.end)} включительно.</p>}
                 {product.arrivals.length > 0 && <ul>{product.arrivals.map((entry, index) =>
-                  <li key={index}>{entry.orderId ? <a href={"/orders/" + entry.orderId}>{entry.day ?? "Дата не определена"}</a> : (entry.day ?? "Дата не определена")} · {number(entry.units)} шт.</li>)}</ul>}
+                  <li key={index}>{entry.orderId ? <Link className="china-plan-arrival-link" href={"/orders/" + entry.orderId}>{entry.day ?? "Дата не определена"}</Link> : (entry.day ?? "Дата не определена")} · {number(entry.units)} шт.</li>)}</ul>}
               </div></td></tr>}
             </tbody>;
           })}

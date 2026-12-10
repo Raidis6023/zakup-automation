@@ -4,6 +4,7 @@ import { ChinaPlanningUnavailable, procurementDay, readChinaPlanProducts } from 
 import { recommendDispatch } from "@/lib/procurement/china-plan";
 import ZakupLegacyPage from "./ZakupLegacyPage";
 import ChinaTransportPlanClient from "./ChinaTransportPlanClient";
+import ChinaPlanDisclosure from "./ChinaPlanDisclosure";
 import ZakupCalculateButton from "./ZakupCalculateButton";
 import ZakupCalculationInfo from "./ZakupCalculationInfo";
 import ZakupProductsSectionClient from "./ZakupProductsSectionClient";
@@ -68,18 +69,17 @@ export default async function ZakupPage() {
     };
   });
 
-  return <main className="page zakup-reference-page">
+  return <main className="page zakup-reference-page china-transport-page">
     <div className="container">
       <PageHeader variant="zakup" title="Китай — расчёт потребности" />
       <section className="china-plan-panel china-plan-heading">
         <div>
           <strong>Последний расчёт: {stamp(run?.calculated_at)}</strong>
           <p>Продажи: {stamp(run?.sales_date_from)} – {stamp(run?.sales_date_to)}</p>
-          <details>
-            <summary>Снимки остатков</summary>
+          <ChinaPlanDisclosure label="Снимки остатков">
             <p>АВЕДЭКС {stamp(run?.own_stock_snapshot_date)} · ОХ {stamp(run?.responsible_storage_snapshot_date)} ·
               Ozon {stamp(run?.ozon_stock_snapshot_date)} · WB {stamp(run?.wb_stock_snapshot_at)} · Яндекс {stamp(run?.yandex_stock_snapshot_date)}</p>
-          </details>
+          </ChinaPlanDisclosure>
         </div>
         <div className="zakup-v2-action-controls">
           <ZakupCalculationInfo />
