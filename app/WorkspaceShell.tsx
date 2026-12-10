@@ -183,7 +183,9 @@ type WorkspaceNavKey =
   | "admin-tasks"
   | "admin-logs"
   | "admin-api"
+  | "admin-daily-exports"
   | "admin-scheduler"
+  | "admin-sales-history"
   | "tasks"
   | "sku-list"
   | "procurement"
@@ -241,6 +243,8 @@ export default function WorkspaceShell({
 
   const [marketplaceMenus, setMarketplaceMenus] = useState<Partial<Record<"ozon" | "wildberries" | "yandex-market", boolean>>>({});
   const [vedMenuExpanded, setVedMenuExpanded] = useState(false);
+  const dailyExportsActive = pathname === "/admin/scheduler" || pathname.startsWith("/admin/scheduler/");
+  const [dailyExportsExpanded, setDailyExportsExpanded] = useState(dailyExportsActive);
 
   const [
     pendingNavKey,
@@ -300,6 +304,10 @@ export default function WorkspaceShell({
     const market = MARKETPLACES.find(({ slug }) => pathname === "/" + slug || pathname.startsWith("/" + slug + "/"));
     if (market) setMarketplaceMenus(previous => previous[market.slug] ? previous : ({ ...previous, [market.slug]: true }));
   }, [pathname]);
+
+  useEffect(() => {
+    if (dailyExportsActive) setDailyExportsExpanded(true);
+  }, [pathname, dailyExportsActive]);
 
   // Keep VED subnavigation visible on its own pages; other modules stay uncluttered.
   useEffect(() => {
@@ -438,6 +446,7 @@ export default function WorkspaceShell({
     if (pendingNavKey !== null) {
       // The parent VED section must stay selected while a nested link is loading.
       if (key === "ved" && pendingNavKey.startsWith("ved-")) return true;
+      if (key === "admin-daily-exports" && (pendingNavKey === "admin-scheduler" || pendingNavKey === "admin-sales-history")) return true;
       if (MARKETPLACES.some(({slug}) => key === slug && pendingNavKey.startsWith(slug + ":"))) return true;
       return key === pendingNavKey;
     }
@@ -457,8 +466,14 @@ export default function WorkspaceShell({
         );
 
 
+      case "admin-daily-exports":
+        return dailyExportsActive;
+
       case "admin-scheduler":
-        return pathname === "/admin/scheduler" || pathname.startsWith("/admin/scheduler/");
+        return pathname === "/admin/scheduler";
+
+      case "admin-sales-history":
+        return pathname === "/admin/scheduler/sales-history";
 
       case "admin-api":
         return pathname === "/admin/api" || pathname.startsWith("/admin/api/");
@@ -859,17 +874,55 @@ export default function WorkspaceShell({
                   <span className="home-brand-icon"><EmeraldSidebarIcon kind="api" /></span>
                   <span className="home-workspace-label">API</span>
                 </Link>
-                <Link
-                  href="/admin/scheduler"
-                  onClick={event => handleNavClick(event, "admin-scheduler")}
-                  className={navClass("admin-scheduler")}
-                  aria-current={isNavActive("admin-scheduler") ? "page" : undefined}
-                  aria-label="Планировщик"
-                  title="Планировщик"
-                >
-                  <span className="home-brand-icon"><EmeraldSidebarIcon kind="scheduler" /></span>
-                  <span className="home-workspace-label">Планировщик</span>
-                </Link>
+                <div className="home-ved-nav-group home-daily-exports-nav">
+                  <div className="home-ved-nav-parent">
+                    <Link
+                      href="/admin/scheduler"
+                      onClick={event => {
+                        setDailyExportsExpanded(true);
+                        if (pathname !== "/admin/scheduler") handleNavClick(event, "admin-scheduler");
+                      }}
+                      className={navClass("admin-daily-exports")}
+                      aria-label="Ежедневные выгрузки"
+                      title="Ежедневные выгрузки"
+                    >
+                      <span className="home-brand-icon"><EmeraldSidebarIcon kind="scheduler" /></span>
+                      <span className="home-workspace-label">Ежедневные выгрузки</span>
+                    </Link>
+                    <button
+                      className="home-ved-nav-toggle"
+                      type="button"
+                      aria-label={dailyExportsExpanded ? "Свернуть ежедневные выгрузки" : "Развернуть ежедневные выгрузки"}
+                      aria-expanded={dailyExportsExpanded}
+                      aria-controls="workspace-daily-exports-subnav"
+                      onClick={() => setDailyExportsExpanded(open => !open)}
+                    >
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+                    </button>
+                  </div>
+                  <nav
+                    id="workspace-daily-exports-subnav"
+                    aria-label="Подразделы ежедневных выгрузок"
+                    className={`home-ved-subnav${dailyExportsExpanded ? "" : " home-ved-subnav--hidden"}`}
+                  >
+                    {([
+                      { key: "admin-scheduler", label: "Планировщик", href: "/admin/scheduler", icon: "scheduler" },
+                      { key: "admin-sales-history", label: "История продаж", href: "/admin/scheduler/sales-history", icon: "list" },
+                    ] as const).map(item => (
+                      <Link
+                        key={item.key}
+                        href={item.href}
+                        onClick={event => { if (pathname !== item.href) handleNavClick(event, item.key); }}
+                        aria-current={isNavActive(item.key) ? "page" : undefined}
+                        className={`home-ved-subnav-link${isNavActive(item.key) ? " home-ved-subnav-link--active" : ""}`}
+                        title={item.label}
+                      >
+                        <span className="home-ved-subnav-icon home-brand-icon"><EmeraldSidebarIcon kind={item.icon} /></span>
+                        <span className="home-ved-subnav-label">{item.label}</span>
+                      </Link>
+                    ))}
+                  </nav>
+                </div>
 
               </nav>
 

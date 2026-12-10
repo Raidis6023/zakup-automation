@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { importSalesHistory } from "./sales-history-import-action";
+import { importSalesHistory } from "../../sales-history-import-action";
 
 export default function SalesHistoryImport() {
   const [result, action, pending] = useActionState(importSalesHistory, { ok: false, message: "" });
@@ -10,7 +10,7 @@ export default function SalesHistoryImport() {
   return (
     <section className="section" aria-labelledby="sales-history-import-heading">
       <div className="section-header">
-        <h2 className="section-title" id="sales-history-import-heading">История продаж маркетплейсов</h2>
+        <h2 className="section-title" id="sales-history-import-heading">Импорт из Excel</h2>
       </div>
       <form className="transport-form" action={action}>
         <label className="input-group">

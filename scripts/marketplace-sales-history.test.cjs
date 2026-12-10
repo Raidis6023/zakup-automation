@@ -108,3 +108,68 @@ test("All three recurring jobs write sales independently from the Excel archives
   assert.match(read("app/api/yandex/sales/daily-sync/route.ts"), /replace_yandex_sales_daily/);
   assert.match(read("app/api/china/wb-operational-sales-sync/route.ts"), /from\("wb_sales_event_history"\)/);
 });
+
+test("Coverage distinguishes missing dates, zero-sales syncs and Excel-only dates", async () => {
+  const { summarizeCoverage } = loadParser("lib/marketplace-sales/coverage.ts");
+  const db = new PGlite();
+  try {
+    await db.exec(`
+      create role anon; create role authenticated; create role service_role bypassrls;
+      create table ozon_sales_daily(sale_date date);
+      create table yandex_sales_daily(sale_date date);
+      create table wb_sales(sale_date timestamptz);
+      create table ozon_sales_sync_runs(date_from date,date_to date,status text,completed_days integer);
+      create table yandex_sales_sync_runs(date_from date,date_to date,status text,unmatched_order_items integer,unmatched_return_items integer);
+      create table china_wb_operational_days(sale_day date);
+      create table china_wb_feed_days(sale_day date);
+      grant select on all tables in schema public to service_role;
+    `);
+    for (const migration of [
+      "20261210063121_wb_sales_history.sql",
+      "20261210065735_marketplace_sales_excel_daily.sql",
+      "20261210073348_marketplace_sales_history_days.sql",
+    ]) {
+      await db.exec(read("supabase/migrations/" + migration));
+    }
+    await db.exec(`
+      insert into ozon_sales_daily values ('2026-03-01'),('2026-03-01');
+      insert into ozon_sales_sync_runs values
+        ('2026-03-03','2026-03-04','success',2), ('2026-03-05','2026-03-06','success',1);
+      insert into yandex_sales_daily values ('2026-03-02');
+      insert into yandex_sales_sync_runs values
+        ('2026-03-04','2026-03-04','success',1,0), ('2026-03-05','2026-03-05','success',0,0);
+      insert into wb_sales values ('2026-03-01 11:00:00+00');
+      insert into china_wb_operational_days values ('2026-03-03');
+      insert into china_wb_feed_days values ('2026-03-04');
+      insert into wb_sales_excel_daily
+        (account_scope,sale_day,seller_article,buyout_units,buyout_payout_rub,order_units,orders_net_commission_rub,source_file)
+        values ('ip','2026-03-02','WB1',1,22,1,22,'wb.xlsx'), ('ip','2026-03-03','WB1',1,22,1,22,'wb.xlsx');
+      insert into marketplace_sales_excel_daily
+        (marketplace,account_name,sale_day,seller_article,sold_units,source_file)
+        values ('ozon','Кабинет А','2026-03-07','O1',0,'ozon.xlsx'),
+               ('ozon','Кабинет А',(now() at time zone 'Asia/Krasnoyarsk')::date,'O1',1,'ozon.xlsx');
+      set role service_role;
+    `);
+    const { rows: [{ coverage }] } = await db.query("select public.get_marketplace_sales_history_days() as coverage");
+    assert.equal(coverage.from, "2026-03-01");
+    assert.ok(coverage.days.every(row => row.day <= coverage.through));
+    const [ozon, wb, yandex] = summarizeCoverage({ ...coverage, through: "2026-03-07" });
+    assert.deepEqual(ozon.present, [
+      { from: "2026-03-01", to: "2026-03-01" },
+      { from: "2026-03-03", to: "2026-03-04" },
+      { from: "2026-03-07", to: "2026-03-07" },
+    ]);
+    assert.deepEqual(ozon.missing, [
+      { from: "2026-03-02", to: "2026-03-02" },
+      { from: "2026-03-05", to: "2026-03-06" },
+    ]);
+    assert.equal(wb.presentCount, 4);
+    assert.deepEqual(wb.excelOnly, ["2026-03-02"]);
+    assert.equal(yandex.presentCount, 2);
+    assert.equal(yandex.missingCount, 5);
+    await db.exec("reset role; set role authenticated;");
+    await assert.rejects(db.query("select public.get_marketplace_sales_history_days()"), { code: "42501" });
+  } finally {
+    await db.close();
+  }
+});

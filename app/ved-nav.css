@@ -130,3 +130,7 @@
 @media (max-width: 700px) {
   .home-shell--sidebar-collapsed .home-market-theme { display: block; }
 }
+
+.home-shell .home-sidebar .home-daily-exports-nav .home-workspace-label {
+  white-space: normal;
+}

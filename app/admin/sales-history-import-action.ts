@@ -1,5 +1,6 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { parseMarketplaceSalesExcel } from "@/lib/marketplace-sales/excel";
 import { canImportSalesHistory } from "@/lib/marketplace-sales/import-access";
@@ -46,6 +47,7 @@ export async function importSalesHistory(_previous: { message: string; ok: boole
         console.error("[SALES HISTORY EXCEL]", marketplace, error.code);
         return { ok: false, message: "Не удалось записать отчёт в базу. Повторите импорт." };
       }
+      revalidatePath("/admin/scheduler/sales-history");
       return {
         ok: true,
         message: `${reportSummary(report)} Выкупили — ${number.format(report.buyouts)} шт. Заказали — ${number.format(report.orders)} шт.`,
@@ -71,6 +73,7 @@ export async function importSalesHistory(_previous: { message: string; ok: boole
       console.error("[SALES HISTORY EXCEL]", marketplace, error.code);
       return { ok: false, message: "Не удалось записать отчёт в базу. Повторите импорт." };
     }
+    revalidatePath("/admin/scheduler/sales-history");
     return { ok: true, message: `${reportSummary(report)} Продано — ${number.format(report.sold)} шт.` };
   } catch (error) {
     return { ok: false, message: error instanceof Error ? error.message : "Не удалось прочитать отчёт." };
