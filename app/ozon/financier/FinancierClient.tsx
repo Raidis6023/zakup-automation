@@ -41,6 +41,8 @@ type FinanceReport = {
   background_jobs: Array<{day:string;status:string;pages_completed:number;rows_saved:number;last_error:string|null;updated_at:string}>;
   rows: FinanceRow[]; unallocated_details: Array<{ type_id?:string; category?:string; name: string; amount: number;daily?:Array<{date:string;amount:number;count:number}> }>;
 };
+import { publicMarketplacePath } from "../../ui/marketplace-navigation";
+
 const API = "/api/agents/ozon-finance";
 const currency = (v: number | null | undefined) =>
   v == null ? "Нет данных" : (Math.sign(v)*Math.round(Math.abs(v))||0).toLocaleString("ru-RU", { style: "currency", currency: "RUB", minimumFractionDigits: 0, maximumFractionDigits: 0 });
@@ -472,7 +474,7 @@ if(daily?.ok||['report_saved','complete','already_cached'].includes(String(j.pha
         <div className="ozf-toolbar">
           <div><h2>Контроль незаполненных данных · {missingRows.length} размещений</h2>
             <p>Отдельный реестр по всей номенклатуре, независимо от выгрузки начислений. Нет master_code, КМ, себестоимости или ТК Маяк.</p></div>
-          <a href="/ozon/financier/settings" className="ozf-btn">Открыть справочник тарифов</a>
+          <a href={publicMarketplacePath("/ozon/financier/settings")} className="ozf-btn">Открыть справочник тарифов</a>
         </div>
         <div className="ozf-table-scroll"><table className="ozf-table">
           <thead><tr><th>Артикул</th><th>master_code</th><th>КМ</th><th>Чего не хватает</th><th>Статус результата</th><th>Добавить для расчёта</th></tr></thead>

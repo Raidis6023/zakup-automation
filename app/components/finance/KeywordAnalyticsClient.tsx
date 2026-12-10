@@ -1,4 +1,5 @@
 'use client';
+import { marketplaceHref } from "../../ui/marketplace-navigation";
 import { DateField } from "@/app/ui/WorkspaceDateFields";
 import {useEffect,useState} from 'react';
 type Market='wb'|'ozon'|'yandex';
@@ -23,7 +24,7 @@ export default function KeywordAnalyticsClient({market,article,from,to}:{market:
  const fields=selectedMarket==='wb'?wbColumns:selectedMarket==='ozon'?ozonColumns:[];
  const fmt=(n:number|null|undefined,unit:string)=>n==null?'—':new Intl.NumberFormat('ru-RU',{maximumFractionDigits:unit==='шт.'?0:2}).format(n)+(unit==='₽'?' ₽':unit==='%'?' %':'');
  return <main className="ozf-layout"><section className="ozf-panel" style={{padding:20}}>
-  <a className="ozf-btn" href={selectedMarket==='wb'?'/wildberries/financier':selectedMarket==='ozon'?'/ozon/financier':'/yandex-market/financier'}>К финансисту</a>
+  <a className="ozf-btn" href={marketplaceHref(selectedMarket==='wb'?'wildberries':selectedMarket==='ozon'?'ozon':'yandex-market','financier')}>К финансисту</a>
   <h1>Поисковые запросы по товару</h1>
   <p className="ozf-notice">Частота запросов, просмотры, переходы, корзины, заказы, конверсии и стоимость. Пустое значение означает, что площадка не отдала показатель. Выкупы по тексту запроса WB не выдаёт.</p>
   <div className="ozf-filters">

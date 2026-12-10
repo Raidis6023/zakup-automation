@@ -1,4 +1,5 @@
 import WorkspaceCollapsiblePanel from "./WorkspaceCollapsiblePanel";
+import { marketplaceHref } from "./ui/marketplace-navigation";
 
 type Marketplace = "ozon" | "wildberries" | "yandex";
 
@@ -6,17 +7,17 @@ const config = {
   ozon: {
     tone: "ozon",
     title: "Финансовая аналитика Ozon",
-    href: "/ozon/financier",
+    href: marketplaceHref("ozon", "financier"),
   },
   wildberries: {
     tone: "wildberries",
     title: "Финансовая аналитика Wildberries",
-    href: "/wildberries/financier",
+    href: marketplaceHref("wildberries", "financier"),
   },
   yandex: {
     tone: "yandex",
     title: "Финансовая аналитика Яндекс Маркет",
-    href: "/yandex-market/financier",
+    href: marketplaceHref("yandex-market", "financier"),
   },
 } as const;
 

@@ -11,3 +11,71 @@
   .ymf .ymf-rate-fields,
   .ymf .ymf-controls { min-width: 0; }
 }
+
+/* Same split disclosure geometry as the product-table headers. Export
+   buttons are siblings of the toggle, not nested interactive controls. */
+.home-shell[data-accent-area] .ozf-workspace-finance .ymf-results-disclosure {
+  padding: 0 !important;
+  overflow: hidden;
+}
+.home-shell[data-accent-area] .ozf-workspace-finance .ymf-results-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ui-control-gap);
+  min-height: var(--ui-panel-header-height);
+  padding: 0 var(--ui-panel-header-padding-inline) 0 0;
+  box-sizing: border-box;
+  transition: background-color var(--ui-motion-fast) ease;
+}
+.home-shell[data-accent-area] .ozf-workspace-finance .ymf-results-header:hover { background: var(--ws-surface-hover); }
+.home-shell[data-accent-area] .ozf-workspace-finance .ymf-results-header > h2 {
+  flex: 1 1 260px;
+  min-width: 0;
+  margin: 0;
+}
+.home-shell[data-accent-area] .ozf-workspace-finance .ymf-results-toggle {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--ui-panel-header-gap);
+  width: 100%;
+  min-height: var(--ui-panel-header-height);
+  padding: var(--ui-panel-header-padding-block) var(--ui-panel-header-padding-inline);
+  border: 0;
+  background: transparent;
+  color: var(--ws-text);
+  font: inherit;
+  font-size: var(--ui-panel-title-size);
+  font-weight: 750;
+  text-align: left;
+  cursor: pointer;
+}
+.ymf-results-toggle:focus-visible { outline: var(--ui-focus-width) solid var(--ws-blue); outline-offset: -2px; }
+.ymf-results-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--ui-panel-icon-size);
+  height: var(--ui-panel-icon-size);
+  flex: 0 0 var(--ui-panel-icon-size);
+  border-radius: var(--ui-panel-icon-radius);
+  background: var(--ws-blue-soft);
+  color: var(--ws-icon);
+}
+.ymf-results-icon svg { width: var(--ui-panel-icon-svg-size); height: var(--ui-panel-icon-svg-size); }
+.ymf-results-chevron { width: 16px; height: 16px; flex: 0 0 16px; margin-left: auto; }
+.ymf-results-toggle[aria-expanded="false"] .ymf-results-chevron { transform: rotate(-90deg); }
+.home-shell[data-accent-area] .ozf-workspace-finance .ymf-results-body {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: var(--ui-surface-section-padding);
+  border-top: 1px solid var(--ws-border);
+}
+.ymf-results-body[hidden] { display: none; }
+@media (max-width: 760px) {
+  .home-shell[data-accent-area] .ozf-workspace-finance .ymf-results-header { padding: 0 0 12px; }
+  .home-shell[data-accent-area] .ozf-workspace-finance .ymf-results-header > h2 { flex-basis: 100%; }
+  .home-shell[data-accent-area] .ozf-workspace-finance .ymf-results-header > .ozf-report-actions { padding: 0 12px; justify-content: flex-start; }
+  .home-shell[data-accent-area] .ozf-workspace-finance .ymf-results-body { padding: 12px; }
+}

@@ -1,5 +1,6 @@
 import PageHeader from "../../ui/PageHeader";
 import {redirect} from 'next/navigation';
+import { marketplaceHref } from '../../ui/marketplace-navigation';
 import {financeAccess} from '../../../lib/yandex/finance-access';
 import {readFinance} from '../../../lib/yandex/finance-cache';
 import YandexFinancierClient from './YandexFinancierClient';
@@ -9,7 +10,7 @@ import '../../ozon/financier/campaigns.css';
 import "../../components/finance/finance-workspace.css";
 export const dynamic='force-dynamic';
 export default async function Page(){
- let db;try{db=await financeAccess();}catch{redirect('/yandex-market');}
+ let db;try{db=await financeAccess();}catch{redirect(marketplaceHref('yandex-market','sales'));}
  let initial=null,error='';try{const {data:snapshot,error:readError}=await db.from('yandex_finance_daily_snapshots').select('snapshot_day').order('snapshot_day',{ascending:false}).limit(1).maybeSingle();if(readError)throw readError;if(snapshot){const to=snapshot.snapshot_day,from=new Date(Date.parse(to+'T00:00:00Z')-27*86400000).toISOString().slice(0,10);initial=await readFinance(from,to);}
  // A 28-day window may not yet have every daily snapshot. Instead of an
  // empty financier, always reopen the latest fully persisted ready report.

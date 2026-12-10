@@ -6,6 +6,7 @@ import CostPerUnitComparison from '../../components/finance/CostPerUnitCompariso
 import type {FinancePoint} from '../../components/finance/finance-series';
 import CopyArticle from '../../components/finance/CopyArticle';
 import {Fragment,useMemo,useState,type ReactNode} from 'react';
+import {useWorkspaceDisclosure} from '../../ui/useWorkspaceDisclosure';
 import {knownSum,ratioTotal,uniqueStock} from '../../../lib/finance-totals';
 import dynamic from 'next/dynamic';
 const CampaignCharts=dynamic(()=>import('../../ozon/financier/CampaignCharts'));
@@ -28,6 +29,7 @@ function MissingRateRow({row,day,saving,onSave}:{row:Row;day:string;saving:boole
  return <tr><td>{row.article}</td><td>{row.master_code??'Без ЕНОТ — тариф сохранится для артикула'}</td><td>{row.dataGaps.join('; ')}</td><td><input aria-label={'Себестоимость '+row.article} inputMode="decimal" value={cost} onChange={e=>setCost(e.target.value)} placeholder="Себес, ₽"/></td><td><input aria-label={'ТК Маяк '+row.article} inputMode="decimal" value={mayak} onChange={e=>setMayak(e.target.value)} placeholder="ТК Маяк, ₽"/></td><td><button className="ozf-btn ozf-primary" disabled={saving||cost.trim()===''||mayak.trim()===''} onClick={()=>void onSave({master_code:row.master_code,article:row.article,valid_from:day,cost,mayak,expected_version:row.rateHistory.find(h=>h.valid_from===day)?.version??null})}>{saving?'Сохраняем…':'Сохранить и пересчитать'}</button></td></tr>;
 }
 export default function YandexFinanceTable({data,onSave,saving,onToggle,statusSaving,onManager,rateRevision,reportActions}:{data:Data;reportActions?:ReactNode;onSave:(value:RateInput)=>Promise<void>;saving:boolean;onToggle:(master:string,checked:boolean)=>Promise<void>;statusSaving:boolean;onManager:(article:string,manager:string)=>Promise<void>;rateRevision:number}){
+ const resultsDisclosure=useWorkspaceDisclosure(true);
  const [graphMetric,setGraphMetric]=useState<FinanceMetric>('orders');
  const [search,setSearch]=useState(''),[sort,setSort]=useState<{key:Key;dir:1|-1}>({key:'result',dir:-1}),[expanded,setExpanded]=useState<string|null>(null);
  const [effective,setEffective]=useState<string>(FINANCE_TARIFF_EFFECTIVE_FROM);
@@ -58,7 +60,15 @@ export default function YandexFinanceTable({data,onSave,saving,onToggle,statusSa
    ...amounts,revenue:d.composition.income/100,profit:d.composition.profit/100
   }:undefined,provisional:d.compositionPartial};
  }),[data.daily]);
- return <section className="ozf-panel ozf-financial-summary" id="ymf-results"><div className="ozf-section-heading"><div><h2>Результаты по артикулам</h2></div><div className="ozf-report-actions">{reportActions}<a className="ozf-btn ozf-jump" href="#ymf-unallocated">Нераспределённые расходы ↓</a></div></div>
+ return <section className="ozf-panel ozf-financial-summary ymf-results-disclosure" id="ymf-results">
+ <div className="ymf-results-header">
+  <h2><button className="ymf-results-toggle" type="button" aria-expanded={resultsDisclosure.expanded} aria-controls={resultsDisclosure.contentId} onClick={resultsDisclosure.toggle}>
+    <span className="ymf-results-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 19V13M9 19V10M14 19V7M19 19V4M4 9l5-3 4 1.5L20 3M17 3h3v3"/></svg></span>
+    <span>Результаты по артикулам</span><svg className="ymf-results-chevron" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="m4 6 4 4 4-4"/></svg>
+  </button></h2>
+  <div className="ozf-report-actions">{reportActions}<a className="ozf-btn ozf-jump" href="#ymf-unallocated">Нераспределённые расходы ↓</a></div>
+ </div>
+ <div className="ymf-results-body" id={resultsDisclosure.contentId} hidden={!resultsDisclosure.expanded}>
  <div className="ozf-kpi-grid">{kpis.map(k=><div className={'ozf-kpi '+k.tone} key={k.name}>{['Выручка','Операционная прибыль'].includes(k.name)?<button type="button" className="ozf-kpi-link" onClick={()=>setGraphMetric(k.name==='Выручка'?'revenue':'profit')}>{k.name}</button>:<span>{k.name}</span>}<strong>{k.value}</strong></div>)}</div>
 
  <p className="ozf-notice">Сверка выручки ЯМ: доставленные товары {money(data.totals.deliveredRevenue)}, подтверждённые возвраты по этим заказам −{money(data.totals.refundedRevenue)} ({qty(data.totals.confirmedReturnUnits)} шт.), отгружено и пока не доставлено {money(data.totals.shippedRevenue)}. Выручка подтверждённых выкупов {money(data.totals.income)}. С отгруженными (справочно) {money(data.totals.income+data.totals.shippedRevenue)}. Невыкупы и отмены других заказов из доставленной выручки повторно не вычитаются. Для сверки с кабинетом сравнивайте одинаковую базу цены и статусы.</p>
@@ -74,6 +84,6 @@ export default function YandexFinanceTable({data,onSave,saving,onToggle,statusSa
  <FinanceDynamics marketplace="yandex" from={data.from} to={data.to} offer={r.article} revision={String(rateRevision)}/><CampaignCharts marketplace="yandex" offer={r.article} from={data.from} to={data.to}/></div></td></tr>}</Fragment>)}
  {!display.length&&<tr><td colSpan={defs.length}>Нет артикулов по выбранному фильтру.</td></tr>}
  </tbody><tfoot><tr title="Проценты взвешены по суммам. Собственные остатки учтены один раз на ЕНОТ."><td>Итого за период</td><td colSpan={2}>{data.rows.length} артикулов</td><td className={tone(data.totals.result)}>{money(data.totals.result)}</td><td>{money(data.totals.income)}</td><td>{money(-data.totals.advertising)}</td><td>{pct(data.totals.income>0?data.totals.advertising/data.totals.income:null)}</td><td>{money(-data.totals.storage)}</td><td>{qty(data.totals.orders)}</td><td>{qty(sum(r=>r.cancelledTotal))}</td><td>{qty(data.totals.buyouts)}</td><td title="Взвешенный ROAS по строкам с известной прибылью">{pct(roasTotal)}</td><td>{qty(sum(r=>r.inTransit))}</td><td>{money(sum(r=>r.transitRevenue))}</td><td>{pct(transitDrrTotal)}</td><td>{qty(marketStock)}</td><td>{qty(sum(r=>r.inCrossdock))}</td><td>{qty(ownMain)}</td><td>{qty(ownOx)}</td><td>{qty(balance)}</td><td>{money(profitUnitTotal)}</td><td>{money(data.rows.every(r=>r.mayak!==null)?-data.totals.mayak:null)}</td><td>{qty(china)}</td><td>—</td><td>{qty(data.rows.filter(r=>r.discontinued).length)}</td></tr></tfoot></table></div>
-
+ </div>
  </section>;
 }
