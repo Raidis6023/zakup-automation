@@ -3,17 +3,22 @@ import {NextRequest,NextResponse} from 'next/server';
 import {createAdminClient} from '../../../../lib/supabase/admin';
 import {POST as handleFinanceSync} from '../yandex-finance-sync/route';
 import {advancePromotion} from '../yandex-finance-campaigns/worker';
+import {scheduledYandexFinance,financeFaultDetails,financeStepDetails,YandexFinanceStepError,financeRetryTime,financeWait} from '@/lib/yandex/finance-sync-diagnostics';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 export const maxDuration=300;
-type Job={id:string;status:string;phase:string;date_from:string;date_to:string;next_request_at?:string|null;waiting_for?:string;busy?:boolean;error?:string};
+type Job={id:string;status:string;phase:string;date_from:string;date_to:string;next_request_at?:string|null;waiting_for?:string;busy?:boolean;error?:string;report_id?:string|null;order_state?:{pages?:number};diagnostic_code?:string;retryAt?:string|null;[key:string]:unknown};
 const shift=(d:string,n:number)=>new Date(Date.parse(d+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);
 const reply=(data:object,status=200)=>NextResponse.json(data,{status,headers:{'Cache-Control':'no-store'}});
 async function step(req:NextRequest,body:object):Promise<Job>{
  const request=new NextRequest(new URL('/api/agents/yandex-finance-sync',req.url),{method:'POST',
- headers:{authorization:req.headers.get('authorization')??'','content-type':'application/json'},body:JSON.stringify(body)});
- const response=await handleFinanceSync(request),data=await response.json();
- if(!response.ok)throw Error(String(data.error??'Ошибка финансовой выгрузки ЯМ'));
+ headers:{authorization:req.headers.get('authorization')??'','content-type':'application/json',...(scheduledYandexFinance(req)?{
+  'X-Panda-Scheduler-Engine':'8','X-Panda-Scheduler-Route':'/api/agents/yandex-finance-cron','X-Panda-Scheduler-Attempt':req.headers.get('X-Panda-Scheduler-Attempt')!
+ }: {})},body:JSON.stringify(body)});
+ const response=await handleFinanceSync(request);let data;
+ try{data=await response.json();}catch(error){if(scheduledYandexFinance(req))throw new YandexFinanceStepError(response.ok?502:response.status,{});throw error;}
+ if(scheduledYandexFinance(req)&&(!data||typeof data!=='object'||Array.isArray(data)))throw new YandexFinanceStepError(response.ok?502:response.status,{});
+ if(!response.ok){if(scheduledYandexFinance(req))throw new YandexFinanceStepError(response.status,data);throw Error(String(data.error??'Ошибка финансовой выгрузки ЯМ'));}
  return data as Job;
 }
 async function executeSchedulerGet(req:NextRequest){
@@ -21,11 +26,13 @@ async function executeSchedulerGet(req:NextRequest){
  if(!auth||!((process.env.CRON_SECRET&&auth==='Bearer '+process.env.CRON_SECRET)||
    (process.env.YANDEX_FINANCE_CRON_SECRET&&auth==='Bearer '+process.env.YANDEX_FINANCE_CRON_SECRET)))
   return reply({ok:false,error:'Unauthorized'},401);
- const db=createAdminClient();
+ const scheduled=scheduledYandexFinance(req);
+ let diagnosticStep='finance_job_read',job:Job|undefined,period:{from:string;to:string}|undefined;
  try{
+  const db=createAdminClient();
   const today=new Date(Date.now()+7*3600000).toISOString().slice(0,10);
   const rollingFrom=shift(today,-28), rollingTo=shift(today,-1);
-  let from=rollingFrom, to=rollingTo;
+  let from=rollingFrom, to=rollingTo;period={from,to};diagnosticStep='finance_coverage';
   const olderDays=financeDays(recoveryStart,earlierRecoveryEnd(rollingFrom));
   if (olderDays.length) {
    const {data,error}=await db.from('yandex_finance_daily_snapshots')
@@ -35,33 +42,45 @@ async function executeSchedulerGet(req:NextRequest){
    const missing=olderDays.filter(day=>!covered.has(day));
    if(missing.length){from=missing[0];to=[rollingTo,shift(from,31)].sort()[0];}
   }
+  period={from,to};
+  let missingDays:string[]=[];
   async function coverageComplete(){
+   diagnosticStep='finance_coverage';
    const {data,error}=await db.from('yandex_finance_daily_snapshots').select('snapshot_day').gte('snapshot_day',from).lte('snapshot_day',to);
    if(error)throw error;
-   return new Set((data??[]).map(x=>x.snapshot_day)).size===financeDays(from,to).length;
+   const observed=new Set((data??[]).map(x=>x.snapshot_day));
+   missingDays=financeDays(from,to).filter(day=>!observed.has(day));
+   return missingDays.length===0;
   }
-  const active=await db.from('yandex_finance_reports').select('id,status,phase,date_from,date_to,next_request_at')
+  diagnosticStep='finance_job_read';
+  const active=await db.from('yandex_finance_reports').select('id,status,phase,date_from,date_to,next_request_at,report_id,order_state')
    .eq('status','loading').order('created_at',{ascending:false}).limit(1).maybeSingle();
   if(active.error)throw active.error;
-  let job:Job;
   if(active.data)job=active.data as Job;
   else{
-   const ready=await db.from('yandex_finance_reports').select('id,date_from,date_to,status,phase').eq('status','ready')
-    .lte('date_from',from).gte('date_to',to).order('created_at',{ascending:false}).limit(1).maybeSingle();
+   let readyQuery=db.from('yandex_finance_reports').select('id,date_from,date_to,status,phase,report_id').eq('status','ready');
+   if(scheduled)readyQuery=readyQuery.eq('order_units_complete',true);
+   const ready=await readyQuery.lte('date_from',from).gte('date_to',to).order('created_at',{ascending:false}).limit(1).maybeSingle();
    if(ready.error)throw ready.error;
    if(ready.data){
+    job=ready.data as Job;diagnosticStep='finance_coverage';
     const snapshot=await db.from('yandex_finance_daily_snapshots').select('source_report_id').eq('snapshot_day',to).maybeSingle();
     if(snapshot.error)throw snapshot.error;
     if(snapshot.data?.source_report_id!==ready.data.id||!(await coverageComplete())){
+     diagnosticStep='finance_publish';
      const published=await db.rpc('finance_publish_yandex_daily',{p_report_id:ready.data.id});
      if(published.error)throw published.error;
     }
-    return reply({ok:true,phase:'cached',from,to,report_id:ready.data.id,coverage_complete:await coverageComplete()});
+    const covered=await coverageComplete();
+    if(scheduled&&!covered)return reply({...financeWait(job,'REPORT_RECONCILIATION','finance_coverage',financeRetryTime(15)),phase:'cached',from,to,coverage_complete:false,missing_report_days:missingDays});
+    return reply({ok:true,phase:'cached',from,to,report_id:ready.data.id,coverage_complete:covered});
    }
+   diagnosticStep='finance_job_create';
    job=await step(req,{action:'start',from,to});
   }
   const until=Date.now()+245000;let steps=0,promotionPolled=false;
   while(job.status==='loading'&&steps<60&&Date.now()<until){
+   if(scheduled&&Date.parse(job.retryAt??'')>Date.now())break;
    if(job.busy)break;
    if(job.waiting_for){
     // A previously generated promotion report blocks finance generation at
@@ -95,7 +114,10 @@ async function executeSchedulerGet(req:NextRequest){
     await new Promise(resolve=>setTimeout(resolve,delay));
     continue;
    }
-   const phase=job.phase;job=await step(req,{action:'advance',id:job.id});steps++;
+   const phase=job.phase;diagnosticStep='finance_provider';job=await step(req,{action:'advance',id:job.id});steps++;
+   // v8 advances one bounded worker step at a time. Never chain two
+   // long order pulls or poll the provider in a synchronous tight loop.
+   if(scheduled)break;
    if(job.status==='loading'&&job.phase===phase&&!job.busy){
     // A generation phase with no state change is usually rate-limited by a
     // DIFFERENT report. Release the function slot instead of spinning 4 min.
@@ -104,11 +126,30 @@ async function executeSchedulerGet(req:NextRequest){
    }
   }
   if(job.status==='ready'){
+   diagnosticStep='finance_publish';
    const published=await db.rpc('finance_publish_yandex_daily',{p_report_id:job.id});
    if(published.error)throw published.error;
   }
-  return reply({ok:job.status!=='failed',phase:job.phase,status:job.status,report_id:job.id,steps,from:job.date_from,to:job.date_to,coverage_complete:await coverageComplete(),retryAt:job.next_request_at??null,waiting_for:job.waiting_for??null});
- }catch(error){return reply({ok:false,error:error instanceof Error?error.message:'Ошибка автозагрузки ЯМ'},503)}
+  const covered=await coverageComplete();
+  if(scheduled&&job.status==='loading'){
+   const retryAt=Date.parse(job.retryAt??'')>Date.now()?job.retryAt!:Date.parse(job.next_request_at??'')>Date.now()?job.next_request_at!:financeRetryTime(3);
+   const fields=financeWait(job,job.diagnostic_code??(job.busy||job.waiting_for?'BUSY':'REPORT_NOT_READY'),String(job.diagnostic_step??'finance_checkpoint'),retryAt,
+    typeof job.provider_path==='string'?job.provider_path:null,typeof job.provider_http_status==='number'?job.provider_http_status:null,typeof job.provider_sub_status==='string'?job.provider_sub_status:null);
+   // No internal job payload or page token crosses the scheduler boundary.
+   return reply({ok:true,status:job.status,phase:job.phase,component:'finance',finance_phase:job.phase,finance_job_id:job.id,report_id:job.report_id??null,
+    report_from:job.date_from,report_to:job.date_to,from:job.date_from,to:job.date_to,pages:job.order_state?.pages??null,steps,coverage_complete:covered,missing_report_days:missingDays,
+    diagnostic_code:fields.diagnostic_code,diagnostic_step:fields.diagnostic_step,provider_path:fields.provider_path,provider_http_status:fields.provider_http_status,
+    provider_sub_status:fields.provider_sub_status,retryAt,report_retry_at:retryAt,waiting_for:job.waiting_for??null});
+  }
+  if(scheduled&&job.status==='ready'&&!covered)return reply({ok:true,status:'ready',phase:job.phase,component:'finance',finance_phase:job.phase,finance_job_id:job.id,report_id:job.report_id??null,
+   report_from:job.date_from,report_to:job.date_to,from:job.date_from,to:job.date_to,coverage_complete:false,
+   diagnostic_code:'REPORT_RECONCILIATION',diagnostic_step:'finance_coverage',missing_report_days:missingDays,retryAt:financeRetryTime(15)});
+  return reply({ok:job.status!=='failed',phase:job.phase,status:job.status,report_id:job.id,steps,from:job.date_from,to:job.date_to,coverage_complete:covered,retryAt:job.next_request_at??null,waiting_for:job.waiting_for??null});
+ }catch(error){
+  if(!scheduled)return reply({ok:false,error:error instanceof Error?error.message:'Ошибка автозагрузки ЯМ'},503);
+  const facts=error instanceof YandexFinanceStepError?financeStepDetails(error,job,period):financeFaultDetails(error,diagnosticStep,job,period);
+  return reply(facts,error instanceof YandexFinanceStepError?error.http:503);
+ }
 }
 
 // Persist a terminal receipt before returning a scheduled v8 response.
