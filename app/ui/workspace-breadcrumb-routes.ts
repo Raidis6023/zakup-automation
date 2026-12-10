@@ -48,7 +48,8 @@ const routes: Record<string, RouteSpec> = {
   "/admin": { label: "Администрирование" },
   "/admin/users": { label: "Сотрудники", parent: "/admin" },
   "/admin/api": { label: "API", parent: "/admin" },
-  "/admin/scheduler": { label: "Планировщик", parent: "/admin" },
+  "/admin/scheduler": { label: "Ежедневные выгрузки", parent: "/admin" },
+  "/admin/scheduler/sales-history": { label: "История продаж", parent: "/admin/scheduler" },
   "/admin/tasks": { label: "Задачи", parent: "/admin" },
   "/admin/logs": { label: "История логов", parent: "/admin" },
 };
