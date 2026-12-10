@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { parseMarketplaceSalesExcel } from "@/lib/marketplace-sales/excel";
+import { parseNativeMarketplaceSalesExcel, SALES_HISTORY_ACCOUNT } from "@/lib/marketplace-sales/native-excel";
 import { canImportSalesHistory } from "@/lib/marketplace-sales/import-access";
 import { parseWbSalesHistoryExcel } from "@/lib/wildberries/sales-history-excel";
 
@@ -14,14 +14,13 @@ export async function importSalesHistory(_previous: { message: string; ok: boole
   const file = form.get("file");
   const marketplace = form.get("marketplace");
   const scope = form.get("scope");
-  const account = form.get("account");
 
   if (marketplace !== "wildberries" && marketplace !== "ozon" && marketplace !== "yandex_market") {
     return { ok: false, message: "Выберите маркетплейс." };
   }
   if (!(file instanceof File) || !file.name.toLowerCase().endsWith(".xlsx") ||
-      file.size === 0 || file.size > 900_000) {
-    return { ok: false, message: "Выберите Excel-отчёт до 900 КБ." };
+      file.size === 0 || file.size > 5_000_000) {
+    return { ok: false, message: "Выберите Excel-отчёт до 5 МБ." };
   }
 
   const db = createAdminClient();
@@ -54,16 +53,12 @@ export async function importSalesHistory(_previous: { message: string; ok: boole
       };
     }
 
-    const accountName = typeof account === "string" ? account.trim().replace(/\s+/gu, " ") : "";
-    if (!accountName || accountName.length > 100) {
-      return { ok: false, message: "Укажите название кабинета до 100 символов." };
-    }
-    const report = parseMarketplaceSalesExcel(buffer);
+    const report = parseNativeMarketplaceSalesExcel(buffer, marketplace);
     const { error } = await db.from("marketplace_sales_excel_daily").upsert(
       report.rows.map(row => ({
         ...row,
         marketplace,
-        account_name: accountName,
+        account_name: SALES_HISTORY_ACCOUNT,
         source_file: fileName,
         imported_at: importedAt,
       })),

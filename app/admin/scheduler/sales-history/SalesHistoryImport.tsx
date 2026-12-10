@@ -35,8 +35,8 @@ export default function SalesHistoryImport() {
           </label>
         ) : (
           <label className="input-group">
-            <span className="input-label">Название кабинета</span>
-            <input key={marketplace} className="input" name="account" required maxLength={100} disabled={pending} />
+            <span className="input-label">Кабинет</span>
+            <input className="input" value="ХоумУют" readOnly />
           </label>
         )}
         <label className="input-group">
@@ -47,8 +47,9 @@ export default function SalesHistoryImport() {
           {pending ? "Сохраняем…" : "Импортировать продажи"}
         </button>
       </form>
-      {isWb ? <p>Выберите отчёт WB с листом report.</p>
-        : <p><a href="/admin/sales-history-template" download>Скачать шаблон Excel</a></p>}
+      <p>{isWb ? "Выберите отчёт WB с листом report." : marketplace === "ozon"
+        ? "Выберите исходный отчёт Ozon «По товарам» с разбивкой по дням."
+        : "Выберите исходный отчёт Яндекс Маркета с листом «Транзакции по заказам и товарам»."}</p>
       {result.message && <p role={result.ok ? "status" : "alert"}>{result.message}</p>}
     </section>
   );

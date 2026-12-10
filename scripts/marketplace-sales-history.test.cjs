@@ -173,3 +173,46 @@ test("Coverage distinguishes missing dates, zero-sales syncs and Excel-only date
     await db.close();
   }
 });
+
+test("Native Ozon product report imports daily deliveries, order-date returns and cancellations", () => {
+  const { parseNativeMarketplaceSalesExcel } = loadParser("lib/marketplace-sales/native-excel.ts", {
+    "./excel": marketplace,
+  });
+  const file = workbook("По товарам", [
+    ["Продавец: ХоумУют"],
+    ["Товары", "Артикул", "День", "Продажи"],
+    [null, null, null, "Доставлено\nтоваров", "Возвращено товаров (на дату заказa)", "Возвращено товаров (на дату заказа)",
+      "Отменено товаров (на дату отмены)", "Отменено товаров (на\nдату заказа)"],
+    ["Итого и среднее", "–", "–", 8, 999, 3, 5, 2],
+    ["Товар A", "00001", "2026-09-03", 5, 999, 1, 60, 2],
+    ["Тот же артикул", "00001", "2026-09-03", 3, 999, 2, 60, 0],
+  ]);
+  assert.deepEqual(parseNativeMarketplaceSalesExcel(file, "ozon").rows, [
+    { sale_day: "2026-09-03", seller_article: "00001", sold_units: 8, returned_units: 3, cancelled_units: 2 },
+  ]);
+});
+
+test("Native Yandex report filters by order date and keeps a partial return on the same order", () => {
+  const { parseNativeMarketplaceSalesExcel } = loadParser("lib/marketplace-sales/native-excel.ts", {
+    "./excel": marketplace,
+  });
+  const book = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([
+    ["Отчёт о заказах за период: 03.09.2026 - 14.09.2026"],
+    ["Названия магазинов: ХоумУют FBY, ХоумУют FBS"],
+  ]), "Сводка");
+  const delivered = ["S1", "O1", "10.09.2026", "SKU-1", "Доставлен покупателю", 2, "11.09.2026", "2026-09-11 13:15:00"];
+  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([
+    ["ID магазинов", "Номер заказа", "Дата оформления", "Ваш SKU", "Статус товара", "Доставлено или возвращено",
+      "Дата доставки заказа", "Статус изменен"],
+    delivered,
+    delivered,
+    ["S1", "O1", "10.09.2026", "SKU-1", "Возврат принят на складе", 1, "11.09.2026", "2026-10-12 13:00:00"],
+    ["S1", "O2", "02.09.2026", "SKU-1", "Доставлен покупателю", 5, "12.09.2026", "2026-09-12 12:00:00"],
+    ["S1", "O3", "10.09.2026", "SKU-1", "Отменён", 4, null, "2026-09-10 13:00:00"],
+  ]), "Транзакции по заказам и товарам");
+  const file = XLSX.write(book, { type: "array", bookType: "xlsx" });
+  assert.deepEqual(parseNativeMarketplaceSalesExcel(file, "yandex_market").rows, [
+    { sale_day: "2026-09-10", seller_article: "SKU-1", sold_units: 3, returned_units: 1, cancelled_units: 4 },
+  ]);
+});
