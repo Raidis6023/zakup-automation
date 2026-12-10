@@ -43,6 +43,7 @@ const routes: Record<string, RouteSpec> = {
   "/yandex-market/ab-test": { label: "А/Б тест" },
   "/ozon/financier/settings": { label: "Настройки финансиста", parent: "/ozon/financier" },
   "/wildberries/fbw-supplies": { label: "Формирование поставок", parent: "/wildberries/supplies" },
+  "/messenger": { label: "Мессенджер" },
   "/tasks": { label: "Задачи" },
   "/profile": { label: "Профиль" },
   "/admin": { label: "Администрирование" },

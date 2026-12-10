@@ -31,7 +31,7 @@
   }
   .home-shell .home-sidebar > .home-workspaces-secondary {
     flex: 0 0 auto;
-    max-height: min(40dvh, 130px);
+    max-height: 45dvh;
     overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior-y: contain;
