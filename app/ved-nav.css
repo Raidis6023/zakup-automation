@@ -103,8 +103,12 @@
   background: var(--ws-sidebar);
   box-shadow: 0 12px 32px rgba(0,0,0,.28);
 }
-.home-shell--sidebar-collapsed .home-sidebar .home-ved-nav-group:is(:hover, :focus-within) .home-ved-subnav {
-  display: flex;
+@media (min-width: 801px) {
+  /* Pointer hover and keyboard focus are inputs to one controller, never
+     independent CSS switches. A retained focus cannot reopen an old flyout. */
+  .home-shell--sidebar-collapsed .home-sidebar .home-ved-nav-group[data-sidebar-flyout-open="true"] > .home-ved-subnav {
+    display: flex;
+  }
 }
 @media (max-width: 800px) {
   .home-shell .home-sidebar .home-ved-subnav-link { min-height: 40px; }

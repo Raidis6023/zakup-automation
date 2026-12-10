@@ -472,6 +472,9 @@ export default function YandexUnlinkedProductsClient({
       <div
         className=
           "yandex-unlinked-table-shell"
+        tabIndex={0}
+        role="region"
+        aria-label="Таблица товаров без ЕНОТ: Яндекс Маркет"
       >
 
         <table

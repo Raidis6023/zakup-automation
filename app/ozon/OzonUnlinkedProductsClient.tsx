@@ -570,6 +570,9 @@ export default function OzonUnlinkedProductsClient({
       <div
         className=
           "ozon-unlinked-table-shell"
+        tabIndex={0}
+        role="region"
+        aria-label="Таблица товаров без ЕНОТ: Ozon"
       >
 
         <table
