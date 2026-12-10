@@ -257,3 +257,18 @@ test("WB warning and background receipt retain typed evidence and distinguish ac
  const saved=await reconcile("2026-12-03T07:10");assert.equal(saved.verified,true);assert.equal(saved.warning.kind,"WB_ADVERTISING_PARTIAL");
  const bg=await reconcile("2026-12-03T07:11");assert.equal(bg.verified,true);assert.equal(bg.background,true);assert.equal(bg.daily_invalidated,true);assert.equal(bg.state,"waiting");
 });
+
+
+test("Ozon operational warning survives exact receipt reconciliation with historical deadline and auth invalidation",async()=>{
+ const f=fixture(),ads="/api/agents/ozon-finance-ads",target=f.target();
+ const request=(key,bg=false)=>new NextRequest("http://panda-web:3000"+ads,{headers:{authorization:"Bearer "+process.env.CRON_SECRET,"X-Panda-Scheduler-Engine":"8","X-Panda-Scheduler-Route":ads,"X-Panda-Scheduler-Attempt":key,...(bg?{"X-Panda-Scheduler-Background":"1"}:{})}});
+ const {withSchedulerV8Receipt}=f.load("lib/server/scheduler-v8-receipt.ts");
+ const warning={kind:"OZON_ADVERTISING_PARTIAL",daily_coverage:"cpc_verified",report_day:target,cpc_rows:83,campaigns_total:50,campaigns_confirmed:17,campaigns_pending:33,campaigns_failed:4,progress_day:target};
+ const body={ok:true,scheduler_v2:true,daily_sku:{ok:true},coverage_complete:false,history_missing_days:1,ozon_daily_accepted:true,ozon_daily_confirmation:{day:target,state:"verified",rows_saved:83},warning_reports:1,report_warning:warning,retry_scope:"history",retryAt:"2026-12-03T08:18:00Z"};
+ await withSchedulerV8Receipt(ads,request("2026-12-03T07:10"),()=>Promise.resolve(Response.json(body)));
+ const first=f.rows.find(r=>r.action==="sync_terminal_receipt");assert.equal(first.details.state,"complete");assert.equal(first.details.warning.kind,"OZON_ADVERTISING_PARTIAL");assert.equal(first.details.retry_scope,"history");
+ await withSchedulerV8Receipt(ads,request("2026-12-03T07:11",true),()=>Promise.resolve(Response.json({...body,ok:false,ozon_daily_accepted:false,diagnostic_code:"AUTH",provider_http_status:401},{status:502})));
+ const reconcile=async key=>(await (await f.internal.POST(new NextRequest("http://panda-web:3000/api/internal/scheduler-diagnostics",{method:"POST",headers:{authorization:"Bearer "+process.env.CRON_SECRET,"content-type":"application/json"},body:JSON.stringify({action:"reconcile_lane",route:ads,attemptKey:key,targetDay:target})}))).json());
+ const saved=await reconcile("2026-12-03T07:10");assert.equal(saved.verified,true);assert.equal(saved.warning.kind,"OZON_ADVERTISING_PARTIAL");assert.equal(saved.retry_scope,"history");
+ const bg=await reconcile("2026-12-03T07:11");assert.equal(bg.verified,true);assert.equal(bg.background,true);assert.equal(bg.daily_invalidated,true);assert.equal(bg.state,"failed");
+});

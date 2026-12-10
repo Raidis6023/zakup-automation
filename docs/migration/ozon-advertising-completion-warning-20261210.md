@@ -1,0 +1,13 @@
+# Ozon advertising: daily completion with independent history recovery
+
+December 10 audit 2061/2118 and scheduler UI: CPC for 2026-12-09 loaded, one missing historical day, 115 stage attempts. The number of attempts is not the number of generated reports. No live database/UUID inspection is available.
+
+Only authenticated v8 runs use the new operational completion protocol. A persisted exact-day CPC status with valid count and capture after Moscow close must be verified; no partial or failed daily result is accepted. A successful/expected historical step with an incomplete rolling window can complete the daily stage with a typed warning. History coverage remains false. No synthetic rows or coverage, no Seller accounting or manual refresh changes. All existing WB and YM warning behavior remains.
+
+Use the same protected advertising lane and durable terminal receipts for background steps; no new scheduler route or migration. Ozon background minimum 5 minutes, WB remains 15 minutes. Keep the real provider retry deadline, and do not clear a live UUID. For a live UUID the worker reads provider createdAt (exact matching UUID) or persisted task request time: age <15 minutes: 3-minute poll; 15–59: 10 minutes; 60–179: 30 minutes; >=180: 60 minutes. Unknown age: 10 minutes. Background cadence applies the larger deadline. Only existing terminal failure recovery can regenerate a report. Authorization or invalidated daily CPC revokes the Ozon completion; transient historical background failures remain in logs.
+
+Show exact counts for the selected missing single-day job, never mix overlapping ranges. Distinguish the live UUID's own period and age. If counts are unavailable, display unknown. Notification success stays green without warning text. Real errors and provider limits remain visible in scheduler/audit. No changes to database schemas, financial calculations, other marketplace loaders or manual report generation.
+
+References: Ozon Performance statistics status response includes state and createdAt; https://docs.ozon.com/global/api/perfomance-api/ ; https://github.com/DragonSigh/ozon-performance-api-docs/blob/master/статистика.md . Synthetic CI fixtures cannot establish the production UUID delay cause.
+
+A genuine historical HTTP 429 with an explicit future deadline can also accept the already verified daily CPC with a warning. Keep its original HTTP/provider diagnostic and rate guard; no assertion of historical completeness. Authorization always fails the stage, including a background run. A terminal generation error is not silently accepted as successful initial progress.

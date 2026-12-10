@@ -7,10 +7,40 @@ import {runHistoricalAdvertising} from './worker';
 import {runDailySkuAdvertising} from '../ozon-finance-ads-daily/worker';
 import {financeAccess} from '../../../../lib/yandex/finance-access';
 import {createAdminClient} from '../../../../lib/supabase/admin';
+import {confirmedDailyCpc,liveReportPolling} from '@/lib/ozon/report-retry.mjs';
+import {diagnosticFacts} from '@/infra/scheduler/diagnostics.mjs';
 export const runtime='nodejs';export const dynamic='force-dynamic';export const maxDuration=300;
 const valid=(d:string)=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d+'T00:00:00Z').toISOString().slice(0,10)===d;
+type HistoryProgress={progress_day:string;campaigns_total:number|null;campaigns_confirmed:number|null;campaigns_pending:number|null;campaigns_failed:number|null;report_wait_minutes:number|null;report_requested_at:string|null;report_id:string|null;report_from:string|null;report_to:string|null};
+async function readHistoryProgress(db:ReturnType<typeof createAdminClient>,day:string,last:Record<string,unknown>):Promise<HistoryProgress>{
+ const result:HistoryProgress={progress_day:day,campaigns_total:null,campaigns_confirmed:null,campaigns_pending:null,campaigns_failed:null,report_wait_minutes:null,report_requested_at:null,report_id:null,report_from:null,report_to:null};
+ // Exact single-day task counts. Do not mix campaign-day tasks from old
+ // overlapping manual reports, or claim a zero before planning.
+ const job=await db.from('ozon_finance_ad_sync_jobs').select('id').eq('account_key','main').eq('date_from',day).eq('date_to',day).maybeSingle();
+ if(job.error)throw job.error;
+ if(job.data){
+  const count=()=>db.from('ozon_finance_ad_campaign_tasks').select('id',{count:'exact',head:true}).eq('job_id',job.data!.id);
+  const [total,confirmed,failed]=await Promise.all([count(),count().eq('status','complete').eq('metrics_ready',true),count().eq('status','failed')]);
+  for(const r of [total,confirmed,failed])if(r.error)throw r.error;
+  if(total.count!==null&&confirmed.count!==null&&failed.count!==null&&confirmed.count+failed.count<=total.count){
+   result.campaigns_total=total.count;result.campaigns_confirmed=confirmed.count;result.campaigns_pending=total.count-confirmed.count;result.campaigns_failed=failed.count;
+  }
+ }
+ // The current account UUID can belong to another day. Label its actual
+ // period separately and only report an age for that exact UUID.
+ const inflight=await db.from('ozon_finance_ad_campaign_tasks').select('report_uuid,day,date_to,updated_at').eq('status','requested').order('updated_at',{ascending:true}).limit(1).maybeSingle();
+ if(inflight.error)throw inflight.error;
+ if(inflight.data?.report_uuid){
+  const item=inflight.data,age=liveReportPolling(item.updated_at,last.report_id===item.report_uuid?last.report_requested_at:undefined,Date.now());
+  result.report_id=item.report_uuid;result.report_from=item.day;result.report_to=item.date_to;
+  result.report_wait_minutes=age.waitMinutes;result.report_requested_at=age.requestedAt;
+ }
+ return result;
+}
 async function executeAdvance(request:NextRequest,manual=false){
  const started=Date.now(),scheduled=!!request.headers.get("X-Panda-Scheduler-Attempt")&&!manual;
+ const v8=scheduled&&request.headers.get("X-Panda-Scheduler-Engine")==="8"&&request.headers.get("X-Panda-Scheduler-Route")==="/api/agents/ozon-finance-ads"&&!!process.env.CRON_SECRET&&request.headers.get("authorization")==="Bearer "+process.env.CRON_SECRET;
+ let dailyEvidence:ReturnType<typeof confirmedDailyCpc>=null;
  let dailyRan=false,dailyRetryAt=0;
  // Current CPC SKU endpoint only supports today and yesterday.
  // Historical campaign reports are handled separately below.
@@ -21,16 +51,20 @@ async function executeAdvance(request:NextRequest,manual=false){
  let daily:Awaited<ReturnType<typeof runDailySkuAdvertising>>|{ok:boolean;day:string;rows_saved:number;state:string}|null=null;
  if(!manual){
   const db=createAdminClient();
-  const {data:state,error}=await db.from('ozon_finance_ad_sku_sync_status')
+  const readDaily=()=>db.from('ozon_finance_ad_sku_sync_status')
    .select('status,rows_saved,checked_at').eq('account_key','main')
    .eq('source','cpc_sku_current').eq('day',yesterday).maybeSingle();
+  const {data:state,error}=await readDaily();
   if(error)throw error;
   const checked=state?.checked_at?Date.parse(state.checked_at):0;
-  if(state&&['complete','empty'].includes(state.status))
+  if(v8)dailyEvidence=confirmedDailyCpc(state,yesterday);
+  if(state&&['complete','empty'].includes(state.status)&&(!v8||dailyEvidence))
    daily={ok:true,day:yesterday,rows_saved:state.rows_saved??0,state:'cached'};
   else if(state?.status==='failed'&&Date.now()-checked<2*3600000&&(Date.parse((await getIntegrationStatuses()).ozonPerformance.updatedAt??'')||0)<=checked)
    {daily={ok:false,day:yesterday,rows_saved:state.rows_saved??0,state:'retry_cooldown'};dailyRetryAt=checked+2*3600000;}
-  else {dailyRan=true;daily=await runDailySkuAdvertising();}
+  else {dailyRan=true;daily=await runDailySkuAdvertising();
+   if(v8&&daily.ok){const verified=await readDaily();if(verified.error)throw verified.error;dailyEvidence=confirmedDailyCpc(verified.data,yesterday);}
+  }
  }
  if(scheduled&&!dailyRan){
   try{await seedOzonAdvertising(today);}
@@ -60,7 +94,28 @@ async function executeAdvance(request:NextRequest,manual=false){
  const historyRetry=Date.parse(String(last.retryAt??""));
  const scope=last.retry_scope==="provider"||last.diagnostic_code==="AUTH"?"provider":"history";
  if(scheduled&&scope==="history"&&dailyRetryAt>Date.now()&&historyRetry>dailyRetryAt)last.retryAt=new Date(dailyRetryAt).toISOString();
+ let historyProgress:HistoryProgress|null=null;
+ if(v8&&historyMissing>0){
+  const day=missingDates.includes(yesterday)?yesterday:missingDates.at(-1)!;
+  // Counts are observational. A failed optional status read must not
+  // fabricate campaign totals or change a verified CPC checkpoint.
+  try{historyProgress=await readHistoryProgress(createAdminClient(),day,last);}catch{/* Unknown counts remain unknown. */}
+ }
+ const category=diagnosticFacts({...last,daily_sku:daily}).category;
+ const dailyConfirmed=v8&&daily?.ok===true&&dailyEvidence?.day===yesterday;
+ // A real historical 429 with its explicit deadline does not erase the
+ // already verified daily CPC result. Keep the actual HTTP and provider
+ // diagnostic; only the operational stage can be accepted with warning.
+ const safeHistory=status===200&&last.ok===true&&["UNCONFIRMED","REPORT_NOT_READY","BUSY","RATE_LIMIT"].includes(category)||
+  status===429&&category==="RATE_LIMIT"&&Date.parse(String(last.retryAt??""))>Date.now()&&historyMissing>0;
+ const accepted=Boolean(dailyConfirmed&&safeHistory);
+ const warning=accepted&&historyMissing>0?{kind:"OZON_ADVERTISING_PARTIAL",report_day:yesterday,daily_coverage:"cpc_verified",
+  cpc_rows:dailyEvidence!.rows_saved,...(historyProgress??{})}:null;
+ // The warning is about operational completion, not the Seller P&L or
+ // ozon_finance_ad_coverage. Keep the historical worker and its lease alive.
  return NextResponse.json({...last,reports_processed:processed,coverage_complete:coverageComplete,
+  ...(v8?{ozon_daily_confirmation:dailyConfirmed?dailyEvidence:{day:yesterday,state:"incomplete"},ozon_daily_accepted:accepted,
+    warning_reports:warning?historyMissing:0,report_warning:warning,history_progress:historyProgress}:{}),
   ...(scheduled?{scheduler_v2:true,history_missing_days:historyMissing,missing_report_days:missingDates,yesterday_history_complete:yesterdayHistory,retry_scope:scope}:{}),
   ...(daily?{daily_sku:daily}:{}),
   ...(manual?{historical_period:request.nextUrl.searchParams.get('from')+' — '+request.nextUrl.searchParams.get('to')}:{})},

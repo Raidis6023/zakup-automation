@@ -201,3 +201,138 @@ function testProductCsvFallback(){
   console.log('PASS Ozon documented CSV fallback, no SKU confusion');
  }).catch(error=>{console.error(error);process.exitCode=1;});
 }
+
+
+// Verify the actual historical polling branch and the scheduled HTTP
+// handler, not just the classification helpers. No production requests.
+const {liveReportPolling,confirmedDailyCpc}=require("../lib/ozon/report-retry.mjs");
+const {NextRequest}=require("next/server");
+const scheduler=require("../infra/scheduler/status.mjs");
+const ozRoute="/api/agents/ozon-finance-ads",ozDay="2026-12-09",ozTime=Date.parse("2026-12-10T02:10:00Z");
+const closedAt="2026-12-09T21:00:00Z";
+const statusRow={status:"complete",rows_saved:83,checked_at:"2026-12-09T22:00:00Z"};
+assert.deepEqual(confirmedDailyCpc(statusRow,ozDay,ozTime),{day:ozDay,state:"verified",rows_saved:83,source:"cpc_sku_current"});
+for(const invalid of [{...statusRow,status:"failed"},{...statusRow,rows_saved:0},{...statusRow,checked_at:"2026-12-09T20:59:59Z"},{...statusRow,checked_at:"2026-12-10T03:00:00Z"}])assert.equal(confirmedDailyCpc(invalid,ozDay,ozTime),null);
+assert.equal(confirmedDailyCpc({...statusRow,status:"empty",rows_saved:0},ozDay,ozTime).rows_saved,0);
+for(const [age,minutes] of [[0,3],[14,3],[15,10],[59,10],[60,30],[179,30],[180,60],[300,60]]){
+ const check=liveReportPolling(new Date(ozTime-age*60000).toISOString(),undefined,ozTime);
+ assert.equal(check.waitMinutes,age);assert.equal(check.delay,minutes*60000);
+}
+assert.equal(liveReportPolling(undefined,undefined,ozTime).delay,600000);
+assert.equal(liveReportPolling(ozTime-60000,new Date(ozTime-200*60000).toISOString(),ozTime).delay,3600000);
+const routeCode=ts.transpileModule(fs.readFileSync("app/api/agents/ozon-finance-ads/route.ts","utf8"),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
+class OzClock extends Date{constructor(...a){super(...(a.length?a:[ozTime]));}static now(){return ozTime;}}
+function ozRouteFixture({dailyRow=statusRow,dailyResult={ok:false,day:ozDay,state:"partial",rows_saved:2},history={ok:true,phase:"report_processing",report_id:uuid,report_from:ozDay,report_to:ozDay,diagnostic_code:"REPORT_NOT_READY",provider_http_status:200,provider_sub_status:"IN_PROGRESS",report_requested_at:new Date(ozTime-120*60000).toISOString(),retryAt:new Date(ozTime+1800000).toISOString()},http=200,full=false,unknownCounts=false}={}){
+ let dailyCalls=0,historicalCalls=0,plans=0;
+ const queries=[];
+ const db={from(table){
+  let filters={},fields="",count=false;const q={select(v,opts){fields=v;count=opts?.count==="exact";return q;},eq(k,v){filters[k]=v;return q;},gte(){return q;},lte(){return q;},order(){return q;},limit(){return q;},
+   maybeSingle:async()=>{
+    queries.push({table,fields,filters:{...filters}});
+    if(table==="ozon_finance_ad_sku_sync_status"){assert.equal(filters.day,ozDay);assert.equal(filters.source,"cpc_sku_current");return {data:dailyRow,error:null};}
+    if(table==="ozon_finance_ad_sync_jobs"){assert.equal(filters.date_from,ozDay);assert.equal(filters.date_to,ozDay);return {data:unknownCounts?null:{id:5},error:null};}
+    if(table==="ozon_finance_ad_campaign_tasks")return {data:{report_uuid:uuid,day:ozDay,date_to:ozDay,updated_at:new Date(ozTime-20*60000).toISOString()},error:null};
+    assert.fail("Unexpected table "+table);
+   },
+   then(resolve,reject){
+    queries.push({table,fields,filters:{...filters}});
+    if(table==="ozon_finance_ad_coverage"){
+     const rows=Array.from({length:28},(_,i)=>({day:new Date(Date.parse(ozDay)-i*86400000).toISOString().slice(0,10)}));
+     return Promise.resolve({data:full?rows:rows.slice(1),error:null}).then(resolve,reject);
+    }
+    assert.equal(table,"ozon_finance_ad_campaign_tasks");assert.equal(count,true);assert.equal(filters.job_id,5);
+    return Promise.resolve({count:filters.status==="complete"?17:filters.status==="failed"?4:50,error:null}).then(resolve,reject);
+   }};
+   return q;
+ }};
+ const mod={exports:{}};
+ const deps=name=>{
+  if(name.endsWith("/ozon-advertising-plan"))return {seedOzonAdvertising:async()=>{plans++;}};
+  if(name.endsWith("/operation-guard"))return {exclusiveOperation:async(_key,fn)=>fn(),busyResponse:()=>assert.fail("Unexpected busy")};
+  if(name.endsWith("/system-diagnostics"))return {observeRoute:async(_route,_req,fn)=>fn()};
+  if(name.endsWith("/integrations/secrets"))return {getIntegrationStatuses:async()=>({ozonPerformance:{updatedAt:null}})};
+  if(name.endsWith("/supabase/admin"))return {createAdminClient:()=>db};
+  if(name.endsWith("/ozon-finance-ads-daily/worker"))return {runDailySkuAdvertising:async()=>{dailyCalls++;if(dailyResult.ok)dailyRow=statusRow;return dailyResult;}};
+  if(name==="./worker")return {runHistoricalAdvertising:async()=>{historicalCalls++;return Response.json(history,{status:http});}};
+  if(name.endsWith("/report-retry.mjs"))return require("../lib/ozon/report-retry.mjs");
+  if(name.endsWith("/diagnostics.mjs"))return require("../infra/scheduler/diagnostics.mjs");
+  if(name.endsWith("/scheduler-v8-receipt"))return {withSchedulerV8Receipt:async(_route,_req,fn)=>fn()};
+  if(name.endsWith("/finance-access"))return {financeAccess:async()=>{}};
+  return require(name);
+ };
+ new Function("require","module","exports","Date","process",routeCode)(deps,mod,mod.exports,OzClock,{env:{CRON_SECRET:"fixture"}});
+ return {queries,get dailyCalls(){return dailyCalls;},get historicalCalls(){return historicalCalls;},get plans(){return plans;},
+  async run(v8=true){const headers={authorization:"Bearer fixture",...(v8?{"X-Panda-Scheduler-Engine":"8","X-Panda-Scheduler-Route":ozRoute,"X-Panda-Scheduler-Attempt":"2026-12-10T02:10"}:{})};
+   const r=await mod.exports.GET(new NextRequest("http://panda-web:3000"+ozRoute,{headers}));return {http:r.status,body:await r.json()};}
+ };
+}
+async function verifyOzonOperationalCompletion(){
+ const f=ozRouteFixture(),{body,http}=await f.run();
+ assert.equal(http,200);assert.equal(body.ozon_daily_accepted,true);assert.equal(body.coverage_complete,false);assert.equal(body.history_missing_days,1);
+ assert.equal(body.report_warning.kind,"OZON_ADVERTISING_PARTIAL");assert.equal(body.report_warning.cpc_rows,83);
+ assert.equal(body.report_warning.campaigns_total,50);assert.equal(body.report_warning.campaigns_confirmed,17);assert.equal(body.report_warning.campaigns_pending,33);assert.equal(body.report_warning.campaigns_failed,4);
+ assert.equal(body.report_warning.report_wait_minutes,120);assert.equal(body.report_warning.report_id,uuid);
+ assert.equal(scheduler.classifyResult(ozRoute,true,body,ozDay,200).state,"complete");assert.equal(f.dailyCalls,0);assert.equal(f.historicalCalls,1);assert.equal(f.plans,1);
+ const unknown=(await ozRouteFixture({unknownCounts:true}).run()).body;assert.equal(unknown.ozon_daily_accepted,true);assert.equal(unknown.report_warning.campaigns_total,null);
+ const invalid=ozRouteFixture({dailyRow:{...statusRow,checked_at:"2026-12-09T20:00:00Z"}});
+ const invalidBody=(await invalid.run()).body;assert.equal(invalidBody.ozon_daily_accepted,false);assert.equal(invalidBody.ozon_daily_confirmation.state,"incomplete");assert.equal(invalid.dailyCalls,1);assert.equal(invalid.historicalCalls,0);
+ const fresh=ozRouteFixture({dailyRow:null,dailyResult:{ok:true,day:ozDay,state:"complete",rows_saved:83}});
+ const freshBody=(await fresh.run()).body;assert.equal(freshBody.ozon_daily_accepted,true);assert.equal(fresh.dailyCalls,1);assert.equal(fresh.historicalCalls,0);
+ const full=(await ozRouteFixture({full:true}).run()).body;assert.equal(full.coverage_complete,true);assert.equal(full.warning_reports,0);assert.equal(scheduler.classifyResult(ozRoute,true,full,ozDay,200).state,"complete");
+ const quotaHistory={ok:false,phase:"ozon_global_quota",diagnostic_code:"RATE_LIMIT",provider_http_status:429,retryAt:new Date(ozTime+3600000).toISOString(),retry_scope:"provider"};
+ const quota=await ozRouteFixture({history:quotaHistory,http:429}).run();assert.equal(quota.http,429);assert.equal(quota.body.ozon_daily_accepted,true);assert.equal(quota.body.coverage_complete,false);
+ assert.equal(scheduler.classifyResult(ozRoute,false,quota.body,ozDay,429).state,"complete");assert.equal(quota.body.retryAt,quotaHistory.retryAt);
+ const auth=await ozRouteFixture({history:{ok:false,phase:"auth_failed",diagnostic_code:"AUTH",provider_http_status:401},http:502}).run();
+ assert.equal(auth.body.ozon_daily_accepted,false);assert.equal(scheduler.classifyResult(ozRoute,false,auth.body,ozDay,502).state,"failed");
+ const legacy=await ozRouteFixture().run(false);assert.equal(legacy.body.ozon_daily_confirmation,undefined);
+ console.log("PASS Ozon v8 route: exact-day CPC evidence, campaign counts, real 429/auth, stale proof rejected and coverage remains partial");
+}
+verifyOzonOperationalCompletion().catch(error=>{console.error(error);process.exitCode=1;});
+
+const compiledWorker=ts.transpileModule(src,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
+async function verifyLiveOzonPolling(){
+ for(const scheduled of [true,false]){
+  const started=new Date(ozTime-200*60000).toISOString(),task={id:1,job_id:5,campaign_id:"12345",day:ozDay,date_to:ozDay,status:"requested",report_uuid:uuid,last_error:null,updated_at:started};
+  const calls=[],writes=[];
+  const job={id:5,date_from:ozDay,date_to:ozDay,status:"running",last_error:null};
+  const db={from(table){
+   let fields="",action="read",patch=null,filters={},count=false,single=false;
+   const q={select(v,opts){fields=v;count=opts?.count==="exact";return q;},eq(k,v){filters[k]=v;return q;},gte(){return q;},lte(){return q;},in(){return q;},order(){return q;},limit(){return q;},or(){return q;},
+    update(v){action="update";patch=v;return q;},maybeSingle(){single=true;return q;},
+    then(resolve,reject){
+     const result=(()=>{
+      if(action==="update"){writes.push({table,patch});assert.equal(table,"ozon_finance_ad_worker_control","a live UUID must not be reset or replaced");return {data:single?{account_key:"main"}:null,error:null};}
+      if(table==="ozon_finance_ad_sync_jobs")return {data:job,error:null};
+      if(table==="ozon_finance_ad_coverage")return {data:[],error:null};
+      if(table==="ozon_finance_ad_campaign_tasks"){
+       if(count)return {count:1,error:null};
+       if(filters.status==="complete")return {data:[],error:null};
+       if(single)return {data:{job_id:5},error:null};
+       return {data:[task],error:null};
+      }
+      assert.fail("Unexpected "+table);
+     })();return Promise.resolve(result).then(resolve,reject);
+    }};
+    return q;
+  }};
+  const mod={exports:{}};
+  const deps=name=>{
+   if(name.endsWith("/ozon-performance-token"))return {getPerformanceToken:async()=>"fixture",PerformanceTokenFailure:class extends Error{}};
+   if(name.endsWith("/report-retry.mjs"))return require("../lib/ozon/report-retry.mjs");
+   if(name.endsWith("/integrations/secrets"))return {getOzonCredentials:async()=>({performanceClientId:"id",performanceClientSecret:"secret"})};
+   if(name.endsWith("/campaign-metrics"))return productModule.exports;
+   if(name.endsWith("/supabase/admin"))return {createAdminClient:()=>db};
+   return require(name);
+  };
+  const fetcher=async(url,init)=>{calls.push({path:new URL(url).pathname,method:init.method??"GET"});return Response.json({UUID:uuid,state:"NOT_STARTED",createdAt:started});};
+  new Function("require","module","exports","Date","process","fetch",compiledWorker)(deps,mod,mod.exports,OzClock,{env:{CRON_SECRET:"fixture"}},fetcher);
+  const r=await mod.exports.runHistoricalAdvertising(new NextRequest("http://panda-web:3000"+ozRoute,{headers:{authorization:"Bearer fixture",...(scheduled?{"X-Panda-Scheduler-Attempt":"test"}:{})}}));
+  const result=await r.json();assert.equal(r.status,200);assert.equal(result.phase,"report_processing");assert.equal(result.report_id,uuid);
+  assert.deepEqual(calls,[{path:"/api/client/statistics/"+uuid,method:"GET"}]);
+  const delay=scheduled?3600000:180000;assert.equal(result.retryAt,new Date(ozTime+delay).toISOString());
+  assert.equal(writes.at(-1).patch.retry_after,new Date(ozTime+delay).toISOString());
+  if(scheduled)assert.equal(result.report_wait_minutes,200);
+ }
+ console.log("PASS Ozon real worker: aged live UUID polled once, persisted cooldown, no regenerated report, manual cadence retained");
+}
+verifyLiveOzonPolling().catch(error=>{console.error(error);process.exitCode=1;});

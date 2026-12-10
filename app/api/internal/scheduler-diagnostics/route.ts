@@ -1,5 +1,5 @@
 import {NextRequest,NextResponse} from "next/server";
-import {STAGES,reportDay,promotionWarning} from "@/infra/scheduler/status.mjs";
+import {STAGES,reportDay,promotionWarning,advertisingBackgroundRoute} from "@/infra/scheduler/status.mjs";
 import {diagnosticCodes,providerPaths,safeDiagnosticContext} from "@/infra/scheduler/diagnostics.mjs";
 import {recordFacts,recover} from "@/lib/server/system-diagnostics";
 import {createAdminClient} from "@/lib/supabase/admin";
@@ -52,7 +52,8 @@ export async function POST(request:NextRequest){
       const details=r.data?.length===1?r.data[0].details as Record<string,unknown>:null;
       if(!details||typeof details.state!=="string"||!["complete","failed","waiting"].includes(details.state))return NextResponse.json({ok:true,verified:false,state:null});
       const warning=details.warning as {reports?:number}|undefined;
-      return NextResponse.json({ok:true,verified:true,state:details.state,retryAt:typeof details.retry_at==="string"?details.retry_at:null,component:details.component??null,warning:promotionWarning(route,warning?.reports,warning),...(route==="/api/agents/wb-finance-ads-cron"&&details.background===true?{background:true,daily_invalidated:details.daily_invalidated===true}:{})});
+      return NextResponse.json({ok:true,verified:true,state:details.state,retryAt:typeof details.retry_at==="string"?details.retry_at:null,component:details.component??null,warning:promotionWarning(route,warning?.reports,warning),...(advertisingBackgroundRoute(route)&&details.background===true?{background:true,daily_invalidated:details.daily_invalidated===true}:{}),
+        ...(route==="/api/agents/ozon-finance-ads"?{retry_scope:details.retry_scope==="history"?"history":"provider"}:{})});
     }catch{return NextResponse.json({ok:false},{status:503});}
   }
   if(body?.action==="reconcile_ozon"){
