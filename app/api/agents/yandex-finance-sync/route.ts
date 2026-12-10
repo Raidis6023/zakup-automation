@@ -1,8 +1,7 @@
 import { getIntegrationSecret } from "@/lib/integrations/secrets";
 import {NextRequest,NextResponse} from 'next/server';
-import * as XLSX from 'xlsx';
 import {financeAccess} from '../../../../lib/yandex/finance-access';
-import {parseWorkbooks} from '../../../../lib/yandex/finance-parser';
+import {parseWorkbooks,readFinanceWorkbook} from '../../../../lib/yandex/finance-parser';
 import {orderQuantities} from '../../../../lib/yandex/finance-orders';
 import {validDate} from '../../../../lib/yandex/finance';
 import {scheduledYandexFinance,YandexFinanceFault,financeHttpFault,financeProviderPath,financeRetryTime,financeFaultDetails,financeWait,financeTransportFault} from '@/lib/yandex/finance-sync-diagnostics';
@@ -104,8 +103,8 @@ export async function POST(req:NextRequest){
      diagnosticStep='finance_parse';
      let missingSheets:string[]=[];
      const lines=parseWorkbooks(
-      XLSX.read(Buffer.from(saved.services_base64,'base64'),{type:'buffer'}),
-      XLSX.read(binary,{type:'buffer'}),
+      readFinanceWorkbook(Buffer.from(saved.services_base64,'base64'),'services'),
+      readFinanceWorkbook(binary,'orders'),
       missing=>{missingSheets=missing;}
      );
      const warning=missingSheets.length?'Предупреждение: ЯМ не включил листы услуг: '+missingSheets.map(name=>name.startsWith('Платное хранение')?'Платное хранение':name).join('; ')+'. Их суммы не подтверждены; проверьте источник.':null;

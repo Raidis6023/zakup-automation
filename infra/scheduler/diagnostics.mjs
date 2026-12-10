@@ -16,6 +16,24 @@ export function decodeWbStatsResponse(httpStatus,text){
   try{const body=JSON.parse(text);return {httpStatus,empty:body===null,invalid:false,body};}
   catch{return {httpStatus,empty:false,invalid:true,body:null};}
 }
+// The financial parser sends a typed reason, not the offending cell value
+// or raw workbook text. Only canonical sheet names and known fields cross
+// the diagnostic boundary (including runner -> audit route).
+const ymFinanceSheets=[
+ "Транзакции по заказам и товарам","Размещение товаров и услуг","Программа лояльности и отзывы",
+ "Буст продаж, оплата за показы","Товарные баннеры","Буст продаж, оплата за продажи","Доставка покупателю",
+ "Доставка (средняя миля)","Приём платежа","Перевод платежа","Платное хранение с 01.09.26",
+ "Поставка через транзитный склад","Приём излишков на складе","Обработка заказов на складе","Подписки","Реклама на Маркете"];
+export function safeYandexFinanceParseReason(value){
+ if(!value||typeof value!=="object"||!["MISSING_SHEET","MISSING_CONTENT","MISSING_HEADER","AMBIGUOUS_HEADER","INVALID_NUMBER","INVALID_WORKBOOK","CONFLICTING_ORDER_DATE","NEGATIVE_QUANTITY","MISSING_SERVICE_DATE","UNKNOWN_PARSE_FAILURE"].includes(value.code))return null;
+ return {code:value.code,workbook:["orders","services"].includes(value.workbook)?value.workbook:null,
+  sheet:ymFinanceSheets.includes(value.sheet)?value.sheet:null,
+  field:["business_id","base_placement","order_id","order_date","sku","name","service_date","cost","price","quantity","status"].includes(value.field)?value.field:null,
+  column:typeof value.column==="string"&&/^[A-Z]{1,3}$/.test(value.column)?value.column:null,
+  row:Number.isSafeInteger(value.row)&&value.row>0&&value.row<=1048576?value.row:null,
+  format:"XLSX",source_file:"lib/yandex/finance-parser.ts",
+  source_function:value.code==="INVALID_WORKBOOK"&&!value.sheet?"readFinanceWorkbook":"parseWorkbooks"};
+}
 export function safeDiagnosticContext(x){
   const v=x&&typeof x==="object"?x:{};
   return {report_day:isDay(v.report_day)?v.report_day:null,report_from:isDay(v.report_from)?v.report_from:isDay(v.window_from)?v.window_from:null,report_to:isDay(v.report_to)?v.report_to:isDay(v.window_to)?v.window_to:null,
@@ -25,6 +43,7 @@ export function safeDiagnosticContext(x){
     failed_reports:count(v.failed_reports),complete_reports:count(v.complete_reports),total_reports:count(v.total_reports),processed:count(v.processed),total:count(v.total),unconfirmed:count(v.unconfirmed),
     component:["mapping","transit","crossdock","finance","orders","storage","advertising"].includes(v.component??v.performed_component)?v.component??v.performed_component:null,diagnostic_step:["finance_token","finance_job_read","finance_job_create","finance_job_lock","finance_checkpoint","finance_legacy_recovery","finance_coverage","finance_publish","finance_provider","finance_parse","finance_staging","finance_download","finance_report_poll","finance_report_generate","orders_parse","orders_read","orders_write","orders_provider","storage_read","storage_write","storage_provider","advertising_plan","handler_exception"].includes(v.diagnostic_step)?v.diagnostic_step:null,pages:count(v.pages??v.pages_processed),bundle_pages:count(v.bundle_pages),finance_phase:["list","detail","publish","services_request","services_poll","orders_request","orders_poll","order_units_pull","done"].includes(v.finance_phase)?v.finance_phase:null,
     finance_job_id:safeId(v.finance_job_id),db_error_code:typeof v.db_error_code==="string"&&/^(?:[0-9A-Z]{5}|PGRST\d{3})$/.test(v.db_error_code)?v.db_error_code:null,worker_http:Number.isInteger(v.worker_http)&&v.worker_http>=100&&v.worker_http<=599?v.worker_http:null,rows_saved:count(v.rowsSaved??v.rows_saved),report_count:count(v.report_count),missing_reports:count(v.missing_reports),differences:count(v.differences),uncompared:count(v.uncompared),missing_report_days:Array.isArray(v.missing_report_days)?v.missing_report_days.filter(isDay).slice(0,62):[],
+    parse_reason:safeYandexFinanceParseReason(v.parse_reason),
     missing_reason:["EMPTY_BODY","CAMPAIGN_OMITTED","INCOMPLETE_STRUCTURE","INVALID_V4","BILLED_CAMPAIGN_UNMAPPED","NONE"].includes(v.missing_reason)?v.missing_reason:null,
     confirmed_campaigns:count(v.confirmed_campaigns),excluded_campaigns:count(v.excluded_campaigns),
     history_progress_day:isDay(v.history_progress?.progress_day)?v.history_progress.progress_day:isDay(v.history_progress_day)?v.history_progress_day:null,

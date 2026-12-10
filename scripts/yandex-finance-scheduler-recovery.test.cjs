@@ -68,7 +68,7 @@ function fixture({initial={},replies=[],dbError=null,publishFails=0,coverage=tru
    if(name.endsWith("/supabase/admin"))return {createAdminClient:()=>db};
    if(name.endsWith("/finance-access"))return {financeAccess:async()=>db};
    if(name.endsWith("/integrations/secrets"))return {getIntegrationSecret:async key=>key==="yandex_campaign_id"?"12345":"fixture-key"};
-   if(name.endsWith("/finance-parser"))return {parseWorkbooks:(_a,_b,missing)=>{if(parseError)throw Error("ACMA:secret signed URL");missing(["Платное хранение"]);return [{source:"expense",serviceDate:day}];}};
+   if(name.endsWith("/finance-parser"))return {readFinanceWorkbook:(_bytes,_kind)=>({}),parseWorkbooks:(_a,_b,missing)=>{if(parseError)throw Object.assign(Error("ACMA:secret signed URL"),{parseReason:{code:"MISSING_HEADER",workbook:"services",sheet:"Размещение товаров и услуг",column:"AJ",row:5,field:"base_placement",value:"ACMA:secret signed URL"}});missing(["Платное хранение"]);return [{source:"expense",serviceDate:day}];}};
    if(name.endsWith("/finance-orders"))return {orderQuantities:()=>[]};
    if(name.endsWith("/yandex/finance"))return {validDate:d=>typeof d==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(d)};
    if(name==="xlsx")return {read:()=>({})};
@@ -128,6 +128,10 @@ test("only terminal FAILED/404 resets that provider report; the saved services w
 test("parse failure remains a retry of the existing orders report with services workbook intact",async()=>{
  const f=fixture({initial:{phase:"orders_poll"},parseError:true,replies:[Response.json({status:"OK",result:{status:"DONE",file:"https://reports.yandex.ru/signed-secret"}}),new Response("xlsx")]});
  const {body}=await f.run();assert.equal(body.diagnostic_code,"REPORT_PARSE_FAILED");assert.equal(body.diagnostic_step,"finance_parse");assert.equal(body.report_id,remote);
+ assert.deepEqual(body.parse_reason,{code:"MISSING_HEADER",workbook:"services",sheet:"Размещение товаров и услуг",column:"AJ",row:5,field:"base_placement",format:"XLSX",source_file:"lib/yandex/finance-parser.ts",source_function:"parseWorkbooks"});
+ assert.deepEqual(diagnostics.diagnosticFacts(body).context.parse_reason,body.parse_reason);
+ assert.deepEqual(diagnostics.safeDiagnosticContext(diagnostics.diagnosticFacts(body).context).parse_reason,body.parse_reason);
+ assert.ok(!JSON.stringify(body).includes("secret"));
  assert.equal(f.job().status,"loading");assert.equal(f.job().services_base64,"c2VydmljZXM=");assert.equal(f.published.length,0);assert.ok(!JSON.stringify(body).includes("secret"));
 });
 test("published ready source survives SQL error, preserves omitted-sheet warning and is reused without requesting another report",async()=>{
@@ -146,4 +150,11 @@ test("manual worker still returns original error and failed status on the manual
  const f=fixture({replies:[new Response("",{status:429})]});const r=await f.manual();
  assert.equal(r.http,500);assert.match(r.body.error,/HTTP 429/);assert.equal(f.job().status,"failed");
  assert.equal(r.body.diagnostic_code,undefined);
+});
+
+
+test("parser reason sanitizer drops raw workbook values, arbitrary names and malformed coordinates",()=>{
+ const value=diagnostics.safeYandexFinanceParseReason({code:"INVALID_NUMBER",workbook:"services",sheet:"ACMA:secret",column:"https://signed-url",row:999999999,field:"ACMA:secret",value:"private"});
+ assert.deepEqual(value,{code:"INVALID_NUMBER",workbook:"services",sheet:null,column:null,row:null,field:null,format:"XLSX",source_file:"lib/yandex/finance-parser.ts",source_function:"parseWorkbooks"});
+ assert.equal(diagnostics.safeYandexFinanceParseReason({code:"ACMA:secret"}),null);
 });

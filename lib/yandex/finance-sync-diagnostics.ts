@@ -1,6 +1,6 @@
 // Scheduled-only, bounded diagnostics. Never forward provider response bodies,
 // signed file URLs, business IDs, API keys, pagination tokens or SQL text.
-import {diagnosticCodes,providerPaths,safeStackFrames} from "@/infra/scheduler/diagnostics.mjs";
+import {diagnosticCodes,providerPaths,safeStackFrames,safeDiagnosticContext,safeYandexFinanceParseReason} from "@/infra/scheduler/diagnostics.mjs";
 export const YM_FINANCE_ROUTE="/api/agents/yandex-finance-cron";
 export function scheduledYandexFinance(req:Request){
  return req.headers.get("X-Panda-Scheduler-Engine")==="8"&&req.headers.get("X-Panda-Scheduler-Route")===YM_FINANCE_ROUTE&&
@@ -49,7 +49,8 @@ export function financeFaultDetails(e:unknown,step:string,job?:Record<string,unk
   provider_http_status:fault?.httpStatus??null,provider_path:fault?.providerPath??null,provider_sub_status:fault?.subStatus??null,
   db_error_code:dbCode,finance_job_id:job?.id??null,finance_phase:job?.phase??null,report_id:job?.report_id??null,
   report_from:job?.date_from??period?.from??null,report_to:job?.date_to??period?.to??null,
-  pages:(job?.order_state as {pages?:number}|null)?.pages??null,retryAt,report_retry_at:retryAt,stack:safeStackFrames(e)};
+  pages:(job?.order_state as {pages?:number}|null)?.pages??null,retryAt,report_retry_at:retryAt,stack:safeStackFrames(e),
+  parse_reason:step==="finance_parse"&&category==="REPORT_PARSE_FAILED"?safeYandexFinanceParseReason((e as {parseReason?:unknown}|null)?.parseReason)??safeYandexFinanceParseReason({code:"UNKNOWN_PARSE_FAILURE"}):null};
 }
 export function financeWait(job:Record<string,unknown>,category:string,step:string,retryAt:string,providerPath:string|null=null,http:number|null=null,subStatus:string|null=null){
  return {...job,ok:true,component:"finance",diagnostic_code:category,diagnostic_step:step,
@@ -73,5 +74,6 @@ export function financeStepDetails(error:YandexFinanceStepError,job?:Record<stri
   finance_job_id:d.finance_job_id??job?.id??null,finance_phase:d.finance_phase??job?.phase??null,report_id:d.report_id??job?.report_id??null,
   report_from:d.report_from??job?.date_from??period?.from??null,report_to:d.report_to??job?.date_to??period?.to??null,
   pages:d.pages??(job?.order_state as {pages?:number}|null)?.pages??null,db_error_code:sqlState({code:d.db_error_code}),
-  worker_http:error.http};
+  worker_http:error.http,stack:safeDiagnosticContext(d).stack,
+  parse_reason:step==="finance_parse"&&category==="REPORT_PARSE_FAILED"?safeYandexFinanceParseReason(d.parse_reason)??safeYandexFinanceParseReason({code:"UNKNOWN_PARSE_FAILURE"}):null};
 }
