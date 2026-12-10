@@ -396,53 +396,53 @@ console.log("PASS finance settings theme and viewport, scrollable ENOT tables, e
  console.log("PASS single collapsed flyout: retained focus, pointer crossing, VED, Escape, selection, mode changes and cleanup");
 }
 
-const publicRoutes=mpNav.MARKETPLACE_PAGE_ROUTES;
-assert.equal(publicRoutes.length,20);
-assert.equal(new Set(publicRoutes.map(r=>r.publicPath)).size,publicRoutes.length);
-assert.equal(new Set(publicRoutes.map(r=>r.internalPath)).size,publicRoutes.length);
-for(const {slug,routeCode} of mpNav.MARKETPLACES){
+const legacyMarketRoutes=mpNav.MARKETPLACE_LEGACY_ROUTES;
+assert.equal(legacyMarketRoutes.length,20);
+assert.equal(new Set(legacyMarketRoutes.map(r=>r.legacyPath)).size,legacyMarketRoutes.length);
+assert.equal(new Set(legacyMarketRoutes.map(r=>r.canonicalPath)).size,legacyMarketRoutes.length);
+for(const {slug,legacyRouteCode} of mpNav.MARKETPLACES){
  for(const section of mpNav.marketplaceSections(slug)){
-   const oldPath="/"+slug+"/"+section.path;
-   const alias=mpNav.marketplaceHref(slug,section.path);
-   assert.equal(alias,"/"+section.path+"/"+routeCode);
-   assert.equal(mpNav.publicMarketplacePath(oldPath),alias);
-   assert.equal(mpNav.publicMarketplacePath(alias),alias);
-   assert.equal(crumbs.canonicalWorkspacePath(alias),oldPath);
+   const namedPath="/"+slug+"/"+section.path;
+   const alias="/"+section.path+"/"+legacyRouteCode;
+   assert.equal(mpNav.marketplaceHref(slug,section.path),namedPath);
+   assert.equal(mpNav.publicMarketplacePath(namedPath),namedPath);
+   assert.equal(mpNav.publicMarketplacePath(alias),namedPath);
+   assert.equal(crumbs.canonicalWorkspacePath(alias),namedPath);
    assert.equal(mpNav.marketplaceSectionForPath(slug,alias),section.path);
-   assert.deepEqual(crumbs.workspaceBreadcrumbs(alias),crumbs.workspaceBreadcrumbs(oldPath));
-   assert.equal(crumbs.workspaceBreadcrumbs(alias).at(-1).href,alias);
+   assert.deepEqual(crumbs.workspaceBreadcrumbs(alias),crumbs.workspaceBreadcrumbs(namedPath));
+   assert.equal(crumbs.workspaceBreadcrumbs(alias).at(-1).href,namedPath);
    assert.ok(fs.existsSync(path.join(root,"app",slug,section.path,"page.tsx")));
    for(const other of mpNav.MARKETPLACES.filter(item=>item.slug!==slug)) assert.equal(mpNav.marketplaceSectionForPath(other.slug,alias),null);
  }
 }
-for(const {internalPath,publicPath} of publicRoutes){
- assert.equal(mpNav.canonicalMarketplacePath(publicPath),internalPath);
- assert.equal(mpNav.publicMarketplacePath(internalPath),publicPath);
- assert.ok(fs.existsSync(path.join(root,"app",internalPath.slice(1),"page.tsx")),internalPath);
+for(const {legacyPath,canonicalPath} of legacyMarketRoutes){
+ assert.equal(mpNav.canonicalMarketplacePath(legacyPath),canonicalPath);
+ assert.equal(mpNav.publicMarketplacePath(canonicalPath),canonicalPath);
+ assert.ok(fs.existsSync(path.join(root,"app",canonicalPath.slice(1),"page.tsx")),canonicalPath);
 }
-assert.equal(mpNav.publicMarketplacePath("/ozon"),"/sales/1");
-assert.equal(mpNav.publicMarketplacePath("/wildberries"),"/sales/2");
-assert.equal(mpNav.publicMarketplacePath("/yandex-market"),"/sales/3");
+assert.equal(mpNav.publicMarketplacePath("/ozon"),"/ozon/sales");
+assert.equal(mpNav.publicMarketplacePath("/wildberries"),"/wildberries/sales");
+assert.equal(mpNav.publicMarketplacePath("/yandex-market"),"/yandex-market/sales");
 assert.equal(mpNav.publicMarketplacePath("/api/ozon/supplies"),"/api/ozon/supplies");
 assert.equal(mpNav.canonicalMarketplacePath("/sales/999"),"/sales/999");
 assert.equal(mpNav.canonicalMarketplacePath("/sales/1/unregistered"),"/sales/1/unregistered");
 assert.equal(mpNav.marketplaceSectionForPath("wildberries","/supplies/2/create"),"supplies");
 assert.equal(mpNav.marketplaceSectionForPath("ozon","/financier/1/settings"),"financier");
-assert.deepEqual(crumbs.workspaceBreadcrumbs("/financier/1/settings").map(c=>c.href),["/","/financier/1","/financier/1/settings"]);
-assert.deepEqual(crumbs.workspaceBreadcrumbs("/supplies/2/create").map(c=>c.href),["/","/supplies/2","/supplies/2/create"]);
+assert.deepEqual(crumbs.workspaceBreadcrumbs("/financier/1/settings").map(c=>c.href),["/","/ozon/financier","/ozon/financier/settings"]);
+assert.deepEqual(crumbs.workspaceBreadcrumbs("/supplies/2/create").map(c=>c.href),["/","/wildberries/supplies","/wildberries/fbw-supplies"]);
 const nextConfig=loadTs("next.config.ts",{"./app/ui/marketplace-navigation":mpNav}).default;
 (async()=>{
- const redirects=await nextConfig.redirects(),rewrites=await nextConfig.rewrites();
- assert.equal(rewrites.length,publicRoutes.length);
- for(const {internalPath,publicPath} of publicRoutes){
-   assert.ok(redirects.some(r=>r.source===internalPath&&r.destination===publicPath&&r.permanent===false));
-   assert.ok(rewrites.some(r=>r.source===publicPath&&r.destination===internalPath));
-   assert.ok(!redirects.some(r=>r.source===publicPath));
-   assert.ok(!rewrites.some(r=>r.source===internalPath));
+ const redirects=await nextConfig.redirects();
+ assert.equal(nextConfig.rewrites,undefined,"Named pages render directly without rewrites");
+ for(const {legacyPath,canonicalPath} of legacyMarketRoutes){
+   assert.ok(redirects.some(r=>r.source===legacyPath&&r.destination===canonicalPath&&r.permanent===false));
+   assert.ok(!redirects.some(r=>r.source===canonicalPath),"Named destination must not redirect back to numeric alias");
  }
+ for(const {slug} of mpNav.MARKETPLACES) assert.ok(redirects.some(r=>r.source==="/"+slug&&r.destination==="/"+slug+"/sales"));
  assert.ok(redirects.some(r=>r.source==="/ved"&&r.destination==="/orders"));
- assert.ok(![...redirects,...rewrites].some(r=>r.source.startsWith("/api")));
- console.log("PASS flat marketplace address registry, exact redirects/rewrites, breadcrumb and active route round trips");
+ assert.ok(!redirects.some(r=>r.source.startsWith("/api")));
+ assert.ok(!redirects.some(r=>r.source===r.destination));
+ console.log("PASS named marketplace URLs and numeric bookmark redirects, no rewrite or redirect loop");
 })().catch(error=>{console.error(error);process.exitCode=1;});
 const ymResults=read("app/yandex-market/financier/YandexFinanceTable.tsx");
 const ymResultsCss=read("app/yandex-market/financier/finance.css");

@@ -1,8 +1,8 @@
 /** One source of truth for marketplace navigation and breadcrumb names. */
 export const MARKETPLACES = [
-  { slug: "ozon", routeCode: "1", label: "Ozon", icon: "ozon", suppliesLabel: "Поставки FBO" },
-  { slug: "wildberries", routeCode: "2", label: "Wildberries", icon: "wb", suppliesLabel: "Поставки FBW" },
-  { slug: "yandex-market", routeCode: "3", label: "Яндекс Маркет", icon: "ym", suppliesLabel: "Поставки FBY" },
+  { slug: "ozon", legacyRouteCode: "1", label: "Ozon", icon: "ozon", suppliesLabel: "Поставки FBO" },
+  { slug: "wildberries", legacyRouteCode: "2", label: "Wildberries", icon: "wb", suppliesLabel: "Поставки FBW" },
+  { slug: "yandex-market", legacyRouteCode: "3", label: "Яндекс Маркет", icon: "ym", suppliesLabel: "Поставки FBY" },
 ] as const;
 
 export type MarketplaceSlug = (typeof MARKETPLACES)[number]["slug"];
@@ -20,39 +20,35 @@ export function marketplaceSections(market: MarketplaceSlug) {
   ] as const;
 }
 
-/** Public paths omit the marketplace name. Codes identify platforms, not seller accounts. */
+/** Named routes remain the public, canonical page addresses. */
 export function marketplaceHref(market: MarketplaceSlug, section: MarketplaceSection | "ab-test"): string {
-  const config = MARKETPLACES.find(item => item.slug === market)!;
-  return "/" + section + "/" + config.routeCode;
+  return "/" + market + "/" + section;
 }
 
-export const MARKETPLACE_PAGE_ROUTES = [
-  ...MARKETPLACES.flatMap(({ slug }) => [
+/** Compatibility with the briefly published numeric addresses only.
+ * Do not use these aliases for new links. No rewrite is required. */
+export const MARKETPLACE_LEGACY_ROUTES = [
+  ...MARKETPLACES.flatMap(({ slug, legacyRouteCode }) => [
     ...marketplaceSections(slug).map(({ path }) => ({
-      internalPath: "/" + slug + "/" + path,
-      publicPath: marketplaceHref(slug, path),
+      legacyPath: "/" + path + "/" + legacyRouteCode,
+      canonicalPath: marketplaceHref(slug, path),
     })),
-    { internalPath: "/" + slug + "/ab-test", publicPath: marketplaceHref(slug, "ab-test") },
+    { legacyPath: "/ab-test/" + legacyRouteCode, canonicalPath: marketplaceHref(slug, "ab-test") },
   ]),
-  { internalPath: "/ozon/financier/settings", publicPath: marketplaceHref("ozon", "financier") + "/settings" },
-  { internalPath: "/wildberries/fbw-supplies", publicPath: marketplaceHref("wildberries", "supplies") + "/create" },
+  { legacyPath: "/financier/1/settings", canonicalPath: "/ozon/financier/settings" },
+  { legacyPath: "/supplies/2/create", canonicalPath: "/wildberries/fbw-supplies" },
 ] as const;
 
-/** Normalize both address formats to the existing internal route identity.
- * This keeps menu selection, accent theme and breadcrumb lookup identical,
- * including on the server when Next.js renders a rewritten destination.
- */
 export function canonicalMarketplacePath(pathname: string): string {
   const path = pathname.replace(/\/+$/, "") || "/";
-  const alias = MARKETPLACE_PAGE_ROUTES.find(route => route.publicPath === path);
-  if (alias) return alias.internalPath;
+  const alias = MARKETPLACE_LEGACY_ROUTES.find(route => route.legacyPath === path);
+  if (alias) return alias.canonicalPath;
   const root = MARKETPLACES.find(({ slug }) => path === "/" + slug);
-  return root ? path + "/sales" : path;
+  return root ? marketplaceHref(root.slug, "sales") : path;
 }
 
 export function publicMarketplacePath(pathname: string): string {
-  const internal = canonicalMarketplacePath(pathname);
-  return MARKETPLACE_PAGE_ROUTES.find(route => route.internalPath === internal)?.publicPath ?? pathname;
+  return canonicalMarketplacePath(pathname);
 }
 
 export function marketplaceSectionForPath(market: MarketplaceSlug, pathname: string): MarketplaceSection | null {
