@@ -400,11 +400,18 @@ const publicRoutes=mpNav.MARKETPLACE_PAGE_ROUTES;
 assert.equal(publicRoutes.length,20);
 assert.equal(new Set(publicRoutes.map(r=>r.publicPath)).size,publicRoutes.length);
 assert.equal(new Set(publicRoutes.map(r=>r.internalPath)).size,publicRoutes.length);
+assert.equal(new Set(publicRoutes.map(r=>r.legacyPath)).size,publicRoutes.length);
+assert.equal(new Set(publicRoutes.flatMap(r=>[r.publicPath,r.internalPath,r.legacyPath])).size,publicRoutes.length*3);
 for(const {slug,routeCode} of mpNav.MARKETPLACES){
  for(const section of mpNav.marketplaceSections(slug)){
    const oldPath="/"+slug+"/"+section.path;
    const alias=mpNav.marketplaceHref(slug,section.path);
-   assert.equal(alias,"/"+section.path+"/"+routeCode);
+   const legacy="/"+section.path+"/"+routeCode;
+   assert.equal(alias,"/"+section.path+"/"+slug);
+   assert.equal(mpNav.publicMarketplacePath(legacy),alias);
+   assert.equal(crumbs.canonicalWorkspacePath(legacy),oldPath);
+   assert.equal(mpNav.marketplaceSectionForPath(slug,legacy),section.path);
+   assert.deepEqual(crumbs.workspaceBreadcrumbs(legacy),crumbs.workspaceBreadcrumbs(alias));
    assert.equal(mpNav.publicMarketplacePath(oldPath),alias);
    assert.equal(mpNav.publicMarketplacePath(alias),alias);
    assert.equal(crumbs.canonicalWorkspacePath(alias),oldPath);
@@ -415,31 +422,40 @@ for(const {slug,routeCode} of mpNav.MARKETPLACES){
    for(const other of mpNav.MARKETPLACES.filter(item=>item.slug!==slug)) assert.equal(mpNav.marketplaceSectionForPath(other.slug,alias),null);
  }
 }
-for(const {internalPath,publicPath} of publicRoutes){
+for(const {internalPath,publicPath,legacyPath} of publicRoutes){
  assert.equal(mpNav.canonicalMarketplacePath(publicPath),internalPath);
+ assert.equal(mpNav.canonicalMarketplacePath(legacyPath),internalPath);
+ assert.equal(mpNav.publicMarketplacePath(legacyPath),publicPath);
  assert.equal(mpNav.publicMarketplacePath(internalPath),publicPath);
  assert.ok(fs.existsSync(path.join(root,"app",internalPath.slice(1),"page.tsx")),internalPath);
 }
-assert.equal(mpNav.publicMarketplacePath("/ozon"),"/sales/1");
-assert.equal(mpNav.publicMarketplacePath("/wildberries"),"/sales/2");
-assert.equal(mpNav.publicMarketplacePath("/yandex-market"),"/sales/3");
+assert.equal(mpNav.publicMarketplacePath("/ozon"),"/sales/ozon");
+assert.equal(mpNav.publicMarketplacePath("/wildberries"),"/sales/wildberries");
+assert.equal(mpNav.publicMarketplacePath("/yandex-market"),"/sales/yandex-market");
 assert.equal(mpNav.publicMarketplacePath("/api/ozon/supplies"),"/api/ozon/supplies");
 assert.equal(mpNav.canonicalMarketplacePath("/sales/999"),"/sales/999");
 assert.equal(mpNav.canonicalMarketplacePath("/sales/1/unregistered"),"/sales/1/unregistered");
-assert.equal(mpNav.marketplaceSectionForPath("wildberries","/supplies/2/create"),"supplies");
-assert.equal(mpNav.marketplaceSectionForPath("ozon","/financier/1/settings"),"financier");
-assert.deepEqual(crumbs.workspaceBreadcrumbs("/financier/1/settings").map(c=>c.href),["/","/financier/1","/financier/1/settings"]);
-assert.deepEqual(crumbs.workspaceBreadcrumbs("/supplies/2/create").map(c=>c.href),["/","/supplies/2","/supplies/2/create"]);
+assert.equal(mpNav.canonicalMarketplacePath("/sales/ozon/unregistered"),"/sales/ozon/unregistered");
+assert.equal(mpNav.marketplaceSectionForPath("wildberries","/supplies/wildberries/create"),"supplies");
+assert.equal(mpNav.marketplaceSectionForPath("ozon","/financier/ozon/settings"),"financier");
+for(const href of ["/financier/ozon/settings","/financier/1/settings","/ozon/financier/settings"])
+ assert.deepEqual(crumbs.workspaceBreadcrumbs(href).map(c=>c.href),["/","/financier/ozon","/financier/ozon/settings"]);
+for(const href of ["/supplies/wildberries/create","/supplies/2/create","/wildberries/fbw-supplies"])
+ assert.deepEqual(crumbs.workspaceBreadcrumbs(href).map(c=>c.href),["/","/supplies/wildberries","/supplies/wildberries/create"]);
 const nextConfig=loadTs("next.config.ts",{"./app/ui/marketplace-navigation":mpNav}).default;
 (async()=>{
  const redirects=await nextConfig.redirects(),rewrites=await nextConfig.rewrites();
  assert.equal(rewrites.length,publicRoutes.length);
- for(const {internalPath,publicPath} of publicRoutes){
-   assert.ok(redirects.some(r=>r.source===internalPath&&r.destination===publicPath&&r.permanent===false));
+ assert.equal(new Set(redirects.map(r=>r.source)).size,redirects.length);
+ for(const {internalPath,publicPath,legacyPath} of publicRoutes){
+   for(const source of [internalPath,legacyPath])
+     assert.ok(redirects.some(r=>r.source===source&&r.destination===publicPath&&r.permanent===false));
    assert.ok(rewrites.some(r=>r.source===publicPath&&r.destination===internalPath));
    assert.ok(!redirects.some(r=>r.source===publicPath));
-   assert.ok(!rewrites.some(r=>r.source===internalPath));
+   assert.ok(!rewrites.some(r=>r.source===internalPath||r.source===legacyPath));
  }
+ for(const {slug} of mpNav.MARKETPLACES)
+   assert.ok(redirects.some(r=>r.source==="/"+slug&&r.destination==="/sales/"+slug&&r.permanent===false));
  assert.ok(redirects.some(r=>r.source==="/ved"&&r.destination==="/orders"));
  assert.ok(![...redirects,...rewrites].some(r=>r.source.startsWith("/api")));
  console.log("PASS flat marketplace address registry, exact redirects/rewrites, breadcrumb and active route round trips");

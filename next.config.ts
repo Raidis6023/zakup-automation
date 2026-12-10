@@ -18,7 +18,10 @@ const nextConfig: NextConfig = {
       { source: "/ved-orders", destination: "/orders", permanent: false },
       { source: "/ved-orders/:id", destination: "/orders/:id", permanent: false },
       ...MARKETPLACES.map(({ slug }) => ({ source: "/" + slug, destination: marketplaceHref(slug, "sales"), permanent: false })),
-      ...MARKETPLACE_PAGE_ROUTES.map(({ internalPath, publicPath }) => ({ source: internalPath, destination: publicPath, permanent: false })),
+      ...MARKETPLACE_PAGE_ROUTES.flatMap(({ internalPath, publicPath, legacyPath }) => [
+        { source: internalPath, destination: publicPath, permanent: false },
+        { source: legacyPath, destination: publicPath, permanent: false },
+      ]),
     ];
   },
   async rewrites() {

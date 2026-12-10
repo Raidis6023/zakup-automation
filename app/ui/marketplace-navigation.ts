@@ -20,31 +20,37 @@ export function marketplaceSections(market: MarketplaceSlug) {
   ] as const;
 }
 
-/** Public paths omit the marketplace name. Codes identify platforms, not seller accounts. */
+/** Public paths use the section followed by the marketplace slug. */
 export function marketplaceHref(market: MarketplaceSlug, section: MarketplaceSection | "ab-test"): string {
-  const config = MARKETPLACES.find(item => item.slug === market)!;
-  return "/" + section + "/" + config.routeCode;
+  return "/" + section + "/" + market;
+}
+
+/** Keep the former numeric public paths as exact bookmark redirects. */
+function marketplaceRoute(market: MarketplaceSlug, section: MarketplaceSection | "ab-test", internalPath: string, suffix = "") {
+  const { routeCode } = MARKETPLACES.find(item => item.slug === market)!;
+  return {
+    internalPath,
+    publicPath: marketplaceHref(market, section) + suffix,
+    legacyPath: "/" + section + "/" + routeCode + suffix,
+  };
 }
 
 export const MARKETPLACE_PAGE_ROUTES = [
   ...MARKETPLACES.flatMap(({ slug }) => [
-    ...marketplaceSections(slug).map(({ path }) => ({
-      internalPath: "/" + slug + "/" + path,
-      publicPath: marketplaceHref(slug, path),
-    })),
-    { internalPath: "/" + slug + "/ab-test", publicPath: marketplaceHref(slug, "ab-test") },
+    ...marketplaceSections(slug).map(({ path }) => marketplaceRoute(slug, path, "/" + slug + "/" + path)),
+    marketplaceRoute(slug, "ab-test", "/" + slug + "/ab-test"),
   ]),
-  { internalPath: "/ozon/financier/settings", publicPath: marketplaceHref("ozon", "financier") + "/settings" },
-  { internalPath: "/wildberries/fbw-supplies", publicPath: marketplaceHref("wildberries", "supplies") + "/create" },
+  marketplaceRoute("ozon", "financier", "/ozon/financier/settings", "/settings"),
+  marketplaceRoute("wildberries", "supplies", "/wildberries/fbw-supplies", "/create"),
 ] as const;
 
-/** Normalize both address formats to the existing internal route identity.
+/** Normalize named, legacy numeric and internal address formats to the existing internal route identity.
  * This keeps menu selection, accent theme and breadcrumb lookup identical,
  * including on the server when Next.js renders a rewritten destination.
  */
 export function canonicalMarketplacePath(pathname: string): string {
   const path = pathname.replace(/\/+$/, "") || "/";
-  const alias = MARKETPLACE_PAGE_ROUTES.find(route => route.publicPath === path);
+  const alias = MARKETPLACE_PAGE_ROUTES.find(route => route.publicPath === path || route.legacyPath === path);
   if (alias) return alias.internalPath;
   const root = MARKETPLACES.find(({ slug }) => path === "/" + slug);
   return root ? path + "/sales" : path;
