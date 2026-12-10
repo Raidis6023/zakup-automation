@@ -22,6 +22,12 @@ assert.match(route,/const PAGE_LIMIT = 80_000/);
 assert.match(route,/\.not\("cursor", "is", null\)/);
 assert.match(route,/nextCursor/);
 assert.match(route,/onConflict: "sale_id"/);
+assert.match(route,/from\("wb_sales_event_history"\)/);
+assert.match(route,/onConflict: "account_key,sale_id"/);
+assert.ok(
+  route.indexOf('from("wb_sales_event_history")') < route.indexOf('value.warehouseType === "Склад продавца"'),
+  "both warehouse schemes must be archived before selecting FBW for procurement",
+);
 assert.match(route,/moscowDate\(value\.date\)/);
 assert.match(route,/warehouseType !== "Склад WB"/);
 assert.match(route,/saleId\.startsWith\("R"\)/);
