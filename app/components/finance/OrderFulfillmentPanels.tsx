@@ -2,6 +2,7 @@
 import {Fragment,useEffect,useState} from 'react';
 import {downloadFinanceWorkbook} from './export-xlsx';
 import CopyArticle from './CopyArticle';
+import TableGridIcon from '../../ui/TableGridIcon';
 import './order-fulfillment.css';
 type Item={article:string;orders:number;cancelled:number|null;amount:number|null};
 type Group={orders:number;cancelled:number|null;amount:number|null;knownAmount:number;articles:Item[]};
@@ -74,7 +75,7 @@ function SchemePanel({market,scheme,label,from,to,group,note,error}:{market:Mark
  return <details className="ozf-scheme-panel" open={open} onToggle={e=>setOpen(e.currentTarget.open)}>
   <summary className="ozf-scheme-summary" aria-label={title+' — '+description+'. '+(open?'Свернуть':'Раскрыть')+' финансовый отчёт'}>
    <div className="ozf-scheme-identity">
-    <span className="ozf-scheme-icon" aria-hidden="true">{scheme==='fbs'?'▤':'▦'}</span>
+    <span className="ozf-scheme-icon" aria-hidden="true">{market==='ozon'?<TableGridIcon/>:scheme==='fbs'?'▤':'▦'}</span>
     <span><strong>{title}</strong><small>{description}</small></span>
    </div>
    <div className="ozf-scheme-stats">
@@ -82,13 +83,13 @@ function SchemePanel({market,scheme,label,from,to,group,note,error}:{market:Mark
     <span><small>Отмены</small><strong>{group?fmt(group.cancelled):'—'}</strong></span>
     <span><small>Сумма заказов</small><strong>{group?fmt(group.amount,'₽'):'—'}</strong></span>
    </div>
-   <span className="ozf-scheme-action">{open?'Свернуть':'Финансовый отчёт'} <span aria-hidden="true">{open?'⌃':'⌄'}</span></span>
+   {market!=='ozon'&&<span className="ozf-scheme-action">{open?'Свернуть':'Финансовый отчёт'} <span aria-hidden="true">{open?'⌃':'⌄'}</span></span>}
   </summary>
   {open&&<div className="ozf-scheme-content">
    {error?<p className="ozf-error" role="alert">{error}</p>:!group?<p className="ozf-notice">Загружаем данные о заказах…</p>:<>
     <div className="ozf-scheme-detail-head">
      <div><h3>{title}: отчёт по финансовым показателям</h3><p>Только операции схемы {title} за {from} — {to}</p></div>
-     <a className="ozf-btn" href={market==='ozon'?'#ozf-items':market==='yandex'?'#ymf-results':'#wb-finance-main'}>К общему финрезу ↑</a>
+     {market!=='ozon'&&<a className="ozf-btn" href={market==='yandex'?'#ymf-results':'#wb-finance-main'}>К общему финрезу ↑</a>}
     </div>
     <p className="ozf-notice">{note}</p>
     <SchemeTable market={market} scheme={scheme} from={from} to={to}/>
@@ -100,7 +101,7 @@ export default function OrderFulfillmentPanels({market,from,to}:{market:Market;f
  const [data,setData]=useState<Payload|null>(null),[error,setError]=useState('');
  useEffect(()=>{const ac=new AbortController();setData(null);setError('');fetch('/api/agents/finance-order-schemes?'+new URLSearchParams({market,from,to}),{cache:'no-store',signal:ac.signal}).then(async r=>{const d=await r.json() as Payload;if(!r.ok)throw Error(d.error??'Ошибка заказов');return d;}).then(d=>{if(!ac.signal.aborted)setData(d)}).catch(e=>{if(!ac.signal.aborted)setError(e instanceof Error?e.message:'Ошибка');});return()=>ac.abort()},[market,from,to]);
  const first=market==='wb'?'fbw':'fbo';
- return <section className="ozf-scheme-panels" aria-label="Финансовые отчёты по схемам отгрузки">
+ return <section className={market==='ozon'?'ozf-scheme-panels ozf-scheme-panels--stacked':'ozf-scheme-panels'} aria-label="Финансовые отчёты по схемам отгрузки">
  <SchemePanel market={market} scheme={first} label={market==='wb'?'FBW · склад Wildberries':market==='yandex'?'FBY · склад Яндекс Маркета':'FBO · склад Ozon'} from={from} to={to} group={data?.schemes[first]} note={data?.note??''} error={error}/>
  <SchemePanel market={market} scheme="fbs" label="FBS · склад продавца" from={from} to={to} group={data?.schemes.fbs} note={data?.note??''} error={data?.fbsError??error}/>
  </section>;

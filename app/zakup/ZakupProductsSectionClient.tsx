@@ -3,6 +3,7 @@
 import { useWorkspaceDisclosure } from "../ui/useWorkspaceDisclosure";
 
 import ButtonLink from "../ui/ButtonLink";
+import TableGridIcon from "../ui/TableGridIcon";
 
 import {
   useEffect,
@@ -16,50 +17,6 @@ import {
 // ============================================================
 // ИКОНКА ТАБЛИЦЫ
 // ============================================================
-
-function ProductsTableIcon() {
-
-  return (
-
-    <svg
-      viewBox="0 0 24 24"
-      aria-hidden="true"
-    >
-
-      <rect
-        x="3"
-        y="4"
-        width="18"
-        height="16"
-        rx="2"
-      />
-
-
-      <path
-        d="M3 9h18"
-      />
-
-
-      <path
-        d="M3 14h18"
-      />
-
-
-      <path
-        d="M9 4v16"
-      />
-
-
-      <path
-        d="M15 4v16"
-      />
-
-    </svg>
-
-  );
-
-}
-
 
 // ============================================================
 // COMPONENT
@@ -136,7 +93,7 @@ export default function ZakupProductsSectionClient({
               "zakup-products-icon"
           >
   
-            <ProductsTableIcon />
+            <TableGridIcon />
   
           </span>
   

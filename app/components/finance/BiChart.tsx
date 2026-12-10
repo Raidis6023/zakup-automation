@@ -6,7 +6,7 @@ export type ChartPoint={day:string;values:Record<string,number|null>};
 export type ChartSeries={key:string;label:string;color:string;negativeColor?:string};
 export const chartNumber=(n:number|null,unit:string,compact=false)=>n===null?'Нет данных':new Intl.NumberFormat('ru-RU',{maximumFractionDigits:compact?1:2,...(compact?{notation:'compact' as const}:{})}).format(n)+(unit?' '+unit:'');
 export function chartDomain(values:number[],zero=false){if(!values.length)return [0,1];const min=Math.min(...values),max=Math.max(...values),pad=(max-min||Math.max(Math.abs(max)*.1,1))*.16;return [zero?Math.min(0,min-pad):min>=0?Math.max(0,min-pad):min-pad,Math.max(max+pad,zero?1:-Infinity)];}
-export default function BiChart({points,series,unit='₽',stacked=false,zero=false,label}:{points:ChartPoint[];series:ChartSeries[];unit?:string;stacked?:boolean;zero?:boolean;label:string}){
+export default function BiChart({points,series,unit='₽',stacked=false,zero=false,label,compact=false}:{points:ChartPoint[];series:ChartSeries[];unit?:string;stacked?:boolean;zero?:boolean;label:string;compact?:boolean}){
  const ref=useRef<HTMLDivElement>(null),[width,setWidth]=useState(900),[active,setActive]=useState<number|null>(null),id=useId().replace(/:/g,'');
  useEffect(()=>{
   const el=ref.current;if(!el)return;
@@ -19,7 +19,7 @@ export default function BiChart({points,series,unit='₽',stacked=false,zero=fal
  // necessary; short ones use the entire monitor instead of a narrow strip.
  const count=Math.max(1,points.length),measured=Math.max(320,width);
  const w=Math.max(measured,140+count*24);
- const h=!stacked&&count<=8?340:476;
+ const h=compact?270:!stacked&&count<=8?340:476;
  const left=76,right=20,top=22,bottom=48,plot=w-left-right;
  const labelInterval=Math.max(1,Math.ceil(count/Math.max(1,Math.floor(plot/55))));
  const values=points.flatMap(p=>series.map(s=>p.values[s.key]).filter((v):v is number=>v!==null&&v!==undefined&&Number.isFinite(v)));

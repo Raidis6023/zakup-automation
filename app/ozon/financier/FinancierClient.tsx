@@ -6,6 +6,7 @@ import OrderFulfillmentPanels from "../../components/finance/OrderFulfillmentPan
 import FinancierDetailTable from "./FinancierDetailTable";
 import AccrualBreakdownList from '../../components/finance/AccrualBreakdownList';
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {ozonCoverageKey,ozonSyncIndicators,type OzonCoverage} from "./sync-indicators";
 
 type Detail = { type_id: string; name: string; amount: number; count: number };
 type FinanceRow = {
@@ -21,6 +22,7 @@ type FinanceRow = {
   transit_revenue:number|null;transit_drr:number|null;discontinued:boolean;
 };
 type AdsProgress={
+ from:string;to:string;
  latest_sku_update:string|null;campaigns_total:number;campaigns_confirmed:number;
  campaigns_pending:number;unstarted_job_windows:number;complete_days:number;expected_days:number;
  worker_phase?:string|null;worker_retry_after?:string|null;
@@ -73,6 +75,17 @@ export default function FinancierClient() {
   const [pendingManager,setPendingManager] = useState("Все КМ");
   const [managerOptions,setManagerOptions]=useState<string[]>([]);
   const [data, setData] = useState<FinanceReport | null>(null);
+  const [coverage,setCoverage]=useState<Record<string,OzonCoverage>>({});
+  const [coverageErrors,setCoverageErrors]=useState<Record<string,string>>({});
+  const [adsErrors,setAdsErrors]=useState<Record<string,string>>({});
+  const rememberCoverage=useCallback((report:FinanceReport)=>{
+    const key=ozonCoverageKey(report.from,report.to);
+    setCoverage(old=>({...old,[key]:report}));
+    setCoverageErrors(old=>({...old,[key]:""}));
+  },[]);
+  const rememberFailure=useCallback((key:string,error:unknown)=>{
+    setCoverageErrors(old=>({...old,[key]:error instanceof Error?error.message:String(error)}));
+  },[]);
   const [adsBusy,setAdsBusy]=useState(false),[adsStatus,setAdsStatus]=useState('');
   const [adsProgress,setAdsProgress]=useState<AdsProgress|null>(null);
   const lastAdsSeen=useRef<string|null>(null);
@@ -95,17 +108,20 @@ export default function FinancierClient() {
   const [aiError,setAiError]=useState("");
   const load = useCallback(async () => {
     setError(""); setLoading(true);
+    const key=ozonCoverageKey(appliedFrom,appliedTo);
+    let received=false;
     try {
       const query = new URLSearchParams({from:appliedFrom,to:appliedTo});
       const response = await fetch(API + "?" + query.toString(), { cache: "no-store" });
       const json = await response.json();
       if (!response.ok || !json.ok) throw new Error(json.error || "Ошибка получения отчёта");
+      rememberCoverage(json as FinanceReport);received=true;
       if(json.missing_days?.length)throw Error('Период ещё не загружен полностью: '+json.missing_days.join(', '));
       clearFinanceSeries();
       setData(json as FinanceReport);
-    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { if(!received)rememberFailure(key,e);setError(e instanceof Error ? e.message : String(e)); }
     finally { setLoading(false); }
-  }, [appliedFrom,appliedTo]);
+  }, [appliedFrom,appliedTo,rememberCoverage,rememberFailure]);
   useEffect(()=>{
     if(!data)return;
     let alive=true;
@@ -115,7 +131,9 @@ export default function FinancierClient() {
         const url='/api/agents/ozon-finance-ads/status?'+new URLSearchParams({from:data.from,to:data.to});
         const res=await fetch(url,{cache:'no-store'});
         const report=await res.json() as AdsProgress&{ok?:boolean};
-        if(!alive||!res.ok||!report.ok)return;
+        if(!alive)return;
+        if(!res.ok||!report.ok)throw Error("Не удалось проверить рекламную очередь");
+        setAdsErrors(old=>({...old,[ozonCoverageKey(data.from,data.to)]:""}));
         setAdsProgress(report);
         const seen=lastAdsSeen.current;
         lastAdsSeen.current=report.latest_sku_update;
@@ -129,7 +147,7 @@ export default function FinancierClient() {
           autoRefreshActive.current=true;
           try{await load()}finally{autoRefreshActive.current=false}
         }
-      }catch{/* Refresh is advisory; leave the confirmed figures visible. */}
+      }catch(e){if(alive)setAdsErrors(old=>({...old,[ozonCoverageKey(data.from,data.to)]:e instanceof Error?e.message:String(e)}));/* Leave confirmed figures visible. */}
     };
     void refresh();
     const timer=setInterval(()=>void refresh(),60000);
@@ -151,6 +169,8 @@ export default function FinancierClient() {
   const active = rows.find(r => r.offer_id === selected);
   async function formReport() {
     setBusy(true);setError("");setProgress("");
+    const key=ozonCoverageKey(from,to);
+    let received=false;
     try {
       if (!from || !to || from>to)throw new Error("Проверь даты периода");
       // Selecting a date or KM reads ONLY the local Supabase cache.
@@ -158,10 +178,11 @@ export default function FinancierClient() {
       const requested={from,to,manager:pendingManager};
       const response=await fetch(API+'?'+new URLSearchParams({from,to}),{cache:'no-store'});
       const report=await response.json();if(!response.ok||!report.ok)throw Error(report.error??'Ошибка отчёта');
+      rememberCoverage(report as FinanceReport);received=true;
       if(report.missing_days?.length)throw Error('Период загружен не полностью. Не хватает дней: '+report.missing_days.join(', ')+'. Нажмите «Загрузить / продолжить из Ozon».');
       setProgress('Подготавливаем таблицу и все дни графиков…');
       setAppliedFrom(requested.from);setAppliedTo(requested.to);setManagerFilter(requested.manager);setData(report);setSelected('');setProgress('');
-    }catch(error){setError(error instanceof Error?error.message:String(error))}
+    }catch(error){if(!received)rememberFailure(key,error);setError(error instanceof Error?error.message:String(error))}
     finally{setBusy(false)}
   }
   async function queueFinance(){
@@ -173,6 +194,7 @@ export default function FinancierClient() {
       const response=await fetch(API+'?'+new URLSearchParams({from,to}),{cache:'no-store'});
       const report=await response.json();
       if(!response.ok||!report.ok)throw Error(report.error??'Не удалось проверить полноту периода');
+      rememberCoverage(report as FinanceReport);
       const missing=(report.missing_days??[]) as string[];
       if(missing.length===0){
         await formReport();
@@ -181,7 +203,7 @@ export default function FinancierClient() {
       setProgress('Загружаем недостающие дни Ozon: '+missing.join(', ')+'. Прогресс сохраняется.');
       const complete=await syncPeriod(missing);
       if(complete)await formReport();
-    }catch(e){setError(e instanceof Error?e.message:'Ошибка загрузки');}
+    }catch(e){rememberFailure(ozonCoverageKey(from,to),e);setError(e instanceof Error?e.message:'Ошибка загрузки');}
     finally{setBusy(false);}
   }
   async function toggleDiscontinued(r:FinanceRow,checked:boolean) {
@@ -423,6 +445,9 @@ export default function FinancierClient() {
     a.download = "ozon-finance-" + from + "-" + to + ".csv"; a.click();
     URL.revokeObjectURL(url);
   }
+  const statusKey=ozonCoverageKey(from,to);
+  const appliedKey=ozonCoverageKey(appliedFrom,appliedTo);
+  const syncIndicators=ozonSyncIndicators(from,to,coverage[statusKey],adsProgress,busy||(loading&&statusKey===appliedKey),adsBusy&&statusKey===appliedKey,coverageErrors[statusKey],adsErrors[statusKey]);
   return (
     <section className="ozf-layout">
       <div className="ozf-panel ozf-filters">
@@ -434,11 +459,17 @@ export default function FinancierClient() {
         <button className="ozf-btn ozf-primary" disabled={busy||loading}
           onClick={()=>void formReport()}>{busy?"Формируем…":"Сформировать"}</button>
         <button className="ozf-btn" disabled={!data||loading||busy} onClick={()=>void load()}>Обновить расчёт</button>
-        <button className="ozf-btn" onClick={()=>void queueFinance()} disabled={loading||busy}>Загрузить / продолжить из Ozon</button><button className="ozf-btn" disabled={adsBusy} onClick={async()=>{setAdsBusy(true);setAdsStatus('Обработка очереди рекламы…');try{const r=await fetch('/api/agents/ozon-finance-ads',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({from:appliedFrom,to:appliedTo})}),j=await r.json();const daily=j.daily_sku as {ok?:boolean;day?:string;rows_saved?:number;expense_rub?:number;error?:string}|undefined;
+        <button className="ozf-btn" onClick={()=>void queueFinance()} disabled={loading||busy}>Загрузить / продолжить из Ozon</button><button className="ozf-btn" disabled={adsBusy} onClick={async()=>{setAdsBusy(true);setAdsStatus('Обработка очереди рекламы…');setAdsErrors(old=>({...old,[appliedKey]:""}));try{const r=await fetch('/api/agents/ozon-finance-ads',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({from:appliedFrom,to:appliedTo})}),j=await r.json();if(!r.ok||j.ok===false)throw Error(j.error??'Не удалось загрузить рекламу');const daily=j.daily_sku as {ok?:boolean;day?:string;rows_saved?:number;expense_rub?:number;error?:string}|undefined;
 setAdsStatus((daily?(daily.ok?'CPC по SKU за '+daily.day+': '+String(daily.rows_saved??0)+' строк, '+Number(daily.expense_rub??0).toLocaleString('ru-RU')+' ₽. ':'Оперативная реклама: '+String(daily.error??'ошибка')+'. '):'')+
  'История кампаний: '+String(j.phase??j.error??'неизвестно')+'. Загружено отчётов: '+String(j.reports_processed??0)+'.');
-if(daily?.ok||['report_saved','complete','already_cached'].includes(String(j.phase))){clearFinanceSeries();void load();}}catch(e){setAdsStatus(String(e))}finally{setAdsBusy(false)}}}>{adsBusy?'Выгружаем рекламу…':'Продолжить рекламу Ozon'}</button><span role="status">{adsStatus}</span>
+if(daily?.ok||['report_saved','complete','already_cached'].includes(String(j.phase))){clearFinanceSeries();void load();}}catch(e){setAdsStatus(String(e));setAdsErrors(old=>({...old,[appliedKey]:e instanceof Error?e.message:String(e)}))}finally{setAdsBusy(false)}}}>{adsBusy?'Выгружаем рекламу…':'Продолжить рекламу Ozon'}</button>
+        <div className="ozf-sync-indicators" role="status" aria-label="Полнота данных за выбранный период">
+          {([["Финансы",syncIndicators.finance],["Реклама",syncIndicators.advertising]] as const).map(([label,status])=><div key={label} className="ozf-sync-indicator" data-tone={status.tone} title={status.detail}>
+            <strong>{label}</strong><span>{status.text}</span>{status.detail&&<small>{status.detail}</small>}
+          </div>)}
+        </div>
       </div>
+      {adsStatus&&<p className="ozf-progress" role="status">{adsStatus}</p>}
       {data&&<p className="ozf-report-period">Показан период: <b>{data.from} — {data.to}</b> включительно. Финансовые начисления Seller обновлены: {data.cache_updated_at?new Date(data.cache_updated_at).toLocaleString('ru-RU',{timeZone:'Asia/Krasnoyarsk'}):'—'} (Красноярск). Рекламные отчёты имеют собственное время обновления.</p>}
       {data?.ads_daily_sync?.length?(()=>{const yesterday=new Date(Date.now()+7*3600000-86400000).toISOString().slice(0,10);
        const latest=data.ads_daily_sync!.find(s=>s.status==='complete'||s.day===yesterday);
@@ -449,7 +480,7 @@ if(daily?.ok||['report_saved','complete','already_cached'].includes(String(j.pha
          'Оперативный отчёт недоступен, используем историческую выгрузку. '}
         {latest.status==='complete'?'':'Расходы не приравниваются к нулю.'}
        </p>})():null}
-      {adsProgress&&data&&!data.ads_covered&&<p className="ozf-progress" role="status">
+      {adsProgress&&data&&adsProgress.from===data.from&&adsProgress.to===data.to&&!data.ads_covered&&<p className="ozf-progress" role="status">
         Историческая реклама: проверено {adsProgress.campaigns_confirmed} из {adsProgress.campaigns_total} поставленных в очередь кампаний;
         полностью подтверждено дней {adsProgress.complete_days} из {adsProgress.expected_days}.
         {adsProgress.unstarted_job_windows>0?' Ожидают создания очереди ещё '+adsProgress.unstarted_job_windows+' периодов.':''}
@@ -470,13 +501,13 @@ if(daily?.ok||['report_saved','complete','already_cached'].includes(String(j.pha
           if(row)return toggleDiscontinued(row,checked);
         }}/>}
       {data&&!busy&&!loading&&<><details className="ozf-panel ozf-missing-report ozf-collapsible-register">
-        <summary><strong>Контроль незаполненных данных · {missingRows.length} размещений</strong><span>Нажмите, чтобы открыть список</span></summary>
+        <summary><strong>Контроль незаполненных данных · {missingRows.length} размещений</strong></summary>
+        <div className="ozf-register-content">
         <div className="ozf-toolbar">
-          <div><h2>Контроль незаполненных данных · {missingRows.length} размещений</h2>
-            <p>Отдельный реестр по всей номенклатуре, независимо от выгрузки начислений. Нет master_code, КМ, себестоимости или ТК Маяк.</p></div>
+          <p>Отдельный реестр по всей номенклатуре, независимо от выгрузки начислений. Нет master_code, КМ, себестоимости или ТК Маяк.</p>
           <a href={publicMarketplacePath("/ozon/financier/settings")} className="ozf-btn">Открыть справочник тарифов</a>
         </div>
-        <div className="ozf-table-scroll"><table className="ozf-table">
+        <div className="ozf-table-scroll ozf-missing-scroll" tabIndex={0} role="region" aria-label="Таблица незаполненных данных"><table className="ozf-table">
           <thead><tr><th>Артикул</th><th>master_code</th><th>КМ</th><th>Чего не хватает</th><th>Статус результата</th><th>Добавить для расчёта</th></tr></thead>
           <tbody>
             {missingRows.map(r=><tr key={r.offer_id}>
@@ -487,6 +518,7 @@ if(daily?.ok||['report_saved','complete','already_cached'].includes(String(j.pha
             {!missingRows.length&&<tr><td colSpan={6} className="ozf-empty">В справочнике товаров все обязательные поля заполнены.</td></tr>}
           </tbody>
         </table></div>
+        </div>
       </details>
       <div className="ozf-panel ozf-ai">
         <div className="ozf-toolbar"><div><h2>ИИ-аудитор</h2></div>
@@ -496,9 +528,9 @@ if(daily?.ok||['report_saved','complete','already_cached'].includes(String(j.pha
         {!aiBusy&&(!data||data.missing_days.length>0)&&<p role="status">{!data?'Сначала сформируйте отчёт.':'Дождитесь загрузки всех дней выбранного периода.'}</p>}
         {advice&&<div role="status" className="ozf-advice">{advice}</div>}
       </div>
-      {!!data?.unallocated_details.length && <div className="ozf-panel" id="ozf-unallocated">
-        <h2>Нераспределённые расходы</h2>
-
+      <details className="ozf-panel ozf-collapsible-register ozf-unallocated-panel" id="ozf-unallocated">
+        <summary><strong>Нераспределённые расходы</strong></summary>
+        <div className="ozf-register-content">
         {(()=>{
           const other=data.unallocated_details.filter(d=>
             !["41","46"].includes(String(d.type_id??"")) &&
@@ -507,7 +539,8 @@ if(daily?.ok||['report_saved','complete','already_cached'].includes(String(j.pha
           return <AccrualBreakdownList items={other.map(x=>({...x,typeId:String(x.type_id??''),category:String(x.category??'NON_ITEM')}))} market="ozon" from={data.from} to={data.to} total={otherTotal}
             totalLabel="Итого прочие нераспределённые начисления"/>;
         })()}
-      </div>}
+        </div>
+      </details>
       </>}
     </section>
   );

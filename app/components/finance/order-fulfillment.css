@@ -32,3 +32,9 @@
 .ozf-scheme-finance-table .ozf-expanded-row td{text-align:left;white-space:normal}
 .ozf-scheme-finance-table .ozf-breakdown-table td:last-child{text-align:right;font-variant-numeric:tabular-nums}
 .ozf-scheme-finance-table td:first-child{min-width:180px}
+
+/* Ozon disclosures never change grid placement when opened. */
+.ozf-scheme-panels--stacked { display: flex; flex-direction: column; gap: var(--ui-surface-grid-gap); }
+.ozf-scheme-panels--stacked .ozf-scheme-panel { grid-column: auto; }
+.ozf-scheme-panels--stacked .ozf-scheme-icon svg { width: var(--ui-panel-icon-svg-size); height: var(--ui-panel-icon-svg-size); }
+.ozf-scheme-panels--stacked .ozf-scheme-stats { flex: 2 1 360px; }
