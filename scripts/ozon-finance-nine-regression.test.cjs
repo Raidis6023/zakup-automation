@@ -27,7 +27,9 @@ assert(read('app/ozon/financier/FinancierClient.tsx').includes("category:String(
 const cost=read('app/components/finance/CostPerUnitComparison.tsx');
 assert(!cost.includes('<th>За период</th>'));
 const table=read('app/ozon/financier/FinancierDetailTable.tsx');
-assert(table.includes('Скрыть детализацию'));
+assert(!table.includes('Скрыть детализацию'),'the article button is the only disclosure control');
+assert(table.includes('setExpanded(expanded===r.offer_id?null:r.offer_id)'),'clicking the same article closes its details');
+assert(table.includes('ozf-article-detail'),'expanded article has an isolated layout');
 assert(table.includes('name:profitIsPartial?"Рентабельность (предв.)"'));
 assert(table.includes("name:'Реклама'"));
 assert(table.includes("item.type_id==='BONUS_COMPONENT'?'Баллы за скидки'"));

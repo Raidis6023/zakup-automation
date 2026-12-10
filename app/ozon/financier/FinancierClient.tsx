@@ -75,12 +75,18 @@ export default function FinancierClient() {
   const [pendingManager,setPendingManager] = useState("Все КМ");
   const [managerOptions,setManagerOptions]=useState<string[]>([]);
   const [data, setData] = useState<FinanceReport | null>(null);
+  const activeReportKey=useRef(ozonCoverageKey(appliedFrom,appliedTo));
   const [coverage,setCoverage]=useState<Record<string,OzonCoverage>>({});
   const [coverageErrors,setCoverageErrors]=useState<Record<string,string>>({});
   const [adsErrors,setAdsErrors]=useState<Record<string,string>>({});
   const rememberCoverage=useCallback((report:FinanceReport)=>{
     const key=ozonCoverageKey(report.from,report.to);
-    setCoverage(old=>({...old,[key]:report}));
+    const snapshot:OzonCoverage={
+      from:report.from,to:report.to,synced_days:report.synced_days,total_days:report.total_days,
+      missing_days:report.missing_days,ads_covered:report.ads_covered,ads_covered_days:report.ads_covered_days,
+      background_jobs:report.background_jobs??[],
+    };
+    setCoverage(old=>({...old,[key]:snapshot}));
     setCoverageErrors(old=>({...old,[key]:""}));
   },[]);
   const rememberFailure=useCallback((key:string,error:unknown)=>{
@@ -106,8 +112,8 @@ export default function FinancierClient() {
   const [advice, setAdvice] = useState("");
   const [aiBusy, setAiBusy] = useState(false);
   const [aiError,setAiError]=useState("");
-  const load = useCallback(async () => {
-    setError(""); setLoading(true);
+  const load = useCallback(async (quiet=false) => {
+    if(!quiet){setError("");setLoading(true);}
     const key=ozonCoverageKey(appliedFrom,appliedTo);
     let received=false;
     try {
@@ -117,10 +123,13 @@ export default function FinancierClient() {
       if (!response.ok || !json.ok) throw new Error(json.error || "Ошибка получения отчёта");
       rememberCoverage(json as FinanceReport);received=true;
       if(json.missing_days?.length)throw Error('Период ещё не загружен полностью: '+json.missing_days.join(', '));
-      clearFinanceSeries();
-      setData(json as FinanceReport);
-    } catch (e) { if(!received)rememberFailure(key,e);setError(e instanceof Error ? e.message : String(e)); }
-    finally { setLoading(false); }
+      // A late background refresh must not replace a newly selected report.
+      if(activeReportKey.current===key){clearFinanceSeries();setData(json as FinanceReport);}
+    } catch (e) {
+      if(!received)rememberFailure(key,e);
+      if(!quiet&&activeReportKey.current===key)setError(e instanceof Error ? e.message : String(e));
+    }
+    finally { if(!quiet)setLoading(false); }
   }, [appliedFrom,appliedTo,rememberCoverage,rememberFailure]);
   useEffect(()=>{
     if(!data)return;
@@ -145,7 +154,7 @@ export default function FinancierClient() {
         if(report.latest_sku_update&&!autoRefreshActive.current&&
           (seen===null||Date.parse(report.latest_sku_update)>Date.parse(seen))){
           autoRefreshActive.current=true;
-          try{await load()}finally{autoRefreshActive.current=false}
+          try{await load(true)}finally{autoRefreshActive.current=false}
         }
       }catch(e){if(alive)setAdsErrors(old=>({...old,[ozonCoverageKey(data.from,data.to)]:e instanceof Error?e.message:String(e)}));/* Leave confirmed figures visible. */}
     };
@@ -181,6 +190,7 @@ export default function FinancierClient() {
       rememberCoverage(report as FinanceReport);received=true;
       if(report.missing_days?.length)throw Error('Период загружен не полностью. Не хватает дней: '+report.missing_days.join(', ')+'. Нажмите «Загрузить / продолжить из Ozon».');
       setProgress('Подготавливаем таблицу и все дни графиков…');
+      activeReportKey.current=key;
       setAppliedFrom(requested.from);setAppliedTo(requested.to);setManagerFilter(requested.manager);setData(report);setSelected('');setProgress('');
     }catch(error){if(!received)rememberFailure(key,error);setError(error instanceof Error?error.message:String(error))}
     finally{setBusy(false)}
@@ -492,15 +502,16 @@ if(daily?.ok||['report_saved','complete','already_cached'].includes(String(j.pha
        {connectionStatus && <p className="ozf-progress" role="status">{connectionStatus}</p>}
       {error && <p className="ozf-error" role="alert">{error}</p>}
       {progress && <p className="ozf-progress" role="status">{progress}</p>}
-      {(busy||loading)&&<div className="bi-skeleton" role="status">Подготавливаем полный отчёт…</div>}
-      {data&&!busy&&!loading&&<OrderFulfillmentPanels market="ozon" from={data.from} to={data.to}/>}
-       {data&&!busy&&!loading&&<FinancierDetailTable data={data} rows={rows}
+      {busy&&<div className="bi-skeleton" role="status">Подготавливаем полный отчёт…</div>}
+      {loading&&!busy&&<p className="ozf-progress" role="status">Обновляем расчёт…</p>}
+      {data&&!busy&&<OrderFulfillmentPanels market="ozon" from={data.from} to={data.to}/>}
+       {data&&!busy&&<FinancierDetailTable data={data} rows={rows}
         includeUnallocated={managerFilter==="Все КМ"} onSaved={load}
         onToggle={(masterCode,offerId,checked)=>{
           const row=rows.find(r=>r.master_code===masterCode && r.offer_id===offerId);
           if(row)return toggleDiscontinued(row,checked);
         }}/>}
-      {data&&!busy&&!loading&&<><details className="ozf-panel ozf-missing-report ozf-collapsible-register">
+      {data&&!busy&&<><details className="ozf-panel ozf-missing-report ozf-collapsible-register">
         <summary><strong>Контроль незаполненных данных · {missingRows.length} размещений</strong></summary>
         <div className="ozf-register-content">
         <div className="ozf-toolbar">
