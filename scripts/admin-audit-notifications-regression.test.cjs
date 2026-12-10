@@ -57,6 +57,8 @@ async function notificationWarningTest(){
  const read=async()=>{const r=await mod.exports.GET();assert.equal(r.status,200);return (await r.json()).notifications;};
  const clean=await read();
  report.stages["/api/agents/yandex-finance-campaigns-cron"].warning={reports:1,report_day:"2026-12-07"};
+ report.stages["/api/agents/ozon-finance-ads"].warning={reports:1,kind:"OZON_ADVERTISING_PARTIAL"};
+ report.stages["/api/agents/ozon-finance-ads"].detail="Фоновая история Ozon";
  report.stages["/api/agents/wb-finance-ads-cron"].warning={reports:28,kind:"WB_ADVERTISING_PARTIAL"};
  report.stages["/api/agents/wb-finance-ads-cron"].detail="Фоновая сверка: предупреждение";
  const warned=await read();

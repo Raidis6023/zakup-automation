@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {classifyResult,componentResult,applyComponentResult,componentSummary,supportNext,supportCompleted,supportRetryAt,retryPolicy,parallelRecoveryCandidates,createStatus,recoveryInterval,restoreAdvertisingStage,promotionWarning,wbBackgroundStage,wbBackgroundDue,wbBackgroundDeadline,wbDailyInvalidated,restoreYandexFinanceStage} from "../infra/scheduler/status.mjs";
+import {classifyResult,componentResult,applyComponentResult,componentSummary,supportNext,supportCompleted,supportRetryAt,retryPolicy,parallelRecoveryCandidates,createStatus,recoveryInterval,restoreAdvertisingStage,promotionWarning,wbBackgroundStage,wbBackgroundDue,wbBackgroundDeadline,wbDailyInvalidated,restoreYandexFinanceStage,advertisingBackgroundStage,advertisingBackgroundDue,advertisingBackgroundDeadline,advertisingDailyInvalidated} from "../infra/scheduler/status.mjs";
 import {diagnosticFacts} from "../infra/scheduler/diagnostics.mjs";
 const route="/api/agents/wb-finance-cron",day="2026-12-06",now=Date.parse("2026-12-07T07:45:00Z");
 const stage={};
@@ -97,3 +97,20 @@ restoreYandexFinanceStage(ymFinance,ymOld);assert.equal(ymOld.retryPolicy,null);
 assert.equal(classifyResult(ymFinance,false,{ok:false,diagnostic_code:"DATABASE",diagnostic_step:"finance_publish"},day,503).state,"failed");
 assert.equal(classifyResult(ymFinance,true,{ok:true,status:"ready",to:day,coverage_complete:false},day,200).state,"waiting");
 console.log("PASS Yandex finance: phase diagnostics, provider wait without synthetic backoff, no false coverage");
+
+
+const ozWarning={kind:"OZON_ADVERTISING_PARTIAL",daily_coverage:"cpc_verified",report_day:"2026-12-07",cpc_rows:83,progress_day:"2026-12-07",campaigns_total:50,campaigns_confirmed:17,campaigns_pending:33,campaigns_failed:4,report_id:"a1111111-2222-4333-8444-555555555555",report_from:"2026-12-07",report_to:"2026-12-07",report_wait_minutes:120};
+const ozAccepted={ok:true,scheduler_v2:true,daily_sku:{ok:true},coverage_complete:false,history_missing_days:1,ozon_daily_accepted:true,ozon_daily_confirmation:{state:"verified",day:"2026-12-07",rows_saved:83},warning_reports:1,report_warning:ozWarning};
+assert.equal(classifyResult(ozAds,true,ozAccepted,"2026-12-07",200).state,"complete");
+assert.equal(classifyResult(ozAds,true,ozAccepted,"2026-12-06",200).state,"waiting");
+assert.equal(classifyResult(ozAds,true,{...ozAccepted,daily_sku:{ok:false}},"2026-12-07",200).state,"waiting");
+assert.equal(classifyResult(ozAds,false,{...ozAccepted,ok:false,diagnostic_code:"AUTH"},"2026-12-07",502).state,"failed");
+assert.equal(classifyResult(ozAds,false,{...ozAccepted,ok:false,diagnostic_code:"RATE_LIMIT",retryAt:priorDeadline},"2026-12-07",429).state,"complete");
+const ozStage={state:"complete",warning:promotionWarning(ozAds,1,ozWarning),retryAt:advertisingBackgroundDeadline(ozAds,now,priorDeadline)};
+assert.equal(ozStage.warning.campaigns_pending,33);
+assert.equal(advertisingBackgroundStage(ozAds,ozStage),true);assert.equal(advertisingBackgroundDue(ozAds,ozStage,now),false);assert.equal(advertisingBackgroundDue(ozAds,ozStage,now+3600000),true);
+assert.equal(advertisingBackgroundDeadline(ozAds,now),new Date(now+300000).toISOString());assert.equal(advertisingBackgroundDeadline(wbAds,now),new Date(now+900000).toISOString());
+assert.equal(advertisingDailyInvalidated(ozAds,{diagnostic_code:"AUTH"},"2026-12-07"),true);
+assert.equal(advertisingDailyInvalidated(ozAds,{ozon_daily_confirmation:{day:"2026-12-07",state:"incomplete"}},"2026-12-07"),true);
+assert.equal(advertisingDailyInvalidated(ozAds,{diagnostic_code:"RATE_LIMIT"},"2026-12-07"),false);
+console.log("PASS Ozon daily operational warning and independent history deadline, WB remains unchanged");

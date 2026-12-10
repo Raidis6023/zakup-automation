@@ -46,6 +46,20 @@ export function promotionWarning(route, count, sample) {
    return {reports:count,report_day:day,offer_id:null,row:null,kind:"WB_ADVERTISING_PARTIAL",daily_coverage:scope,
     billed_campaigns:scope==="billing_verified"?billed:null,billed_confirmed:scope==="billing_verified"?confirmed:null,pending_campaigns:scope==="billing_verified"?pending:null};
   }
+  if(route==="/api/agents/ozon-finance-ads"){
+   const day=sample?.report_day;
+   const validDay=value=>typeof value==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value;
+   const number=value=>Number.isSafeInteger(value)&&value>=0&&value<=100000000?value:null;
+   const total=number(sample?.campaigns_total),done=number(sample?.campaigns_confirmed),pending=number(sample?.campaigns_pending),failed=number(sample?.campaigns_failed);
+   if(sample?.kind!=="OZON_ADVERTISING_PARTIAL"||sample?.daily_coverage!=="cpc_verified"||count>28||!validDay(day)||number(sample?.cpc_rows)===null)return null;
+   const countsValid=total!==null&&done!==null&&pending!==null&&failed!==null&&done+pending===total&&failed<=pending;
+   const uuid=typeof sample?.report_id==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sample.report_id)?sample.report_id:null;
+   return {reports:count,report_day:day,offer_id:null,row:null,kind:"OZON_ADVERTISING_PARTIAL",daily_coverage:"cpc_verified",cpc_rows:sample.cpc_rows,
+    progress_day:validDay(sample.progress_day)?sample.progress_day:null,campaigns_total:countsValid?total:null,campaigns_confirmed:countsValid?done:null,
+    campaigns_pending:countsValid?pending:null,campaigns_failed:countsValid?failed:null,
+    report_id:uuid,report_from:uuid&&validDay(sample.report_from)?sample.report_from:null,report_to:uuid&&validDay(sample.report_to)?sample.report_to:null,
+    report_wait_minutes:uuid?number(sample.report_wait_minutes):null};
+  }
   if(route!=="/api/agents/yandex-finance-campaigns-cron")return null;
   const day=sample?.report_day;
   const offer=typeof sample?.offer_id==="string" ? sample.offer_id.replace(/[\p{Cc}\p{Cf}]/gu," ").trim().slice(0,256) : "";
@@ -64,9 +78,26 @@ export function classifyResult(path, httpOk, body, targetDay, status) {
   if(workerKey(path)==="/api/agents/ozon-finance-ads"&&body?.scheduler_v2===true){
     const cpc=body.daily_sku?.ok===true;
     const history=body.coverage_complete===true;
+    const progress=body.history_progress;
+    const counts=Number.isSafeInteger(progress?.campaigns_total)&&progress.campaigns_total>0&&Number.isSafeInteger(progress.campaigns_confirmed)&&Number.isSafeInteger(progress.campaigns_pending)&&progress.campaigns_confirmed+progress.campaigns_pending===progress.campaigns_total?
+      "; кампании "+progress.campaigns_confirmed+"/"+progress.campaigns_total+", осталось "+progress.campaigns_pending:"";
+    const age=Number.isSafeInteger(progress?.report_wait_minutes)&&progress.report_wait_minutes>=0?"; UUID ожидает "+progress.report_wait_minutes+" мин.":"";
     const detail="CPC за вчера: "+(cpc?"загружено":"не подтверждено")+"; история: "+(history?"загружена":(Number.isSafeInteger(body.history_missing_days)?"нет покрытия "+body.history_missing_days+" дн.":"не завершена"));
     const facts=diagnosticFacts(body);
-    return cpc&&history?complete():facts.category==="AUTH"?failed(detail+"; "+diagnosticLabel(facts)):waiting(detail+(facts.category==="UNCONFIRMED"?"":"; "+diagnosticLabel(facts)));
+    if(facts.category==="AUTH")return failed(detail+"; "+diagnosticLabel(facts));
+    if(body.ozon_daily_confirmation){
+      const verified=cpc&&body.ozon_daily_confirmation.day===targetDay&&body.ozon_daily_confirmation.state==="verified";
+      const normal=httpOk&&body.ok===true;
+      const historicalLimit=!history&&status===429&&facts.category==="RATE_LIMIT"&&Number.isFinite(Date.parse(body.retryAt));
+      if(verified&&body.ozon_daily_accepted===true&&(normal||historicalLimit)){
+       if(history&&normal)return complete();
+       const warning=promotionWarning(workerKey(path),body.warning_reports,body.report_warning);
+       if(warning?.kind==="OZON_ADVERTISING_PARTIAL"&&warning.report_day===targetDay&&warning.cpc_rows===body.ozon_daily_confirmation.rows_saved&&warning.reports===body.history_missing_days)
+        return out("complete",detail+(historicalLimit?"; "+diagnosticLabel(facts):""));
+      }
+      if(!httpOk&&!isExpectedWait(facts.category))return failed(detail+counts+age+"; "+diagnosticLabel(facts));
+    }else if(cpc&&history)return complete();
+    return waiting(detail+counts+age+(facts.category==="UNCONFIRMED"?"":"; "+diagnosticLabel(facts)));
   }
   if (status === 429 || (status === 409 && Date.parse(body?.retryAt) > Date.now())) {
     return waiting(status===429?diagnosticLabel(diagnosticFacts(body)):"Ожидание разрешённого времени запроса");
@@ -266,6 +297,21 @@ export function wbBackgroundDeadline(now,...deadlines){
 export function wbDailyInvalidated(body,targetDay){
  return body?.wb_daily_confirmation?.day===targetDay&&body.wb_daily_confirmation.state==="incomplete";
 }
+export function advertisingBackgroundRoute(route){return advertisingRoutes.includes(route);}
+export function advertisingBackgroundStage(route,stage){
+ return wbBackgroundStage(route,stage)||route===advertisingRoutes[0]&&stage?.state==="complete"&&promotionWarning(route,stage.warning?.reports,stage.warning)?.kind==="OZON_ADVERTISING_PARTIAL";
+}
+export function advertisingBackgroundDue(route,stage,now){
+ return advertisingBackgroundStage(route,stage)&&Number.isFinite(Date.parse(stage.retryAt))&&Date.parse(stage.retryAt)<=now;
+}
+export function advertisingBackgroundDeadline(route,now,...deadlines){
+ return route===advertisingRoutes[0]?maxRetryAt(new Date(now+300000).toISOString(),...deadlines):wbBackgroundDeadline(now,...deadlines);
+}
+export function advertisingDailyInvalidated(route,body,targetDay){
+ if(route===advertisingRoutes[1])return wbDailyInvalidated(body,targetDay);
+ return route===advertisingRoutes[0]&&(diagnosticFacts(body).category==="AUTH"||
+  body?.ozon_daily_confirmation?.day===targetDay&&body.ozon_daily_confirmation.state==="incomplete");
+}
 export function recoveryInterval(route,stage,now){
  if(componentNames(route).length&&stage?.components&&supportNext(stage,now,route))return 60000;
  if((advertisingRoutes.includes(route)||route==="/api/agents/yandex-finance-cron")&&Number.isFinite(Date.parse(stage?.retryAt))&&stage?.state==="waiting")return 60000;
@@ -297,7 +343,7 @@ export function parallelRecoveryCandidates(jobs,status,now){
   .filter(j=>{
    const s=status.stages[j.path],slot=(j.cron.hour*60+j.cron.minute+420)%1440;
    if(!s||s.state==="running"||m<marketWindow(j.path).start||m<slot)return false;
-   if(s.state==="complete")return wbBackgroundDue(j.path,s,now.getTime());
+   if(s.state==="complete")return advertisingBackgroundDue(j.path,s,now.getTime());
    if(m<480&&!s.updatedAt)return false;
    const gap=recoveryInterval(j.path,s,now.getTime());
    return !s.updatedAt||now.getTime()-Date.parse(s.updatedAt)>=gap;

@@ -32,7 +32,7 @@ const state=await mkdtemp(join(tmpdir(),"panda-v8-")),clock=join(state,"clock"),
 const runner=fileURLToPath(new URL("../infra/scheduler/runner.mjs",import.meta.url));
 const secret=randomBytes(32).toString("hex"),held=new Map(),calls=[];
 let allowReceipt=false,child,closed,logs="";
-const backgroundHeaders=[];
+const backgroundHeaders=[],ozonBackgroundHeaders=[];
 const send=(res,body,status=200,headers={})=>{res.writeHead(status,{"Content-Type":"application/json",...headers});res.end(JSON.stringify(body));};
 const server=createServer((req,res)=>{
  assert.equal(req.headers.authorization,"Bearer "+secret);
@@ -51,6 +51,7 @@ const server=createServer((req,res)=>{
  assert.equal(req.headers["x-panda-scheduler-route"],req.url);
  assert.ok(!held.has(req.url));calls.push(req.url);held.set(req.url,res);
  if(req.url===wbAds)backgroundHeaders.push(req.headers["x-panda-scheduler-background"]??null);
+ if(req.url===ozonAds)ozonBackgroundHeaders.push(req.headers["x-panda-scheduler-background"]??null);
 });
 async function until(fn){for(let i=0;i<500;i++){if(await fn())return;await sleep(20);}throw Error("v8 fixture timed out: "+logs.slice(-1800));}
 const readReport=async()=>JSON.parse(await readFile(reportFile,"utf8"));
@@ -97,13 +98,22 @@ try{
  // request stays complete, and an actual 429 controls its next deadline.
  await setClock("2026-11-27T03:30:00Z");
  await until(()=>held.has(wbAds)&&held.has(ozonAds));
- reply(ozonAds,{ok:true,coverage_complete:true,daily_sku:{ok:true}});
+ const ozPartial={kind:"OZON_ADVERTISING_PARTIAL",report_day:"2026-11-26",daily_coverage:"cpc_verified",cpc_rows:83,campaigns_total:50,campaigns_confirmed:17,campaigns_pending:33,campaigns_failed:4,progress_day:"2026-11-26"};
+ const ozBody={ok:true,scheduler_v2:true,daily_sku:{ok:true},coverage_complete:false,history_missing_days:1,ozon_daily_accepted:true,ozon_daily_confirmation:{state:"verified",day:"2026-11-26",rows_saved:83},warning_reports:1,report_warning:ozPartial,retry_scope:"history"};
+ reply(ozonAds,ozBody);
  const partial={kind:"WB_ADVERTISING_PARTIAL",report_day:"2026-11-26",daily_coverage:"billing_verified",billed_campaigns:11,billed_confirmed:11,pending_campaigns:364};
  reply(wbAds,{ok:true,coverage_complete:false,wb_daily_accepted:true,wb_daily_confirmation:{state:"billing_verified",day:"2026-11-26"},warning_reports:28,report_warning:partial,advertising:{ok:true,status:"waiting"}});
  await until(async()=>{const r=await readReport(),l=await readLedger();return r.stages[wbAds].state==="complete"&&r.stages[wbAds].warning?.kind==="WB_ADVERTISING_PARTIAL"&&!Object.values(l).flat().includes(UNCONFIRMED_ATTEMPT);});
  const accepted=(await readReport()).stages[wbAds];
  assert.equal(accepted.retryAt,"2026-11-27T03:45:00.000Z");
  assert.deepEqual(backgroundHeaders,[null,null]);
+ const ozAccepted=(await readReport()).stages[ozonAds];assert.equal(ozAccepted.state,"complete");assert.equal(ozAccepted.warning.kind,"OZON_ADVERTISING_PARTIAL");assert.equal(ozAccepted.retryAt,"2026-11-27T03:35:00.000Z");
+ assert.deepEqual(ozonBackgroundHeaders,[null,null]);
+ await setClock("2026-11-27T03:35:00Z");await until(()=>held.has(ozonAds));
+ assert.equal(ozonBackgroundHeaders.at(-1),"1");
+ assert.equal((await readReport()).stages[ozonAds].state,"complete");assert.equal((await readReport()).stages[ozonAds].attempts,ozAccepted.attempts);
+ reply(ozonAds,{...ozBody,report_warning:{...ozPartial,campaigns_confirmed:20,campaigns_pending:30},retryAt:"2026-11-27T04:35:00Z"});
+ await until(async()=>{const r=await readReport(),l=await readLedger();return r.stages[ozonAds].state==="complete"&&r.stages[ozonAds].retryAt==="2026-11-27T04:35:00.000Z"&&r.stages[ozonAds].warning.campaigns_confirmed===20&&!Object.values(l).flat().includes(UNCONFIRMED_ATTEMPT);});
  await setClock("2026-11-27T03:44:00Z");await sleep(100);
  assert.ok(!held.has(wbAds));
  await setClock("2026-11-27T03:45:00Z");await until(()=>held.has(wbAds));
@@ -113,6 +123,9 @@ try{
  reply(wbAds,{ok:false,diagnostic_code:"RATE_LIMIT",retryAt:"2026-11-27T04:45:00Z"},429);
  await until(async()=>{const r=await readReport(),l=await readLedger();return r.stages[wbAds].state==="complete"&&r.stages[wbAds].retryAt==="2026-11-27T04:45:00.000Z"&&!Object.values(l).flat().includes(UNCONFIRMED_ATTEMPT);});
  assert.equal((await readReport()).stages[wbAds].warning.kind,"WB_ADVERTISING_PARTIAL");
+ await setClock("2026-11-27T04:35:00Z");await until(()=>held.has(ozonAds));
+ reply(ozonAds,{...ozBody,coverage_complete:true,history_missing_days:0,warning_reports:0,report_warning:null});
+ await until(async()=>{const r=await readReport(),l=await readLedger();return r.stages[ozonAds].state==="complete"&&r.stages[ozonAds].warning===null&&r.stages[ozonAds].retryAt===null&&!Object.values(l).flat().includes(UNCONFIRMED_ATTEMPT);});
  await setClock("2026-11-27T04:45:00Z");await until(()=>held.has(wbAds));
  reply(wbAds,{ok:true,coverage_complete:true,advertising:{ok:true,status:"complete"}});
  await until(async()=>{const r=await readReport(),l=await readLedger();return r.stages[wbAds].state==="complete"&&r.stages[wbAds].warning===null&&r.stages[wbAds].retryAt===null&&!Object.values(l).flat().includes(UNCONFIRMED_ATTEMPT);});

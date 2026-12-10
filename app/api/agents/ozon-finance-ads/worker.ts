@@ -1,5 +1,5 @@
 import {getPerformanceToken,PerformanceTokenFailure} from "@/lib/server/ozon-performance-token";
-import {reportRetry,nextReportRetry,reportState,jobWait,readJobWait,reusableStatisticsReport} from "@/lib/ozon/report-retry.mjs";
+import {reportRetry,nextReportRetry,reportState,jobWait,readJobWait,reusableStatisticsReport,liveReportPolling} from "@/lib/ozon/report-retry.mjs";
 import { getOzonCredentials } from "../../../../lib/integrations/secrets";
 import { NextRequest, NextResponse } from "next/server";
 import {parseCampaignCSV,campaignHeaders,productCampaignReportIds,type CampaignLine} from "../../../../lib/ozon/campaign-metrics";
@@ -12,7 +12,7 @@ export const maxDuration=300;
 
 type Job={id:number;date_from:string;date_to:string;status:string;last_error:string|null};
 type Task={id:number;job_id:number;campaign_id:string;day:string;date_to:string;
- status:string;report_uuid:string|null;last_error:string|null};
+ status:string;report_uuid:string|null;last_error:string|null;updated_at?:string};
 type Db=ReturnType<typeof createAdminClient>;
 type Parsed=CampaignLine;
 const BASE="https://api-performance.ozon.ru";
@@ -373,7 +373,7 @@ export async function runHistoricalAdvertising(request:NextRequest){
    for(const item of ready)await markTask(db,item.id,{status:"pending",report_uuid:null});
   }
   const q=await db.from("ozon_finance_ad_campaign_tasks")
-   .select("id,job_id,campaign_id,day,date_to,status,report_uuid,last_error")
+   .select("id,job_id,campaign_id,day,date_to,status,report_uuid,last_error,updated_at")
    .eq("job_id",selected.id).in("status",["requested","pending"])
    .order("status",{ascending:false})
    .order("day",{ascending:true}).order("campaign_id",{ascending:true})
@@ -446,11 +446,13 @@ export async function runHistoricalAdvertising(request:NextRequest){
     if(updated.error)throw updated.error;
     if(updated.data?.length!==batch.length)
       throw new Error("Batch UUID was not persisted to every campaign");
-    phase="report_requested";delay=reused?.state==="OK"?60000:2*60*1000;
+    phase="report_requested";
+    const age=liveReportPolling(Date.now(),reused?.created,Date.now());
+    delay=reused?.state==="OK"?60000:scheduled&&reused?age.delay:2*60*1000;
     return json({ok:true,phase,uuid,batch_size:campaigns.length,
       campaigns,period:task.day+".."+task.date_to,
       ...(scheduled?{report_id:uuid,report_from:task.day,report_to:task.date_to,
-       reused_report:!!reused,retryAt:new Date(Date.now()+delay).toISOString(),
+       reused_report:!!reused,report_wait_minutes:age.waitMinutes,report_requested_at:age.requestedAt,retryAt:new Date(Date.now()+delay).toISOString(),
        diagnostic_code:"REPORT_NOT_READY",provider_http_status:200,provider_path:reused?"/api/client/statistics/externallist":"/api/client/statistics"}:{})});
   }
   if(!task.report_uuid)throw new Error("Missing UUID for pending report");
@@ -469,14 +471,16 @@ export async function runHistoricalAdvertising(request:NextRequest){
   let ready:Response;
   try{ready=await api(access,"/api/client/statistics/"+encodeURIComponent(task.report_uuid));}
   catch(error){if(message(error).includes("HTTP 404"))return await terminalFailure("NOT_FOUND");throw error;}
-  const report=await ready.json() as {state?:string;error?:string;UUID?:string};
+  const report=await ready.json() as {state?:string;error?:string;UUID?:string;createdAt?:string};
   if(report.UUID&&report.UUID!==task.report_uuid)throw Error("Ozon returned a different report UUID");
   const state=reportState(report.state);
   if(state==="terminal_error")return await terminalFailure(String(report.state));
   if(state==="poll"){
-   phase="report_processing";delay=3*60*1000;
+   const age=liveReportPolling(task.updated_at,report.UUID===task.report_uuid?report.createdAt:undefined,Date.now());
+   phase="report_processing";delay=scheduled?age.delay:3*60*1000;
    return json({ok:true,phase,task_id:task.id,state:report.state,report_id:task.report_uuid,retryAt:new Date(Date.now()+delay).toISOString(),
-     ...(scheduled?{diagnostic_code:"REPORT_NOT_READY",provider_http_status:200,provider_path:"/api/client/statistics/{UUID}",provider_sub_status:report.state,report_from:task.day,report_to:task.date_to}:{})});
+     ...(scheduled?{diagnostic_code:"REPORT_NOT_READY",provider_http_status:200,provider_path:"/api/client/statistics/{UUID}",provider_sub_status:report.state,report_from:task.day,report_to:task.date_to,
+      report_wait_minutes:age.waitMinutes,report_requested_at:age.requestedAt,retry_scope:"history"}:{})});
   }
   if(state!=="ready")throw Error("Unexpected campaign report state: "+String(report.state));
   const grouped=await db.from("ozon_finance_ad_campaign_tasks")
