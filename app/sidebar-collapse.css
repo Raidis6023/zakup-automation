@@ -176,7 +176,7 @@
   stroke-linejoin: round;
 
   transition:
-    transform 0.18s ease;
+    transform var(--ui-sidebar-motion-duration) var(--ui-panel-motion-easing);
 }
 
 

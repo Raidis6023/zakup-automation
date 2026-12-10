@@ -2,7 +2,10 @@ const fs=require('node:fs'),assert=require('node:assert/strict'),ts=require('typ
 const source=p=>fs.readFileSync(p,'utf8');
 const transpiled=ts.transpileModule(source('app/components/finance/BiChart.tsx'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText;
 const moduleRef={exports:{}};
-new Function('require','module','exports',transpiled)(id=>id.endsWith('.css')?{}:require(id),moduleRef,moduleRef.exports);
+const motionRef={exports:{}};
+const motionJs=ts.transpileModule(source('app/ui/sidebar-motion.ts'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+new Function('module','exports',motionJs)(motionRef,motionRef.exports);
+new Function('require','module','exports',transpiled)(id=>id.endsWith('.css')?{}:id==='../../ui/sidebar-motion'?motionRef.exports:require(id),moduleRef,moduleRef.exports);
 const html=renderToStaticMarkup(React.createElement(moduleRef.exports.default,{
  points:[{day:'2026-11-03',values:{drr:null}},{day:'2026-11-04',values:{drr:16.55}},{day:'2026-11-05',values:{drr:null}}],
  series:[{key:'drr',label:'ДРР',color:'#A99BFF'}],unit:'%',label:'ДРР'

@@ -62,3 +62,11 @@
   }
   .home-shell .home-sidebar > .home-workspaces-primary > * { flex-shrink: 0; }
 }
+
+@media (min-width: 801px) {
+  /* Do not measure/show an anchored flyout against an in-flight sidebar edge. */
+  .home-shell--sidebar-collapsed[data-sidebar-moving="true"] .home-sidebar .home-ved-subnav {
+    visibility: hidden;
+    pointer-events: none;
+  }
+}

@@ -61,6 +61,7 @@ import "./workspace-unified-tables.css";
 import "./ui/marketplace-sales.css";
 import "./ui/sidebar-scroll.css";
 import { bindSidebarScroll } from "./ui/sidebar-scroll";
+import { beginSidebarMotion } from "./ui/sidebar-motion";
 
 
 // ============================================================
@@ -269,6 +270,8 @@ export default function WorkspaceShell({
 
 
   const sidebarRef = useRef<HTMLElement>(null);
+  const cancelSidebarMotion = useRef<(() => void) | null>(null);
+  useEffect(() => () => cancelSidebarMotion.current?.(), []);
   useEffect(() => {
     const sidebar = sidebarRef.current;
     if (sidebar) return bindSidebarScroll(sidebar);
@@ -672,6 +675,9 @@ export default function WorkspaceShell({
   // ==========================================================
 
   function toggleSidebar() {
+    cancelSidebarMotion.current?.();
+    const shell = sidebarRef.current?.closest<HTMLElement>(".home-shell");
+    if (shell) cancelSidebarMotion.current = beginSidebarMotion(shell);
 
     setSidebarCollapsed(
       current => {

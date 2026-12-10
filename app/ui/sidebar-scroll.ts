@@ -1,3 +1,5 @@
+import { SIDEBAR_MOTION_END } from "./sidebar-motion";
+
 /** Keep the narrow rail's fixed submenus anchored to the scrolled nav.
  * Native wheel scrolling is preserved inside the nav; at its edges and on
  * the pinned logo/footer, wheel input must never scroll the main document.
@@ -6,9 +8,10 @@ export function bindSidebarScroll(sidebar: HTMLElement): () => void {
   const nav = sidebar.querySelector<HTMLElement>(".home-workspaces-primary");
   if (!nav) return () => {};
   const desktop = window.matchMedia("(min-width: 801px)");
-  const collapsed = () => desktop.matches && Boolean(sidebar.closest(".home-shell--sidebar-collapsed"));
+  const shell = sidebar.closest<HTMLElement>(".home-shell");
+  const collapsed = () => desktop.matches && Boolean(shell?.classList.contains("home-shell--sidebar-collapsed"));
   function positionFlyouts() {
-    if (!collapsed() || !nav) return;
+    if (!collapsed() || !nav || shell?.dataset.sidebarMoving === "true") return;
     const bounds = nav.getBoundingClientRect();
     for (const group of nav.querySelectorAll<HTMLElement>(".home-ved-nav-group:is(:hover, :focus-within)")) {
       const flyout = group.querySelector<HTMLElement>(".home-ved-subnav");
@@ -51,14 +54,16 @@ export function bindSidebarScroll(sidebar: HTMLElement): () => void {
     });
   }
   sidebar.addEventListener("wheel", wheel, { passive: false });
-  sidebar.addEventListener("pointerover", positionFlyouts);
-  sidebar.addEventListener("focusin", positionFlyouts);
+  sidebar.addEventListener("pointerover", schedulePosition);
+  sidebar.addEventListener("focusin", schedulePosition);
+  shell?.addEventListener(SIDEBAR_MOTION_END, schedulePosition);
   nav.addEventListener("scroll", schedulePosition, { passive: true });
   window.addEventListener("resize", schedulePosition);
   return () => {
     sidebar.removeEventListener("wheel", wheel);
-    sidebar.removeEventListener("pointerover", positionFlyouts);
-    sidebar.removeEventListener("focusin", positionFlyouts);
+    sidebar.removeEventListener("pointerover", schedulePosition);
+    sidebar.removeEventListener("focusin", schedulePosition);
+    shell?.removeEventListener(SIDEBAR_MOTION_END, schedulePosition);
     nav.removeEventListener("scroll", schedulePosition);
     window.removeEventListener("resize", schedulePosition);
     if (frame) window.cancelAnimationFrame(frame);

@@ -229,8 +229,8 @@ svg {
 
   transition:
     transform
-      0.18s
-      ease;
+      var(--ui-panel-motion-duration)
+      var(--ui-panel-motion-easing);
 }
 
 
