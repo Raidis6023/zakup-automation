@@ -1,13 +1,20 @@
 'use client';
 import {useEffect,useId,useRef,useState} from 'react';
 import './bi-charts.css';
+import {observeWorkspaceGeometry} from '../../ui/sidebar-motion';
 export type ChartPoint={day:string;values:Record<string,number|null>};
 export type ChartSeries={key:string;label:string;color:string;negativeColor?:string};
 export const chartNumber=(n:number|null,unit:string,compact=false)=>n===null?'Нет данных':new Intl.NumberFormat('ru-RU',{maximumFractionDigits:compact?1:2,...(compact?{notation:'compact' as const}:{})}).format(n)+(unit?' '+unit:'');
 export function chartDomain(values:number[],zero=false){if(!values.length)return [0,1];const min=Math.min(...values),max=Math.max(...values),pad=(max-min||Math.max(Math.abs(max)*.1,1))*.16;return [zero?Math.min(0,min-pad):min>=0?Math.max(0,min-pad):min-pad,Math.max(max+pad,zero?1:-Infinity)];}
 export default function BiChart({points,series,unit='₽',stacked=false,zero=false,label}:{points:ChartPoint[];series:ChartSeries[];unit?:string;stacked?:boolean;zero?:boolean;label:string}){
  const ref=useRef<HTMLDivElement>(null),[width,setWidth]=useState(900),[active,setActive]=useState<number|null>(null),id=useId().replace(/:/g,'');
- useEffect(()=>{const el=ref.current;if(!el)return;const observer=new ResizeObserver(([e])=>setWidth(e.contentRect.width));observer.observe(el);return()=>observer.disconnect()},[]);
+ useEffect(()=>{
+  const el=ref.current;if(!el)return;
+  const measure=()=>setWidth(el.clientWidth);
+  measure();
+  const geometry=observeWorkspaceGeometry(el,[el],measure);
+  return()=>geometry.dispose();
+ },[]);
  // All selected days fill the available viewport. Long periods scroll when
  // necessary; short ones use the entire monitor instead of a narrow strip.
  const count=Math.max(1,points.length),measured=Math.max(320,width);

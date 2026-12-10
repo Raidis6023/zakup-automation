@@ -8,7 +8,7 @@
 .unit-actions-main{display:flex;gap:8px;flex-wrap:wrap;}
 .unit-button,.unit-external{font-size:12px;font-weight:650;color:var(--ws-text);text-decoration:none;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--ws-border);background:var(--ws-surface);padding:9px 13px;border-radius:8px;cursor:pointer;}
 .unit-external{color:var(--ws-text-secondary);}
-.unit-button:hover,.unit-external:hover{border-color:var(--unit-accent);color:var(--unit-accent);}
+.unit-button:hover:not(:disabled),.unit-external:hover{background:var(--ws-surface-hover);border-color:var(--ws-border);color:var(--ws-text);text-decoration:none;}
 .unit-market-tabs{display:flex;align-items:center;gap:7px;padding-bottom:5px;flex-wrap:wrap;}
 .unit-market-tabs button,.unit-model-tabs button {
   min-height: 35px;
@@ -19,7 +19,7 @@
   font: inherit;
   font-weight: 700;
 }
-.unit-market-tabs button.active,.unit-model-tabs button.active{color:#fff;background:linear-gradient(125deg,#119b6d,#07583f);border-color:#119b6d;}
+.unit-market-tabs button.active,.unit-model-tabs button.active{color:var(--button-text);background:var(--button);border-color:var(--ws-blue);}
 .unit-model-bar{display:flex;align-items:center;gap:14px;padding:8px 0 14px;color:var(--ws-text-secondary);font-size:12px;}
 .unit-model-tabs{display:flex;gap:6px;}
 .unit-model-caption{margin-left:auto;color:var(--ws-text-muted);font-size:11px;}
@@ -42,7 +42,8 @@
 }
 .unit-toolbar-right input{min-width:min(32vw,280px);}
 .unit-gear{width:35px;height:35px;border:1px solid var(--ws-border);border-radius:8px;background:var(--ws-surface);color:var(--ws-text-secondary);font-size:22px;cursor:pointer;}
-.unit-gear.active,.unit-gear:hover{border-color:var(--unit-accent);color:var(--unit-accent);}
+.unit-gear.active{background:var(--ws-blue-soft);border-color:var(--ws-blue);color:var(--ws-text);}
+.unit-gear:hover:not(:disabled){background:var(--ws-surface-hover);border-color:var(--ws-border);color:var(--ws-text);}
 .unit-table-scroller{max-height:min(67vh,780px);border:1px solid var(--ws-border);border-radius:10px;background:var(--ws-surface);}
 .unit-data-table,.unit-constants table{border-collapse:separate;border-spacing:0;table-layout:auto;width:100%;font-size:11px;color:var(--ws-text);}
 .unit-data-table th,.unit-data-table td,.unit-constants th,.unit-constants td{padding:8px 10px;text-align:left;border-bottom:1px solid var(--ws-border-soft);border-right:1px solid var(--ws-border-soft);vertical-align:middle;white-space:nowrap;}
@@ -58,7 +59,7 @@
 .unit-settings-panel{margin:0 0 12px;padding:14px;background:var(--ws-surface);border:1px solid var(--ws-border);border-radius:10px;font-size:12px;}
 .unit-settings-panel p{color:var(--ws-text-secondary);margin:8px 0;}
 .unit-settings-title{display:flex;justify-content:space-between;align-items:center;gap:10px;}
-.unit-settings-title button{border:0;background:transparent;color:var(--unit-accent);cursor:pointer;}
+.unit-settings-title button{border:0;background:transparent;color:var(--ws-text);cursor:pointer;}
 .unit-columns-list{list-style:none;margin:8px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));max-height:270px;overflow:auto;gap:4px;}
 .unit-columns-list li{display:flex;align-items:center;gap:5px;background:var(--ws-surface-soft);padding:6px 7px;border-radius:6px;border:1px solid var(--ws-border-soft);min-width:0;}
 .unit-columns-list li.dragging{opacity:.45;}
@@ -68,7 +69,7 @@
 .unit-drag{cursor:grab;color:var(--unit-accent);}
 .unit-editor{display:flex;flex-wrap:wrap;align-items:center;gap:8px;}
 .unit-editor select{min-width:250px;max-width:390px;}
-.unit-editor button{border:0;border-radius:7px;background:var(--unit-accent);color:white;padding:9px 14px;cursor:pointer;}
+.unit-editor button{border:0;border-radius:7px;background:var(--button);color:var(--button-text);padding:9px 14px;cursor:pointer;}
 .unit-editor button:disabled{opacity:.5;cursor:not-allowed;}
 .unit-constants{margin-top:12px;border:1px solid var(--ws-border);border-radius:9px;background:var(--ws-surface);}
 .unit-constants summary{font-weight:700;font-size:12px;cursor:pointer;padding:13px 14px;list-style:none;}
@@ -81,7 +82,7 @@
 .unit-import-section h2{font-size:15px;margin:0 0 7px;}
 .unit-import-section p{font-size:11px;color:var(--ws-text-secondary);line-height:1.5;}
 .unit-upload-buttons{display:flex;gap:10px;align-items:center;}
-.unit-upload{display:flex;flex-direction:column;gap:3px;padding:11px 20px;border:1px dashed var(--unit-accent);border-radius:10px;background:var(--ws-surface-soft);color:var(--ws-text);font-weight:700;font-size:12px;cursor:pointer;position:relative;}
+.unit-upload{display:flex;flex-direction:column;gap:3px;padding:11px 20px;border:1px dashed var(--ws-border);border-radius:10px;background:var(--ws-surface-soft);color:var(--ws-text);font-weight:700;font-size:12px;cursor:pointer;position:relative;}
 .unit-upload small{font-weight:400;color:var(--ws-text-muted);}
 .unit-upload input{position:absolute;inset:0;opacity:0;cursor:pointer;}
 .unit-preview{margin-top:12px;}
@@ -99,4 +100,26 @@
   .unit-editor { min-width: 0; }
   .unit-editor select { min-width: 0; max-width: 100%; width: 100%; }
   .unit-columns-list { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Same hover contract as PANDA secondary buttons; no local green accent.
+   Selected marketplace/model tabs keep their primary fill. */
+.home-shell .unit-page :is(.unit-market-tabs button,.unit-model-tabs button):not(.active):hover:not(:disabled),
+.home-shell .unit-page :is(.unit-button,.unit-external,.unit-gear,.unit-settings-title button,.unit-columns-list li button,.unit-upload):hover:not(:disabled) {
+  background: var(--ws-surface-hover);
+  border-color: var(--ws-border);
+  color: var(--ws-text);
+  box-shadow: none;
+  text-decoration: none;
+}
+.home-shell .unit-page :is(.unit-market-tabs button.active,.unit-model-tabs button.active,.unit-editor button):hover:not(:disabled) {
+  background: var(--button-hover);
+  border-color: var(--ws-blue);
+  color: var(--button-text);
+}
+.home-shell .unit-page :is(.unit-button,.unit-external,.unit-gear,.unit-market-tabs button,.unit-model-tabs button,.unit-editor button,.unit-settings-title button,.unit-columns-list li button) {
+  transition: background-color var(--ui-motion-fast) ease,border-color var(--ui-motion-fast) ease,color var(--ui-motion-fast) ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .home-shell .unit-page :is(.unit-button,.unit-external,.unit-gear,.unit-market-tabs button,.unit-model-tabs button,.unit-editor button,.unit-settings-title button,.unit-columns-list li button) { transition: none; }
 }

@@ -239,3 +239,75 @@ console.log("PASS viewport-fit SKU, restored supply titles, uniform finance filt
 
 assert.ok(skuFit.includes('.home-shell:has(.sku-list-page .sku-list-table-scroll):not(:has(.sku-list-page .sku-new-section [aria-expanded="true"])) > .home-main'), "Viewport rule must use valid non-nested :has selectors");
 assert.doesNotMatch(skuFit,/\.home-shell:has\(\.sku-list-page:has\(/);
+
+const viewportScroll = read("app/workspace-unified-tables.css");
+assert.match(viewportScroll,/html:has\(body > \.home-shell\[data-accent-area\]\)::?-webkit-scrollbar\s*\{/);
+assert.ok(viewportScroll.includes('html[data-theme="dark"]:has(body > .home-shell[data-accent-area])'));
+assert.match(viewportScroll,/\.home-shell\[data-accent-area\] \{ scrollbar-color: auto; \}/);
+const classicUnitStyle = read("app/unit-economics/unit-economics.css");
+const pilotUnitStyle = read("app/unit-economics/unit-economics-pilot.css");
+assert.match(classicUnitStyle,/\.unit-button:hover:not\(:disabled\),\.unit-external:hover\{background:var\(--ws-surface-hover\);border-color:var\(--ws-border\);color:var\(--ws-text\)/);
+assert.doesNotMatch(classicUnitStyle,/\.unit-gear:hover[^{}]*\{[^}]*var\(--unit-accent\)/);
+assert.match(pilotUnitStyle,/\.unit-pilot-top-actions a:hover\{background:var\(--ws-surface-hover\);border-color:var\(--ws-border\)/);
+assert.doesNotMatch(pilotUnitStyle,/outline:2px solid #37c98e/);
+assert.match(pilotUnitStyle,/\.unit-pilot-green\{color:#37c98e!important\}/);
+const motionTokens = read("app/ui/tokens.css");
+assert.match(motionTokens,/--ui-sidebar-motion-duration: 240ms/);
+assert.match(motionTokens,/--ui-panel-motion-duration: 700ms/);
+assert.match(motionTokens,/--ui-panel-motion-easing: cubic-bezier\(0\.4, 0, 0\.2, 1\)/);
+assert.match(shell,/beginSidebarMotion\(shell\)/);
+assert.match(read("app/sidebar-collapse.css"),/grid-template-columns var\(--ui-sidebar-motion-duration\) var\(--ui-panel-motion-easing\)/);
+for (const file of ["app/sku-list/SkuListTabsClient.tsx","app/HomeMarketplaceCards.tsx","app/components/finance/BiChart.tsx"]) {
+  const source = read(file);
+  assert.match(source,/observeWorkspaceGeometry\(/);
+  assert.match(source,/geometry\.dispose\(\)/);
+  assert.doesNotMatch(source,/new ResizeObserver\(/);
+}
+// Deterministic test of the actual TS module with controlled frame/timer queues.
+const motionSource = read("app/ui/sidebar-motion.ts");
+const motionModule = {exports:{}};
+const motionJs = require("typescript").transpileModule(motionSource,{compilerOptions:{module:require("typescript").ModuleKind.CommonJS,target:require("typescript").ScriptTarget.ES2022}}).outputText;
+let idSeq=0, measured=0, resizeCallback, disconnected=false;
+const frames=new Map(),timers=new Map();
+const eventWindow=new EventTarget();
+Object.assign(eventWindow,{
+ matchMedia:()=>({matches:true}),
+ getComputedStyle:()=>({getPropertyValue:()=>"240ms"}),
+ setTimeout:fn=>{timers.set(++idSeq,fn);return idSeq;},
+ clearTimeout:id=>timers.delete(id),
+ requestAnimationFrame:fn=>{frames.set(++idSeq,fn);return idSeq;},
+ cancelAnimationFrame:id=>frames.delete(id)
+});
+class FakeResizeObserver {
+ constructor(fn){resizeCallback=fn;}
+ observe(){}
+ disconnect(){disconnected=true;}
+}
+new Function("module","exports","window","ResizeObserver",motionJs)(motionModule,motionModule.exports,eventWindow,FakeResizeObserver);
+const motionApi=motionModule.exports;
+const mockShell=Object.assign(new EventTarget(),{dataset:{}});
+const target={closest:()=>mockShell,getBoundingClientRect:()=>({width:800,height:400}),clientWidth:800,clientHeight:400,scrollLeft:0,scrollTop:0,scrollWidth:800,scrollHeight:400};
+const flushFrames=()=>{const work=[...frames.values()];frames.clear();work.forEach(fn=>fn());};
+const geometry=motionApi.observeWorkspaceGeometry(target,[target],()=>{measured++;});
+resizeCallback();resizeCallback();flushFrames();assert.equal(measured,1);
+let cancelMotion=motionApi.beginSidebarMotion(mockShell);
+assert.equal(mockShell.dataset.sidebarMoving,"true");
+for(let i=0;i<20;i++){resizeCallback();flushFrames();}
+assert.equal(measured,1,"No expensive measurements during motion");
+cancelMotion();cancelMotion=motionApi.beginSidebarMotion(mockShell);
+assert.equal(timers.size,1,"Rapid reversal cancels the old timer");
+const ended=new Event("transitionend");Object.defineProperty(ended,"propertyName",{value:"grid-template-columns"});
+mockShell.dispatchEvent(ended);flushFrames();
+assert.equal(measured,2,"Exactly one final measurement");
+resizeCallback();flushFrames();assert.equal(measured,2,"Late ResizeObserver notification with identical geometry is ignored");
+target.scrollTop=20;geometry.request();flushFrames();assert.equal(measured,3,"Actual scroll changes are still measured");
+assert.equal(mockShell.dataset.sidebarMoving,undefined);
+assert.equal(timers.size,0);
+cancelMotion=motionApi.beginSidebarMotion(mockShell);
+for(const fn of [...timers.values()])fn();flushFrames();
+assert.equal(measured,4,"Fallback completes without transitionend");
+geometry.dispose();resizeCallback();flushFrames();
+assert.equal(measured,4);assert.equal(disconnected,true);
+eventWindow.matchMedia=()=>({matches:false});
+motionApi.beginSidebarMotion(mockShell);assert.equal(mockShell.dataset.sidebarMoving,undefined);
+console.log("PASS themed document scrollbar, nonsemantic unit hover and sidebar motion measurement coalescing");

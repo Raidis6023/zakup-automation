@@ -7,6 +7,7 @@ import {
 } from "react";
 import WorkspaceMarketplaceLogo from "./WorkspaceMarketplaceLogos";
 import HomeIdlePanda from "./HomeIdlePanda";
+import { observeWorkspaceGeometry } from "./ui/sidebar-motion";
 import {
   METRIC_IDS, DEFAULT_SLOTS, DEFAULT_SIZES,
   COLUMN_COUNT, CARD_GAP, CARD_HEIGHT,
@@ -184,13 +185,8 @@ export default function HomeMarketplaceCards({ metrics }: {
       );
     }
     measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(board);
-    window.addEventListener("resize", measure);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", measure);
-    };
+    const geometry = observeWorkspaceGeometry(board, [board], measure);
+    return () => geometry.dispose();
   }, []);
 
   // A single styled popup, outside clipped cards and above all their edges.

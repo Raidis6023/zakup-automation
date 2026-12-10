@@ -1,3 +1,48 @@
+/* One scrollbar palette for the viewport and table scrollports.
+   The document is styled only while Workspace is mounted; login is unaffected.
+   No scrollbar-gutter or overflow override: short pages still have no scrollbar. */
+html:has(body > .home-shell[data-accent-area]) {
+  --panda-table-scroll-track: #eee1ce;
+  --panda-table-scroll-thumb: #82725e;
+  --panda-table-scroll-hover: #615342;
+  --panda-table-scroll-size: 10px;
+  scrollbar-color: var(--panda-table-scroll-thumb) var(--panda-table-scroll-track);
+  scrollbar-width: thin;
+}
+html[data-theme="dark"]:has(body > .home-shell[data-accent-area]) {
+  --panda-table-scroll-track: #212b35;
+  --panda-table-scroll-thumb: #b89a72;
+  --panda-table-scroll-hover: #d9b27c;
+}
+/* scrollbar-color inherits; opt the shell back out, letting its explicit
+   table selectors and hidden navigation scrollports retain their own rules. */
+.home-shell[data-accent-area] { scrollbar-color: auto; }
+@supports selector(::-webkit-scrollbar) {
+  html:has(body > .home-shell[data-accent-area]) {
+    scrollbar-color: auto;
+    scrollbar-width: auto;
+  }
+  html:has(body > .home-shell[data-accent-area])::-webkit-scrollbar {
+    width: var(--panda-table-scroll-size);
+    height: var(--panda-table-scroll-size);
+    background: var(--panda-table-scroll-track);
+  }
+  html:has(body > .home-shell[data-accent-area])::-webkit-scrollbar-track,
+  html:has(body > .home-shell[data-accent-area])::-webkit-scrollbar-corner {
+    background: var(--panda-table-scroll-track);
+  }
+  html:has(body > .home-shell[data-accent-area])::-webkit-scrollbar-thumb {
+    background: var(--panda-table-scroll-thumb);
+    border: 2px solid var(--panda-table-scroll-track);
+    border-radius: 999px;
+    background-clip: padding-box;
+  }
+  html:has(body > .home-shell[data-accent-area])::-webkit-scrollbar-thumb:hover,
+  html:has(body > .home-shell[data-accent-area])::-webkit-scrollbar-thumb:active {
+    background-color: var(--panda-table-scroll-hover);
+  }
+}
+
 /* ================================================================
    PANDA / ЕДИНЫЙ СТИЛЬ ТАБЛИЦ
    Эталон: «Список артикулов», тёмная и светлая темы.
@@ -22,10 +67,6 @@
   --panda-table-code: #101820;
   --panda-table-discontinued: #efe5d8;
   --panda-table-selected: #e8dece;
-  --panda-table-scroll-track: #eee1ce;
-  --panda-table-scroll-thumb: #82725e;
-  --panda-table-scroll-hover: #615342;
-  --panda-table-scroll-size: 10px;
 }
 
 html[data-theme="dark"] .home-shell[data-accent-area] {
@@ -39,9 +80,6 @@ html[data-theme="dark"] .home-shell[data-accent-area] {
   --panda-table-code: #d9b27c;
   --panda-table-discontinued: #202831;
   --panda-table-selected: #293440;
-  --panda-table-scroll-track: #212b35;
-  --panda-table-scroll-thumb: #b89a72;
-  --panda-table-scroll-hover: #d9b27c;
 }
 
 /* Одни геометрия и поверхность для обычных HTML-таблиц на всех
@@ -317,7 +355,7 @@ html[data-theme="dark"] .home-shell[data-accent-area] {
    Explicit entries also cover the Yandex CSS-grid table and wrappers with
    nested table content; direct-table wrappers cover CSS modules and new
    ordinary tables. This never enables scrolling or changes table heights.
-   Sidebar, selectors, calendars and page-level scrollbars are unaffected. */
+   Sidebar, selectors and calendars are unaffected. The viewport uses the same palette above. */
 .home-shell[data-accent-area] .workspace-content :is(
   .workspace-table-scroll,
   .table-wrapper,

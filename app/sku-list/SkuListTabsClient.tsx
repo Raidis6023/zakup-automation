@@ -1,6 +1,7 @@
 "use client";
 
 import { ChoiceField } from "@/app/ui/WorkspaceDateFields";
+import { observeWorkspaceGeometry } from "../ui/sidebar-motion";
 
 import {
   useCallback,
@@ -690,45 +691,12 @@ export default function SkuListTabsClient({
 
       measureTotals();
 
-      const resizeObserver =
-        new ResizeObserver(
-          measureTotals
-        );
-
-      resizeObserver.observe(
-        shell
-      );
-
-      resizeObserver.observe(
-        scroll
-      );
-
-      scroll.addEventListener(
-        "scroll",
-        measureTotals,
-        {
-          passive:
-            true,
-        }
-      );
-
-      window.addEventListener(
-        "resize",
-        measureTotals
-      );
+      const geometry = observeWorkspaceGeometry(shell, [shell, scroll], measureTotals);
+      scroll.addEventListener("scroll", geometry.request, { passive: true });
 
       return () => {
-        resizeObserver.disconnect();
-
-        scroll.removeEventListener(
-          "scroll",
-          measureTotals
-        );
-
-        window.removeEventListener(
-          "resize",
-          measureTotals
-        );
+        scroll.removeEventListener("scroll", geometry.request);
+        geometry.dispose();
       };
     },
     [
