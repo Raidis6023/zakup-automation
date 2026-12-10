@@ -7,6 +7,9 @@ import { MARKETPLACES, MARKETPLACE_PAGE_ROUTES, marketplaceHref } from "./app/ui
 const nextConfig: NextConfig = {
   // Docker: ship the traced server with minimal runtime dependencies.
   output: "standalone",
+  experimental: {
+    serverActions: { bodySizeLimit: "6mb" },
+  },
   async redirects() {
     return [
       { source: "/ved", destination: "/orders", permanent: false },
