@@ -97,12 +97,12 @@ assert.equal(mpNav.marketplaceSectionForPath("wildberries","/wildberries/fbw-sup
 assert.deepEqual(crumbs.workspaceBreadcrumbs("/wildberries/fbw-supplies").map(c=>c.label),["Главная","Поставки FBW","Формирование поставок"]);
 assert.equal(mpNav.marketplaceSectionForPath("ozon","/ozon/financier/settings"),"financier");
 assert.deepEqual(crumbs.workspaceBreadcrumbs("/ozon/financier/settings").map(c=>c.label),["Главная","Финансы","Настройки финансиста"]);
-assert.match(shell,/const salesHref = "\/" \+ market \+ "\/sales"/);
+assert.match(shell,/const salesHref = marketplaceHref\(market, "sales"\)/);
 assert.match(shell,/marketplaceSectionForPath\(market, pathname\)/);
 assert.match(read("app/EmeraldSidebarIcon.tsx"),/kind === "sales" \? "₽" : "¥"/);
 assert.match(read("app/ozon/supplies/page.tsx"),/<OzonFboSupplyClient/);
 assert.match(read("app/yandex-market/supplies/page.tsx"),/<YandexFbySupplyPlanner/);
-assert.match(read("app/wildberries/supplies/page.tsx"),/href: "\/wildberries\/fbw-supplies"/);
+assert.match(read("app/wildberries/supplies/page.tsx"),/href: publicMarketplacePath\("\/wildberries\/fbw-supplies"\)/);
 assert.doesNotMatch(read("app/ui/RepricerUnavailable.tsx"),/fetch\(|onClick=|price.*update/i);
 console.log("PASS marketplace navigation: five real routes per marketplace, nested active state, breadcrumbs and preserved supply workflows");
 
@@ -395,3 +395,69 @@ console.log("PASS finance settings theme and viewport, scrollable ENOT tables, e
  narrow=true;modeChanged();emit(doc,"pointerover",ym.link);assert.deepEqual(opened(),[3]);dispose();assert.deepEqual(opened(),[]);assert.equal(ym.link.getAttribute("aria-controls"),null);
  console.log("PASS single collapsed flyout: retained focus, pointer crossing, VED, Escape, selection, mode changes and cleanup");
 }
+
+const publicRoutes=mpNav.MARKETPLACE_PAGE_ROUTES;
+assert.equal(publicRoutes.length,20);
+assert.equal(new Set(publicRoutes.map(r=>r.publicPath)).size,publicRoutes.length);
+assert.equal(new Set(publicRoutes.map(r=>r.internalPath)).size,publicRoutes.length);
+for(const {slug,routeCode} of mpNav.MARKETPLACES){
+ for(const section of mpNav.marketplaceSections(slug)){
+   const oldPath="/"+slug+"/"+section.path;
+   const alias=mpNav.marketplaceHref(slug,section.path);
+   assert.equal(alias,"/"+section.path+"/"+routeCode);
+   assert.equal(mpNav.publicMarketplacePath(oldPath),alias);
+   assert.equal(mpNav.publicMarketplacePath(alias),alias);
+   assert.equal(crumbs.canonicalWorkspacePath(alias),oldPath);
+   assert.equal(mpNav.marketplaceSectionForPath(slug,alias),section.path);
+   assert.deepEqual(crumbs.workspaceBreadcrumbs(alias),crumbs.workspaceBreadcrumbs(oldPath));
+   assert.equal(crumbs.workspaceBreadcrumbs(alias).at(-1).href,alias);
+   assert.ok(fs.existsSync(path.join(root,"app",slug,section.path,"page.tsx")));
+   for(const other of mpNav.MARKETPLACES.filter(item=>item.slug!==slug)) assert.equal(mpNav.marketplaceSectionForPath(other.slug,alias),null);
+ }
+}
+for(const {internalPath,publicPath} of publicRoutes){
+ assert.equal(mpNav.canonicalMarketplacePath(publicPath),internalPath);
+ assert.equal(mpNav.publicMarketplacePath(internalPath),publicPath);
+ assert.ok(fs.existsSync(path.join(root,"app",internalPath.slice(1),"page.tsx")),internalPath);
+}
+assert.equal(mpNav.publicMarketplacePath("/ozon"),"/sales/1");
+assert.equal(mpNav.publicMarketplacePath("/wildberries"),"/sales/2");
+assert.equal(mpNav.publicMarketplacePath("/yandex-market"),"/sales/3");
+assert.equal(mpNav.publicMarketplacePath("/api/ozon/supplies"),"/api/ozon/supplies");
+assert.equal(mpNav.canonicalMarketplacePath("/sales/999"),"/sales/999");
+assert.equal(mpNav.canonicalMarketplacePath("/sales/1/unregistered"),"/sales/1/unregistered");
+assert.equal(mpNav.marketplaceSectionForPath("wildberries","/supplies/2/create"),"supplies");
+assert.equal(mpNav.marketplaceSectionForPath("ozon","/financier/1/settings"),"financier");
+assert.deepEqual(crumbs.workspaceBreadcrumbs("/financier/1/settings").map(c=>c.href),["/","/financier/1","/financier/1/settings"]);
+assert.deepEqual(crumbs.workspaceBreadcrumbs("/supplies/2/create").map(c=>c.href),["/","/supplies/2","/supplies/2/create"]);
+const nextConfig=loadTs("next.config.ts",{"./app/ui/marketplace-navigation":mpNav}).default;
+(async()=>{
+ const redirects=await nextConfig.redirects(),rewrites=await nextConfig.rewrites();
+ assert.equal(rewrites.length,publicRoutes.length);
+ for(const {internalPath,publicPath} of publicRoutes){
+   assert.ok(redirects.some(r=>r.source===internalPath&&r.destination===publicPath&&r.permanent===false));
+   assert.ok(rewrites.some(r=>r.source===publicPath&&r.destination===internalPath));
+   assert.ok(!redirects.some(r=>r.source===publicPath));
+   assert.ok(!rewrites.some(r=>r.source===internalPath));
+ }
+ assert.ok(redirects.some(r=>r.source==="/ved"&&r.destination==="/orders"));
+ assert.ok(![...redirects,...rewrites].some(r=>r.source.startsWith("/api")));
+ console.log("PASS flat marketplace address registry, exact redirects/rewrites, breadcrumb and active route round trips");
+})().catch(error=>{console.error(error);process.exitCode=1;});
+const ymResults=read("app/yandex-market/financier/YandexFinanceTable.tsx");
+const ymResultsCss=read("app/yandex-market/financier/finance.css");
+assert.match(ymResults,/resultsDisclosure=useWorkspaceDisclosure\(true\)/);
+assert.match(ymResults,/aria-expanded=\{resultsDisclosure.expanded\} aria-controls=\{resultsDisclosure.contentId\} onClick=\{resultsDisclosure.toggle\}/);
+assert.match(ymResults,/className="ymf-results-body" id=\{resultsDisclosure.contentId\} hidden=\{!resultsDisclosure.expanded\}/);
+assert.ok(ymResults.indexOf("{reportActions}")<ymResults.indexOf('className="ymf-results-body"'));
+assert.ok(ymResults.indexOf('className="ymf-results-body"')<ymResults.indexOf('className="ozf-kpi-grid"'));
+assert.match(ymResultsCss,/\.ymf-results-body\[hidden\]\s*\{ display: none; \}/);
+const chinaClient=read("app/zakup/ChinaTransportPlanClient.tsx");
+const chinaCss=read("app/zakup/china-transport-plan.css");
+assert.match(chinaClient,/<ChoiceField variant="field" label="Фильтр потребности" value=\{only\} onChange=\{setOnly\}/);
+assert.match(chinaClient,/value:"open",label:"Закуп и ближайшие 14 дней"/);
+assert.match(chinaClient,/className="china-plan-scroll china-plan-demand-scroll" tabIndex=\{0\} role="region"/);
+assert.match(chinaCss,/\.china-plan-filters\s*\{[^}]*flex-wrap: nowrap;/);
+assert.match(chinaCss,/\.china-plan-demand-scroll\s*\{[^}]*max-height: min\(56dvh, 640px\);[^}]*overflow: auto;/);
+assert.match(chinaCss,/\.china-plan-demand-scroll .china-plan-demand thead > tr > th\s*\{[^}]*position: sticky;[^}]*top: 0;/);
+console.log("PASS collapsible Yandex article results, shared procurement controls and bounded demand scroll");

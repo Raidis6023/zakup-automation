@@ -1,15 +1,16 @@
 .china-plan-panel {
-  margin-block-end: 14px;
-  padding: clamp(14px, 1.4vw, 22px);
+  margin-block-end: var(--ui-surface-grid-gap);
+  padding: var(--ui-surface-section-padding);
   min-width: 0;
-  font-size: 15px;
+  font-family: inherit;
+  font-size: var(--ui-font-size);
   line-height: 1.45;
   --china-plan-accent: #906130;
   --china-plan-fill: #a8753c2b;
-  border: 1px solid var(--panda-table-border, var(--border));
-  border-radius: 12px;
-  background: var(--panda-table-background, var(--card));
-  color: var(--panda-table-fg, inherit);
+  border: 1px solid var(--ws-border);
+  border-radius: var(--ui-surface-radius);
+  background: var(--ws-surface);
+  color: var(--ws-text);
 }
 .china-plan-heading,
 .china-plan-filters,
@@ -17,15 +18,15 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: var(--ui-control-gap);
 }
 .china-plan-heading { justify-content: space-between; }
-.china-plan-heading h2 { font-size: 20px; margin: 0; }
+.china-plan-heading h2 { font-size: var(--ui-panel-title-size); font-weight: 750; margin: 0; }
 .china-plan-panel p { margin-block: 6px; }
 .china-plan-panel details { margin-block-start: 10px; }
 .china-plan-panel summary { cursor: pointer; }
 .china-plan-vehicle { margin-block-start: 12px; }
-.china-plan-load strong { font-size: 1.35rem; }
+.china-plan-load strong { font-size: var(--ui-panel-title-size); font-weight: 750; font-variant-numeric: tabular-nums; }
 .china-plan-panel progress {
   display: block;
   width: 100%;
@@ -33,8 +34,8 @@
   margin-block: 8px;
   accent-color: var(--panda-table-code, currentColor);
 }
-.china-plan-scroll { overflow-x: auto; margin-block-start: 14px; border: 1px solid var(--panda-table-border, var(--border)); border-radius: 9px; }
-.china-plan-table { width: 100%; }
+.china-plan-scroll { min-width: 0; overflow-x: auto; margin-block-start: var(--ui-surface-grid-gap); border: 1px solid var(--panda-table-border, var(--border)); border-radius: var(--ui-control-radius); }
+.china-plan-table { width: 100%; border-collapse: separate; border-spacing: 0; }
 .china-plan-demand { table-layout: fixed; min-width: 1150px; }
 .china-plan-demand col:first-child { width: 30%; }
 .china-plan-comparison { min-width: 690px; }
@@ -46,20 +47,39 @@
 .china-plan-table th { background: var(--panda-table-heading, var(--card)); }
 .china-plan-table tbody > tr:not(.china-plan-detail-row):hover > td { background: var(--panda-table-hover, var(--card)); }
 .china-plan-panel :is(input, select) {
-  min-height: var(--ui-control-height-compact, 32px);
-  padding: 4px 8px;
-  border: 1px solid var(--panda-table-border, var(--border));
-  border-radius: 6px;
-  background: var(--panda-table-background-alt, var(--card));
-  color: var(--panda-table-fg, inherit);
+  box-sizing: border-box;
+  min-height: var(--ui-control-height-compact);
+  height: var(--ui-control-height-compact);
+  padding: 0 10px;
+  border: 1px solid var(--ws-border);
+  border-radius: var(--ui-control-radius);
+  background: var(--ws-surface);
+  color: var(--ws-text);
   font: inherit;
+  font-size: var(--ui-font-size-compact);
   color-scheme: light;
 }
 html[data-theme="dark"] .china-plan-panel :is(input, select) { color-scheme: dark; }
 .china-plan-panel :is(input, select)::placeholder { color: var(--panda-table-muted, currentColor); }
-.china-plan-filters input { width: min(260px, 100%); }
-.china-plan-filters select { max-width: 100%; }
-.china-plan-table small { display: block; color: var(--panda-table-muted); font-size: 13px; margin-top: 3px; }
+.china-plan-filters {
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+.china-plan-filters input { flex: 0 1 260px; width: 260px; min-width: 160px; }
+.china-plan-filter-choice { flex: 0 0 252px; width: 252px; min-width: 0; }
+.china-plan-vehicle-choice { width: min(240px, 100%); }
+.china-plan-filters .china-plan-filter-choice button[data-workspace-field="choice"],
+.china-plan-vehicle-choice button[data-workspace-field="choice"] {
+  height: var(--ui-control-height-compact);
+  min-height: var(--ui-control-height-compact);
+  font-size: var(--ui-font-size-compact);
+}
+@media (max-width: 760px) {
+  .china-plan-filters { flex-wrap: wrap; flex-basis: 100%; }
+  .china-plan-filters input, .china-plan-filter-choice { flex: 1 1 240px; width: 100%; min-width: 0; }
+}
+.china-plan-table small { display: block; color: var(--ws-text-muted); font-size: var(--ui-panel-caption-size); margin-top: 3px; line-height: 1.35; }
 .china-plan-table input[type="number"] { width: 84px; }
 .china-plan-item { display: flex; align-items: baseline; gap: 7px; font: inherit; font-weight: 650; background: transparent; color: inherit; border: 0; text-align: left; padding: 0; cursor: pointer; }
 .china-plan-item:hover { text-decoration: underline; }
@@ -70,12 +90,14 @@ html[data-theme="dark"] .china-plan-panel {
   --china-plan-fill: #d3a76a29;
 }
 .home-shell[data-accent-area] .china-plan-panel .china-plan-table thead > tr > th {
-  font-size: 14px !important;
-  padding: 11px 12px !important;
+  font-family: inherit;
+  font-size: var(--ui-table-header-font-size) !important;
+  padding: var(--ui-table-compact-header-padding-block) var(--ui-table-compact-header-padding-inline) !important;
 }
 .home-shell[data-accent-area] .china-plan-panel .china-plan-table tbody > tr > td {
-  font-size: 14px !important;
-  padding: 10px 12px !important;
+  font-family: inherit;
+  font-size: var(--ui-table-body-font-size) !important;
+  padding: var(--ui-table-compact-cell-padding-block) var(--ui-table-compact-cell-padding-inline) !important;
 }
 .home-shell[data-accent-area] .china-plan-panel .china-plan-demand :is(th,td):not(:first-child) {
   text-align: center;
@@ -99,8 +121,8 @@ html[data-theme="dark"] .china-plan-panel {
   margin: 0 0 12px;
   padding: 14px;
   border: 1px solid var(--panda-table-border, var(--border));
-  border-radius: 10px;
-  background: var(--panda-table-background);
+  border-radius: var(--ui-surface-radius);
+  background: var(--ws-surface);
 }
 .china-plan-projection figcaption {
   display: flex;
@@ -108,13 +130,45 @@ html[data-theme="dark"] .china-plan-panel {
   flex-wrap: wrap;
   gap: 4px 16px;
   margin-bottom: 8px;
-  font-size: 15px;
+  font-size: var(--ui-font-size);
+  font-weight: var(--ui-font-weight-secondary);
 }
 .china-plan-projection figcaption span { color: var(--panda-table-muted); }
 .china-plan-chart-scroll { overflow-x: auto; }
 .china-plan-projection svg { display: block; width: 100%; min-width: 490px; height: auto; }
-.china-plan-projection svg text { fill: var(--panda-table-fg); font: inherit; font-size: 13px; }
+.china-plan-projection svg text { fill: var(--ws-text); font: inherit; font-size: var(--ui-font-size-compact); }
 .china-plan-gridline { stroke: var(--panda-table-border); }
 .china-plan-chart-line { stroke: var(--china-plan-accent); stroke-width: 2.5; fill: none; }
 .china-plan-chart-fill { fill: var(--china-plan-fill); }
 .china-plan-projection circle { fill: var(--china-plan-accent); }
+
+/* The demand table owns its vertical scrollport. The page can still scroll
+   to the separate product registry, and long details stay inside the table. */
+.home-shell .zakup-reference-page .china-plan-demand-scroll {
+  box-sizing: border-box;
+  position: relative;
+  max-height: min(56dvh, 640px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  background: var(--panda-table-background);
+}
+.home-shell[data-accent-area] .china-plan-demand-scroll .china-plan-demand thead > tr > th {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--panda-table-heading);
+  box-shadow: 0 1px 0 var(--panda-table-border);
+}
+.china-plan-demand-scroll:focus-visible,
+.china-plan-panel .china-plan-item:focus-visible,
+.china-plan-panel summary:focus-visible {
+  outline: var(--ui-focus-width) solid var(--ws-blue);
+  outline-offset: -2px;
+}
+.home-shell .china-plan-panel .china-plan-filters input.workspace-search-field {
+  height: var(--ui-control-height-compact);
+  min-height: var(--ui-control-height-compact);
+  padding-block: 0;
+  line-height: 1.25;
+}

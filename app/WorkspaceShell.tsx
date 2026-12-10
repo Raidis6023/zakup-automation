@@ -44,7 +44,7 @@ import {
 } from "./WorkspaceNavIcons";
 
 import EmeraldSidebarIcon from "./EmeraldSidebarIcon";
-import { MARKETPLACES, marketplaceSections, marketplaceSectionForPath, type MarketplaceNavKey } from "./ui/marketplace-navigation";
+import { MARKETPLACES, marketplaceSections, marketplaceSectionForPath, marketplaceHref, type MarketplaceNavKey } from "./ui/marketplace-navigation";
 
 import "./home.css";
 import "./workspace-shell.css";
@@ -1052,7 +1052,7 @@ export default function WorkspaceShell({
                   const expanded = marketplaceMenus[market] ?? active;
                   const sections = marketplaceSections(market);
                   const activeSection = marketplaceSectionForPath(market, pathname);
-                  const salesHref = "/" + market + "/sales";
+                  const salesHref = marketplaceHref(market, "sales");
                   return (
                     <div className="home-ved-nav-group" key={market}>
                       <div className="home-ved-nav-parent">
@@ -1076,7 +1076,7 @@ export default function WorkspaceShell({
                         aria-label={"Подразделы " + label}
                         className={`home-ved-subnav${expanded ? "" : " home-ved-subnav--hidden"}`}>
                         {sections.map(section => {
-                          const href = "/" + market + "/" + section.path;
+                          const href = marketplaceHref(market, section.path);
                           const key: MarketplaceNavKey = `${market}:${section.path}`;
                           const current = pendingNavKey !== null ? pendingNavKey === key : activeSection === section.path;
                           return (

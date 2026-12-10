@@ -1,5 +1,5 @@
 import type { BreadcrumbItem } from "./Breadcrumbs";
-import { MARKETPLACES, marketplaceSections } from "./marketplace-navigation";
+import { MARKETPLACES, marketplaceSections, canonicalMarketplacePath, publicMarketplacePath } from "./marketplace-navigation";
 
 type RouteSpec = {
   label: string;
@@ -126,8 +126,7 @@ export function canonicalWorkspacePath(pathname: string): string {
   if (path === "/ved" || path === "/ved-orders") return "/orders";
   if (path.startsWith("/ved-orders/")) return "/orders" + path.slice("/ved-orders".length);
   if (path.startsWith("/ved/")) return path.slice("/ved".length);
-  if (MARKETPLACES.some(({slug}) => path === "/" + slug)) return path + "/sales";
-  return path;
+  return canonicalMarketplacePath(path);
 }
 
 export function workspaceBreadcrumbs(
@@ -153,7 +152,7 @@ export function workspaceBreadcrumbs(
       const entry = routes[current] ?? getFallback(current);
       parents.unshift({
         label: entry.label,
-        href: current,
+        href: publicMarketplacePath(current),
         ...(entry.shortLabel ? { shortLabel: entry.shortLabel } : {}),
       });
       current = entry.parent ?? "/admin";
@@ -181,7 +180,7 @@ export function workspaceBreadcrumbs(
     const entry = routes[current] ?? getFallback(current);
     parents.unshift({
       label: entry.label,
-      href: current,
+      href: publicMarketplacePath(current),
       ...(entry.shortLabel ? { shortLabel: entry.shortLabel } : {}),
     });
     current = entry.parent ?? "/";

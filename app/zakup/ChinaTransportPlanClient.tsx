@@ -3,6 +3,7 @@
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Button from "../ui/Button";
+import { ChoiceField } from "../ui/WorkspaceDateFields";
 import Link from "next/link";
 import { createChinaTransportDraft } from "../actions";
 import { dateAt, evaluateDispatch, projectDispatchLine, reviewDays, vehicles, type Dispatch, type PlanLine } from "@/lib/procurement/china-plan";
@@ -90,15 +91,17 @@ export default function ChinaTransportPlanClient({ today, runId, plans }: {
         </Button>
       </div>
       {error && <p role="alert">{error}</p>}
-      <label className="china-plan-vehicle">
-        Транспорт для заказа
-        <select className="input" value={picked} disabled={pending} onChange={event => {
-          const value = vehicles.find(vehicle => vehicle.id === event.target.value);
-          if (value) setPicked(value.id);
-        }}>
-          {vehicles.map(vehicle => <option key={vehicle.id} value={vehicle.id}>{vehicle.label}</option>)}
-        </select>
-      </label>
+      <div className="china-plan-vehicle">
+        <span>Транспорт для заказа</span>
+        <div className="china-plan-vehicle-choice">
+          <ChoiceField variant="field" label="Транспорт для заказа" value={picked} disabled={pending}
+            options={vehicles.map(vehicle => ({ value: vehicle.id, label: vehicle.label }))}
+            onChange={id => {
+              const value = vehicles.find(vehicle => vehicle.id === id);
+              if (value) setPicked(value.id);
+            }} />
+        </div>
+      </div>
       <p className="china-plan-load"><strong>{volume(selectedVolume)} / {capacity} м³</strong> · {selectedCartons} кор. · {selectedLines.length} ЕНОТ · вне отправки {outsideLines}</p>
       <progress aria-label="Загрузка выбранного транспорта" value={Math.min(selectedVolume, capacity)} max={capacity} />
       <p>{selectedVolume > capacity ? "Превышение " + volume(selectedVolume - capacity) + " м³" :
@@ -135,16 +138,22 @@ export default function ChinaTransportPlanClient({ today, runId, plans }: {
         <div className="china-plan-filters">
           <input className="input workspace-search-field" type="search" aria-label="Поиск по ЕНОТу, артикулу или названию" placeholder="ЕНОТ, артикул или товар"
             value={query} onChange={event => setQuery(event.target.value)} />
-          <select className="input" aria-label="Фильтр потребности" value={only} onChange={event => setOnly(event.target.value)}>
-            <option value="open">Закуп и ближайшие 14 дней</option>
-            <option value="late">Срок прошёл</option><option value="today">Пора заказывать</option>
-            <option value="soon">Скоро к заказу</option><option value="included">В отправке</option>
-            <option value="outside">Вне отправки</option><option value="all">Вся потребность</option>
-          </select>
+          <div className="china-plan-filter-choice">
+            <ChoiceField variant="field" label="Фильтр потребности" value={only} onChange={setOnly}
+              options={[
+                {value:"open",label:"Закуп и ближайшие 14 дней"},
+                {value:"late",label:"Срок прошёл"},
+                {value:"today",label:"Пора заказывать"},
+                {value:"soon",label:"Скоро к заказу"},
+                {value:"included",label:"В отправке"},
+                {value:"outside",label:"Вне отправки"},
+                {value:"all",label:"Вся потребность"},
+              ]}/>
+          </div>
         </div>
       </div>
       {visible.length === 0 ? <p>Нет позиций по выбранному фильтру</p> :
-        <div className="china-plan-scroll">
+        <div className="china-plan-scroll china-plan-demand-scroll" tabIndex={0} role="region" aria-label="Таблица потребности в закупке">
         <table className="china-plan-table china-plan-demand" aria-label="Потребность в закупке">
           <colgroup><col />{Array.from({ length: 7 }, (_, index) => <col key={index} />)}</colgroup>
           <thead><tr><th>Товар / ЕНОТ</th><th>Темп, шт./день</th><th>На складах / ВЭД</th>
