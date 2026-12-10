@@ -1,9 +1,14 @@
 /* One visual contract for the three marketplace ENOT mapping tables.
    Columns, validation, and event handlers remain marketplace-specific. */
 :is(.ozon-unlinked-table-shell, .wb-unmapped-table-shell, .yandex-unlinked-table-shell) {
+  box-sizing: border-box;
+  position: relative;
   width: 100%;
   min-width: 0;
-  overflow-x: auto;
+  max-height: min(56dvh, 640px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
 :is(.ozon-unlinked-table-shell, .yandex-unlinked-table-shell) {
   border: 1px solid var(--ws-border);
@@ -14,10 +19,14 @@
 :is(.ozon-unlinked-table, .wb-unmapped-table, .yandex-unlinked-table) {
   width: 100%;
   min-width: var(--ui-enot-table-min-width);
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
   color: var(--ws-text);
 }
 :is(.ozon-unlinked-table, .wb-unmapped-table, .yandex-unlinked-table) th {
+  position: sticky;
+  top: 0;
+  z-index: 3;
   padding: var(--ui-table-compact-header-padding-block) var(--ui-table-compact-header-padding-inline);
   border-bottom: 1px solid var(--ws-border);
   background: var(--ws-surface-soft);
@@ -100,4 +109,9 @@
   color: var(--ws-text-muted);
   font-size: 11px;
   line-height: 1.45;
+}
+
+:is(.ozon-unlinked-table-shell, .wb-unmapped-table-shell, .yandex-unlinked-table-shell):focus-visible {
+  outline: var(--ui-focus-width) solid var(--ws-blue);
+  outline-offset: -2px;
 }

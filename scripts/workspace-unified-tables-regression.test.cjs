@@ -311,3 +311,87 @@ assert.equal(measured,4);assert.equal(disconnected,true);
 eventWindow.matchMedia=()=>({matches:false});
 motionApi.beginSidebarMotion(mockShell);assert.equal(mockShell.dataset.sidebarMoving,undefined);
 console.log("PASS themed document scrollbar, nonsemantic unit hover and sidebar motion measurement coalescing");
+
+const ratesPage=read("app/ozon/financier/settings/page.tsx");
+const ratesEditor=read("app/ozon/financier/RatesEditorClient.tsx");
+const ratesCss=read("app/ozon/financier/settings/finance-settings.css");
+assert.match(ratesPage,/ozf-page ozf-workspace-finance ozf-settings-page/);
+assert.match(ratesPage,/components\/finance\/finance-workspace\.css/);
+assert.doesNotMatch(ratesEditor,/rates\.length\+" master_code"|filtered\.slice\(0,150\)/);
+assert.match(ratesEditor,/<Button variant="secondary" className="ozf-rates-upload"/);
+assert.match(ratesEditor,/fileInput\.current\?\.click\(\)/);
+assert.match(ratesEditor,/type="file" accept="\.xlsx,\.xls" hidden disabled=\{busy\}/);
+assert.match(ratesEditor,/if\(file\)void uploadWorkbook\(file\)/);
+assert.match(ratesEditor,/action:"importWorkbook",rows,valid_from:effectiveDate/);
+assert.match(ratesEditor,/action:"saveProduct",master_code:current.master_code/);
+assert.match(ratesEditor,/\{filtered\.map\(r=>/);
+assert.match(ratesCss,/\.ozf-missing-filter\s*\{[^}]*flex-direction: row;[^}]*align-items: center;/);
+assert.match(ratesCss,/\.ozf-missing-filter > input\[type="checkbox"\]\s*\{[^}]*width: 16px;[^}]*height: 16px;[^}]*min-height: 0;/);
+assert.match(ratesCss,/\.home-shell:has\(\.ozf-settings-page\) > \.home-main\s*\{[^}]*height: 100dvh;/);
+assert.match(ratesCss,/\.ozf-rates > \.ozf-rates-scroll\s*\{[^}]*flex: 1 1 0;[^}]*max-height: none;/);
+const enotCss=read("app/ui/enot-table.css");
+assert.match(enotCss,/\.ozon-unlinked-table-shell, \.wb-unmapped-table-shell, \.yandex-unlinked-table-shell\)\s*\{[^}]*max-height: min\(56dvh, 640px\);[^}]*overflow: auto;[^}]*overscroll-behavior: contain;/);
+assert.match(enotCss,/\.ozon-unlinked-table, \.wb-unmapped-table, \.yandex-unlinked-table\) th\s*\{[^}]*position: sticky;[^}]*top: 0;/);
+for(const file of ["app/ozon/OzonUnlinkedProductsClient.tsx","app/WbUnmappedProductsTable.tsx","app/yandex-market/YandexUnlinkedProductsClient.tsx"]) assert.match(read(file),/tabIndex=\{0\}\s+role="region"\s+aria-label="Таблица товаров без ЕНОТ:/);
+const vedNavCss=read("app/ved-nav.css");
+assert.doesNotMatch(vedNavCss,/\.home-ved-nav-group:is\(:hover, :focus-within\)/);
+assert.match(vedNavCss,/\.home-ved-nav-group\[data-sidebar-flyout-open="true"\] > \.home-ved-subnav\s*\{\s*display: flex;/);
+assert.doesNotMatch(sidebarScrollSource,/\.home-ved-nav-group:is\(:hover, :focus-within\)/);
+assert.match(sidebarScrollSource,/activeGroup\.removeAttribute\("data-sidebar-flyout-open"\)[\s\S]*?activeGroup = next;[\s\S]*?activeGroup\.setAttribute\("data-sidebar-flyout-open", "true"\)/);
+console.log("PASS finance settings theme and viewport, scrollable ENOT tables, exclusive flyout selector");
+
+{
+ const ts=require("typescript");
+ const code=ts.transpileModule(sidebarScrollSource,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+ class MenuNode extends EventTarget {
+   constructor(kind,parent=null){super();this.kind=kind;this.parent=parent;this.children=[];this.attrs=new Map();this.style={setProperty(){},removeProperty(){}};this.dataset={};this.scrollHeight=600;this.clientHeight=400;this.scrollTop=0;this.offsetHeight=180;parent?.children.push(this);}
+   contains(n){return n===this||this.children.some(c=>c.contains(n));}
+   closest(sel){
+     const match={".home-shell":"shell",".home-ved-nav-group":"group",".home-ved-subnav":"flyout",".home-ved-subnav-link":"item",".home-workspaces-secondary":"footer"}[sel];
+     return this.kind===match?this:this.parent?.closest(sel)??null;
+   }
+   querySelectorAll(sel){
+     const match={".home-ved-nav-group":"group",".home-workspaces-primary":"nav",".home-ved-nav-parent > .home-workspace-link":"link",".home-ved-subnav":"flyout"}[sel];
+     const result=[];for(const child of this.children){if(child.kind===match)result.push(child);result.push(...child.querySelectorAll(sel));}return result;
+   }
+   querySelector(sel){return this.querySelectorAll(sel)[0]??null;}
+   getBoundingClientRect(){return {top:80,bottom:400,right:70};}
+   setAttribute(k,v){this.attrs.set(k,v);}
+   removeAttribute(k){this.attrs.delete(k);}
+   getAttribute(k){return this.attrs.get(k)??null;}
+   focus(){doc.activeElement=this;emit(sidebar,"focusin",this);}
+ }
+ const shellNode=new MenuNode("shell");let narrow=true;
+ shellNode.classList={contains:()=>narrow};
+ const sidebar=new MenuNode("sidebar",shellNode),nav=new MenuNode("nav",sidebar),outside=new MenuNode("outside",shellNode);
+ const groups=Array.from({length:4},(_,i)=>{const group=new MenuNode("group",nav);const link=new MenuNode("link",group);const flyout=new MenuNode("flyout",group);flyout.id="subnav-"+i;const item=new MenuNode("item",flyout);return {group,link,flyout,item};});
+ const doc=new EventTarget();doc.activeElement=null;
+ let seq=0,modeChanged;const pending=new Map(),media=Object.assign(new EventTarget(),{matches:true});
+ const win=Object.assign(new EventTarget(),{innerHeight:768,matchMedia:()=>media,requestAnimationFrame:fn=>{pending.set(++seq,fn);return seq;},cancelAnimationFrame:id=>pending.delete(id)});
+ class MO{constructor(fn){modeChanged=fn;}observe(){}disconnect(){}}
+ function emit(receiver,name,target,relatedTarget=null,extras={}){
+   const event=new Event(name,{cancelable:true});for(const [k,v] of Object.entries({target,relatedTarget,pointerType:"mouse",...extras}))Object.defineProperty(event,k,{value:v});receiver.dispatchEvent(event);return event;
+ }
+ function flush(){const jobs=[...pending.values()];pending.clear();jobs.forEach(fn=>fn());}
+ const mod={exports:{}};
+ new Function("require","module","exports","window","document","Element","MutationObserver",code)(id=>id==="./sidebar-motion"?{SIDEBAR_MOTION_END:"workspace-sidebar-motion-end"}:require(id),mod,mod.exports,win,doc,MenuNode,MO);
+ const dispose=mod.exports.bindSidebarScroll(sidebar);
+ const opened=()=>groups.filter(g=>g.group.getAttribute("data-sidebar-flyout-open")==="true").map(g=>groups.indexOf(g));
+ const [ved,ozon,wb,ym]=groups;
+ assert.deepEqual(opened(),[]);
+ doc.activeElement=wb.link;emit(sidebar,"focusin",wb.link);emit(sidebar,"click",wb.link,null,{detail:1});flush();assert.deepEqual(opened(),[2]);
+ // WB retains keyboard focus; hovering Ozon must replace it, not stack.
+ emit(doc,"pointerover",ozon.link);flush();assert.deepEqual(opened(),[1]);assert.equal(wb.link.getAttribute("aria-expanded"),"false");
+ emit(sidebar,"pointerout",ozon.link,ozon.item);emit(doc,"pointerover",ozon.item);assert.deepEqual(opened(),[1]);
+ emit(sidebar,"pointerout",ozon.item,ym.link);emit(doc,"pointerover",ym.link);assert.deepEqual(opened(),[3]);
+ emit(sidebar,"pointerout",ym.link,outside);assert.deepEqual(opened(),[]);
+ emit(doc,"pointerover",ym.link);emit(doc,"pointerover",outside);assert.deepEqual(opened(),[],"Pointer-owned flyout closes even without pointerout");
+ emit(sidebar,"focusin",ved.link);emit(doc,"pointerover",outside);assert.deepEqual(opened(),[0],"Keyboard-owned flyout is not dismissed by synthetic outside hover");doc.activeElement=ved.item;emit(sidebar,"focusin",ved.item);assert.deepEqual(opened(),[0]);
+ emit(sidebar,"keydown",ved.item,null,{key:"Escape"});assert.deepEqual(opened(),[]);assert.equal(doc.activeElement,ved.link);
+ emit(doc,"pointerover",wb.link);emit(doc,"pointerdown",outside);assert.deepEqual(opened(),[]);
+ emit(doc,"pointerover",wb.link);emit(sidebar,"click",wb.item);assert.deepEqual(opened(),[]);
+ emit(doc,"pointerover",ozon.link);narrow=false;modeChanged();assert.deepEqual(opened(),[]);assert.equal(ozon.link.getAttribute("aria-expanded"),null);
+ emit(doc,"pointerover",ym.link);assert.deepEqual(opened(),[]);
+ narrow=true;modeChanged();emit(doc,"pointerover",ym.link);assert.deepEqual(opened(),[3]);dispose();assert.deepEqual(opened(),[]);assert.equal(ym.link.getAttribute("aria-controls"),null);
+ console.log("PASS single collapsed flyout: retained focus, pointer crossing, VED, Escape, selection, mode changes and cleanup");
+}

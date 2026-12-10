@@ -1,7 +1,8 @@
 "use client";
 import { DateField } from "@/app/ui/WorkspaceDateFields";
 import { FINANCE_TARIFF_EFFECTIVE_FROM } from '@/lib/finance-tariff-date';
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Button from "../../ui/Button";
 
 type Rate = {
   master_code: string; offer_id: string; name: string | null; manager: string;
@@ -24,6 +25,7 @@ async function execute(payload: Record<string,unknown>) {
   return result;
 }
 export default function RatesEditorClient() {
+  const fileInput=useRef<HTMLInputElement>(null);
   const [rates,setRates]=useState<Rate[]>([]);
   const [loaded,setLoaded]=useState(false);
   const [error,setError]=useState("");
@@ -52,7 +54,6 @@ export default function RatesEditorClient() {
     (r.master_code+" "+r.offer_id+" "+(r.name||"")+" "+r.manager)
       .toLocaleLowerCase("ru").includes(query.toLocaleLowerCase("ru"))
   )),[query,rates,showMissingOnly]);
-  const visible=useMemo(()=>filtered.slice(0,150),[filtered]);
   const current=rates.find(r=>r.master_code===selected);
   function choose(r:Rate){
     setSelected(r.master_code);
@@ -81,7 +82,7 @@ export default function RatesEditorClient() {
   async function uploadWorkbook(file:File){
     if(!effectiveDate){setError("Сначала укажите дату начала действия данных");return;}
     if(!window.confirm(
-      "Импорт "+file.name+" заменит тарифы и назначение КМ для совпавших master_code с датой "+effectiveDate+". Продолжить?"
+      "Импорт "+file.name+" заменит тарифы и назначение КМ для совпавших товаров на дату "+effectiveDate+". Продолжить?"
     ))return;
     setBusy(true);setError("");setMessage("");
     try{
@@ -103,54 +104,53 @@ export default function RatesEditorClient() {
       }));
       const result=await execute({action:"importWorkbook",rows,valid_from:effectiveDate});
       setMessage("Импортировано "+result.imported+" товаров: себестоимость "+result.prices+
-        ", ТК Маяк "+result.mayak+", КМ "+result.managers+". Строк без master_code: "+result.skipped_blank_rows+".");
+        ", ТК Маяк "+result.mayak+", КМ "+result.managers+". Строк без ЕНОТ: "+result.skipped_blank_rows+".");
       await getRates();
     }catch(e){setError(e instanceof Error?e.message:String(e));}
     finally{setBusy(false);}
   }
   return (
     <section id="ozf-rates" className="ozf-panel ozf-rates">
-      <div className="ozf-toolbar">
-        <div>
-          <h2>Справочник: цена закупа, ТК Маяк и КМ</h2>
-          <p>Настройки редактируются на сайте независимо от того, загружен ли финансовый отчёт Ozon.</p>
-        </div>
-        <span className="ozf-count">{loaded?rates.length+" master_code":"Загрузка…"}</span>
-      </div>
-      <div className="ozf-missing-summary">
-        <div><b>Не заполнены данные: {missing.length}</b>
-          <p>Нет себестоимости: {rates.filter(r=>r.cost===null).length}; нет тарифа «ТК Маяк»: {rates.filter(r=>r.mayak===null).length}.
-            Прибыль по таким товарам не рассчитывается, пока значения не внесены.</p>
-        </div>
-        <label className="ozf-missing-filter">
-          <input type="checkbox" checked={showMissingOnly} onChange={e=>setShowMissingOnly(e.target.checked)}/>
-          Показывать только незаполненные
-        </label>
-      </div>
+      <h2>Справочник</h2>
+      {!loaded && <p className="ozf-rates-caption" role="status">Загрузка справочника…</p>}
+      {loaded && missing.length>0 && <div className="ozf-notice ozf-rates-missing">
+        <strong>Не заполнены данные: {missing.length}</strong>
+        <p>Нет цены закупа: {rates.filter(r=>r.cost===null).length}; нет тарифа «ТК Маяк»: {rates.filter(r=>r.mayak===null).length}. Прибыль по этим товарам будет рассчитана после заполнения.</p>
+      </div>}
       <div className="ozf-rate-controls">
-        <label>Тарифы действуют с
-          <DateField  value={effectiveDate} onChange={e=>setEffectiveDate(e.target.value)} disabled={busy}/>
-        </label>
-        <label>Импорт Excel (A:I)
-          <input type="file" accept=".xlsx,.xls" disabled={busy} onChange={e=>{
+        <div className="ozf-rate-field">
+          <span>Тарифы действуют с</span>
+          <DateField value={effectiveDate} onChange={e=>setEffectiveDate(e.target.value)} disabled={busy} aria-label="Дата начала действия тарифов"/>
+        </div>
+        <div className="ozf-rate-field">
+          <span>Импорт Excel</span>
+          <input ref={fileInput} type="file" accept=".xlsx,.xls" hidden disabled={busy} onChange={e=>{
             const file=e.target.files?.[0];
             if(file)void uploadWorkbook(file);
             e.currentTarget.value="";
           }}/>
-        </label>
-        <label>Найти товар
+          <Button variant="secondary" className="ozf-rates-upload" disabled={busy} onClick={()=>fileInput.current?.click()}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg>
+            {busy?"Обработка…":"Выбрать файл"}
+          </Button>
+        </div>
+        <label className="ozf-rate-field ozf-rate-search">Найти товар
           <input className="workspace-search-field" aria-label="Найти товар по коду, артикулу, КМ или названию"
             value={query} onChange={e=>setQuery(e.target.value)}/>
         </label>
+        <label className="ozf-missing-filter">
+          <input type="checkbox" checked={showMissingOnly} onChange={e=>setShowMissingOnly(e.target.checked)}/>
+          <span>Показывать только незаполненные</span>
+        </label>
       </div>
-      <p className="ozf-footnote">При импорте сверяем Product ID и master_code с базой. Пустую себестоимость не заменяем нулём. Повторная загрузка на ту же дату обновит тарифы, поэтому импорт требует подтверждения.</p>
+      <p className="ozf-rates-caption">При повторной загрузке Excel на ту же дату тарифы обновятся. Пустая цена закупа не заменяется нулём.</p>
       {error&&<p className="ozf-error" role="alert">{error}</p>}
       {message&&<p className="ozf-progress" role="status">{message}</p>}
-      <div className="ozf-table-scroll ozf-rates-scroll">
+      <div className="ozf-table-scroll ozf-rates-scroll" tabIndex={0} role="region" aria-label="Справочник закупочных цен и тарифов">
         <table className="ozf-table"><thead><tr>
-          <th>master_code</th><th>Артикул Ozon</th><th>КМ</th><th>Цена закупа, руб</th><th>ТК Маяк, ₽/шт</th><th>Что не заполнено</th>
+          <th>ЕНОТ</th><th>Артикул Ozon</th><th>КМ</th><th>Цена закупа, руб</th><th>ТК Маяк, ₽/шт</th><th>Что не заполнено</th>
         </tr></thead><tbody>
-          {visible.map(r=><tr key={r.master_code} className={selected===r.master_code?"ozf-row-active":""} onClick={()=>choose(r)}>
+          {filtered.map(r=><tr key={r.master_code} className={selected===r.master_code?"ozf-row-active":""} onClick={()=>choose(r)} tabIndex={0} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();choose(r);}}}>
             <td><b>{r.master_code}</b></td><td>{r.offer_id}<small>{r.name||""}</small></td>
             <td>{r.manager}</td><td>{r.cost===null?"Не задана":Math.round(r.cost).toLocaleString("ru-RU")}</td>
             <td>{r.mayak===null?"Не задан":Math.round(r.mayak).toLocaleString("ru-RU")}</td>
@@ -158,12 +158,13 @@ export default function RatesEditorClient() {
               ? <span className="ozf-missing-tag">{[r.cost===null?"Себестоимость":null,r.mayak===null?"ТК Маяк":null].filter(Boolean).join(", ")}</span>
               : "Заполнено"}</td>
           </tr>)}
+          {loaded && filtered.length===0 && <tr><td className="ozf-empty" colSpan={6}>Товары не найдены</td></tr>}
         </tbody></table>
       </div>
-      <p className="ozf-footnote">Показано {visible.length} из {filtered.length} совпадений. Используйте поиск для остальных.</p>
+      {loaded && (query.trim()||showMissingOnly) && <p className="ozf-rates-caption">Найдено товаров: {filtered.length}</p>}
       {current&&<div className="ozf-rate-edit">
         <div><h3>{current.master_code} · {current.offer_id}</h3>
-          <p>Правки применяются ко всем размещениям с этим master_code. Ранее записанные тарифы по другим датам сохраняются.</p>
+          <p>Изменения применяются ко всем размещениям этого ЕНОТ. Тарифы за другие даты сохраняются.</p>
         </div>
         <div className="ozf-edit">
           <label>Ответственный КМ<input value={manager} onChange={e=>setManager(e.target.value)}/></label>

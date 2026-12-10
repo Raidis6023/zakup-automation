@@ -316,6 +316,9 @@ export default function WbUnmappedProductsTable({
       <div
         className=
           "wb-unmapped-table-shell"
+        tabIndex={0}
+        role="region"
+        aria-label="Таблица товаров без ЕНОТ: Wildberries"
       >
 
         <table
