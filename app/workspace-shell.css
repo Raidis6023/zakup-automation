@@ -579,3 +579,13 @@ html[data-theme="dark"]
     width: min(240px, 32vw);
   }
 }
+
+@media (max-width: 520px) {
+  .home-shell[data-messenger] .home-topbar-right {
+    flex-wrap: wrap;
+  }
+
+  .home-shell[data-messenger] .home-profile {
+    min-width: 0;
+  }
+}

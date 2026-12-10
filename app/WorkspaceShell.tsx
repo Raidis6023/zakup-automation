@@ -186,6 +186,7 @@ type WorkspaceNavKey =
   | "admin-daily-exports"
   | "admin-scheduler"
   | "admin-sales-history"
+  | "messenger"
   | "tasks"
   | "sku-list"
   | "procurement"
@@ -503,6 +504,9 @@ export default function WorkspaceShell({
         );
 
 
+      case "messenger":
+        return pathname === "/messenger";
+
       case "tasks":
 
         return (
@@ -689,6 +693,25 @@ export default function WorkspaceShell({
   // СВОРАЧИВАНИЕ
   // ==========================================================
 
+  const messengerLink = (
+    <Link
+      href="/messenger"
+      onClick={event => handleNavClick(event, "messenger")}
+      className={`${navClass("messenger")} home-workspace-link--utility`}
+      aria-current={isNavActive("messenger") ? "page" : undefined}
+      aria-label="Мессенджер"
+      title="Мессенджер"
+    >
+      <span className="home-workspace-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M17 7V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2" />
+          <path d="M10 8h9a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2v3l-4-3h-5a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2Z" />
+        </svg>
+      </span>
+      <span className="home-workspace-label">Мессенджер</span>
+    </Link>
+  );
+
   function toggleSidebar() {
     cancelSidebarMotion.current?.();
     const shell = sidebarRef.current?.closest<HTMLElement>(".home-shell");
@@ -734,6 +757,7 @@ export default function WorkspaceShell({
     <div
       data-accent-area={accentArea}
       data-workspace-mode={adminMode ? "admin" : "work"}
+      data-messenger={pathname === "/messenger" ? "true" : undefined}
       className={
         "home-shell"
         + (sidebarCollapsed ? " home-shell--sidebar-collapsed" : "")
@@ -1163,6 +1187,7 @@ export default function WorkspaceShell({
                 className="home-workspaces home-workspaces-secondary"
                 aria-label="Дополнительные разделы администрирования"
               >
+                {messengerLink}
                 <Link
                   href="/admin/tasks"
                   onClick={
@@ -1221,6 +1246,7 @@ export default function WorkspaceShell({
                 className="home-workspaces home-workspaces-secondary"
                 aria-label="Дополнительные рабочие разделы"
               >
+                {messengerLink}
                 <Link
                   href="/tasks"
                   onClick={
@@ -1312,7 +1338,7 @@ export default function WorkspaceShell({
           }
         >
 
-          {module&&<FixedWorkspaceBrand items={workspaceBreadcrumbs(pathname,vedOrderSource)}/>}
+          {module && pathname !== "/messenger" && <FixedWorkspaceBrand items={workspaceBreadcrumbs(pathname, vedOrderSource)} />}
 
 
           {
