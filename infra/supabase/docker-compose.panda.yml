@@ -15,10 +15,6 @@ services:
         aliases:
           - supabase-gateway
 
-  storage:
-    environment:
-      FILE_SIZE_LIMIT: "${PANDA_STORAGE_FILE_SIZE_LIMIT:-209715200}"
-
   supavisor:
     ports: !override
       - "127.0.0.1:5432:5432"
