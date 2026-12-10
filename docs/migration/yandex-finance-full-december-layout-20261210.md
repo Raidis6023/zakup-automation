@@ -1,0 +1,9 @@
+# Yandex financial XLSX: verified December detail layouts
+
+Follow-up to #231. The user provided the two XLSX reports for 12 November–9 December 2026. The orders transaction sheet actually retains H/J/L/M/N/V/Y; do not switch to the summary. Placement moved to H/J/K/L/AI/AK and was already addressed by #231. Other existing detailed service columns in the supplied report match the former mapping.
+
+Use exact semantic headers for the orders transaction sheet and the detailed service layouts observed in the December file. Map every required role on the same unique header row. No generic column-offset guess, no selection of final cost instead of the established P tariff, Q postpayment, Z tariff or AK pre-discount placement. Old absent legacy sheets (paid storage, excess receipt, subscriptions) retain their original mapping. The separate 'Реклама на Маркете' sheet also retains its original reader because it is absent from the sample. Diagnostic reasons retain safe canonical sheet/field/column/row. The existing XLSX reader, report checkpoint, order pagination, publication and date filters remain intact.
+
+The three additional detailed expense sheets are read as separate common expenses, with no synthetic SKU allocation: shelves (cost U, date S), sorting center/pickup processing (Q, O, order H/I), returns/unredeemed storage (P, N, order I). All have a final service-cost header; shelves contribute to overall advertising, not an individual SKU. Return storage is distinct from stock storage. No new SQL or double counting of summary sheets. No changes to the established numeric formulas, tariff choices, return logic or order cohort filters.
+
+Regression fixtures reproduce observed header shapes and rearranged columns with invented rows. No user source workbook or financial data is committed. Production job and live DB still require verification.

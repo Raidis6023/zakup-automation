@@ -20,6 +20,7 @@ const sheet=(cells)=>{
 const orders={SheetNames:['Транзакции по заказам и товарам'],Sheets:{
  'Транзакции по заказам и товарам':sheet({
   Y1:'Статус товара',N1:'Ваша цена за шт.',V1:'Передано в доставку',
+  H1:'Номер заказа',L1:'Ваш SKU',M1:'Название товара',
   J1:'Дата оформления',H2:'12345',J2:'2026-11-08',L2:'SKU1',
   M2:'Товар',N2:100,V2:1,Y2:'Доставлен покупателю'
  })
@@ -115,3 +116,89 @@ for(const [cells,code,field] of [
 }
 assert.throws(()=>readFinanceWorkbook(Buffer.from('<html>error</html>'),'orders'),e=>e.parseReason.code==='INVALID_WORKBOOK'&&e.parseReason.workbook==='orders');
 console.log('PASS Yandex December placement headers: old and shifted layout, unique role mapping, pre-discount base, signed expenses, strict schema and typed XLSX errors');
+
+
+// Reproduce every detailed services tab observed in the December 12.11–09.12
+// workbook. Data, orders and SKUs below are synthetic; no production files,
+// identifiers or financial amounts belong in the repository.
+const serviceLayouts=[
+ ['Программа лояльности и отзывы','P','Тариф за шт. или ставка продавца за отзыв','U','Дата и время оказания услуги','I','J','H','',''],
+ ['Буст продаж, оплата за показы','T','Стоимость услуги, ₽','R','Дата оказания услуги','','','','',''],
+ ['Товарные баннеры','S','Стоимость услуги, ₽','Q','Дата оказания услуги','','','','',''],
+ ['Буст продаж, оплата за продажи','Q','Постоплата, ₽','T','Дата оказания услуги','I','J','H','',''],
+ ['Полки','U','Стоимость услуги, ₽','S','Дата оказания услуги','','','','',''],
+ ['Доставка покупателю','AK','Стоимость услуги, ₽','AI','Дата и время оказания услуги','J','K','H','I','Дата создания заказа'],
+ ['Доставка (средняя миля)','Z','Тариф за шт.','AG','Дата и время оказания услуги','J','K','H','I','Дата создания заказа или возврата'],
+ ['Приём платежа','P','Стоимость услуги, ₽','N','Дата и время оказания услуги','I','J','H','',''],
+ ['Перевод платежа','R','Стоимость услуги, ₽','P','Дата и время оказания услуги','J','K','H','I','Дата создания заказа'],
+ ['Поставка через транзитный склад','AB','Стоимость услуги, ₽','Z','Дата оказания услуги','','','','',''],
+ ['Обработка заказов в СЦ или ПВЗ','Q','Стоимость услуги, ₽','O','Дата оказания услуги','','','H','I','Дата создания заказа'],
+ ['Обработка заказов на складе','O','Стоимость услуги, ₽','M','Дата оказания услуги','','','H','I','Дата создания заказа'],
+ ['Хранение невыкупов и возвратов','P','Стоимость услуги, ₽','N','Дата оказания услуги','','','I','','']
+];
+const makeService=(layout,shift=0,override={})=>{
+ const [title,cost,label,service,serviceLabel,sku,name,order,created,createdLabel]=layout;
+ const move=col=>XLSX.utils.encode_col(XLSX.utils.decode_col(col)+shift);
+ const cols={A2:'ID бизнес-аккаунта',A3:1,[cost+'2']:label,[cost+'3']:12.34,[service+'2']:serviceLabel,[service+'3']:'2026-11-09'};
+ if(sku){cols[sku+'2']='Ваш SKU';cols[sku+'3']='SKU1';cols[name+'2']=title==='Доставка покупателю'?'Название товара или тип грузоместа':'Название товара';cols[name+'3']='Товар';}
+ if(order){cols[order+'2']='Номер заказа или отгрузки';cols[order+'3']='12345';}
+ if(created){cols[created+'2']=createdLabel;cols[created+'3']='2026-11-08';}
+ // Distractor amounts must never replace tariff/postpayment. The summary
+ // and the final amount do not share the selected monetary role.
+ if(['Программа лояльности и отзывы','Буст продаж, оплата за продажи','Доставка (средняя миля)'].includes(title)){cols.BC2='Стоимость услуги, ₽';cols.BC3=987.65;}
+ return sheet({...Object.fromEntries(Object.entries(cols).map(([k,v])=>[move(k.match(/^[A-Z]+/)[0])+k.match(/\d+$/)[0],v])),...override});
+};
+function fullServices(shift=0){
+ const wb=modern();
+ wb.SheetNames.push('Сводка',...serviceLayouts.map(x=>x[0]));
+ wb.Sheets['Сводка']=sheet({A1:'Итого',B1:99999999});
+ for(const l of serviceLayouts)wb.Sheets[l[0]]=makeService(l,shift);
+ return wb;
+}
+for(const shift of [0,2]){
+ let absent=[];
+ const parsed=parseWorkbooks(readFinanceWorkbook(xlsx(fullServices(shift)),'services'),readFinanceWorkbook(xlsx(orders),'orders'),m=>absent=m);
+ for(const l of serviceLayouts){
+  const line=parsed.find(x=>x.sheet===l[0]);assert.ok(line,l[0]);
+  assert.equal(line.amount,1234,l[0]+' cost');assert.equal(line.serviceDate,'2026-11-09',l[0]+' service date');
+  assert.equal(line.article,l[5]?'SKU1':'',l[0]+' SKU');assert.equal(line.orderId,l[7]?'12345':'',l[0]+' order');
+  if(l[7])assert.equal(line.orderDate,'2026-11-08',l[0]+' date');
+ }
+ assert(!parsed.some(x=>x.sheet==='Сводка'),'summary never double-counts detail rows');
+ for(const name of ['Полки','Обработка заказов в СЦ или ПВЗ','Хранение невыкупов и возвратов']){
+  const l=parsed.find(x=>x.sheet===name);assert.equal(l.allocation,'common');assert.equal(l.article,'');assert(!absent.includes(name));
+ }
+ assert(absent.includes('Платное хранение с 01.09.26'));assert(absent.includes('Подписки'));
+}
+const shuffledOrders={SheetNames:['Сводка','Транзакции по заказам и товарам'],Sheets:{
+ 'Сводка':sheet({A1:'Итого',B1:99999}),
+ 'Транзакции по заказам и товарам':sheet({
+  A7:'ID бизнес-аккаунта',D7:'Номер заказа',E7:'Ваш SKU',F7:'Название товара',G7:'Дата оформления',
+  J7:'Ваша цена (за шт.), ₽',P7:'Передано в доставку',Q7:'Статус товара',
+  N7:'Цена продажи (за шт.), ₽',W7:'Доставлено или возвращено',
+  A9:1,D9:'12345',E9:'SKU1',F9:'Товар',G9:'2026-11-08',J9:150,P9:2,Q9:'Доставлен покупателю',N9:1,W9:99
+ })
+}};
+const shifted=parseWorkbooks(fullServices(),shuffledOrders);
+assert.equal(shifted.find(x=>x.source==='income').amount,30000,'use original price times handed-to-delivery quantity, not sale price or W');
+for(const [override,code,field] of [
+ [{U2:'Стоимость услуги до скидок, ₽'},'MISSING_HEADER','cost'],
+ [{AZ2:'Стоимость услуги, ₽'},'AMBIGUOUS_HEADER','cost'],
+ [{S2:'Дата формирования акта или УПД'},'MISSING_HEADER','service_date'],
+ [{U3:'ACMA:fixture-secret'},'INVALID_NUMBER','cost']
+]){
+ const w=fullServices();w.Sheets['Полки']=makeService(serviceLayouts.find(x=>x[0]==='Полки'),0,override);
+ assert.throws(()=>parseWorkbooks(w,orders),e=>{
+  assert.equal(e.parseReason.sheet,'Полки');assert.equal(e.parseReason.code,code);assert.equal(e.parseReason.field,field);assert.ok(!e.message.includes('fixture-secret'));return true;
+ });
+}
+const {calculate}=require('../lib/yandex/finance.ts');
+const {financialReport}=require('../lib/yandex/finance-profit.ts');
+const newNames=new Set(['Полки','Обработка заказов в СЦ или ПВЗ','Хранение невыкупов и возвратов']);
+const input=shifted.filter(x=>x.source==='income'||newNames.has(x.sheet));
+const calculated=calculate(input,'2026-11-01','2026-11-30');
+assert.equal(calculated.totals.income,30000);assert.equal(calculated.totals.expenses,3702);
+assert.equal(calculated.totals.common,3702);assert.equal(calculated.totals.allocated,0);
+assert.deepEqual(calculated.commonDetails['Полки'],[{date:'2026-11-09',amount:1234}]);
+assert.equal(financialReport(input,'2026-11-01','2026-11-30',[],[],[],false).totals.advertising,1234,'campaign-wide shelves appear in overall advertising, not SKU spend');
+console.log('PASS December Yandex XLSX: all observed detailed sheets, relocated semantic columns, existing monetary roles, separate new common expenses, no summary duplication');
