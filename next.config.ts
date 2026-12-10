@@ -1,9 +1,8 @@
 import type { NextConfig } from "next";
-import { MARKETPLACES, MARKETPLACE_PAGE_ROUTES, marketplaceHref } from "./app/ui/marketplace-navigation";
+import { MARKETPLACES, MARKETPLACE_LEGACY_ROUTES, marketplaceHref } from "./app/ui/marketplace-navigation";
 
-// Public VED and marketplace URLs are flat. Old bookmarks keep working through
-// temporary redirects. Exact rewrites preserve the existing server pages,
-// their route metadata, authorization, revalidation and API endpoints.
+// VED keeps its flat URLs. Marketplace page URLs use readable platform names.
+// Temporary redirects preserve bookmarks from the short-lived numeric scheme.
 const nextConfig: NextConfig = {
   // Docker: ship the traced server with minimal runtime dependencies.
   output: "standalone",
@@ -18,11 +17,8 @@ const nextConfig: NextConfig = {
       { source: "/ved-orders", destination: "/orders", permanent: false },
       { source: "/ved-orders/:id", destination: "/orders/:id", permanent: false },
       ...MARKETPLACES.map(({ slug }) => ({ source: "/" + slug, destination: marketplaceHref(slug, "sales"), permanent: false })),
-      ...MARKETPLACE_PAGE_ROUTES.map(({ internalPath, publicPath }) => ({ source: internalPath, destination: publicPath, permanent: false })),
+      ...MARKETPLACE_LEGACY_ROUTES.map(({ legacyPath, canonicalPath }) => ({ source: legacyPath, destination: canonicalPath, permanent: false })),
     ];
-  },
-  async rewrites() {
-    return MARKETPLACE_PAGE_ROUTES.map(({ internalPath, publicPath }) => ({ source: publicPath, destination: internalPath }));
   },
 };
 
