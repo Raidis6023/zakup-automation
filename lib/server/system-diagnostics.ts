@@ -73,7 +73,7 @@ export async function recordTechnicalError(route:string,method:string,body:unkno
 }
 export async function recordFacts(route:string,method:string,f:Facts,status:number,source:string,targetDay?:string,retryAt?:string,error?:unknown,schedulerVersion?:unknown){
   const path=safeRoute(route),context=safeDiagnosticContext(f.context);
-  let parseReason:Record<string,unknown>|null=null;
+  let parseReason:Record<string,unknown>|null=path==="/api/agents/yandex-finance-cron"&&f.category==="REPORT_PARSE_FAILED"&&context.diagnostic_step==="finance_parse"?context.parse_reason:null;
   if(path==="/api/agents/yandex-finance-campaigns-cron"&&context.report_day&&context.report_kind&&["REPORT_PARSE_FAILED","REPORT_QUEUE_FAILED"].includes(f.category)){
     try{const r=await createAdminClient().from("yandex_promotion_jobs").select("error").eq("day",context.report_day).eq("kind",context.report_kind).abortSignal(AbortSignal.timeout(2000)).maybeSingle();
       const m=String(r.data?.error??"").match(/^REPORT_PARSE_FAILED (MISSING_COLUMNS|INVALID_NUMBER|MISSING_EXPENSE|NONINTEGER_COUNT|INVALID_ARCHIVE|INVALID_JSON|INVALID_WORKBOOK)(?: FIELD=(expense|views|clicks|carts|orders|revenue))?(?: ROW=(\d{1,8}))?(?: FORMAT=(JSON|XLSX))?$/);
@@ -96,8 +96,9 @@ export async function recordFacts(route:string,method:string,f:Facts,status:numb
   }
   const baseDescription=path==="/api/agents/ozon-finance-ads"&&f.category==="AUTH"&&context.phase==="cooldown"&&f.providerStatus===null?"Сохранённый отказ авторизации Performance; новый запрос не выполнялся":diagnosticLabel(f);
   const componentLabels:Record<string,string>={finance:"Финансы",orders:"Заказы",storage:"Хранение",advertising:"Реклама",mapping:"SKU",transit:"Товары в пути",crossdock:"Кросс-докинг"};
-  const description=(context.component?componentLabels[context.component]+": ":"")+baseDescription+(context.diagnostic_step?" ["+context.diagnostic_step+"]":"");
-  const key=createHash("sha256").update(JSON.stringify([path,f.category,f.providerStatus,f.providerPath,context.component,context.diagnostic_step,context.report_day,context.report_kind,context.report_from,context.report_to,source])).digest("hex").slice(0,24);
+  const parseLocation=path==="/api/agents/yandex-finance-cron"&&parseReason?.sheet?"; лист «"+parseReason.sheet+"»"+(parseReason.column?" "+parseReason.column:"")+(parseReason.row??""):"";
+  const description=(context.component?componentLabels[context.component]+": ":"")+baseDescription+(context.diagnostic_step?" ["+context.diagnostic_step+"]":"")+parseLocation;
+  const key=createHash("sha256").update(JSON.stringify([path,f.category,f.providerStatus,f.providerPath,context.component,context.diagnostic_step,context.report_day,context.report_kind,context.report_from,context.report_to,source,...(path==="/api/agents/yandex-finance-cron"&&parseReason?[parseReason.code,parseReason.sheet,parseReason.column,parseReason.row,parseReason.field]:[])])).digest("hex").slice(0,24);
   await append(event(path,"system_error",["RATE_LIMIT","EMPTY_RESPONSE","WB_EMPTY_RESPONSE","BUSY","REPORT_NOT_READY","REPORT_RECONCILIATION"].includes(f.category)?"warning":"error",description+" · "+path,{
     request_id:randomUUID(),diagnostic_key:key,route:path,source_file:path.startsWith("/api/")?"app"+path+"/route.ts":null,worker_file:path==="/api/agents/ozon-finance-ads"?"app/api/agents/ozon-finance-ads/worker.ts":path==="/api/agents/wb-finance-ads-cron"||path==="/api/agents/wb-finance-cron"&&context.component!=="finance"?"app/api/agents/wb-finance-aux-sync/route.ts":path==="/api/agents/yandex-finance-campaigns-cron"?"app/api/agents/yandex-finance-campaigns/worker.ts":path==="/api/agents/yandex-finance-cron"?"app/api/agents/yandex-finance-sync/route.ts":null,method:safeMethod(method),
     source:["manual","scheduler","server","validation"].includes(source)?source:"server",internal_http:status,provider_http:f.providerStatus,provider_path:f.providerPath,category:f.category,
