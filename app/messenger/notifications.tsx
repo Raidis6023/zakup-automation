@@ -1,0 +1,161 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { createClient } from "@/lib/supabase/client";
+import styles from "./messenger.module.css";
+
+export const messengerChanged = "panda:messenger-changed";
+export const messengerViewed = "panda:messenger-viewed";
+
+type UnreadChat = { id: string; title: string; count: number; latest: number; muted: boolean };
+type Unread = { user_id: string; chats: UnreadChat[] };
+
+const desktopKey = (userId: string) => "panda-messenger-desktop:" + userId;
+
+function desktopEnabled(userId: string) {
+  try {
+    return "Notification" in window && Notification.permission === "granted" && localStorage.getItem(desktopKey(userId)) === "on";
+  } catch { return false; }
+}
+
+export function MessengerDesktopToggle({ userId }: { userId: string }) {
+  const [enabled, setEnabled] = useState(false);
+  const [supported, setSupported] = useState(false);
+  const [denied, setDenied] = useState(false);
+  useEffect(() => {
+    const sync = () => {
+      setSupported("Notification" in window);
+      setEnabled(desktopEnabled(userId));
+    };
+    void Promise.resolve().then(sync);
+    window.addEventListener("focus", sync);
+    return () => window.removeEventListener("focus", sync);
+  }, [userId]);
+
+  async function toggle() {
+    try {
+      if (enabled) {
+        localStorage.removeItem(desktopKey(userId));
+        setEnabled(false);
+        return;
+      }
+      const permission = await Notification.requestPermission();
+      setDenied(permission === "denied");
+      if (permission !== "granted") return;
+      localStorage.setItem(desktopKey(userId), "on");
+      setEnabled(true);
+    } catch { setDenied(true); }
+  }
+
+  if (!supported) return null;
+  const label = enabled ? "Выключить оповещения на рабочем столе" : "Включить оповещения на рабочем столе";
+  return <button type="button" className={styles.desktopToggle} aria-label={label} aria-pressed={enabled}
+    title={denied ? "Разрешите уведомления в настройках браузера" : label} onClick={() => void toggle()}>
+    {enabled ? "🔔" : "🔕"}
+  </button>;
+}
+
+function notifyDesktop(userId: string, chat: UnreadChat) {
+  if ((!document.hidden && document.hasFocus()) || !desktopEnabled(userId)) return;
+  try {
+    const notice = new Notification("Новое сообщение в ПАНДЕ", { tag: "panda-messenger:" + chat.id });
+    notice.onclick = () => {
+      window.focus();
+      window.location.assign("/messenger?chat=" + chat.id);
+      notice.close();
+    };
+  } catch { /* The in-app card is still available in browsers without desktop notifications. */ }
+}
+
+export function useMessengerNotifications(pathname: string) {
+  const [unread, setUnread] = useState(0);
+  const [toast, setToast] = useState<UnreadChat | null>(null);
+  const active = useRef<string | null>(null);
+  const currentPath = useRef(pathname);
+
+  useEffect(() => { currentPath.current = pathname; }, [pathname]);
+
+  useEffect(() => {
+    const abort = new AbortController();
+    let client: ReturnType<typeof createClient>;
+    try { client = createClient(); } catch { return; }
+    let busy = false;
+    let pending = false;
+    let owner: string | null = null;
+    let channel: ReturnType<typeof client.channel> | undefined;
+    let seen = new Map<string, number>();
+    const onView = (event: Event) => {
+      active.current = (event as CustomEvent<string | null>).detail;
+    };
+    const refresh = () => { void load(); };
+    async function load() {
+      if (abort.signal.aborted) return;
+      if (busy) { pending = true; return; }
+      busy = true;
+      try {
+        const { data, error } = await client.rpc("workspace_messenger_unread").abortSignal(abort.signal);
+        if (error || abort.signal.aborted) return;
+        const { user_id, chats } = data as Unread;
+        const sameUser = owner === user_id;
+        if (!sameUser) {
+          if (channel) void client.removeChannel(channel);
+          owner = user_id;
+          seen = new Map();
+          setToast(null);
+          channel = client.channel("workspace-messenger:" + user_id)
+            .on("postgres_changes", {
+              event: "*", schema: "public", table: "workspace_chat_signals", filter: "user_id=eq." + user_id,
+            }, () => {
+              window.dispatchEvent(new Event(messengerChanged));
+            }).subscribe(status => { if (status === "SUBSCRIBED") refresh(); });
+        }
+        const fresh = sameUser && chats.find(chat => !chat.muted
+          && chat.latest > (seen.get(chat.id) ?? 0)
+          && !(!document.hidden && document.hasFocus() && currentPath.current === "/messenger" && active.current === chat.id));
+        if (fresh) {
+          setToast(fresh);
+          notifyDesktop(user_id, fresh);
+        }
+        for (const chat of chats) seen.set(chat.id, Math.max(seen.get(chat.id) ?? 0, chat.latest));
+        setUnread(chats.reduce((total, chat) => total + chat.count, 0));
+      } finally {
+        busy = false;
+        if (pending) { pending = false; refresh(); }
+      }
+    }
+    refresh();
+    const timer = window.setInterval(refresh, 12000);
+    window.addEventListener(messengerChanged, refresh);
+    window.addEventListener(messengerViewed, onView);
+    window.addEventListener("focus", refresh);
+    return () => {
+      abort.abort();
+      window.clearInterval(timer);
+      if (channel) void client.removeChannel(channel);
+      window.removeEventListener(messengerChanged, refresh);
+      window.removeEventListener(messengerViewed, onView);
+      window.removeEventListener("focus", refresh);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 8000);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  return { unread, toast, dismiss: () => setToast(null) };
+}
+
+export function MessengerToast({ toast, dismiss }: {
+  toast: UnreadChat | null; dismiss: () => void;
+}) {
+  if (!toast) return null;
+  return <aside className={styles.toast} aria-label="Оповещение мессенджера">
+    <Link href={"/messenger?chat=" + toast.id} onClick={dismiss}>
+      <strong>Новое сообщение</strong><span>{toast.title}</span>
+    </Link>
+    <button type="button" onClick={dismiss} aria-label="Закрыть оповещение">×</button>
+  </aside>;
+}

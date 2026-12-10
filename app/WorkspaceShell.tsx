@@ -25,6 +25,9 @@ import {
   HomeTasksIcon,
 } from "./HomeHeaderIcons";
 
+import { MessengerToast, useMessengerNotifications } from "./messenger/notifications";
+import messengerStyles from "./messenger/messenger.module.css";
+
 import HomeRightPanel
   from "./HomeRightPanel";
 
@@ -693,13 +696,15 @@ export default function WorkspaceShell({
   // СВОРАЧИВАНИЕ
   // ==========================================================
 
+  const messengerNotifications = useMessengerNotifications(pathname);
+
   const messengerLink = (
     <Link
       href="/messenger"
       onClick={event => handleNavClick(event, "messenger")}
-      className={`${navClass("messenger")} home-workspace-link--utility`}
+      className={`${navClass("messenger")} home-workspace-link--utility ${messengerStyles.navLink}`}
       aria-current={isNavActive("messenger") ? "page" : undefined}
-      aria-label="Мессенджер"
+      aria-label={messengerNotifications.unread ? `Мессенджер, непрочитанных: ${messengerNotifications.unread}` : "Мессенджер"}
       title="Мессенджер"
     >
       <span className="home-workspace-icon">
@@ -709,6 +714,7 @@ export default function WorkspaceShell({
         </svg>
       </span>
       <span className="home-workspace-label">Мессенджер</span>
+      {messengerNotifications.unread > 0 && <span className={messengerStyles.navBadge} aria-hidden="true">{messengerNotifications.unread > 99 ? "99+" : messengerNotifications.unread}</span>}
     </Link>
   );
 
@@ -1324,6 +1330,7 @@ export default function WorkspaceShell({
 
 
           <HomeHeaderActions />
+          <MessengerToast toast={messengerNotifications.toast} dismiss={messengerNotifications.dismiss} />
 
         </header>
 
