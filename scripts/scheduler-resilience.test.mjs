@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {classifyResult,componentResult,applyComponentResult,componentSummary,supportNext,supportCompleted,supportRetryAt,retryPolicy,parallelRecoveryCandidates,createStatus,recoveryInterval,restoreAdvertisingStage,promotionWarning,wbBackgroundStage,wbBackgroundDue,wbBackgroundDeadline,wbDailyInvalidated} from "../infra/scheduler/status.mjs";
+import {classifyResult,componentResult,applyComponentResult,componentSummary,supportNext,supportCompleted,supportRetryAt,retryPolicy,parallelRecoveryCandidates,createStatus,recoveryInterval,restoreAdvertisingStage,promotionWarning,wbBackgroundStage,wbBackgroundDue,wbBackgroundDeadline,wbDailyInvalidated,restoreYandexFinanceStage} from "../infra/scheduler/status.mjs";
 import {diagnosticFacts} from "../infra/scheduler/diagnostics.mjs";
 const route="/api/agents/wb-finance-cron",day="2026-12-06",now=Date.parse("2026-12-07T07:45:00Z");
 const stage={};
@@ -83,3 +83,17 @@ assert.equal(wbBackgroundDue(wbAds,{...completedAd,warning:null},now+3600000),fa
 assert.equal(wbDailyInvalidated({wb_daily_confirmation:{day:"2026-12-07",state:"incomplete"}},"2026-12-07"),true);
 assert.equal(wbDailyInvalidated({wb_daily_confirmation:{day:"2026-12-06",state:"incomplete"}},"2026-12-07"),false);
 console.log("PASS WB daily warning: exact date, verified billed scope, honest partial coverage and independent recovery deadline");
+
+const ymFinance="/api/agents/yandex-finance-cron";
+const ymWait={ok:true,status:"loading",diagnostic_code:"REPORT_NOT_READY",finance_phase:"services_poll",diagnostic_step:"finance_report_poll",provider_http_status:200,provider_path:"/v2/reports/info/{reportId}",provider_sub_status:"PROCESSING",retryAt:new Date(now+180000).toISOString()};
+let ymPolicy=null;for(let i=0;i<8;i++)ymPolicy=retryPolicy(ymPolicy,{...ymWait,retryAt:new Date(now+(i+3)*180000).toISOString()},"waiting",now+i*180000,"REPORT_NOT_READY",ymFinance);
+assert.equal(ymPolicy.nextAt,null);assert.equal(classifyResult(ymFinance,true,ymWait,day,200).state,"waiting");
+assert.equal(diagnosticFacts(ymWait).context.provider_sub_status,"PROCESSING");
+assert.equal(diagnosticFacts(ymWait).context.finance_phase,"services_poll");
+assert.equal(classifyResult(ymFinance,false,{ok:false,diagnostic_code:"RATE_LIMIT",provider_http_status:420},day,420).state,"waiting");
+assert.equal(recoveryInterval(ymFinance,{state:"waiting",retryAt:ymWait.retryAt},now),60000);
+const ymOld={state:"failed",retryAt:priorDeadline,retryPolicy:{signature:JSON.stringify(["UNCONFIRMED",{}]),nextAt:new Date(now+7200000).toISOString()}};
+restoreYandexFinanceStage(ymFinance,ymOld);assert.equal(ymOld.retryPolicy,null);assert.equal(ymOld.retryAt,priorDeadline);
+assert.equal(classifyResult(ymFinance,false,{ok:false,diagnostic_code:"DATABASE",diagnostic_step:"finance_publish"},day,503).state,"failed");
+assert.equal(classifyResult(ymFinance,true,{ok:true,status:"ready",to:day,coverage_complete:false},day,200).state,"waiting");
+console.log("PASS Yandex finance: phase diagnostics, provider wait without synthetic backoff, no false coverage");

@@ -3,7 +3,7 @@ import { readFile, writeFile, rename, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { validateJobs, validateMorningJobs, parallelEligibleJobs, workerKey, UNCONFIRMED_ATTEMPT, parallelSafety, workerLane, laneConflict, MAX_ACTIVE_LANES, reserveLedgerAttempt, finishLedgerAttempt, cancelLedgerAttempt, localMinute, SCHEDULER_REQUEST_TIMEOUT_MS } from "./schedule.mjs";
 
-import { reportDay, createStatus, classifyResult, parallelRecoveryCandidates, promotionWarning, retryPolicy, maxRetryAt, supportNext, supportCompleted, supportUpdate, supportRetryAt, componentNames, componentSummary, componentResult, applyComponentResult, recoveryInterval, restoreAdvertisingStage, wbBackgroundStage, wbBackgroundDue, wbBackgroundDeadline, wbDailyInvalidated } from "./status.mjs";
+import { reportDay, createStatus, classifyResult, parallelRecoveryCandidates, promotionWarning, retryPolicy, maxRetryAt, supportNext, supportCompleted, supportUpdate, supportRetryAt, componentNames, componentSummary, componentResult, applyComponentResult, recoveryInterval, restoreAdvertisingStage, restoreYandexFinanceStage, wbBackgroundStage, wbBackgroundDue, wbBackgroundDeadline, wbDailyInvalidated } from "./status.mjs";
 import { initialControl, parseSavedControl, parseControlReply, applyControlCommand, controlSnapshot } from "./control.mjs";
 
 const ENABLE_VALUE = "CUTOVER_CONFIRMED";
@@ -87,6 +87,7 @@ try {
       if(old && ["pending","running","waiting","failed","complete"].includes(old.state)) {
         Object.assign(report.stages[path],old);
         restoreAdvertisingStage(path,report.stages[path]);
+        restoreYandexFinanceStage(path,report.stages[path]);
         if(old.state==="running") Object.assign(report.stages[path],{state:"failed",detail:"Прерванный запуск требует проверки"});
       }
     }

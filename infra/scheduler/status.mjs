@@ -90,7 +90,7 @@ export function classifyResult(path, httpOk, body, targetDay, status) {
   const grouped=(key==="/api/agents/wb-finance-cron" && body.finance && body.auxiliary);
   const facts=diagnosticFacts(body);
   if (!grouped && (body.ok===false || !httpOk)) {
-    if(["RATE_LIMIT","EMPTY_RESPONSE","WB_EMPTY_RESPONSE","BUSY"].includes(facts.category))return waiting(diagnosticLabel(facts));
+    if(["RATE_LIMIT","EMPTY_RESPONSE","WB_EMPTY_RESPONSE","BUSY"].includes(facts.category)||key==="/api/agents/yandex-finance-cron"&&facts.category==="REPORT_NOT_READY")return waiting(diagnosticLabel(facts));
     return failed(facts.category==="UNCONFIRMED"?"HTTP "+status:diagnosticLabel(facts));
   }
   if (!grouped && body.ok!==true) return failed("Успех не подтверждён");
@@ -151,7 +151,7 @@ export function classifyResult(path, httpOk, body, targetDay, status) {
     }
     case "/api/yandex/daily-sync": return body.steps?.sales_daily?.body?.ok===true?complete():failed("Суточные продажи");
     case "/api/agents/yandex-finance-cron":
-      return (body.status==="ready"||body.phase==="cached")&&body.to===targetDay&&body.coverage_complete===true?complete():waiting("Финансовый отчёт ещё не опубликован");
+      return (body.status==="ready"||body.phase==="cached")&&body.to===targetDay&&body.coverage_complete===true?complete():waiting(facts.category==="UNCONFIRMED"?"Финансовый отчёт ещё не опубликован":diagnosticLabel(facts));
     case "/api/agents/yandex-finance-campaigns-cron":
       return body.coverage_complete===true?complete():Number(body.failed_reports??0)>0?failed("Не сформированы рекламные отчёты: "+body.failed_reports+"; "+diagnosticLabel(facts)):waiting("Рекламные отчёты");
     default: return failed("Неизвестный этап");
@@ -226,7 +226,7 @@ export function componentSummary(stage,route){
 }
 
 // A persisted no-progress counter, separate from provider cooldowns.
-const progressFields=["finance_phase","report_count","processed","total","unconfirmed","rows_saved","rowsSaved","pages","pages_processed","bundle_pages","remaining_days","completed_days","pages_completed","reports_processed","received","rows","complete_reports","failed_reports","total_reports","history_missing_days","records_saved","campaigns","confirmed_campaigns","excluded_campaigns","priority_pending","background_pending","billed_campaigns","billed_confirmed","billed_pending","sku_day_rows","report_id","remote_task_id","uuid","report_day","report_from","report_to","period","coverage_complete","recent_coverage_complete","finance_coverage_complete","storage_coverage_complete","phase","status"];
+const progressFields=["finance_phase","finance_job_id","report_count","processed","total","unconfirmed","rows_saved","rowsSaved","pages","pages_processed","bundle_pages","remaining_days","completed_days","pages_completed","reports_processed","received","rows","complete_reports","failed_reports","total_reports","history_missing_days","records_saved","campaigns","confirmed_campaigns","excluded_campaigns","priority_pending","background_pending","billed_campaigns","billed_confirmed","billed_pending","sku_day_rows","report_id","remote_task_id","uuid","report_day","report_from","report_to","period","coverage_complete","recent_coverage_complete","finance_coverage_complete","storage_coverage_complete","phase","status"];
 function progressValue(body,depth=0){
  if(!body||typeof body!=="object"||depth>3)return null;
  const value={};
@@ -268,7 +268,7 @@ export function wbDailyInvalidated(body,targetDay){
 }
 export function recoveryInterval(route,stage,now){
  if(componentNames(route).length&&stage?.components&&supportNext(stage,now,route))return 60000;
- if(advertisingRoutes.includes(route)&&Number.isFinite(Date.parse(stage?.retryAt))&&stage?.state==="waiting")return 60000;
+ if((advertisingRoutes.includes(route)||route==="/api/agents/yandex-finance-cron")&&Number.isFinite(Date.parse(stage?.retryAt))&&stage?.state==="waiting")return 60000;
  return 900000;
 }
 export function retryPolicy(previous,body,state,now,category,route=undefined){
@@ -303,4 +303,12 @@ export function parallelRecoveryCandidates(jobs,status,now){
    return !s.updatedAt||now.getTime()-Date.parse(s.updatedAt)>=gap;
   }).sort((a,b)=>(status.stages[a.path].updatedAt??"").localeCompare(status.stages[b.path].updatedAt??""))
   .map(job=>({job,key:minuteKey(now)}));
+}
+
+// Drop only the artificial no-progress penalty from the old generic 503
+// after a release. Never erase a persisted worker/provider deadline.
+export function restoreYandexFinanceStage(route,stage){
+ if(route!=="/api/agents/yandex-finance-cron"||stage?.state!=="failed")return;
+ let category;try{category=JSON.parse(stage.retryPolicy?.signature??"null")?.[0];}catch{}
+ if(category==="UNCONFIRMED")stage.retryPolicy=null;
 }
