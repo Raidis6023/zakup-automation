@@ -202,3 +202,41 @@ assert.equal(calculated.totals.common,3702);assert.equal(calculated.totals.alloc
 assert.deepEqual(calculated.commonDetails['Полки'],[{date:'2026-11-09',amount:1234}]);
 assert.equal(financialReport(input,'2026-11-01','2026-11-30',[],[],[],false).totals.advertising,1234,'campaign-wide shelves appear in overall advertising, not SKU spend');
 console.log('PASS December Yandex XLSX: all observed detailed sheets, relocated semantic columns, existing monetary roles, separate new common expenses, no summary duplication');
+
+
+// Reproduce the actual provider's broken OOXML dimensions, not merely a
+// workbook whose in-memory cells were rearranged. Keep every sheetData cell.
+function brokenDimensions(bytes){
+ const zip=XLSX.CFB.read(bytes,{type:'buffer'});
+ let changed=0;
+ for(let i=0;i<zip.FullPaths.length;i++){
+  if(!/\/xl\/worksheets\/sheet\d+\.xml$/.test(zip.FullPaths[i]))continue;
+  const entry=zip.FileIndex[i],xml=Buffer.from(entry.content).toString('utf8');
+  assert.match(xml,/<dimension\b[^>]*\bref="[^"]+"[^>]*\/>/);
+  const updated=xml.replace(/<dimension\b[^>]*\bref="[^"]+"[^>]*\/>/,'<dimension ref="A1"/>');
+  entry.content=Buffer.from(updated,'utf8');entry.size=entry.content.length;changed++;
+ }
+ assert.ok(changed>0,'must alter actual worksheet XML entries');
+ return XLSX.CFB.write(zip,{type:'buffer',fileType:'zip'});
+}
+const brokenServiceBytes=brokenDimensions(xlsx(fullServices()));
+const brokenOrderBytes=brokenDimensions(xlsx(shuffledOrders));
+const expectedRows=parseWorkbooks(fullServices(),shuffledOrders);
+const repairedRows=parseWorkbooks(readFinanceWorkbook(brokenServiceBytes,'services'),readFinanceWorkbook(brokenOrderBytes,'orders'));
+assert.deepEqual(repairedRows,expectedRows,'incorrect A1 declarations must not truncate rows or remap columns');
+assert.equal(repairedRows.find(x=>x.source==='income').row,9);
+assert.equal(repairedRows.find(x=>x.source==='income').amount,30000);
+// Real populated ranges can start in a later column. The financial
+// parser must keep A1 coordinates rather than shifting that first column.
+const offsetOrders={SheetNames:['Транзакции по заказам и товарам'],Sheets:{
+ 'Транзакции по заказам и товарам':sheet({
+  D7:'Номер заказа',E7:'Ваш SKU',F7:'Название товара',G7:'Дата оформления',
+  J7:'Ваша цена (за шт.), ₽',P7:'Передано в доставку',Q7:'Статус товара',
+  D9:'12345',E9:'SKU1',F9:'Товар',G9:'2026-11-08',J9:150,P9:2,Q9:'Доставлен покупателю'
+ })
+}};
+offsetOrders.Sheets['Транзакции по заказам и товарам']['!ref']='D7:Q9';
+const shiftedPhysical=parseWorkbooks(readFinanceWorkbook(brokenServiceBytes,'services'),readFinanceWorkbook(brokenDimensions(xlsx(offsetOrders)),'orders'));
+const transaction=shiftedPhysical.find(x=>x.source==='income');
+assert.equal(transaction.row,9);assert.equal(transaction.article,'SKU1');assert.equal(transaction.amount,30000);
+console.log('PASS Yandex XLSX broken dimension A1: actual ZIP XML, all detail rows, physical coordinates and identical amounts');
