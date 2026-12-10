@@ -22,7 +22,11 @@ function fail(message:string,issue:Issue):never{throw new FinanceParseError(mess
 export function readFinanceWorkbook(bytes:Buffer,workbook:WorkbookKind):XLSX.WorkBook{
  try{
   if(bytes.length<4||bytes.readUInt32LE(0)!==0x04034b50)throw Error('Not XLSX');
-  const w=XLSX.read(bytes,{type:'buffer'});
+  // Both December provider workbooks declare dimension ref="A1" on
+  // every worksheet although their XML contains thousands of actual cells.
+  // SheetJS otherwise trusts the dimension and sheet_to_json silently
+  // ignores the data outside it. Read the actual sparse cell bounds.
+  const w=XLSX.read(bytes,{type:'buffer',nodim:true});
   if(!w||!Array.isArray(w.SheetNames)||!w.SheetNames.length||!w.Sheets)throw Error('No workbook');
   return w;
  }catch{ return fail('Не удалось прочитать XLSX ('+(workbook==='services'?'услуги':'заказы')+')',{code:'INVALID_WORKBOOK',workbook}); }
@@ -47,7 +51,12 @@ function rows(w:XLSX.WorkBook,name:string,optional=false,missing?:string[]):Cell
   const s=w.Sheets[actual];
   if(!s)return fail('Отсутствует содержимое листа «'+name+'»',{code:'MISSING_CONTENT',workbook,sheet:name});
   try{
-   const a=XLSX.utils.sheet_to_json<unknown[]>(s,{header:1,raw:true,defval:null,range:0});
+   // Preserve physical Excel addresses even when the real first populated
+   // row/column is not A1. The recalculated end comes from nodim above.
+   const end=s['!ref']?XLSX.utils.decode_range(s['!ref']).e:null;
+   if(!end)return [];
+   const a=XLSX.utils.sheet_to_json<unknown[]>(s,{header:1,raw:true,defval:null,
+    range:{s:{r:0,c:0},e:end},blankrows:true});
    return a.map((r,i)=>Object.fromEntries([['__row',i+1],...r.map((v,j)=>[XLSX.utils.encode_col(j),v])]));
   }catch{return fail('Не удалось прочитать лист «'+name+'»',{code:'INVALID_WORKBOOK',workbook,sheet:name});}
  });
