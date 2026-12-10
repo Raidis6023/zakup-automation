@@ -1118,16 +1118,8 @@ svg {
   border-radius:
     10px;
 
-  color:
-    var(--zakup-v2-purple);
-
-  background:
-    rgba(
-      145,
-      98,
-      223,
-      0.14
-    );
+  color: var(--ws-icon);
+  background: var(--ws-blue-soft);
 }
 
 

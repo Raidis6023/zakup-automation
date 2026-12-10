@@ -277,7 +277,7 @@ export default function FinancierDetailTable({
     <div className="ozf-section-heading"><div>
       <h2>Результаты по артикулам</h2>
       
-    </div><div className="ozf-toolbar"><button type="button" className="ozf-btn" onClick={()=>void exportFinancialResult()}>Скачать финрез XLSX</button><button type="button" className="ozf-btn" onClick={()=>void exportMissingData()}>Недостающие данные XLSX · {missingData.length}</button><a href="#ozf-unallocated" className="ozf-btn ozf-jump">Нераспределённые расходы ↓</a></div></div>
+    </div><div className="ozf-toolbar"><button type="button" className="ozf-btn" onClick={()=>void exportFinancialResult()}>Скачать финрез XLSX</button><button type="button" className="ozf-btn" onClick={()=>void exportMissingData()}>Недостающие данные XLSX · {missingData.length}</button><a href="#ozf-unallocated" className="ozf-btn ozf-jump" onClick={()=>{const panel=document.getElementById("ozf-unallocated");if(panel instanceof HTMLDetailsElement)panel.open=true;}}>Нераспределённые расходы ↓</a></div></div>
     <div className="ozf-kpi-grid">{kpis.map(k=>
       <div key={k.name} className={"ozf-kpi "+k.tone}>
         {(k.name==='Выручка'||k.name.startsWith('Операционная прибыль'))?<button type="button" className="ozf-kpi-link" onClick={()=>setGraphMetric(k.name==='Выручка'?'revenue':'profit')}>{k.name}</button>:<span>{k.name}</span>}<strong>{k.value}</strong>
@@ -324,7 +324,7 @@ export default function FinancierDetailTable({
           const stockTotal=stockValues.every(v=>v!=null)?stockValues.reduce<number>((s,v)=>s+Number(v),0):null;
           const margin=r.buyout_units&&r.estimated_result!=null?r.estimated_result/r.buyout_units:null;
           const roasClass=fig.roas==null?"":fig.roas<1?"ozf-bad":"ozf-good";
-          return <Fragment key={r.offer_id}><tr className={r.discontinued?"ozf-discontinued":""}>
+          return <Fragment key={r.offer_id}><tr className={[r.discontinued?"ozf-discontinued":"",expanded===r.offer_id?"ozf-row-active":""].filter(Boolean).join(" ")}>
             <td>{r.master_code??"—"}</td><td>{r.manager}</td>
             <td><button type="button" className="ozf-article-btn" aria-expanded={expanded===r.offer_id}
               onClick={()=>setExpanded(expanded===r.offer_id?null:r.offer_id)}>
@@ -357,8 +357,8 @@ export default function FinancierDetailTable({
           </tr>
           {expanded===r.offer_id&&<tr key={r.offer_id+"-detail"} className="ozf-expanded-row">
             <td colSpan={25}>
-              <div className="ozf-expanded-content"><div className="ozf-pinned-article"><strong>{r.offer_id}</strong><CopyArticle article={r.offer_id}/><button type="button" className="ozf-btn ozf-collapse-detail" onClick={()=>setExpanded(null)}>Скрыть детализацию ↑</button></div>{r.offer_id.startsWith('SKU:')&&<p className="ozf-error">Нет подтверждённой связки SKU {r.offer_id.slice(4)} с артикулом продавца. Скопируй SKU и найди его в кабинете Ozon в списке товаров. Автоматическое сопоставление с чужой карточкой отключено.</p>}
-                <div className="ozf-income-unit-grid"><div><table className="ozf-breakdown-table"><thead><tr>
+              <div className="ozf-expanded-content ozf-article-detail">{r.offer_id.startsWith('SKU:')&&<p className="ozf-error">Нет подтверждённой связки SKU {r.offer_id.slice(4)} с артикулом продавца. Скопируй SKU и найди его в кабинете Ozon в списке товаров. Автоматическое сопоставление с чужой карточкой отключено.</p>}
+                <div className="ozf-income-unit-grid"><div className="ozf-article-breakdown"><h3>Доходы и расходы</h3><div className="ozf-article-breakdown-scroll"><table className="ozf-breakdown-table"><thead><tr>
                   <th>Статья</th><th>Категория</th><th>Операций</th><th>Сумма, ₽</th>
                 </tr></thead><tbody>
                   {r.estimated_result===null&&<tr className="ozf-missing-explainer">
@@ -378,9 +378,9 @@ export default function FinancierDetailTable({
                     <td>Итог</td><td>—</td><td className={moneyTone(r.estimated_result)}>
                     {money(r.estimated_result)}</td>
                   </tr>
-                </tbody></table></div><CostPerUnitComparison market="Ozon" units={r.buyout_units} items={ozonPerUnitItems(r)}/></div>
-                <details><summary>{r.offer_id} · КМ, себестоимость и ТК Маяк</summary><OzonRowRates master={r.master_code} onSaved={onSaved}/></details><FinanceDynamics marketplace="ozon" revision={data?.cache_updated_at??''} from={data?.from??''} to={data?.to??''} offer={r.offer_id}/>
-                <CampaignCharts offer={r.offer_id} from={data?.from??''} to={data?.to??''}/><button type="button" className="ozf-btn ozf-collapse-detail" onClick={()=>setExpanded(null)}>Скрыть детализацию ↑</button>
+                </tbody></table></div></div><CostPerUnitComparison market="Ozon" units={r.buyout_units} items={ozonPerUnitItems(r)}/></div>
+                <details className="ozf-article-rates"><summary>КМ, себестоимость и ТК Маяк</summary><OzonRowRates master={r.master_code} onSaved={onSaved}/></details><FinanceDynamics compact marketplace="ozon" revision={data?.cache_updated_at??''} from={data?.from??''} to={data?.to??''} offer={r.offer_id}/>
+                <div className="ozf-article-advertising"><CampaignCharts offer={r.offer_id} from={data?.from??''} to={data?.to??''}/></div>
               </div>
             </td>
           </tr>}
