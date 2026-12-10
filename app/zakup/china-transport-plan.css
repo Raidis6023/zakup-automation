@@ -23,8 +23,20 @@
 .china-plan-heading { justify-content: space-between; }
 .china-plan-heading h2 { font-size: var(--ui-panel-title-size); font-weight: 750; margin: 0; }
 .china-plan-panel p { margin-block: 6px; }
-.china-plan-panel details { margin-block-start: 10px; }
-.china-plan-panel summary { cursor: pointer; }
+.china-plan-disclosure { margin-block-start: 10px; }
+.china-plan-disclosure-trigger .china-plan-disclosure-chevron { font-size: 1em; }
+.china-plan-disclosure-body[hidden] { display: none; }
+/* Align the information circle with the calculation button, even when
+   the form renders an error message below the button. */
+.china-plan-panel .zakup-v2-action-controls { align-items: flex-start; }
+.china-plan-panel .zakup-calc-info { margin: 0; }
+.china-plan-panel .zakup-calc-info-trigger,
+.china-plan-panel .zakup-calculate-form > .primary-button {
+  box-sizing: border-box;
+  height: var(--ui-control-height-compact);
+  min-height: var(--ui-control-height-compact);
+}
+.china-plan-panel .zakup-calc-info-trigger { width: var(--ui-control-height-compact); }
 .china-plan-vehicle { margin-block-start: 12px; }
 .china-plan-load strong { font-size: var(--ui-panel-title-size); font-weight: 750; font-variant-numeric: tabular-nums; }
 .china-plan-panel progress {
@@ -33,6 +45,8 @@
   height: 10px;
   margin-block: 8px;
   accent-color: var(--panda-table-code, currentColor);
+  cursor: default;
+  pointer-events: none;
 }
 .china-plan-scroll { min-width: 0; overflow-x: auto; margin-block-start: var(--ui-surface-grid-gap); border: 1px solid var(--panda-table-border, var(--border)); border-radius: var(--ui-control-radius); }
 .china-plan-table { width: 100%; border-collapse: separate; border-spacing: 0; }
@@ -106,10 +120,13 @@ html[data-theme="dark"] .china-plan-panel {
 .china-plan-detail-row > td {
   background: var(--panda-table-selected, var(--panda-table-background-alt)) !important;
 }
-.china-plan-item span, .china-plan-carton-link, .china-plan-notice a {
+.china-plan-item span, .china-plan-carton-link, .china-plan-notice a,
+.china-plan-panel .china-plan-arrival-link {
   color: var(--china-plan-accent);
 }
-.china-plan-carton-link { text-decoration: underline; text-underline-offset: 3px; }
+.china-plan-carton-link,
+.china-plan-panel .china-plan-arrival-link { text-decoration: underline; text-underline-offset: 3px; }
+.china-plan-panel .china-plan-arrival-link:hover { color: var(--ws-text); }
 .china-plan-notice {
   padding: 10px 12px;
   border-inline-start: 3px solid var(--china-plan-accent);
@@ -142,8 +159,8 @@ html[data-theme="dark"] .china-plan-panel {
 .china-plan-chart-fill { fill: var(--china-plan-fill); }
 .china-plan-projection circle { fill: var(--china-plan-accent); }
 
-/* The demand table owns its vertical scrollport. The page can still scroll
-   to the separate product registry, and long details stay inside the table. */
+/* The demand table owns its vertical scrollport. On small screens and
+   when Products is open, the page retains its normal document flow. */
 .home-shell .zakup-reference-page .china-plan-demand-scroll {
   box-sizing: border-box;
   position: relative;
@@ -171,4 +188,61 @@ html[data-theme="dark"] .china-plan-panel {
   min-height: var(--ui-control-height-compact);
   padding-block: 0;
   line-height: 1.25;
+}
+
+/* Same viewport-fit approach as the SKU registry. Reserve the actual height
+   of the header, calculation, recommendation and collapsed Products section;
+   shrink only the demand scrollport, never the text or the document itself.
+   The minimum keeps the table usable if a disclosure, error, or zoom adds
+   more content than the viewport can accommodate. No page overflow is hidden. */
+@media (min-width: 801px) and (min-height: 640px) {
+  .home-shell:has(.china-transport-page .china-plan-demand-scroll):not(:has(.china-transport-page .zakup-products-toggle[aria-expanded="true"])) > .home-main {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    min-height: 0;
+  }
+  .home-shell:has(.china-transport-page .china-plan-demand-scroll):not(:has(.china-transport-page .zakup-products-toggle[aria-expanded="true"])) > .home-main > .home-topbar {
+    flex: 0 0 auto;
+  }
+  .home-shell:has(.china-transport-page .china-plan-demand-scroll):not(:has(.china-transport-page .zakup-products-toggle[aria-expanded="true"])) > .home-main > .home-content {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    padding-bottom: 12px;
+  }
+  .home-shell .workspace-content--module .china-transport-page:has(.china-plan-demand-scroll):not(:has(.zakup-products-toggle[aria-expanded="true"])),
+  .home-shell .workspace-content--module .china-transport-page:has(.china-plan-demand-scroll):not(:has(.zakup-products-toggle[aria-expanded="true"])) > .container {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    min-width: 0;
+  }
+  .home-shell .workspace-content--module .china-transport-page:has(.china-plan-demand-scroll):not(:has(.zakup-products-toggle[aria-expanded="true"])) > .container {
+    gap: var(--ui-surface-grid-gap);
+  }
+  .home-shell .workspace-content--module .china-transport-page:has(.china-plan-demand-scroll):not(:has(.zakup-products-toggle[aria-expanded="true"])) > .container > * {
+    flex: 0 0 auto;
+    margin-block: 0 !important;
+  }
+  .home-shell .workspace-content--module .china-transport-page:has(.china-plan-demand-scroll):not(:has(.zakup-products-toggle[aria-expanded="true"])) > .container > .china-plan-demand-panel {
+    display: flex;
+    flex-direction: column;
+    flex: 0 1 auto;
+    min-height: 144px;
+  }
+  .home-shell .china-transport-page:has(.china-plan-demand-scroll):not(:has(.zakup-products-toggle[aria-expanded="true"])) .china-plan-demand-panel > .china-plan-heading {
+    flex: 0 0 auto;
+  }
+  .home-shell .china-transport-page:has(.china-plan-demand-scroll):not(:has(.zakup-products-toggle[aria-expanded="true"])) .china-plan-demand-scroll {
+    flex: 0 1 auto;
+    height: auto;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
 }
