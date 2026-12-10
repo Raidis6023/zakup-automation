@@ -1,7 +1,12 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { Avatar, Expressions, Sticker, type StickerId } from "./appearance";
+import { attachmentLimit, bucket, uploadAttachment } from "./attachment";
+import GroupSettings from "./GroupSettings";
+import { MessengerDesktopToggle, messengerChanged, messengerViewed } from "./notifications";
 import styles from "./messenger.module.css";
 
 type Chat = {
@@ -12,6 +17,8 @@ type Chat = {
   preview: string | null;
   last_at: string | null;
   unread: number;
+  avatar_path?: string | null;
+  muted?: boolean;
 };
 
 type Person = { id: string; name: string };
@@ -23,11 +30,16 @@ type Message = {
   file_name: string | null;
   file_path: string | null;
   created_at: string;
+  request_id?: string;
+  sticker?: StickerId | null;
+  avatar_path?: string | null;
 };
+type Outgoing = { request: string; body: string; file: File | null; sticker: StickerId | null };
+type Reader = { last_read: number; joined_after: number };
+type Thread = { messages: Message[]; readers: Reader[] };
 type Snapshot = { user_id: string; chats: Chat[] };
 type Client = ReturnType<typeof createClient>;
 
-const bucket = "workspace-messenger";
 const pageSize = 50;
 const time = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit" });
 const date = new Intl.DateTimeFormat("ru-RU", { dateStyle: "long" });
@@ -45,9 +57,14 @@ function Icon({ name }: { name: keyof typeof glyphs }) {
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={glyphs[name]} /></svg>;
 }
 
-function Avatar({ name }: { name: string }) {
-  const initials = name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join("").toUpperCase();
-  return <span className={styles.avatar} aria-hidden="true">{initials}</span>;
+function Delivery({ read }: { read: number }) {
+  const title = read ? "Прочитано · " + read : "Не прочитано";
+  return <span className={styles.delivery} data-read={Boolean(read)} aria-label={title} title={title} role="img">
+    <svg viewBox="0 0 24 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="m3 8 4 4L17 2" />
+      {read > 0 && <path d="m11 12 2.5 2.5L23 5" />}
+    </svg>
+  </span>;
 }
 
 function NewChat({ client, onClose, onCreated }: {
@@ -134,6 +151,12 @@ function Conversation({ chat, userId, client, onBack, onChanged }: {
   chat: Chat; userId: string; client: Client; onBack: () => void; onChanged: () => void;
 }) {
   const [messages, setMessages] = useState<Message[]>([]);
+  const [readers, setReaders] = useState<Reader[]>([]);
+  const [outgoing, setOutgoing] = useState<Outgoing | null>(null);
+  const [progress, setProgress] = useState<number | null>(null);
+  const [expressions, setExpressions] = useState(false);
+  const [groupSettings, setGroupSettings] = useState(false);
+  const [changingMute, setChangingMute] = useState(false);
   const [files, setFiles] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [oldestReached, setOldestReached] = useState(false);
@@ -146,59 +169,77 @@ function Conversation({ chat, userId, client, onBack, onChanged }: {
   const [downloading, setDownloading] = useState<number | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  const request = useRef<string | null>(null);
+  const textarea = useRef<HTMLTextAreaElement>(null);
+  const alreadyUploaded = useRef<string | null>(null);
   const scrolledToEnd = useRef(true);
   const lastRead = useRef(0);
 
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent(messengerViewed, { detail: files ? null : chat.id }));
+    return () => { window.dispatchEvent(new CustomEvent(messengerViewed, { detail: null })); };
+  }, [chat.id, files]);
+
   const history = useCallback(async (before: number | null, signal?: AbortSignal) => {
-    const query = client.rpc("workspace_chat_history", { p_chat: chat.id, p_before: before, p_files: files });
+    const query = client.rpc("workspace_chat_thread", { p_chat: chat.id, p_before: before, p_files: files });
     return await (signal ? query.abortSignal(signal) : query);
   }, [chat.id, client, files]);
 
   useEffect(() => {
     const abort = new AbortController();
     let busy = false;
-    async function refresh() {
-      if (busy || document.hidden) return;
+    let pending = false;
+    const queueRefresh = () => { void refresh(true); };
+    async function refresh(retryWhenBusy = false) {
+      if (abort.signal.aborted || document.hidden) return;
+      if (busy) { pending ||= retryWhenBusy; return; }
       busy = true;
-      const result = await history(null, abort.signal);
-      if (abort.signal.aborted) return;
-      setLoaded(true);
-      if (result.error) {
-        setHistoryError("Не удалось загрузить историю. Повторяем подключение…");
-        busy = false;
-        return;
-      }
-      setHistoryError("");
-      const ordered = (result.data as Message[]).toReversed();
-      setMessages(previous => {
-        if (!ordered.length || (previous.length && previous[previous.length - 1].id < ordered[0].id)) return ordered;
-        return [...previous.filter(message => message.id < ordered[0].id), ...ordered];
-      });
-      const newest = ordered.at(-1)?.id;
-      if (!files && newest && newest > lastRead.current && scrolledToEnd.current) {
-        const marked = await client.rpc("workspace_chat_mark_read", { p_chat: chat.id, p_message: newest }).abortSignal(abort.signal);
-        if (!marked.error && !abort.signal.aborted) {
-          lastRead.current = Math.max(lastRead.current, newest);
-          onChanged();
+      try {
+        const result = await history(null, abort.signal);
+        if (abort.signal.aborted) return;
+        setLoaded(true);
+        if (result.error) {
+          setHistoryError("Не удалось загрузить историю. Повторяем подключение…");
+          return;
         }
+        setHistoryError("");
+        const thread = result.data as Thread;
+        setReaders(thread.readers);
+        const ordered = thread.messages.toReversed();
+        setMessages(previous => {
+          if (!ordered.length) return previous;
+          const older = previous.length && previous[previous.length - 1].id >= ordered[0].id
+            ? previous.filter(message => message.id < ordered[0].id) : [];
+          const newest = ordered[ordered.length - 1].id;
+          return [...older, ...ordered, ...previous.filter(message => message.id > newest)];
+        });
+        const newest = ordered.at(-1)?.id;
+        if (!files && newest && newest > lastRead.current && scrolledToEnd.current && document.hasFocus()) {
+          const marked = await client.rpc("workspace_chat_mark_read", { p_chat: chat.id, p_message: newest }).abortSignal(abort.signal);
+          if (!marked.error && !abort.signal.aborted) lastRead.current = Math.max(lastRead.current, newest);
+        }
+      } finally {
+        busy = false;
+        if (pending) { pending = false; queueRefresh(); }
       }
-      busy = false;
     }
     void refresh();
     const timer = window.setInterval(() => void refresh(), 2500);
-    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener(messengerChanged, queueRefresh);
+    window.addEventListener("focus", queueRefresh);
+    document.addEventListener("visibilitychange", queueRefresh);
     return () => {
       abort.abort();
       window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener(messengerChanged, queueRefresh);
+      window.removeEventListener("focus", queueRefresh);
+      document.removeEventListener("visibilitychange", queueRefresh);
     };
-  }, [chat.id, client, files, history, onChanged]);
+  }, [chat.id, client, files, history]);
 
   const newest = messages.at(-1)?.id;
   useEffect(() => {
     if (list.current && scrolledToEnd.current && !files) list.current.scrollTop = list.current.scrollHeight;
-  }, [newest, files]);
+  }, [newest, files, outgoing?.request]);
 
   function selectPanel(showFiles: boolean) {
     if (files === showFiles) return;
@@ -221,40 +262,72 @@ function Conversation({ chat, userId, client, onBack, onChanged }: {
       setActionError("Не удалось загрузить предыдущие сообщения.");
       return;
     }
-    const ordered = (result.data as Message[]).toReversed();
+    const ordered = (result.data as Thread).messages.toReversed();
     setOldestReached(ordered.length < pageSize);
     setMessages(current => [...ordered.filter(message => message.id < (current[0]?.id ?? 0)), ...current]);
     requestAnimationFrame(() => first?.scrollIntoView({ block: "nearest" }));
   }
 
-  async function send(event: FormEvent) {
-    event.preventDefault();
-    if (sending || (!body.trim() && !file)) return;
+  async function deliver(message: Outgoing) {
     setSending(true);
     setActionError("");
-    request.current ??= crypto.randomUUID();
-    const id = request.current;
+    setProgress(message.file ? 0 : null);
     try {
-      if (file) {
-        const path = chat.id + "/" + userId + "/" + id;
-        const upload = await client.storage.from(bucket).upload(path, await file.arrayBuffer(), { contentType: "application/octet-stream", cacheControl: "0" });
-        if (upload.error && !("status" in upload.error && upload.error.status === 409)
-            && !("statusCode" in upload.error && upload.error.statusCode === "409")) throw upload.error;
+      if (message.file && alreadyUploaded.current !== message.request) {
+        const path = chat.id + "/" + userId + "/" + message.request;
+        await uploadAttachment(client, path, message.file, setProgress);
+        alreadyUploaded.current = message.request;
       }
-      const result = await client.rpc("workspace_chat_send", {
-        p_chat: chat.id, p_request: id, p_body: body.trim(), p_file_name: file?.name ?? null,
+      const result = await client.rpc("workspace_chat_send_message", {
+        p_chat: chat.id, p_request: message.request, p_body: message.body,
+        p_file_name: message.file?.name ?? null, p_sticker: message.sticker,
       });
-      if (result.error) throw result.error;
-      request.current = null;
-      scrolledToEnd.current = true;
-      setBody("");
-      setFile(null);
+      if (result.error || !result.data) throw result.error;
+      const accepted = result.data as Message;
+      setMessages(previous => previous.some(item => item.id === accepted.id)
+        ? previous : [...previous, accepted].sort((a, b) => a.id - b.id));
+      alreadyUploaded.current = null;
+      setOutgoing(null);
       onChanged();
-    } catch {
-      setActionError("Не удалось отправить сообщение. Попробуйте ещё раз.");
+    } catch (error) {
+      const reason = typeof error === "object" && error && "message" in error ? String(error.message) : "";
+      setActionError(/too large|maximum.*size|exceeded.*size|413/i.test(reason)
+        ? "Хранилище отклонило файл по размеру. Проверьте серверный лимит."
+        : "Не удалось отправить сообщение. Попробуйте ещё раз.");
     } finally {
       setSending(false);
+      setProgress(null);
     }
+  }
+
+  function send(sticker: StickerId | null = null) {
+    if (outgoing || (!sticker && !body.trim() && !file)) return;
+    const message = {
+      request: crypto.randomUUID(), sticker,
+      body: sticker ? "" : body.trim(), file: sticker ? null : file,
+    };
+    scrolledToEnd.current = true;
+    setOutgoing(message);
+    setExpressions(false);
+    if (!sticker) { setBody(""); setFile(null); }
+    void deliver(message);
+  }
+
+  async function mute() {
+    setChangingMute(true);
+    const result = await client.rpc("workspace_chat_set_mute", { p_chat: chat.id, p_muted: !chat.muted });
+    if (result.error) setActionError("Не удалось изменить оповещения чата.");
+    else onChanged();
+    setChangingMute(false);
+  }
+
+  function insertEmoji(emoji: string) {
+    const field = textarea.current;
+    const start = field?.selectionStart ?? body.length;
+    const end = field?.selectionEnd ?? start;
+    if (body.length - (end - start) + emoji.length > 4000) return;
+    setBody(body.slice(0, start) + emoji + body.slice(end));
+    requestAnimationFrame(() => { field?.focus(); field?.setSelectionRange(start + emoji.length, start + emoji.length); });
   }
 
   async function download(message: Message) {
@@ -262,14 +335,12 @@ function Conversation({ chat, userId, client, onBack, onChanged }: {
     setDownloading(message.id);
     setActionError("");
     try {
-      const result = await client.storage.from(bucket).download(message.file_path);
+      const result = await client.storage.from(bucket).createSignedUrl(message.file_path, 120, { download: message.file_name });
       if (result.error) throw result.error;
-      const url = URL.createObjectURL(result.data);
       const link = document.createElement("a");
-      link.href = url;
+      link.href = result.data.signedUrl;
       link.download = message.file_name;
       link.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 30000);
     } catch {
       setActionError("Не удалось скачать файл.");
     } finally {
@@ -281,7 +352,7 @@ function Conversation({ chat, userId, client, onBack, onChanged }: {
     <section className={styles.conversation} aria-label={chat.title}>
       <header className={styles.chatHeader}>
         <button type="button" className={styles.back} onClick={onBack} aria-label="К списку чатов"><Icon name="back" /></button>
-        <Avatar name={chat.title} />
+        <Avatar name={chat.title} path={chat.avatar_path} client={client} />
         <div className={styles.chatTitle}>
           <h2>{chat.title}</h2>
           <span>{chat.is_group ? "Участников · " + chat.member_count : "Личный чат"}</span>
@@ -289,11 +360,18 @@ function Conversation({ chat, userId, client, onBack, onChanged }: {
         <div className={styles.filters} aria-label="Разделы чата">
           <button type="button" aria-pressed={!files} onClick={() => selectPanel(false)} disabled={loadingOlder || sending}>Чат</button>
           <button type="button" aria-pressed={files} onClick={() => selectPanel(true)} disabled={loadingOlder || sending}>Файлы</button>
+          <button type="button" title={chat.muted ? "Включить оповещения" : "Выключить оповещения"}
+            aria-label={chat.muted ? "Включить оповещения" : "Выключить оповещения"} aria-pressed={!!chat.muted} disabled={changingMute} onClick={() => void mute()}>{chat.muted ? "🔕" : "🔔"}</button>
+          {chat.is_group && <button type="button" title="Настройки группы" aria-label="Настройки группы" onClick={() => setGroupSettings(true)}>⚙</button>}
         </div>
       </header>
       <div className={styles.history} ref={list} onScroll={event => {
         const element = event.currentTarget;
-        scrolledToEnd.current = element.scrollHeight - element.scrollTop - element.clientHeight < 48;
+        const atEnd = element.scrollHeight - element.scrollTop - element.clientHeight < 48;
+        if (files || atEnd === scrolledToEnd.current) return;
+        scrolledToEnd.current = atEnd;
+        window.dispatchEvent(new CustomEvent(messengerViewed, { detail: atEnd ? chat.id : null }));
+        if (atEnd) onChanged();
       }}>
         <div className={styles.thread}>
           {!oldestReached && messages.length >= pageSize && <button className={styles.older} onClick={() => void older()} disabled={loadingOlder}>{loadingOlder ? "Загрузка…" : files ? "Предыдущие файлы" : "Предыдущие сообщения"}</button>}
@@ -306,43 +384,64 @@ function Conversation({ chat, userId, client, onBack, onChanged }: {
             return (
               <div key={message.id} data-message>
                 {(!previous || stamp !== date.format(new Date(previous.created_at))) && <div className={styles.date}><span>{stamp}</span></div>}
+                <div className={own ? styles.ownRow : styles.incomingRow}>
+                {!own && chat.is_group && <Avatar name={message.sender_name} path={message.avatar_path} client={client} />}
                 <article className={own ? styles.ownMessage : styles.message}>
                   {!own && <strong>{message.sender_name}</strong>}
-                  {!files && message.body && <p>{message.body}</p>}
+                  {!files && (message.sticker ? <Sticker id={message.sticker} /> : message.body && <p>{message.body}</p>)}
                   {message.file_name && <button type="button" className={styles.attachment} onClick={() => void download(message)} disabled={downloading !== null}><Icon name="file" />{downloading === message.id ? "Скачивание…" : message.file_name}</button>}
-                  <time dateTime={message.created_at}>{time.format(new Date(message.created_at))}</time>
+                  <footer className={styles.messageStatus}>
+                    <time dateTime={message.created_at}>{time.format(new Date(message.created_at))}</time>
+                    {own && <Delivery read={readers.filter(reader => reader.last_read >= message.id && reader.joined_after < message.id).length} />}
+                  </footer>
                 </article>
+                </div>
               </div>
             );
           })}
+          {!files && outgoing && !messages.some(message => message.request_id === outgoing.request) && (
+            <article className={styles.ownMessage} data-pending>
+              {outgoing.sticker ? <Sticker id={outgoing.sticker} /> : outgoing.body && <p>{outgoing.body}</p>}
+              {outgoing.file && <p>{outgoing.file.name}</p>}
+              <footer className={styles.messageStatus}>
+                {sending ? <span role="status">{progress === null ? "Отправляем…" : progress < 100 ? "Загрузка " + progress + "%" : "Отправляем…"}</span> : <>
+                  <span>Не отправлено</span>
+                  <button type="button" onClick={() => void deliver(outgoing)}>Повторить</button>
+                  <button type="button" onClick={() => { setOutgoing(null); setActionError(""); }}>Убрать</button>
+                </>}
+              </footer>
+            </article>
+          )}
         </div>
       </div>
       {actionError && <p className={styles.error} role="alert">{actionError}</p>}
-      {!files && <form className={styles.composer} onSubmit={send}>
-        {file && <div className={styles.pendingFile}><Icon name="file" /><span>{file.name}</span><button type="button" onClick={() => { setFile(null); request.current = null; }} aria-label="Убрать вложение" disabled={sending}>×</button></div>}
+      {groupSettings && <GroupSettings client={client} chatId={chat.id} initialTitle={chat.title} onClose={() => setGroupSettings(false)} onSaved={onChanged} />}
+      {!files && <form className={styles.composer} onSubmit={event => { event.preventDefault(); send(); }}>
+        {expressions && <Expressions onEmoji={insertEmoji} onSticker={send} close={() => setExpressions(false)} canSend={!outgoing} />}
+        {file && <div className={styles.pendingFile}><Icon name="file" /><span>{file.name}</span><button type="button" onClick={() => { setFile(null); }} aria-label="Убрать вложение" disabled={sending}>×</button></div>}
         <div className={styles.composerRow}>
           <input type="file" ref={input} hidden onChange={event => {
             const value = event.target.files?.[0];
             event.target.value = "";
             if (!value) return;
-            if (value.size > 25 * 1024 * 1024 || value.name.length > 255) {
-              setActionError("Размер файла должен быть до 25 МБ, имя — до 255 символов.");
+            if (value.size > attachmentLimit || value.name.length > 255) {
+              setActionError("Размер файла должен быть до 200 МБ, имя — до 255 символов.");
               return;
             }
             setActionError("");
-            request.current = null;
             setFile(value);
           }} />
           <button type="button" className={styles.iconButton} aria-label="Прикрепить файл" onClick={() => input.current?.click()} disabled={sending}><Icon name="attach" /></button>
-          <textarea aria-label="Сообщение" placeholder="Написать сообщение" rows={1} maxLength={4000} value={body} readOnly={sending}
-            onChange={event => { setBody(event.target.value); request.current = null; }}
+          <button type="button" className={styles.iconButton} aria-label="Эмодзи и стикеры" aria-expanded={expressions} onClick={() => setExpressions(open => !open)}>☺</button>
+          <textarea ref={textarea} aria-label="Сообщение" placeholder="Написать сообщение" rows={1} maxLength={4000} value={body}
+            onChange={event => setBody(event.target.value)}
             onKeyDown={event => {
               if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                 event.preventDefault();
                 event.currentTarget.form?.requestSubmit();
               }
             }} />
-          <button type="submit" className={styles.send} aria-label={sending ? "Отправляем" : "Отправить"} disabled={sending || (!body.trim() && !file)}><Icon name="send" /></button>
+          <button type="submit" className={styles.send} aria-label={sending ? "Отправляем" : "Отправить"} disabled={!!outgoing || (!body.trim() && !file)}><Icon name="send" /></button>
         </div>
       </form>}
     </section>
@@ -352,20 +451,29 @@ function Conversation({ chat, userId, client, onBack, onChanged }: {
 export default function Messenger() {
   const [client, setClient] = useState<Client | null>(null);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
-  const [selected, setSelected] = useState<string | null>(null);
+  const selected = useSearchParams().get("chat");
+  function setSelected(chat: string | null) {
+    const url = new URL(window.location.href);
+    if (chat) url.searchParams.set("chat", chat);
+    else url.searchParams.delete("chat");
+    window.history.replaceState(null, "", url);
+  }
   const [search, setSearch] = useState("");
   const [unread, setUnread] = useState(false);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
   const refresh = useRef<() => void>(() => {});
-  const onChanged = useCallback(() => refresh.current(), []);
+  const onChanged = useCallback(() => window.dispatchEvent(new Event(messengerChanged)), []);
 
   useEffect(() => {
     const abort = new AbortController();
     let supabase: Client | undefined;
     let busy = false;
-    async function load() {
-      if (busy || document.hidden) return;
+    let pending = false;
+    const onEvent = () => { void load(true); };
+    async function load(retryWhenBusy = false) {
+      if (abort.signal.aborted || document.hidden) return;
+      if (busy) { pending ||= retryWhenBusy; return; }
       busy = true;
       const result = await Promise.resolve().then(() => {
         supabase ??= createClient();
@@ -379,15 +487,18 @@ export default function Messenger() {
         setError("");
         setSnapshot(result.data as Snapshot);
       }
+      if (pending) { pending = false; onEvent(); }
     }
     refresh.current = () => void load();
     void load();
     const timer = window.setInterval(refresh.current, 3500);
-    document.addEventListener("visibilitychange", load);
+    document.addEventListener("visibilitychange", onEvent);
+    window.addEventListener(messengerChanged, onEvent);
     return () => {
       abort.abort();
       window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", load);
+      document.removeEventListener("visibilitychange", onEvent);
+      window.removeEventListener(messengerChanged, onEvent);
     };
   }, []);
 
@@ -400,7 +511,10 @@ export default function Messenger() {
         <header className={styles.inboxHeader}>
           <div className={styles.inboxTitle}>
             <h1>Мессенджер</h1>
-            <button type="button" className={styles.newChat} onClick={() => setCreating(true)} disabled={!snapshot || !!error} title="Новый чат" aria-label="Новый чат"><Icon name="add" /></button>
+            <div className={styles.inboxActions}>
+              {snapshot && <MessengerDesktopToggle key={snapshot.user_id} userId={snapshot.user_id} />}
+              <button type="button" className={styles.newChat} onClick={() => setCreating(true)} disabled={!snapshot || !!error} title="Новый чат" aria-label="Новый чат"><Icon name="add" /></button>
+            </div>
           </div>
           <label className={styles.search}>
             <Icon name="search" />
@@ -417,7 +531,7 @@ export default function Messenger() {
           {!error && chats?.length === 0 && <p className={styles.notice}>{search ? "Чаты не найдены." : unread ? "Нет непрочитанных." : "Нажмите «+», чтобы начать чат."}</p>}
           {chats?.map(chat => (
             <button type="button" key={chat.id} className={styles.chat} aria-current={selected === chat.id ? "true" : undefined} onClick={() => setSelected(chat.id)}>
-              <Avatar name={chat.title} />
+              <Avatar name={chat.title} path={chat.avatar_path} client={client ?? undefined} />
               <span className={styles.chatPreview}><strong>{chat.title}</strong><span>{chat.preview || "Нет сообщений"}</span></span>
               <span className={styles.chatStatus}>
                 {chat.last_at && <time dateTime={chat.last_at}>{time.format(new Date(chat.last_at))}</time>}
