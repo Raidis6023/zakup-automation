@@ -196,16 +196,16 @@ async function syncSales(request: NextRequest) {
       throw new Error("WB: пустой начальный ответ. 28-дневный период не подтверждён.");
     }
 
-    const { data: mapped, error: mappedError } = await db.from("marketplace_listings")
-      .select("external_id")
-      .eq("account_key", "main").eq("marketplace", "wildberries")
-      .eq("is_active", true).eq("china_procurement_enabled", true);
-    if (mappedError) throw new Error("WB: не загрузились привязки ЕНОТ");
-    const mappedIds = new Set((mapped ?? []).map(x => String(x.external_id)));
-
-    const normalized = new Map<string, NormalizedSale>();
-    const unknownIds = new Set<string>();
-    let fbsIgnored = 0, otherEvents = 0;
+    const sales = new Map<string, {
+      account_key: string;
+      sale_id: string;
+      nm_id: number;
+      sale_day: string;
+      last_change_at: string;
+      warehouse_type: string | null;
+      raw: WbSale;
+    }>();
+    let otherEvents = 0;
     for (const value of raw as WbSale[]) {
       if (!value || typeof value !== "object") throw new Error("WB: некорректная строка");
       const saleId = typeof value.saleID === "string" ? value.saleID.trim() : "";
@@ -214,6 +214,47 @@ async function syncSales(request: NextRequest) {
         otherEvents++;
         continue;
       }
+
+      const nmId = Number(value.nmId);
+      if (!Number.isSafeInteger(nmId) || nmId <= 0) {
+        throw new Error("WB: некорректный saleID или nmId");
+      }
+      const sale = moscowDate(value.date);
+      const changed = moscowDate(value.lastChangeDate);
+      const lastChangeAt = changed.toISOString();
+      const previous = sales.get(saleId);
+      if (!previous || lastChangeAt >= previous.last_change_at) {
+        sales.set(saleId, {
+          account_key: "main",
+          sale_id: saleId,
+          nm_id: nmId,
+          sale_day: localDay(sale, "Europe/Moscow"),
+          last_change_at: lastChangeAt,
+          warehouse_type: typeof value.warehouseType === "string" ? value.warehouseType : null,
+          raw: value,
+        });
+      }
+    }
+
+    // Archive every sale and return from this page before filtering for procurement.
+    const history = [...sales.values()];
+    for (let i = 0; i < history.length; i += CHUNK_SIZE) {
+      const { error: historyError } = await db.from("wb_sales_event_history")
+        .upsert(history.slice(i, i + CHUNK_SIZE), { onConflict: "account_key,sale_id" });
+      if (historyError) throw new Error("WB: сохранение истории продаж: " + historyError.message);
+    }
+
+    const { data: mapped, error: mappedError } = await db.from("marketplace_listings")
+      .select("external_id")
+      .eq("account_key", "main").eq("marketplace", "wildberries")
+      .eq("is_active", true).eq("china_procurement_enabled", true);
+    if (mappedError) throw new Error("WB: не загрузились привязки ЕНОТ");
+    const mappedIds = new Set((mapped ?? []).map(x => String(x.external_id)));
+
+    const entries: NormalizedSale[] = [];
+    const unknownIds = new Set<string>();
+    let fbsIgnored = 0;
+    for (const { raw: value, sale_id: saleId, nm_id: nmId, sale_day, last_change_at } of history) {
       if (value.warehouseType === "Склад продавца") {
         fbsIgnored++;
         continue;
@@ -221,28 +262,15 @@ async function syncSales(request: NextRequest) {
       if (value.warehouseType !== "Склад WB") {
         throw new Error("WB: неизвестный тип склада у продажи " + saleId.slice(0, 12));
       }
-      const nmId = Number(value.nmId);
-      if (!saleId || !Number.isSafeInteger(nmId) || nmId <= 0) {
-        throw new Error("WB: некорректный saleID или nmId");
-      }
-      const sale = moscowDate(value.date);
-      const changed = moscowDate(value.lastChangeDate);
-      const id = String(nmId);
-      if (!mappedIds.has(id)) unknownIds.add(id);
-      const row: NormalizedSale = {
+      if (!mappedIds.has(String(nmId))) unknownIds.add(String(nmId));
+      entries.push({
         sale_id: saleId, nm_id: nmId,
         srid: typeof value.srid === "string" ? value.srid : null,
-        sale_day: localDay(sale, "Europe/Moscow"),
-        last_change_at: changed.toISOString(), is_return: saleId.startsWith("R"),
-        updated_at: new Date().toISOString(),
-      };
-      const previous = normalized.get(saleId);
-      if (!previous || row.last_change_at >= previous.last_change_at) {
-        normalized.set(saleId, row);
-      }
+        sale_day, last_change_at, is_return: saleId.startsWith("R"),
+        updated_at: now.toISOString(),
+      });
     }
 
-    const entries = [...normalized.values()];
     for (let i = 0; i < entries.length; i += CHUNK_SIZE) {
       const { error: saveError } = await db.from("china_wb_operational_sales")
         .upsert(entries.slice(i, i + CHUNK_SIZE), { onConflict: "sale_id" });
