@@ -21,9 +21,9 @@ export function decodeWbStatsResponse(httpStatus,text){
 // the diagnostic boundary (including runner -> audit route).
 const ymFinanceSheets=[
  "Транзакции по заказам и товарам","Размещение товаров и услуг","Программа лояльности и отзывы",
- "Буст продаж, оплата за показы","Товарные баннеры","Буст продаж, оплата за продажи","Доставка покупателю",
+ "Буст продаж, оплата за показы","Товарные баннеры","Полки","Буст продаж, оплата за продажи","Доставка покупателю",
  "Доставка (средняя миля)","Приём платежа","Перевод платежа","Платное хранение с 01.09.26",
- "Поставка через транзитный склад","Приём излишков на складе","Обработка заказов на складе","Подписки","Реклама на Маркете"];
+ "Поставка через транзитный склад","Приём излишков на складе","Обработка заказов в СЦ или ПВЗ","Обработка заказов на складе","Хранение невыкупов и возвратов","Подписки","Реклама на Маркете"];
 export function safeYandexFinanceParseReason(value){
  if(!value||typeof value!=="object"||!["MISSING_SHEET","MISSING_CONTENT","MISSING_HEADER","AMBIGUOUS_HEADER","INVALID_NUMBER","INVALID_WORKBOOK","CONFLICTING_ORDER_DATE","NEGATIVE_QUANTITY","MISSING_SERVICE_DATE","UNKNOWN_PARSE_FAILURE"].includes(value.code))return null;
  return {code:value.code,workbook:["orders","services"].includes(value.workbook)?value.workbook:null,

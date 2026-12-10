@@ -97,22 +97,83 @@ function placementColumns(rs:Cells[]):PlacementColumns{
  return {business,cost,sku,order,created,service,name,start};
 }
 
+
+type HeaderRole={field:Field;pattern:RegExp;legacy:string};
+const businessRole:HeaderRole={field:'business_id',pattern:/^id бизнес[- ]аккаунта$/,legacy:'A'};
+const orderRole=(legacy:string):HeaderRole=>({field:'order_id',pattern:/^номер заказа(?: или отгрузки)?$/,legacy});
+const skuRole=(legacy:string):HeaderRole=>({field:'sku',pattern:/^ваш sku$/,legacy});
+const nameRole=(legacy:string):HeaderRole=>({field:'name',pattern:/^название товара(?: или (?:услуги|тип грузоместа))?$/,legacy});
+const orderDateRole=(legacy:string):HeaderRole=>({field:'order_date',pattern:/^дата создания заказа(?: или возврата)?$/,legacy});
+const serviceDateRole=(legacy:string):HeaderRole=>({field:'service_date',pattern:/^дата (?:и время )?оказания услуги$/,legacy});
+const costRole=(legacy:string,label:string):HeaderRole=>{
+ // Preserve the established monetary role. A final service cost must not
+ // replace a tariff or postpayment, and a base cost must not replace a final cost.
+ const pattern=label==='Тариф за шт.'
+  ?/^тариф за шт\.(?: или ставка продавца за отзыв)?(?:\s*,\s*₽|\s*\(₽\))?$/
+  :label==='Постоплата'?/^постоплата(?:\s*,\s*₽|\s*\(₽\))?$/
+  :/^стоимость услуги(?:\s*,\s*₽|\s*\(₽\))?$/;
+ return {field:'cost',pattern,legacy};
+};
+const matchingCols=(r:Cells,pattern:RegExp)=>Object.entries(r).filter(([col,value])=>/^[A-Z]{1,3}$/.test(col)&&pattern.test(normalizedHeader(value))).map(([col])=>col);
+function resolveHeader(rs:Cells[],sheet:string,workbook:WorkbookKind,anchor:HeaderRole,roles:HeaderRole[]){
+ // All roles must belong to one physical header row. Never combine columns
+ // from the summary, grouped captions, a second table or arbitrary data rows.
+ const headers=rs.map((r,i)=>({r,i})).filter(({r})=>matchingCols(r,anchor.pattern).length>0);
+ const complete=headers.filter(({r})=>roles.every(role=>matchingCols(r,role.pattern).length===1));
+ if(complete.length!==1){
+  const first=headers.length===1?headers[0].r:undefined;
+  const issue=first?roles.find(role=>matchingCols(first,role.pattern).length!==1)??anchor:anchor;
+  const duplicate=complete.length>1||!!first&&matchingCols(first,issue.pattern).length>1||headers.length>1;
+  return fail('Изменена структура листа «'+sheet+'»: не подтверждён столбец '+issue.field,
+   {code:duplicate?'AMBIGUOUS_HEADER':'MISSING_HEADER',workbook,sheet,field:issue.field,column:issue.legacy,row:first?rowNumber(first):undefined});
+ }
+ const {r,i:start}=complete[0],columns:Partial<Record<Field,string>>={};
+ for(const role of roles)columns[role.field]=matchingCols(r,role.pattern)[0];
+ // A single cell cannot fill two different roles.
+ if(new Set(Object.values(columns)).size!==roles.length)return fail('Неоднозначные поля листа «'+sheet+'»',
+  {code:'AMBIGUOUS_HEADER',workbook,sheet,row:rowNumber(r),field:anchor.field,column:anchor.legacy});
+ return {start,columns};
+}
+// These layouts are grounded in the December services workbook. Keep the
+// existing fixed-column reader for legacy sources absent from that workbook
+// (paid storage, excess receipt, subscriptions), instead of guessing aliases.
+const observedServiceSheets=new Set<string>([
+ 'Программа лояльности и отзывы','Буст продаж, оплата за показы','Товарные баннеры',
+ 'Буст продаж, оплата за продажи','Полки','Доставка покупателю','Доставка (средняя миля)',
+ 'Приём платежа','Перевод платежа','Поставка через транзитный склад',
+ 'Обработка заказов в СЦ или ПВЗ','Обработка заказов на складе','Хранение невыкупов и возвратов'
+]);
+function serviceColumns(rs:Cells[],sheet:string,col:string,label:string,sku:string,order:string,created:string,service:string):PlacementColumns{
+ const roles=[businessRole,costRole(col,label),serviceDateRole(service)];
+ if(order)roles.push(orderRole(order));
+ if(created)roles.push(orderDateRole(created));
+ if(sku)roles.push(skuRole(sku),nameRole(XLSX.utils.encode_col(XLSX.utils.decode_col(sku)+1)));
+ const {start,columns:c}=resolveHeader(rs,sheet,'services',businessRole,roles);
+ return {start,business:c.business_id!,cost:c.cost!,service:c.service_date!,
+  order:c.order_id??'',created:c.order_date??'',sku:c.sku??'',name:c.name??''};
+}
+function orderColumns(rs:Cells[]){
+ const status:HeaderRole={field:'status',pattern:/^статус товара$/,legacy:'Y'};
+ const roles=[status,orderRole('H'),skuRole('L'),nameRole('M'),
+  {field:'order_date',pattern:/^дата оформления(?: заказа)?$/,legacy:'J'} as HeaderRole,
+  {field:'price',pattern:/^ваша цена(?:\s*\(за шт\.\)|\s+за шт\.)(?:\s*,\s*₽)?$/,legacy:'N'} as HeaderRole,
+  {field:'quantity',pattern:/^передано в доставку(?:\s*,\s*шт\.?)?$/,legacy:'V'} as HeaderRole];
+ const {start,columns:c}=resolveHeader(rs,orderSheet,'orders',status,roles);
+ return {start,order:c.order_id!,sku:c.sku!,name:c.name!,created:c.order_date!,price:c.price!,quantity:c.quantity!,status:c.status!};
+}
+
 export function parseWorkbooks(services:XLSX.WorkBook,orders:XLSX.WorkBook,onMissing?:(missing:string[])=>void):Line[]{
  const missing:string[]=[];
- const result:Line[]=[];const rs=rows(orders,orderSheet)[0];const h=header(rs,'Y','Статус товара',orderSheet,'orders','status');
- for(const [col,expected,field] of [['N','Ваша цена','price'],['V','Передано в доставку','quantity'],['J','Дата оформления','order_date']] as const){
-  if(!text(rs[h][col]).startsWith(expected))return fail('Изменена структура сводки заказов: '+col+', ожидается «'+expected+'»',
-   {code:'MISSING_HEADER',workbook:'orders',sheet:orderSheet,row:rowNumber(rs[h]),column:col,field});
- }
+ const result:Line[]=[];const rs=rows(orders,orderSheet)[0],o=orderColumns(rs);
  const orderDates=new Map<string,string>();
- for(const r of rs.slice(h+1)){
-  const orderId=text(r.H),article=text(r.L);if(!orderId||!article)continue;
-  const row=rowNumber(r),d=date(r.J),prev=orderDates.get(orderId);
-  if(prev&&d&&prev!==d)return fail('Противоречивые даты заказа, строка '+row,{code:'CONFLICTING_ORDER_DATE',workbook:'orders',sheet:orderSheet,row,column:'J',field:'order_date'});
+ for(const r of rs.slice(o.start+1)){
+  const orderId=text(r[o.order]),article=text(r[o.sku]);if(!orderId||!article)continue;
+  const row=rowNumber(r),d=date(r[o.created]),prev=orderDates.get(orderId);
+  if(prev&&d&&prev!==d)return fail('Противоречивые даты заказа, строка '+row,{code:'CONFLICTING_ORDER_DATE',workbook:'orders',sheet:orderSheet,row,column:o.created,field:'order_date'});
   if(d)orderDates.set(orderId,d);
-  const price=checkedCents(r.N,{workbook:'orders',sheet:orderSheet,row,column:'N',field:'price'}),quantity=numeric(r.V);
-  if(quantity!==null&&quantity<0)return fail('Отрицательное количество в V, строка '+row,{code:'NEGATIVE_QUANTITY',workbook:'orders',sheet:orderSheet,row,column:'V',field:'quantity'});
-  result.push({source:'income',sheet:orderSheet,row,article,name:text(r.M),orderId,orderDate:d,serviceDate:'',status:text(r.Y),quantity,price,amount:quantity===null?0:Math.round(price*quantity),allocation:'sku'});
+  const price=checkedCents(r[o.price],{workbook:'orders',sheet:orderSheet,row,column:o.price,field:'price'}),quantity=numeric(r[o.quantity]);
+  if(quantity!==null&&quantity<0)return fail('Отрицательное количество, строка '+row,{code:'NEGATIVE_QUANTITY',workbook:'orders',sheet:orderSheet,row,column:o.quantity,field:'quantity'});
+  result.push({source:'income',sheet:orderSheet,row,article,name:text(r[o.name]),orderId,orderDate:d,serviceDate:'',status:text(r[o.status]),quantity,price,amount:quantity===null?0:Math.round(price*quantity),allocation:'sku'});
  }
  for(const [sheet,col,label,sku,order,created,service,allocation] of rules){
   for(const sr of rows(services,sheet,sheet!==placementSheet,missing)){
@@ -120,7 +181,7 @@ export function parseWorkbooks(services:XLSX.WorkBook,orders:XLSX.WorkBook,onMis
     if(sheet===placementSheet)return fail('Пустой обязательный лист «'+sheet+'»',{code:'MISSING_CONTENT',workbook:'services',sheet});
     continue;
    }
-   const layout=sheet===placementSheet?placementColumns(sr):null;
+   const layout=sheet===placementSheet?placementColumns(sr):observedServiceSheets.has(sheet)?serviceColumns(sr,sheet,col,label,sku,order,created,service):null;
    const start=layout?.start??header(sr,col,label,sheet,'services','cost');
    const business=layout?.business??'A',cost=layout?.cost??col,skuColumn=layout?.sku??sku,
     orderColumn=layout?.order??order,createdColumn=layout?.created??created,serviceColumn=layout?.service??service,
@@ -131,7 +192,7 @@ export function parseWorkbooks(services:XLSX.WorkBook,orders:XLSX.WorkBook,onMis
     const orderDate=orderDates.get(orderId)||(createdColumn?date(r[createdColumn]):'');
     const article=skuColumn?text(r[skuColumn]):'';
     const name=nameColumn?text(r[nameColumn]):'';
-    result.push({source:'expense',sheet,row,article,name,orderId,orderDate,serviceDate:date(r[serviceColumn]),status:'',quantity:null,price:0,amount:checkedCents(r[cost],{workbook:'services',sheet,row,column:cost,field:layout?'base_placement':'cost'}),allocation});
+    result.push({source:'expense',sheet,row,article,name,orderId,orderDate,serviceDate:date(r[serviceColumn]),status:'',quantity:null,price:0,amount:checkedCents(r[cost],{workbook:'services',sheet,row,column:cost,field:sheet===placementSheet?'base_placement':'cost'}),allocation});
    }
   }
  }
