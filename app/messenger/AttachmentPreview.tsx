@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { createClient } from "@/lib/supabase/client";
-import { attachmentKind, bucket } from "./attachment";
+import { attachmentKind, bucket, isDocumentAttachmentPath } from "./attachment";
 import styles from "./messenger.module.css";
 
 type Client = ReturnType<typeof createClient>;
@@ -45,7 +45,7 @@ export function ChatAttachment({ fileName, path, client, inline, asDocument, ico
   fileName: string; path: string; client: Client; inline: boolean; asDocument?: boolean; icon: ReactNode;
   downloading: boolean; disabled: boolean; onDownload: () => void;
 }) {
-  const kind = asDocument ? "file" : attachmentKind(fileName);
+  const kind = asDocument || isDocumentAttachmentPath(path) ? "file" : attachmentKind(fileName);
   const container = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
   const [videoRequested, setVideoRequested] = useState(false);

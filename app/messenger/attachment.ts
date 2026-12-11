@@ -2,6 +2,18 @@ import type { createClient } from "@/lib/supabase/client";
 
 export type DraftAttachment = { file: File; asDocument: boolean };
 
+// UUIDv8 is reserved here for documents; UUIDv4 remains the default for other
+// messages. The existing storage path keeps that request ID in chat history.
+export function createMessageRequestId(asDocument: boolean): string {
+  const id = crypto.randomUUID();
+  return asDocument ? id.slice(0, 14) + "8" + id.slice(15) : id;
+}
+
+export function isDocumentAttachmentPath(path: string): boolean {
+  const id = path.slice(path.lastIndexOf("/") + 1);
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id);
+}
+
 export function attachmentKind(name: string) {
   if (/\.(?:avif|gif|jpe?g|png|webp)$/i.test(name)) return "photo";
   if (/\.(?:mp4|webm|mov|m4v|ogv)$/i.test(name)) return "video";
