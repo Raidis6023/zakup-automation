@@ -3,8 +3,8 @@
    ============================================================ */
 
 .home-shell {
-  --workspace-sidebar-expanded-width: 218px;
-  --workspace-sidebar-collapsed-width: 72px;
+  --workspace-sidebar-expanded-width: var(--ui-sidebar-expanded);
+  --workspace-sidebar-collapsed-width: var(--ui-sidebar-collapsed);
 
   grid-template-columns:
     var(--workspace-sidebar-expanded-width)
@@ -27,13 +27,13 @@
   left: 0;
   z-index: 51;
   box-sizing: border-box;
-  width: var(--workspace-sidebar-expanded-width);
+  width: var(--workspace-sidebar-width, var(--workspace-sidebar-expanded-width));
   /* Screenshot: logo border y=72, topbar border y=73. */
   height: calc(var(--home-topbar-height) + 1px);
   margin: 0;
   margin-bottom: 0;
-  padding: 0 12px;
-  overflow: visible;
+  padding: 0 var(--ui-space-2);
+  overflow: hidden;
   background: var(--ws-sidebar);
   border-right: 1px solid var(--ws-border);
   border-bottom: 1px solid var(--ws-border);
@@ -117,7 +117,7 @@
   position: absolute;
 
   top: 88px;
-  right: -36px;
+  right: -30px;
 
   z-index: 40;
 
@@ -184,40 +184,13 @@
    НЕПОДВИЖНАЯ ВЕРХНЯЯ ПАНЕЛЬ
    ============================================================ */
 
-/*
- * Главное изменение.
- *
- * Раньше верхняя панель находилась
- * внутри изменяющей ширину сетки.
- *
- * При сворачивании меню она пыталась
- * компенсировать изменение положения
- * через margin-left.
- *
- * Из-за этого поисковое поле
- * двигалось влево и вправо.
- *
- * Теперь верхняя панель закреплена
- * относительно окна браузера.
- *
- * Её левая координата всегда равна
- * ширине раскрытого меню.
- *
- * Таким образом:
- *
- * - сайдбар сворачивается;
- * - рабочая область расширяется;
- * - поиск остаётся неподвижным;
- * - правая линия логотипа не перекрывается.
- */
-
+/* The desktop toolbar and logo track the animated navigation edge. */
 .home-shell .home-topbar {
   position: fixed;
 
   top: 0;
 
-  left:
-    var(--workspace-sidebar-expanded-width);
+  left: var(--workspace-sidebar-width, var(--workspace-sidebar-expanded-width));
 
   right: 0;
 
@@ -227,12 +200,7 @@
 
   z-index: 50;
 
-  /*
-   * Положение панели не анимируем.
-   *
-   * Оставляем переходы только цветов
-   * для светлой и тёмной тем.
-   */
+
   transition:
     background-color 0.22s ease,
     border-color 0.22s ease,
@@ -263,23 +231,11 @@
    ============================================================ */
 
 .home-shell--sidebar-collapsed {
+  --workspace-sidebar-width: var(--workspace-sidebar-collapsed-width);
   grid-template-columns:
     var(--workspace-sidebar-collapsed-width)
     minmax(0, 1fr);
 }
-
-
-/*
- * Обратите внимание:
- *
- * Здесь НЕТ изменений для:
- *
- * - правой границы логотипа;
- * - верхней панели;
- * - поисковой строки.
- *
- * Они остаются на прежнем месте.
- */
 
 
 /* ============================================================
@@ -330,8 +286,8 @@
 @media (max-width: 1100px) {
 
   .home-shell {
-    --workspace-sidebar-expanded-width: 190px;
-    --workspace-sidebar-collapsed-width: 72px;
+    --workspace-sidebar-expanded-width: var(--ui-sidebar-expanded);
+    --workspace-sidebar-collapsed-width: var(--ui-sidebar-collapsed);
   }
 
 }
@@ -460,4 +416,96 @@
   .home-workspaces-secondary {
     margin-top: 12px;
   }
+}
+
+.workspace-mobile-menu-toggle,
+.workspace-mobile-menu-close,
+.workspace-mobile-menu-backdrop {
+  display: none;
+}
+
+@media (max-width: 800px) {
+  .home-shell .home-topbar {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: var(--ui-space-2);
+    padding: var(--ui-space-2) var(--ui-space-4);
+  }
+  .home-shell .home-topbar-right {
+    grid-column: 1 / -1;
+    flex-wrap: wrap;
+  }
+  .workspace-mobile-menu-toggle,
+  .workspace-mobile-menu-close {
+    display: grid;
+    place-items: center;
+    width: var(--ui-control-height);
+    height: var(--ui-control-height);
+    padding: 7px;
+    background: var(--ws-surface);
+    border: 1px solid var(--ws-border);
+    border-radius: var(--ui-control-radius);
+    color: var(--ws-text);
+  }
+  .workspace-mobile-menu-close {
+    position: absolute;
+    top: var(--ui-space-3);
+    right: var(--ui-space-3);
+  }
+  .workspace-mobile-menu-toggle svg,
+  .workspace-mobile-menu-close svg { width: 20px; height: 20px; }
+  .workspace-mobile-menu-toggle:focus-visible {
+    outline: var(--ui-focus-width) solid var(--ui-theme-accent);
+    outline-offset: var(--ui-focus-offset);
+  }
+
+  .home-shell .home-sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: min(290px, calc(100vw - 48px));
+    height: 100dvh;
+    overflow: auto;
+    overscroll-behavior: contain;
+    visibility: hidden;
+    transform: translateX(-100%);
+    transition: transform var(--ui-sidebar-motion-duration) var(--ui-panel-motion-easing);
+  }
+  .home-shell[data-mobile-menu-open] .home-main { isolation: isolate; }
+  .home-shell[data-mobile-menu-open] .home-sidebar {
+    visibility: visible;
+    transform: translateX(0);
+  }
+  .home-shell .home-sidebar .home-workspaces {
+    flex-direction: column;
+    max-height: none;
+    overflow: visible;
+  }
+  .home-shell .home-sidebar .home-workspace-link { min-width: 0; }
+  .home-shell .home-sidebar .home-ved-subnav { position: static; }
+
+  .workspace-mobile-menu-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 54;
+    border: 0;
+    background: rgb(23 21 19 / 45%);
+  }
+}
+@media (max-width: 800px) and (prefers-reduced-motion: reduce) {
+  .home-shell .home-sidebar { transition: none; }
+}
+
+@media (min-width: 801px) {
+  .home-shell .home-topbar {
+    transition: left var(--ui-sidebar-motion-duration) var(--ui-panel-motion-easing);
+  }
+  .home-shell .home-company-logo {
+    transition: width var(--ui-sidebar-motion-duration) var(--ui-panel-motion-easing);
+  }
+  .home-shell--sidebar-collapsed .workspace-panda-clean-wordmark { display: none; }
+  .home-shell--sidebar-collapsed .workspace-panda-horizontal { justify-content: center; }
+}
+@media (min-width: 801px) and (prefers-reduced-motion: reduce) {
+  .home-shell :is(.home-topbar, .home-company-logo) { transition: none; }
 }

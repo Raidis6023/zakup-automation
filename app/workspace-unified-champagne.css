@@ -1,146 +1,68 @@
-/*
- * PANDA — global visual palette. All routes use one anthracite / champagne
- * pair, with opposite roles in light and dark themes. Login pages do not
- * mount .home-shell. Logos and semantic warning/success/error colors stay.
- * The source blocks below match the approved homepage values exactly.
- */
-
+/* Workspace palette aliases for shared and legacy components. */
 .home-shell[data-accent-area],
-.home-shell.home-shell--dashboard[data-accent-area] {
-  --panda-home-anthracite: #101820;
-  --panda-home-champagne: #c5a168;
-  --panda-home-cream: #f1e7d6;
-
-  color-scheme: light;
-  --ws-page: var(--panda-home-cream);
-  --ws-sidebar: #f4eadb;
-  --ws-topbar: rgba(244, 234, 219, 0.97);
-  --ws-surface: #fff9ef;
-  --ws-surface-soft: #eee1ce;
-  --ws-surface-hover: #e5d7c2;
-  --ws-border: #c9b9a1;
-  --ws-border-soft: #ddccb4;
-  --ws-text: var(--panda-home-anthracite);
-  --ws-text-secondary: #354758;
-  --ws-text-muted: #687482;
-  --ws-nav-text: var(--panda-home-anthracite);
-  --ws-nav-hover-text: var(--panda-home-anthracite);
-  --ws-blue: var(--panda-home-anthracite);
-  --ws-blue-hover: #263b50;
-  --ws-blue-soft: #ded3c3;
-  --ws-icon: var(--panda-home-anthracite);
-  --ws-active: var(--panda-home-anthracite);
-  --ws-active-text: #fff8ec;
-  --ws-utility-icon: var(--panda-home-anthracite);
-  --ws-utility-soft: #e8dac5;
-  --ws-utility-border: #b7a48c;
-
-  --ws-shadow-soft: 0 4px 14px rgba(16, 24, 32, 0.07);
-  --ws-shadow-popup: 0 18px 45px rgba(16, 24, 32, 0.17);
+.home-shell.home-shell--dashboard[data-accent-area],
+html[data-theme="dark"] .home-shell[data-accent-area],
+html[data-theme="dark"] .home-shell.home-shell--dashboard[data-accent-area] {
+  --ws-page: var(--ui-theme-page);
+  --ws-sidebar: var(--ui-theme-chrome);
+  --ws-topbar: var(--ui-theme-chrome);
+  --ws-surface: var(--ui-theme-surface);
+  --ws-surface-soft: color-mix(in srgb, var(--ws-surface) 85%, var(--ws-sidebar));
+  --ws-surface-hover: color-mix(in srgb, var(--ws-surface) 70%, var(--ui-theme-selection));
+  --ws-border: var(--ui-theme-border);
+  --ws-border-soft: var(--ui-theme-border);
+  --ws-text: var(--ui-theme-text);
+  --ws-text-secondary: var(--ui-theme-muted);
+  --ws-text-muted: var(--ui-theme-muted);
+  --ws-nav-text: var(--ws-text);
+  --ws-nav-hover-text: var(--ui-theme-accent);
+  --ws-blue: var(--ui-theme-accent);
+  --ws-blue-hover: color-mix(in srgb, var(--ws-blue) 82%, var(--ws-text));
+  --ws-blue-soft: var(--ui-theme-selection);
+  --ws-icon: var(--ui-theme-accent);
+  --ws-active: var(--ui-theme-selection);
+  --ws-active-text: var(--ws-text);
+  --ws-utility-icon: var(--ws-text-secondary);
+  --ws-utility-soft: var(--ws-surface-hover);
+  --ws-utility-border: var(--ws-border);
+  --ws-shadow-soft: none;
+  --ws-shadow-popup: 0 12px 30px rgb(23 21 19 / 20%);
 
   --background: var(--ws-page);
   --surface: var(--ws-surface);
   --surface-soft: var(--ws-surface-soft);
-  --surface-strong: #e7dac6;
-  --input: #fff9ef;
-  --secondary-button: #eee1ce;
-  --secondary-button-hover: #e1d1bb;
+  --surface-strong: var(--ws-surface-hover);
+  --input: var(--ws-surface);
+  --secondary-button: var(--ws-surface);
+  --secondary-button-hover: var(--ws-surface-hover);
   --border: var(--ws-border);
   --border-soft: var(--ws-border-soft);
-  --border-strong: #bca991;
+  --border-strong: color-mix(in srgb, var(--ws-border) 72%, var(--ws-text));
   --text: var(--ws-text);
   --text-secondary: var(--ws-text-secondary);
   --text-muted: var(--ws-text-muted);
-  --button: var(--panda-home-anthracite);
-  --button-hover: #263b50;
-  --button-text: #fff8ec;
-  --accent: var(--panda-home-anthracite);
+  --button: var(--ui-theme-primary);
+  --button-hover: var(--ui-theme-primary-hover);
+  --button-text: var(--ui-theme-primary-text);
+  --accent: var(--ui-theme-accent);
 
-  --sidebar-active-background: linear-gradient(115deg, #101820, #253a4a);
-  --sidebar-active-border-color: #30495c;
-  --sidebar-active-shadow: inset 0 0 9px rgba(16, 24, 32, .18);
-  --sidebar-icon-ring-color: #253b4c;
-  --sidebar-icon-ring-shadow: 0 0 9px rgba(16, 24, 32, .24);
-  --sidebar-icon-glow: radial-gradient(ellipse at 35% 80%, rgba(16, 24, 32, .22), transparent 68%);
-  --emerald-nav: var(--panda-home-anthracite);
+  --sidebar-active-background: var(--ws-active);
+  --sidebar-active-border-color: transparent;
+  --sidebar-active-shadow: none;
+  --sidebar-icon-ring-color: var(--ws-border);
+  --sidebar-icon-ring-shadow: none;
+  --sidebar-icon-glow: transparent;
+  --emerald-nav: var(--ws-icon);
 
-  --ws-decor-1-from: #101820;
-  --ws-decor-1-to: #1b2a37;
-  --ws-decor-2-from: #1f303f;
-  --ws-decor-2-to: #31475b;
-  --ws-decor-3-from: #395266;
-  --ws-decor-3-to: #50697b;
-  --ws-decor-4-from: #566e7c;
-  --ws-decor-4-mid: #405766;
-  --ws-decor-4-to: #263c4c;
-
+  font: var(--ui-font-body);
+  background: var(--ws-page);
+  color: var(--ws-text);
 }
 
 html[data-theme="dark"] .home-shell[data-accent-area],
 html[data-theme="dark"] .home-shell.home-shell--dashboard[data-accent-area] {
-  color-scheme: dark;
-  --ws-page: var(--panda-home-anthracite);
-  --ws-sidebar: #0d141b;
-  --ws-topbar: rgba(11, 17, 23, 0.98);
-  --ws-surface: #1a222b;
-  --ws-surface-soft: #212b35;
-  --ws-surface-hover: #2e3540;
-  --ws-border: #39424c;
-  --ws-border-soft: #2d3640;
-  --ws-text: #f5f0e9;
-  --ws-text-secondary: #d1c8bc;
-  --ws-text-muted: #a9adb2;
-  --ws-nav-text: #eeeae4;
-  --ws-nav-hover-text: #e0b981;
-  --ws-blue: var(--panda-home-champagne);
-  --ws-blue-hover: #e0bb84;
-  --ws-blue-soft: #302e2c;
-  --ws-icon: #d9b27c;
-  --ws-active: #ae8758;
-  --ws-active-text: #101820;
-  --ws-utility-icon: #d9b27c;
-  --ws-utility-soft: #2e2d2b;
-  --ws-utility-border: #746044;
-
-  --ws-shadow-soft: 0 4px 14px rgba(0, 0, 0, .15);
-  --ws-shadow-popup: 0 18px 45px rgba(0, 0, 0, .45);
-
-  --background: var(--ws-page);
-  --surface: var(--ws-surface);
-  --surface-soft: var(--ws-surface-soft);
-  --surface-strong: #28323d;
-  --input: #171f28;
-  --secondary-button: #283039;
-  --secondary-button-hover: #353d45;
-  --border: var(--ws-border);
-  --border-soft: var(--ws-border-soft);
-  --border-strong: #5c5a55;
-  --text: var(--ws-text);
-  --text-secondary: var(--ws-text-secondary);
-  --text-muted: var(--ws-text-muted);
-  --button: var(--panda-home-champagne);
-  --button-hover: #e0bb84;
-  --button-text: var(--panda-home-anthracite);
-  --accent: #d9b27c;
-
-  --sidebar-active-background: linear-gradient(115deg, #a17c4e, #655038);
-  --sidebar-active-border-color: #d1a86e;
-  --sidebar-active-shadow: inset 0 0 10px rgba(224, 187, 132, .17);
-  --sidebar-icon-ring-color: #d9b27c;
-  --sidebar-icon-ring-shadow: 0 0 10px rgba(217, 178, 124, .36);
-  --sidebar-icon-glow: radial-gradient(ellipse at 35% 80%, rgba(217, 178, 124, .4), transparent 68%);
-  --emerald-nav: #d9b27c;
-
-  --ws-decor-1-from: #dec18f;
-  --ws-decor-1-to: #e7c693;
-  --ws-decor-2-from: #d8b47e;
-  --ws-decor-2-to: #c6a071;
-  --ws-decor-3-from: #c4a078;
-  --ws-decor-3-to: #a78260;
-  --ws-decor-4-from: #a68465;
-  --ws-decor-4-mid: #937051;
-  --ws-decor-4-to: #6d513d;
-
+  --ws-sidebar: var(--ui-theme-chrome);
+  --ws-shadow-popup: 0 12px 30px rgb(0 0 0 / 40%);
 }
 
 /* Shared component tokens. This does not touch native status meanings. */
@@ -153,7 +75,7 @@ html[data-theme="dark"] .home-shell.home-shell--dashboard[data-accent-area] {
   --ui-accent-hover: var(--ws-blue-hover);
   --ui-primary-text: var(--button-text);
   --ui-primary-background: var(--button);
-  --ui-primary-border: var(--ws-blue);
+  --ui-primary-border: var(--button);
   --ui-primary-shadow: none;
   --ui-primary-hover-shadow: none;
   --ui-table-header-background: var(--ws-surface-soft);
@@ -166,7 +88,7 @@ html[data-theme="dark"] .home-shell.home-shell--dashboard[data-accent-area] {
   --ui-accent: var(--ws-blue);
   --ui-accent-hover: var(--ws-blue-hover);
   --ui-primary-background: var(--button);
-  --ui-primary-border: var(--ws-blue);
+  --ui-primary-border: var(--button);
   --ui-primary-text: var(--button-text);
   --ui-primary-shadow: none;
   --ui-primary-hover-shadow: none;
@@ -174,7 +96,7 @@ html[data-theme="dark"] .home-shell.home-shell--dashboard[data-accent-area] {
 .home-shell .wb-reference-page.workspace-ui,
 html[data-theme="dark"] .home-shell .wb-reference-page.workspace-ui {
   --ui-primary-background: var(--button);
-  --ui-primary-border: var(--ws-blue);
+  --ui-primary-border: var(--button);
   --ui-primary-text: var(--button-text);
   --ui-primary-shadow: none;
   --ui-primary-hover-shadow: none;
@@ -211,48 +133,15 @@ html[data-theme="dark"] .home-shell[data-accent-area="yandex-market"] .yandex-re
   --ym-products-hover: var(--ws-surface-hover);
 }
 
-/* Paint the document canvas itself: an overflowing layout must never expose
-   the legacy grey body background. Standalone/login pages have no shell. */
+/* Keep the document canvas aligned with the workspace under scroll and resize. */
 html:has(body > .home-shell[data-accent-area]) {
-  --panda-document-page: #f1e7d6;
-  background: var(--panda-document-page);
-}
-html[data-theme="dark"]:has(body > .home-shell[data-accent-area]) {
-  --panda-document-page: #101820;
-  background: var(--panda-document-page);
+  background: var(--ui-theme-page);
 }
 body:has(> .home-shell[data-accent-area]) { background: transparent; }
 .home-shell[data-accent-area] { min-height: 100dvh; }
-/* The unchanged artwork is fixed to the viewport, not the finite content
-   box. Cards, sidebar and headers continue to paint their own surfaces. */
-.home-shell[data-accent-area]:not(.home-shell--dashboard),
-.home-shell[data-accent-area]:not(.home-shell--dashboard) > .home-main,
-.home-shell[data-accent-area]:not(.home-shell--dashboard) > .home-main > .home-content {
-  background: transparent;
-}
-html:has(body > .home-shell[data-accent-area]:not(.home-shell--dashboard)) {
-  background:
-    url("/panda/home-anthracite-waves.svg") center bottom / 100% 100% no-repeat,
-    radial-gradient(ellipse 42% 38% at 22% 88%, rgba(255, 253, 247, .98) 0%, rgba(255, 249, 237, .61) 37%, transparent 82%),
-    radial-gradient(ellipse 39% 41% at 7% 103%, rgba(177, 135, 87, .30) 0%, rgba(194, 158, 115, .18) 42%, transparent 82%),
-    radial-gradient(ellipse 25% 34% at 86% 82%, rgba(255, 252, 244, .86) 0%, rgba(255, 250, 240, .35) 44%, transparent 86%),
-    radial-gradient(ellipse 35% 43% at 97% 103%, rgba(53, 73, 93, .26) 0%, rgba(67, 89, 108, .11) 44%, transparent 83%),
-    radial-gradient(ellipse 55% 35% at 61% 112%, rgba(213, 185, 151, .15), transparent 85%),
-    linear-gradient(180deg, var(--panda-document-page) 0%, var(--panda-document-page) 51%, #ebddc9 100%);
-  background-attachment: fixed;
-}
-html[data-theme="dark"]:has(body > .home-shell[data-accent-area]:not(.home-shell--dashboard)) {
-  background:
-    url("/panda/home-champagne-waves.svg") center bottom / 100% 100% no-repeat,
-    radial-gradient(ellipse 42% 35% at 13% 100%, rgba(197, 161, 104, .16), transparent 78%),
-    radial-gradient(ellipse 33% 30% at 94% 98%, rgba(197, 161, 104, .13), transparent 78%),
-    var(--panda-document-page);
-  background-attachment: fixed;
-}
-@media (max-width: 800px) {
-  html:has(body > .home-shell[data-accent-area]:not(.home-shell--dashboard)) {
-    background-attachment: scroll;
-  }
+.home-shell[data-accent-area] > .home-main > .home-content,
+html[data-theme="dark"] .home-shell--dashboard > .home-main > .home-content {
+  background: var(--ws-page);
 }
 
 /* Common marketplace navigation. Only the real logos remain branded. */
@@ -329,7 +218,8 @@ html[data-theme="dark"] .home-shell .home-marketplace-metric-card {
   --home-metric-soft: color-mix(in srgb, var(--ws-blue) 11%, transparent);
   --home-metric-border: color-mix(in srgb, var(--ws-blue) 31%, transparent);
   color: var(--ws-text);
-  background: linear-gradient(180deg, var(--ws-surface), color-mix(in srgb, var(--ws-blue) 7%, var(--ws-surface)));
+  background: var(--ws-surface);
+  box-shadow: none;
 }
 .home-shell .home-marketplace-card-brand strong,
 .home-shell .home-marketplace-card-metric span,
@@ -339,7 +229,7 @@ html[data-theme="dark"] .home-shell .home-marketplace-card-metric span {
 }
 .home-shell .home-marketplace-ip-badge,
 html[data-theme="dark"] .home-shell .home-marketplace-ip-badge {
-  background: var(--ws-blue);
+  background: var(--button);
   color: var(--button-text);
 }
 
@@ -363,7 +253,7 @@ html[data-theme="dark"] .home-shell .sku-list-tab:is(.sku-list-tab--all, .sku-li
 .home-shell .sku-list-tab.sku-list-tab--active,
 html[data-theme="dark"] .home-shell .sku-list-tab.sku-list-tab--active {
   border-color: var(--ws-blue);
-  background: var(--ws-blue);
+  background: var(--button);
   color: var(--button-text);
 }
 
@@ -371,17 +261,17 @@ html[data-theme="dark"] .home-shell .sku-list-tab.sku-list-tab--active {
 .home-shell .unit-market-tabs button.active,
 .home-shell .unit-model-tabs button.active {
   color: var(--button-text);
-  background: linear-gradient(125deg, var(--ws-blue), var(--ws-blue-hover));
+  background: var(--button);
   border-color: var(--ws-blue);
 }
 .home-shell .yandex-reference-page .ym-sync-hero-button {
-  background: linear-gradient(125deg, var(--button), var(--button-hover));
+  background: var(--button);
   border-color: var(--ws-blue);
   color: var(--button-text);
-  box-shadow: 0 7px 18px color-mix(in srgb, var(--ws-blue) 17%, transparent);
+  box-shadow: none;
 }
 .home-shell .yandex-reference-page .ym-sync-hero-button:hover:not(:disabled) {
-  box-shadow: 0 9px 22px color-mix(in srgb, var(--ws-blue) 25%, transparent);
+  background: var(--button-hover);
 }
 .home-shell .yandex-reference-page .ym-sync-hero-button:disabled {
   border-color: var(--ws-border);
@@ -398,7 +288,7 @@ html[data-theme="dark"] .home-shell .sku-list-tab.sku-list-tab--active {
 /* Do not recolor red failures, rejected orders, returns or other alert states. */
 .home-shell .ozf-page .ozf-primary {
   border-color: var(--ws-blue);
-  background: var(--ws-blue);
+  background: var(--button);
   color: var(--button-text);
 }
 .home-shell .ozf-page :is(.ozf-back, .ozf-eyebrow, .ozf-progress) {
@@ -440,12 +330,12 @@ html[data-theme="dark"] .home-shell[data-accent-area] .workspace-content--module
    Finished/cancelled status colors still retain their original semantics. */
 .home-shell .tasks-board .tasks-tab-active {
   color: var(--button-text);
-  background: var(--ws-blue);
+  background: var(--button);
   border-color: var(--ws-blue);
 }
 .home-shell .tasks-board .tasks-tab-active:hover {
-  background: var(--ws-blue-hover);
-  border-color: var(--ws-blue-hover);
+  background: var(--button-hover);
+  border-color: var(--button-hover);
 }
 .home-shell .tasks-board .tasks-table tbody tr.tasks-draft-row td {
   background: color-mix(in srgb, var(--ws-blue) 7%, var(--ws-surface));
@@ -459,7 +349,7 @@ html[data-theme="dark"] .home-shell[data-accent-area] .workspace-content--module
 }
 .home-shell .tasks-board .tasks-action-button:not(.tasks-finish-button):not(.tasks-delete-task) {
   border-color: var(--ws-blue);
-  background: var(--ws-blue);
+  background: var(--button);
   color: var(--button-text);
 }
 .home-shell .tasks-board .tasks-action-button:not(.tasks-finish-button):not(.tasks-delete-task):hover:not(:disabled) {
@@ -517,7 +407,7 @@ html[data-theme="dark"] .home-shell[data-accent-area] .workspace-content--module
 }
 .home-shell .ved-upload-import-commit {
   color: var(--button-text) !important;
-  background: var(--ws-blue) !important;
+  background: var(--button) !important;
   border-color: var(--ws-blue) !important;
 }
 .home-shell .ved-quote-entry-toggle strong {
@@ -554,98 +444,38 @@ html[data-theme="dark"] .home-shell[data-accent-area] .workspace-content--module
 .home-shell :is(.api-settings-card-footer button, .api-settings-check-all) {
   color: var(--button-text);
   border-color: var(--ws-blue);
-  background: var(--ws-blue);
+  background: var(--button);
 }
 /* Ready/connected, warnings, errors and financial profit/loss retain their
    dedicated status colors for readability. */
 
-/* PANDA active-navigation icon tiles: same 34px footprint as before.
- * Only selected navigation items receive the small rounded square.
- * Keep logo art, text, row height and full-width pill unchanged. */
-.home-shell .home-sidebar .home-workspace-link--active :is(.home-brand-icon, .home-workspace-icon),
-.home-shell .home-sidebar .home-workspace-link[data-marketplace].home-workspace-link--active .home-brand-icon,
-.home-shell .home-sidebar .home-ved-subnav-link--active .home-brand-icon,
-.home-shell[data-workspace-mode="admin"] .home-sidebar .home-workspace-link--active .home-workspace-icon {
+/* Selected route uses the same champagne icon tile in both themes. */
+.home-shell[data-accent-area] .home-sidebar :is(.home-workspace-link--active, .home-ved-subnav-link--active)
+:is(.home-brand-icon, .home-workspace-icon) {
   box-sizing: border-box;
   width: 34px;
   height: 34px;
   flex: 0 0 34px;
-  border-radius: 10px;
-  border: 1px solid #101820;
-  background: #f1e7d6;
-  color: #101820;
-  box-shadow: inset 0 0 0 1px rgba(16, 24, 32, .09), 0 0 0 1px rgba(241, 231, 214, .25);
-}
-
-/* Reuse the old glow layer as a square rim, rather than a clipped circle. */
-.home-shell .home-sidebar .home-workspace-link--active :is(.home-brand-icon, .home-workspace-icon)::before,
-.home-shell .home-sidebar .home-ved-subnav-link--active .home-brand-icon::before {
-  inset: 1px;
-  border-radius: 8px;
-  border: 1px solid rgba(16, 24, 32, .24);
+  border-radius: var(--ui-control-radius);
+  border: 0;
+  background: var(--button);
+  color: var(--button-text);
   box-shadow: none;
 }
-.home-shell .home-sidebar .home-workspace-link--active :is(.home-brand-icon, .home-workspace-icon)::after,
-.home-shell .home-sidebar .home-ved-subnav-link--active .home-brand-icon::after {
+
+.home-shell[data-accent-area] .home-sidebar :is(.home-workspace-link--active, .home-ved-subnav-link--active)
+:is(.home-brand-icon, .home-workspace-icon)::before,
+.home-shell[data-accent-area] .home-sidebar :is(.home-workspace-link--active, .home-ved-subnav-link--active)
+:is(.home-brand-icon, .home-workspace-icon)::after {
   content: none;
 }
-
-/* Dark theme: the tile becomes anthracite inside the champagne active pill.
- * The selected icon itself is champagne for readable contrast. */
-html[data-theme="dark"] .home-shell .home-sidebar .home-workspace-link--active :is(.home-brand-icon, .home-workspace-icon),
-html[data-theme="dark"] .home-shell .home-sidebar .home-workspace-link[data-marketplace].home-workspace-link--active .home-brand-icon,
-html[data-theme="dark"] .home-shell .home-sidebar .home-ved-subnav-link--active .home-brand-icon,
-html[data-theme="dark"] .home-shell[data-workspace-mode="admin"] .home-sidebar .home-workspace-link--active .home-workspace-icon {
-  border-color: #e0bb84;
-  background: rgba(16, 24, 32, .87);
-  color: #f1e7d6;
-  box-shadow: inset 0 0 0 1px rgba(241, 231, 214, .08), 0 0 10px rgba(224, 187, 132, .23);
-}
-html[data-theme="dark"] .home-shell .home-sidebar .home-workspace-link--active :is(.home-brand-icon, .home-workspace-icon)::before,
-html[data-theme="dark"] .home-shell .home-sidebar .home-ved-subnav-link--active .home-brand-icon::before {
-  border-color: rgba(224, 187, 132, .22);
-  box-shadow: none;
-}
-
-
-/* PANDA sidebar: every unselected navigation glyph inherits the same
-   anthracite (light) / champagne (dark) palette. This overrides the old
-   hard-coded emerald admin icons without touching the approved selected tiles. */
-.home-shell[data-accent-area] .home-sidebar
-.home-workspace-link:not(.home-workspace-link--active)
-:is(.home-brand-icon, .home-workspace-icon),
-.home-shell[data-accent-area] .home-sidebar
-.home-ved-subnav-link:not(.home-ved-subnav-link--active)
-.home-brand-icon {
-  color: var(--ws-utility-icon);
-}
-.home-shell[data-accent-area] .home-sidebar
-.home-ved-nav-toggle,
-.home-shell[data-accent-area] .home-sidebar
-.home-workspace-link:not(.home-workspace-link--active) .emerald-sidebar-glyph {
-  color: var(--ws-utility-icon);
-}
-/* Keep active icon tiles legible in both themes, including admin mode. */
-.home-shell[data-accent-area] .home-sidebar
-.home-workspace-link--active :is(.home-brand-icon, .home-workspace-icon),
-.home-shell[data-accent-area] .home-sidebar
-.home-ved-subnav-link--active .home-brand-icon {
-  color: #101820;
-}
-html[data-theme="dark"] .home-shell[data-accent-area] .home-sidebar
-.home-workspace-link--active :is(.home-brand-icon, .home-workspace-icon),
-html[data-theme="dark"] .home-shell[data-accent-area] .home-sidebar
-.home-ved-subnav-link--active .home-brand-icon {
-  color: #f1e7d6;
-}
-
 
 /* Shared search affordance: a magnifying glass replaces placeholder prose.
  * Only explicitly marked search inputs get the icon. Other data-entry fields
  * keep their normal placeholder text and spacing. */
 .home-shell input.workspace-search-field {
   padding-inline-start: 40px !important;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23101820' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-4.2-4.2'/%3E%3C/svg%3E") !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23655b51' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-4.2-4.2'/%3E%3C/svg%3E") !important;
   /* The pilot unit table has a more specific background shorthand.
      Lock all background longhands, otherwise Chromium tiles the magnifier. */
   background-repeat: no-repeat !important;
@@ -653,7 +483,7 @@ html[data-theme="dark"] .home-shell[data-accent-area] .home-sidebar
   background-size: 18px 18px !important;
 }
 html[data-theme="dark"] .home-shell input.workspace-search-field {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23d9b27c' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-4.2-4.2'/%3E%3C/svg%3E") !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23b9b0a4' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-4.2-4.2'/%3E%3C/svg%3E") !important;
 }
 
 /* PANDA dropdowns: style the OPEN picker, not just the closed select.
@@ -670,13 +500,13 @@ html[data-theme="dark"] .home-shell input.workspace-search-field {
     justify-content: space-between;
     cursor: pointer;
     padding-inline-end: 32px !important;
-    background-image: var(--workspace-select-arrow, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1h10L6 7z' fill='%23354758'/%3E%3C/svg%3E")) !important;
+    background-image: var(--workspace-select-arrow, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1h10L6 7z' fill='%23655b51'/%3E%3C/svg%3E")) !important;
     background-repeat: no-repeat !important;
     background-position: right 11px center !important;
     background-size: 12px 8px !important;
   }
   html[data-theme="dark"] .home-shell select:not([multiple]):not([size]):not([data-native-picker]) {
-    background-image: var(--workspace-select-arrow, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1h10L6 7z' fill='%23d9b27c'/%3E%3C/svg%3E")) !important;
+    background-image: var(--workspace-select-arrow, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1h10L6 7z' fill='%23b9b0a4'/%3E%3C/svg%3E")) !important;
   }
   .home-shell select:not([multiple]):not([size]):not([data-native-picker])::picker-icon {
     display: none !important;
@@ -729,4 +559,14 @@ html[data-theme="dark"] .home-shell input.workspace-search-field {
     display: none !important;
     content: none !important;
   }
+}
+
+.home-shell :where(button, input, select, textarea, a):focus-visible {
+  outline: var(--ui-focus-width) solid var(--ui-theme-accent);
+  outline-offset: var(--ui-focus-offset);
+}
+.home-shell--dashboard .home-title-row h1 { font: var(--ui-font-page); }
+.home-shell .home-marketplace-card-metric strong {
+  font: var(--ui-font-metric);
+  font-variant-numeric: tabular-nums;
 }

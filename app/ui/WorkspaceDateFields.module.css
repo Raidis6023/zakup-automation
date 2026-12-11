@@ -7,7 +7,7 @@
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  min-height: 36px;
+  min-height: var(--ui-control-height);
   padding: 7px 10px;
   border: 1px solid var(--ws-border, var(--border, #d5e2ec));
   border-radius: 9px;

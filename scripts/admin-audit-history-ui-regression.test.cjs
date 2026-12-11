@@ -36,7 +36,7 @@ assert.ok(client.includes('expanded ? "Скрыть" : "Открыть"'), "Acti
 assert.ok(!client.includes("<details>"), "Old cell-internal details must not remain");
 assert.ok(css.includes("table-layout: fixed"), "No resizing when opening audit details");
 assert.ok(css.includes(".logs-details-button"), "Details must look like the rest of the site");
-assert.ok(nav.includes("every unselected navigation glyph inherits"), "Both modes use common themed navigation");
+assert.ok(nav.includes(".home-sidebar .home-brand-icon"), "Both modes use common themed navigation");
 assert.ok(nav.includes("var(--ws-utility-icon)"), "Icon tint must track selected workspace theme");
 assert.ok(nav.includes('html[data-theme="dark"] .home-shell[data-accent-area]'), "Dark theme icon color must be supported");
 console.log("PASS PANDA audit UI: readable events, fixed 6-column details, Ozon/WB sources, themed sidebar icons");

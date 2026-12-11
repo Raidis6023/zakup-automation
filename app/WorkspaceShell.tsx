@@ -31,7 +31,7 @@ import messengerStyles from "./messenger/messenger.module.css";
 import HomeRightPanel
   from "./HomeRightPanel";
 
-import FixedWorkspaceBrand from "./FixedWorkspaceBrand";
+import Breadcrumbs from "./ui/Breadcrumbs";
 import { canonicalWorkspacePath, workspaceBreadcrumbs } from "./ui/workspace-breadcrumb-routes";
 
 import WorkspaceCompanyLogo
@@ -245,6 +245,14 @@ export default function WorkspaceShell({
     );
 
 
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const mobileMenuToggle = useRef<HTMLButtonElement>(null);
+
+  function closeMobileMenu() {
+    setMobileMenuOpen(false);
+    requestAnimationFrame(() => mobileMenuToggle.current?.focus());
+  }
+
   const [marketplaceMenus, setMarketplaceMenus] = useState<Partial<Record<"ozon" | "wildberries" | "yandex-market", boolean>>>({});
   const [vedMenuExpanded, setVedMenuExpanded] = useState(false);
   const dailyExportsActive = pathname === "/admin/scheduler" || pathname.startsWith("/admin/scheduler/");
@@ -278,6 +286,29 @@ export default function WorkspaceShell({
 
 
   const sidebarRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+
+    const viewport = window.matchMedia("(max-width: 800px)");
+    const toggle = mobileMenuToggle.current;
+    const dismissOnResize = () => {
+      if (!viewport.matches) setMobileMenuOpen(false);
+    };
+    const dismissOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && viewport.matches && !event.defaultPrevented) {
+        setMobileMenuOpen(false);
+        requestAnimationFrame(() => toggle?.focus());
+      }
+    };
+    sidebarRef.current?.querySelector<HTMLAnchorElement>("a")?.focus();
+    viewport.addEventListener("change", dismissOnResize);
+    document.addEventListener("keydown", dismissOnEscape);
+    return () => {
+      viewport.removeEventListener("change", dismissOnResize);
+      document.removeEventListener("keydown", dismissOnEscape);
+    };
+  }, [mobileMenuOpen]);
+
   const cancelSidebarMotion = useRef<(() => void) | null>(null);
   useEffect(() => () => cancelSidebarMotion.current?.(), []);
   useEffect(() => {
@@ -763,6 +794,7 @@ export default function WorkspaceShell({
     <div
       data-accent-area={accentArea}
       data-workspace-mode={adminMode ? "admin" : "work"}
+      data-mobile-menu-open={mobileMenuOpen || undefined}
       data-messenger={pathname === "/messenger" ? "true" : undefined}
       className={
         "home-shell"
@@ -777,6 +809,11 @@ export default function WorkspaceShell({
 
       <aside
         ref={sidebarRef}
+        id="workspace-sidebar"
+        onClick={(event) => {
+          if (mobileMenuOpen && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey
+            && event.target instanceof Element && event.target.closest("a[href]")) closeMobileMenu();
+        }}
         className=
           "home-sidebar"
       >
@@ -801,6 +838,14 @@ export default function WorkspaceShell({
           <WorkspaceCompanyLogo />
 
         </Link>
+
+        <button type="button" className="workspace-mobile-menu-close"
+          aria-label="Закрыть меню" onClick={closeMobileMenu}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+            <path d="m6 6 12 12M18 6 6 18" />
+          </svg>
+        </button>
 
 
         <button
@@ -1284,12 +1329,23 @@ export default function WorkspaceShell({
 
       </aside>
 
+      {mobileMenuOpen && (
+        <button
+          type="button"
+          className="workspace-mobile-menu-backdrop"
+          aria-label="Закрыть меню"
+          tabIndex={-1}
+          onClick={closeMobileMenu}
+        />
+      )}
+
 
       {/* ==========================================
           ОСНОВНАЯ ЧАСТЬ
           ========================================== */}
 
       <div
+        inert={mobileMenuOpen}
         className=
           "home-main"
       >
@@ -1298,6 +1354,20 @@ export default function WorkspaceShell({
           className=
             "home-topbar"
         >
+          <button
+            ref={mobileMenuToggle}
+            type="button"
+            className="workspace-mobile-menu-toggle"
+            aria-label={mobileMenuOpen ? "Закрыть меню" : "Открыть меню"}
+            aria-controls="workspace-sidebar"
+            aria-expanded={mobileMenuOpen}
+            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+              <path d="M4 6h16M4 12h16M4 18h16" />
+            </svg>
+          </button>
 
           <div
             className=
@@ -1345,7 +1415,11 @@ export default function WorkspaceShell({
           }
         >
 
-          {module && pathname !== "/messenger" && <FixedWorkspaceBrand items={workspaceBreadcrumbs(pathname, vedOrderSource)} />}
+          {module && pathname !== "/messenger" && (
+            <div className="workspace-page-breadcrumbs">
+              <Breadcrumbs items={workspaceBreadcrumbs(pathname, vedOrderSource)} />
+            </div>
+          )}
 
 
           {

@@ -1,8 +1,8 @@
 /* Emerald navigation is isolated from marketplace page accent variables.
    Shared dimensions apply to every menu item; one stylesheet owns the styling. */
 .home-shell {
-  --workspace-sidebar-expanded-width: 230px;
-  --workspace-sidebar-collapsed-width: 72px;
+  --workspace-sidebar-expanded-width: var(--ui-sidebar-expanded);
+  --workspace-sidebar-collapsed-width: var(--ui-sidebar-collapsed);
   --sidebar-menu-inset: 10px;
   --emerald-nav: #40eeb5;
   --emerald-nav-muted: var(--ws-utility-icon);
@@ -54,8 +54,8 @@ html[data-theme="dark"] .home-shell[data-accent-area] {
   align-items: center;
   height: 46px;
   min-height: 46px;
-  padding: 4px 11px;
-  gap: 12px;
+  padding: 4px;
+  gap: 10px;
   border: 1px solid transparent;
   border-radius: var(--sidebar-link-radius);
   color: var(--ws-nav-text);
@@ -236,7 +236,7 @@ html[data-theme="dark"] .home-shell[data-accent-area] {
 /* The collapsed version retains a centered 34px glyph and its neon circle. */
 .home-shell--sidebar-collapsed .home-sidebar {
   padding-left: var(--sidebar-menu-inset);
-  padding-right: 6px;
+  padding-right: var(--sidebar-menu-inset);
 }
 .home-shell--sidebar-collapsed .home-sidebar .home-workspace-link {
   justify-content: flex-start;
@@ -264,8 +264,8 @@ html[data-theme="dark"] .home-shell[data-accent-area] {
 /* On narrower desktop screens preserve usable width for wide unit tables. */
 @media (min-width: 801px) and (max-width: 1100px) {
   .home-shell {
-    --workspace-sidebar-expanded-width: 212px;
-    --workspace-sidebar-collapsed-width: 72px;
+    --workspace-sidebar-expanded-width: var(--ui-sidebar-expanded);
+    --workspace-sidebar-collapsed-width: var(--ui-sidebar-collapsed);
   }
   .home-shell .home-sidebar .home-workspace-link { font-size: 13px; }
   .home-shell .home-sidebar .home-workspace-label { font-size: 13px; }
