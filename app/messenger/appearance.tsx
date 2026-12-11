@@ -6,7 +6,7 @@ import styles from "./messenger.module.css";
 
 type Client = ReturnType<typeof createClient>;
 
-export function Avatar({ name, path, client }: { name: string; path?: string | null; client?: Client }) {
+export function Avatar({ name, path, client, symbol }: { name: string; path?: string | null; client?: Client; symbol?: string | null }) {
   const [image, setImage] = useState<{ path: string; url: string } | null>(null);
   const initials = name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join("").toUpperCase();
   useEffect(() => {
@@ -23,7 +23,7 @@ export function Avatar({ name, path, client }: { name: string; path?: string | n
   }, [client, path]);
 
   return <span className={styles.avatar} aria-hidden="true">
-    {initials}
+    {symbol || initials}
     {/* Private signed URLs are served directly by the workspace Storage origin. */}
     {/* eslint-disable-next-line @next/next/no-img-element */}
     {image && image.path === path && <img alt="" src={image.url} loading="lazy" decoding="async" onError={() => setImage(null)} />}
