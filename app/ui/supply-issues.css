@@ -1,0 +1,24 @@
+.workspace-supply-issues {
+  min-width: 0; box-sizing: border-box; margin: var(--ui-control-gap) 0 0;
+  padding: 9px 14px; border: 1px solid color-mix(in srgb,var(--ui-feedback-error) 30%,var(--ws-border));
+  border-radius: var(--ui-surface-radius);
+  background: color-mix(in srgb,var(--ui-feedback-error) 6%,var(--ws-surface)); color: var(--ws-text);
+}
+.workspace-supply-issues-title { display:block; font-size:var(--ui-panel-title-size); margin-bottom:4px; }
+.workspace-supply-issues-list { max-height:min(42dvh,360px); overflow:auto; overscroll-behavior:contain; }
+.workspace-supply-issue {
+  display:grid; grid-template-columns:minmax(135px, .7fr) minmax(0,2fr) auto;
+  align-items:center; gap: 8px 14px; padding: 5px 0;
+  min-height:var(--ui-control-height-compact); box-sizing:border-box;
+  font-size:var(--ui-font-size-compact);
+}
+.workspace-supply-issue + .workspace-supply-issue { border-top:1px solid var(--ws-border); }
+.workspace-supply-issue-name,.workspace-supply-issue-message { min-width:0; overflow-wrap:anywhere; }
+.workspace-supply-issue-message { color:var(--ws-text-secondary); line-height:1.35; }
+.workspace-supply-issue > button { justify-self:end; }
+.workspace-supply-issues-note { display:block; color:var(--ws-text-muted); margin-top:5px; }
+@media(max-width:680px){
+  .workspace-supply-issue { grid-template-columns:minmax(0,1fr) auto; gap:5px 8px; }
+  .workspace-supply-issue-message { grid-column:1; }
+  .workspace-supply-issue > button { grid-column:2; grid-row:1/3; }
+}

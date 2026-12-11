@@ -59,3 +59,10 @@
   min-width: min(100%, 210px);
 }
 .filters > button { min-height: var(--ui-control-height-compact); height: var(--ui-control-height-compact); padding-block: 0; }
+
+.panel .alert {
+  margin: var(--ui-control-gap) 0 0;
+  border-radius: var(--ui-control-radius);
+  background: color-mix(in srgb,var(--ui-feedback-error) 8%,var(--ws-surface));
+  line-height: 1.4; overflow-wrap: anywhere;
+}

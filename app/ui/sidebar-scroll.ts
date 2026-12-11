@@ -22,6 +22,22 @@ export function bindSidebarScroll(sidebar: HTMLElement): () => void {
   function parentLink(group: HTMLElement) {
     return group.querySelector<HTMLElement>(".home-ved-nav-parent > .home-workspace-link");
   }
+  function isMarketplace(group: HTMLElement | null) {
+    return Boolean(group && parentLink(group)?.getAttribute("data-marketplace-toggle")==="true");
+  }
+  function restoreDisclosure(group: HTMLElement, narrow: boolean) {
+    const link=parentLink(group),flyout=group.querySelector<HTMLElement>(".home-ved-subnav");
+    if(narrow&&flyout){
+      link?.setAttribute("aria-expanded",activeGroup===group?"true":"false");
+      link?.setAttribute("aria-controls",flyout.id);
+    }else if(isMarketplace(group)&&flyout){
+      link?.setAttribute("aria-expanded",link.getAttribute("data-marketplace-expanded")==="true"?"true":"false");
+      link?.setAttribute("aria-controls",flyout.id);
+    }else{
+      link?.removeAttribute("aria-expanded");
+      link?.removeAttribute("aria-controls");
+    }
+  }
   function setFlyout(group: HTMLElement | null, byPointer = false) {
     const next = collapsed() ? group : null;
     if (activeGroup === next) {
@@ -63,6 +79,11 @@ export function bindSidebarScroll(sidebar: HTMLElement): () => void {
   function onPointerOver(event: PointerEvent) {
     if (event.pointerType === "touch") return;
     const group = groupFor(event.target);
+    if (group && isMarketplace(group)) {
+      // Marketplace groups are click disclosures, not hover navigation.
+      if (group!==activeGroup&&pointerOwned) setFlyout(null);
+      return;
+    }
     if (group) setFlyout(group, true);
     // Browsers can synthesize a new pointerover without a matching
     // pointerout when a fixed flyout changes layout. Listen on the
@@ -72,21 +93,30 @@ export function bindSidebarScroll(sidebar: HTMLElement): () => void {
   function onPointerOut(event: PointerEvent) {
     if (event.pointerType === "touch" || !pointerOwned || !activeGroup || groupFor(event.target) !== activeGroup) return;
     const next = groupFor(event.relatedTarget);
-    if (next !== activeGroup) setFlyout(next, true);
+    if (next !== activeGroup) setFlyout(isMarketplace(next)?null:next, true);
   }
   function onFocusIn(event: FocusEvent) {
-    if (!suppressFocus) setFlyout(groupFor(event.target));
+    if (suppressFocus) return;
+    const group=groupFor(event.target);
+    if(isMarketplace(group)){
+      if(group!==activeGroup)setFlyout(null);
+      return;
+    }
+    setFlyout(group);
   }
   function onFocusOut(event: FocusEvent) {
     if (!activeGroup || groupFor(event.target) !== activeGroup) return;
     const next = groupFor(event.relatedTarget);
-    if (next !== activeGroup) setFlyout(next);
+    if (next !== activeGroup) setFlyout(isMarketplace(next)?null:next);
   }
   function onClick(event: MouseEvent) {
     if (!collapsed() || !(event.target instanceof Element)) return;
     const group = groupFor(event.target);
     if (event.target.closest(".home-ved-subnav-link")) setFlyout(null);
-    else setFlyout(group, event.detail !== 0);
+    else if (isMarketplace(group)) {
+      if (group&&parentLink(group)?.contains(event.target))
+        setFlyout(activeGroup===group?null:group, event.detail!==0);
+    } else setFlyout(group, event.detail !== 0);
   }
   function onOutsidePointer(event: PointerEvent) {
     if (event.target instanceof Element && !sidebar.contains(event.target)) setFlyout(null);
@@ -110,17 +140,7 @@ export function bindSidebarScroll(sidebar: HTMLElement): () => void {
     if (previousCollapsed === narrow) return;
     setFlyout(null);
     previousCollapsed = narrow;
-    for (const group of nav!.querySelectorAll<HTMLElement>(".home-ved-nav-group")) {
-      const link = parentLink(group);
-      const flyout = group.querySelector<HTMLElement>(".home-ved-subnav");
-      if (narrow && flyout) {
-        link?.setAttribute("aria-expanded", "false");
-        link?.setAttribute("aria-controls", flyout.id);
-      } else {
-        link?.removeAttribute("aria-expanded");
-        link?.removeAttribute("aria-controls");
-      }
-    }
+    for (const group of nav!.querySelectorAll<HTMLElement>(".home-ved-nav-group")) restoreDisclosure(group,narrow);
   }
   function wheel(event: WheelEvent) {
     if (!desktop.matches || event.ctrlKey || !event.deltaY || !nav) return;
@@ -161,6 +181,13 @@ export function bindSidebarScroll(sidebar: HTMLElement): () => void {
   desktop.addEventListener("change", syncMode);
   const modeObserver = new MutationObserver(syncMode);
   if (shell) modeObserver.observe(shell, { attributes: true, attributeFilter: ["class"] });
+  // React can update the wide disclosure state on deep links or selections.
+  const disclosureObserver=new MutationObserver(()=>{
+    for(const group of nav.querySelectorAll<HTMLElement>(".home-ved-nav-group")){
+      if(isMarketplace(group))restoreDisclosure(group,collapsed());
+    }
+  });
+  disclosureObserver.observe(nav,{subtree:true,attributes:true,attributeFilter:["data-marketplace-expanded"]});
   syncMode();
   shell?.addEventListener(SIDEBAR_MOTION_END, schedulePosition);
   nav.addEventListener("scroll", schedulePosition, { passive: true });
@@ -176,11 +203,9 @@ export function bindSidebarScroll(sidebar: HTMLElement): () => void {
     sidebar.removeEventListener("keydown", onEscape);
     desktop.removeEventListener("change", syncMode);
     modeObserver.disconnect();
+    disclosureObserver.disconnect();
     setFlyout(null);
-    for (const group of nav.querySelectorAll<HTMLElement>(".home-ved-nav-group")) {
-      parentLink(group)?.removeAttribute("aria-expanded");
-      parentLink(group)?.removeAttribute("aria-controls");
-    }
+    for (const group of nav.querySelectorAll<HTMLElement>(".home-ved-nav-group")) restoreDisclosure(group,false);
     shell?.removeEventListener(SIDEBAR_MOTION_END, schedulePosition);
     nav.removeEventListener("scroll", schedulePosition);
     window.removeEventListener("resize", schedulePosition);

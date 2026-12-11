@@ -152,6 +152,7 @@ export default function VedOrderExcelImport({
    {!preview&&(
     <div
      className={"ved-excel-drop"+(hover?" ved-excel-drop--active":"")}
+     data-file-drop-zone="Импорт расчётов ВЭД из Excel"
      role="button" tabIndex={busy?-1:0}
      aria-label="Перетащите Excel сюда или нажмите для выбора файла"
      onClick={()=>!busy&&input.current?.click()}
@@ -172,7 +173,7 @@ export default function VedOrderExcelImport({
      <span>или нажмите, чтобы выбрать .xlsx</span>
      <small>Один товарный лист = одна позиция заказа · до 30 МБ</small>
      <input ref={input} type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-      hidden onChange={event=>{
+      hidden disabled={busy} onChange={event=>{
        const file=event.target.files?.[0];if(file)void openFile(file);
       }}/>
     </div>

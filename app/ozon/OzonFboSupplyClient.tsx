@@ -10,6 +10,7 @@ import {
 import {
   useRouter,
 } from "next/navigation";
+import SupplyIssueList from "../ui/SupplyIssueList";
 
 
 
@@ -4112,107 +4113,19 @@ export default function OzonFboSupplyClient({
 
 
       {
-        problemRows.length >
-        0
-          ? (
-
-            <div
-              className=
-                "ozon-fbo-supply-problems"
-            >
-
-              <strong>
-                Кластеры, которые требуют внимания
-              </strong>
-
-
-              {
-                problemRows.map(
-                  row => (
-
-                    <div
-                      key={
-                        row.id
-                      }
-
-                      className=
-                        "ozon-fbo-supply-row"
-                    >
-
-                      <span>
-                        {
-                          row.cluster_name
-                          ??
-                          `Кластер ${row.macrolocal_cluster_id}`
-                        }
-                      </span>
-
-
-                      <span>
-                        {
-                          getStatusLabel(
-                            row.status
-                          )
-                        }
-                      </span>
-
-
-                      <span>
-                        <div>
-                          {
-                            row.error_message
-                            ??
-                            "—"
-                          }
-                        </div>
-
-                        <button
-                          type="button"
-
-                          className=
-                            "secondary-button"
-
-                          style={{
-                            marginTop:
-                              "8px",
-                          }}
-
-                          disabled={
-                            starting
-                            ||
-                            processing
-                          }
-
-                          onClick={
-                            () => {
-                              void start(
-                                [
-                                  Number(
-                                    row.macrolocal_cluster_id
-                                  ),
-                                ]
-                              );
-                            }
-                          }
-                        >
-                          {
-                            row.ozon_order_id
-                              ? "Повторить грузоместа"
-                              : "Повторить заявку"
-                          }
-                        </button>
-                      </span>
-
-                    </div>
-
-                  )
-                )
-              }
-
-            </div>
-
-          )
-          : null
+        problemRows.length > 0 && <SupplyIssueList
+          title="Кластеры, которые требуют внимания"
+          issues={problemRows.map(row=>({
+            id:row.id,
+            name:row.cluster_name ?? `Кластер ${row.macrolocal_cluster_id}`,
+            message:row.error_message,
+            fallback:row.status==="no_slot"?"Нет доступного таймслота":"Ozon не подтвердил заявку",
+            action:{
+              label:row.ozon_order_id?"Повторить грузоместа":"Повторить заявку",
+              disabled:starting||processing,
+              onClick:()=>void start([Number(row.macrolocal_cluster_id)]),
+            },
+          }))}/>
       }
 
 

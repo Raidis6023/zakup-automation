@@ -423,8 +423,8 @@ function Conversation({ chat, userId, client, onBack, onChanged }: {
       {!files && <form className={styles.composer} onSubmit={event => { event.preventDefault(); send(); }}>
         {expressions && <Expressions onEmoji={insertEmoji} onSticker={send} close={() => setExpressions(false)} canSend={!outgoing} />}
         {file && <LocalAttachment file={file} icon={<Icon name="file" />} compact onRemove={() => setFile(null)} />}
-        <div className={styles.composerRow}>
-          <input type="file" ref={input} hidden onChange={event => {
+        <div className={styles.composerRow} data-file-drop-zone="Прикрепить файл к текущему сообщению">
+          <input type="file" ref={input} hidden disabled={sending} onChange={event => {
             const value = event.target.files?.[0];
             event.target.value = "";
             if (!value) return;
