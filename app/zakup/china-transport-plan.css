@@ -258,8 +258,28 @@ html[data-theme="dark"] .china-plan-panel {
 .china-plan-summary > div + div { border-inline-start: 1px solid var(--ws-border); }
 .china-plan-summary span, .china-plan-summary small { color: var(--ws-text-secondary); font: var(--ui-font-label); }
 .china-plan-summary strong { font: var(--ui-font-panel); }
-.china-plan-disclosures { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--ui-space-2); }
-.china-plan-disclosures > :has([aria-expanded="true"]) { flex-basis: 100%; }
+.china-plan-disclosures {
+  display: grid;
+  grid-template-columns: max-content max-content minmax(0, 1fr);
+  align-items: start;
+  gap: var(--ui-space-2);
+}
+.china-plan-disclosures > .china-plan-disclosure { display: contents; }
+.china-plan-disclosures .china-plan-disclosure-trigger { grid-row: 1; justify-self: start; }
+.china-plan-disclosures > .china-plan-disclosure:first-child > .china-plan-disclosure-trigger { grid-column: 1; }
+.china-plan-disclosures > .china-plan-disclosure:nth-child(2) > .china-plan-disclosure-trigger { grid-column: 2; }
+.china-plan-disclosures .china-plan-disclosure-body { grid-column: 1 / -1; min-width: 0; }
+.china-plan-summary .china-plan-fill { min-width: 0; }
+.china-plan-summary .china-plan-fill progress { height: 6px; margin-block: 3px 0; }
+.china-transport-page .china-plan-actions .zakup-calc-info-panel {
+  inset-inline-start: 0;
+  inset-inline-end: auto;
+  z-index: 45;
+}
+@media (max-width: 480px) {
+  .china-plan-disclosures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .china-plan-disclosures .china-plan-disclosure-trigger { width: 100%; white-space: normal; }
+}
 @media (max-width: 760px) {
   .china-plan-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .china-plan-summary > div:nth-child(odd) { border-inline-start: 0; }

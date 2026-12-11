@@ -1,6 +1,8 @@
 "use client";
 
 import { ChoiceField } from "@/app/ui/WorkspaceDateFields";
+import SkuProductPhoto, { useSkuCatalogPhotos } from "./SkuProductPhoto";
+import type { CatalogPhotoMap } from "@/lib/products/catalog-photo-urls";
 
 import {
   useEffect,
@@ -346,7 +348,7 @@ export default function SkuListTabsClient({
   yandexRows,
   yandexOctoberRows,
 }: {
-  photos: Record<string, string>;
+  photos: CatalogPhotoMap;
   ozonRows:
     SkuListFinancialRow[];
 
@@ -372,6 +374,14 @@ export default function SkuListTabsClient({
     useState<MarketplaceTab>(
       "all"
     );
+
+  const photoCodes = useMemo(() => [...new Set([
+    ...ozonRows, ...ozonOctoberRows, ...wildberriesRows, ...wildberriesOctoberRows,
+    ...yandexRows, ...yandexOctoberRows,
+  ].flatMap(row => row.enot ? [row.enot] : []))].sort(), [
+    ozonRows, ozonOctoberRows, wildberriesRows, wildberriesOctoberRows, yandexRows, yandexOctoberRows,
+  ]);
+  const { urlsFor, retryPhoto, pendingPhoto } = useSkuCatalogPhotos(photos, photoCodes);
 
   const [selectedYear, setSelectedYear] =
     useState("2026");
@@ -544,10 +554,9 @@ export default function SkuListTabsClient({
   }, [preview]);
 
   function productTitle(row: SkuListFinancialRow) {
-    const url = row.enot && Object.hasOwn(photos, row.enot) ? photos[row.enot] : undefined;
     return <button type="button" className="sku-product-open" onClick={() => openProduct(row)}>
-      {url && <img src={url} alt="" width="28" height="28" loading="lazy"
-        referrerPolicy="no-referrer" onError={event => { event.currentTarget.hidden = true; }} />}
+      <SkuProductPhoto urls={urlsFor(row.enot)} pending={pendingPhoto(row.enot)}
+        onExhausted={() => retryPhoto(row.enot)} />
       <span>{row.productName ?? row.sellerArticle}</span>
     </button>;
   }
@@ -1023,8 +1032,8 @@ export default function SkuListTabsClient({
         {preview && <article>
           <header><h2>{preview.productName ?? preview.sellerArticle}</h2>
             <button type="button" className="home-icon-button" aria-label="Закрыть сведения" onClick={() => productDialog.current?.close()}>×</button></header>
-          {preview.enot && Object.hasOwn(photos, preview.enot) && <img src={photos[preview.enot]} alt=""
-            referrerPolicy="no-referrer" onError={event => { event.currentTarget.hidden = true; }} />}
+          <SkuProductPhoto large urls={urlsFor(preview.enot)} pending={pendingPhoto(preview.enot)}
+            onExhausted={() => retryPhoto(preview.enot)} />
           <dl>
             <div><dt>ЕНОТ</dt><dd>{preview.enot ?? "—"}</dd></div>
             <div><dt>Артикул</dt><dd>{preview.sellerArticle}</dd></div>

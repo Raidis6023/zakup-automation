@@ -4,6 +4,7 @@ export const dynamic = "force-dynamic";
 import PageHeader from "../ui/PageHeader";
 import { getSupabaseServerSecretKey, getSupabaseServerUrl } from "@/lib/supabase/server-credentials";
 import VedNewProductsClient from "./VedNewProductsClient";
+import { addPhotoUrls, type CatalogPhotoMap } from "@/lib/products/catalog-photo-urls";
 
 import {
   getOzonSeptemberRows,
@@ -820,11 +821,9 @@ export default async function SkuListPage() {
   }
 
   const [mappings, wbMappings, yandexMappings, yandexProducts, statuses] = mappingData;
-  const photos: Record<string, string> = {};
+  const photos: CatalogPhotoMap = {};
   for (const { master_code, main_photo_url } of mappings) {
-    if (master_code && main_photo_url?.startsWith("https://") && !Object.hasOwn(photos, master_code)) {
-      Object.defineProperty(photos, master_code, { value: main_photo_url, enumerable: true });
-    }
+    if (master_code) addPhotoUrls(photos, master_code, main_photo_url);
   }
 
   const ozonRows =

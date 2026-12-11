@@ -570,3 +570,34 @@ html[data-theme="dark"]
     min-width: 0;
   }
 }
+
+/* Search: keep the header fixed while the full navigation list scrolls. */
+.workspace-search-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+.workspace-search-dialog .workspace-search-dialog-form { flex: 0 0 auto; }
+.workspace-search-dialog .workspace-search-results {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: min(460px, 60dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding-inline-end: 4px;
+}
+.workspace-search-dialog .workspace-search-current {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-3);
+  padding: var(--ui-space-2);
+  color: var(--ws-text-secondary);
+  background: var(--ws-surface-raised, var(--ws-surface));
+  cursor: default;
+}
+.workspace-search-current > small { flex-shrink: 0; }
+.workspace-search-dialog .workspace-search-close { width: 36px; height: 36px; flex: 0 0 36px; }
+.workspace-search-dialog .workspace-search-close svg { width: 20px; height: 20px; }
