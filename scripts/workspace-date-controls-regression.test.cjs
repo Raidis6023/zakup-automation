@@ -43,9 +43,9 @@ const quick = get("app/HomeQuickNoteModal.tsx");
 assert.ok(quick.includes("<TimeField"), "Header notes must use shared time picker");
 assert.ok(!quick.includes('type="time"'), "Native time picker remains");
 const sku = get("app/sku-list/SkuListTabsClient.tsx");
-assert.ok(sku.includes("<ChoiceField"), "SKU period must use shared popup");
-assert.ok(sku.includes('label: "Сентябрь"') && sku.includes('label: "Октябрь"'),
-  "Both available months must remain selectable");
+assert.ok(sku.includes("<DateField"), "SKU period must use the shared date picker");
+assert.ok(sku.includes('aria-label="Начало периода"') && sku.includes('aria-label="Конец периода"'),
+  "SKU period must allow selecting both dates");
 const header = get("app/HomeHeaderActions.tsx");
 assert.ok(header.includes('target.closest("[data-workspace-picker-popup]")'),
   "Header note modal must stay open when using the portaled time picker");

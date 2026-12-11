@@ -282,7 +282,7 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
       db.rpc("ozon_finance_stock_summary"),
       db.from("ved_orders").select("id,workflow_status,status").limit(500),
       db.from("ved_order_items").select("product_id,ved_order_id,status,order_quantity,quantity").limit(1500),
-      db.from("product_article_statuses").select("master_code,status").limit(1500),
+      db.from("sku_marketplace_statuses").select("master_code,status").eq("marketplace","ozon").limit(1500),
       db.from("ozon_sales_sync_runs").select("date_from,date_to").eq("status","success")
         .lte("date_from",to).gte("date_to",from)
         .order("created_at",{ascending:false}).limit(180),
@@ -910,18 +910,11 @@ export async function POST(request: NextRequest) {
       const master=String(payload.master_code??"").trim();
       if(!/^[A-Za-zА-Яа-яЁё0-9._-]{1,80}$/.test(master))
         return fail("Не указан корректный master_code",400);
-      const {data:existingStatus,error:readStatusError}=await db
-        .from("product_article_statuses").select("status").eq("master_code",master).maybeSingle();
-      if(readStatusError)throw readStatusError;
-      if(existingStatus && !["Активный","Выводится из продажи"].includes(existingStatus.status))
-        return fail("Для этого товара задан специальный статус («"+existingStatus.status+
-          "»). Его нельзя изменять флажком финансиста.",409);
-      const {error}=await db.from("product_article_statuses").upsert({
-        master_code:master,
-        status:payload.discontinued===true?"Выводится из продажи":"Активный",
-        updated_at:new Date().toISOString()
-      },{onConflict:"master_code"});
+      const {data:saved,error}=await db.rpc("sku_list_set_discontinued",{
+        p_master:master, p_market:"ozon", p_discontinued:payload.discontinued===true,
+      });
       if(error)throw error;
+      if(!saved)return fail("Измените статус товара в списке артикулов.",409);
       return NextResponse.json({ok:true,master_code:master,
         discontinued:payload.discontinued===true});
     }

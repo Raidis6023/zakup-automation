@@ -1,1512 +1,288 @@
 "use client";
 
-import { ChoiceField } from "@/app/ui/WorkspaceDateFields";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { DateField } from "@/app/ui/WorkspaceDateFields";
 import SkuProductPhoto, { useSkuCatalogPhotos } from "./SkuProductPhoto";
-import type { CatalogPhotoMap } from "@/lib/products/catalog-photo-urls";
-
+import { addPhotoUrls, type CatalogPhotoMap } from "@/lib/products/catalog-photo-urls";
 import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+  globalFlags, localStatuses, markets, isSkuDate, krasnoyarskToday, periodDays,
+  type CatalogArticle, type GlobalFlag, type LocalStatus, type Market, type PeriodMetrics,
+} from "@/lib/sku-list/model";
 
-
-export type ProductArticleStatus =
-  | "Активный"
-  | "Неактивный"
-  | "FBS"
-  | "Выводится из продажи"
-  | "Сезонный"
-  | "В пути";
-
-
-export type SkuListFinancialRow = {
-  enot: string | null;
-  status: ProductArticleStatus;
-  sku: string | null;
-  sellerArticle: string;
-  productName: string | null;
-  searchIndex?: string;
-  revenue: number;
-  operatingProfit: number;
-  purchases: number;
+type DisplayRow = {
+  key: string; enot: string | null; article: string; name: string | null; photo: string | null;
+  cards: CatalogArticle[]; revenue: number | null; purchases: number | null;
 };
+type StatusChange = { flag: GlobalFlag; enabled: boolean } | { marketplace: Market; status: LocalStatus };
+type Sort = "enot" | "sku" | "article" | "name" | "revenue" | "purchases";
 
-
-type MarketplaceTab =
-  | "all"
-  | "ozon"
-  | "wildberries"
-  | "yandex-market";
-
-
-type SortKey =
-  | "enot"
-  | "status"
-  | "sku"
-  | "sellerArticle"
-  | "productName"
-  | "revenue"
-  | "operatingProfit"
-  | "purchases";
-
-
-type SortDirection =
-  | "asc"
-  | "desc";
-
-
-const STATUS_OPTIONS:
-ReadonlyArray<ProductArticleStatus> = [
-  "Активный",
-  "Неактивный",
-  "FBS",
-  "Выводится из продажи",
-  "Сезонный",
-  "В пути",
-];
-
-
-const TEXT_SORT =
-  new Set<SortKey>([
-    "enot",
-    "status",
-    "sellerArticle",
-    "productName",
-  ]);
-
-
-const moneyFormatter =
-  new Intl.NumberFormat(
-    "ru-RU",
-    {
-      minimumFractionDigits:
-        0,
-
-      maximumFractionDigits:
-        0,
-    }
-  );
-
-
-const integerFormatter =
-  new Intl.NumberFormat(
-    "ru-RU",
-    {
-      maximumFractionDigits:
-        0,
-    }
-  );
-
-
-function formatRubles(
-  value: number
-) {
-  return (
-    moneyFormatter.format(
-      value
-    )
-    +
-    " ₽"
-  );
+const number = new Intl.NumberFormat("ru-RU");
+const money = new Intl.NumberFormat("ru-RU", { style: "currency", currency: "RUB" });
+const moneyText = (value: number | null) => value === null ? "—" : money.format(value);
+const purchasesText = (value: number | null) => value === null ? "—" : number.format(value) + " шт.";
+const keyOf = (card: CatalogArticle) => card.marketplace + ":" + card.item;
+function sum(values: (number | null)[]) {
+  const numeric = values.filter((value): value is number => value !== null);
+  return numeric.length ? numeric.reduce((total, value) => total + value, 0) : null;
 }
 
-
-function formatInteger(
-  value: number
-) {
-  return integerFormatter.format(
-    value
-  );
-}
-
-
-function sortValue(
-  row: SkuListFinancialRow,
-  key: SortKey
-):
-string | number | null {
-  return row[
-    key
-  ];
-}
-
-
-function compareRows(
-  left: SkuListFinancialRow,
-  right: SkuListFinancialRow,
-  key: SortKey,
-  direction: SortDirection
-) {
-  const leftValue =
-    sortValue(
-      left,
-      key
-    );
-
-  const rightValue =
-    sortValue(
-      right,
-      key
-    );
-
-  if (
-    leftValue ===
-      null
-    ||
-    leftValue ===
-      ""
-  ) {
-    return (
-      rightValue ===
-        null
-      ||
-      rightValue ===
-        ""
-    )
-
-      ? 0
-
-      : 1;
-  }
-
-  if (
-    rightValue ===
-      null
-    ||
-    rightValue ===
-      ""
-  ) {
-    return -1;
-  }
-
-  const sign =
-    direction ===
-      "asc"
-
-      ? 1
-
-      : -1;
-
-  if (
-    TEXT_SORT.has(
-      key
-    )
-  ) {
-    return String(
-      leftValue
-    ).localeCompare(
-      String(
-        rightValue
-      ),
-      [
-        "ru",
-        "en",
-      ],
-      {
-        numeric:
-          true,
-
-        sensitivity:
-          "base",
-      }
-    )
-    *
-    sign;
-  }
-
-  return (
-    Number(
-      leftValue
-    )
-    -
-    Number(
-      rightValue
-    )
-  )
-  *
-  sign;
-}
-
-
-function buildAllMarketplaceRows(
-  ozonRows: SkuListFinancialRow[],
-  wildberriesRows: SkuListFinancialRow[],
-  yandexRows: SkuListFinancialRow[]
-):
-SkuListFinancialRow[] {
-  const byEnot =
-    new Map<
-      string,
-      SkuListFinancialRow
-    >();
-
-  const sources = [
-    ozonRows,
-    wildberriesRows,
-    yandexRows,
-  ];
-
-  const unlinkedRows: SkuListFinancialRow[] = [];
-
-  for (
-    const source
-    of sources
-  ) {
-    for (
-      const row
-      of source
-    ) {
-      if (!row.enot) {
-        unlinkedRows.push({
-          ...row,
-          sku: null,
-          productName: row.productName ?? row.sellerArticle,
-        });
-        continue;
-      }
-
-      const current =
-        byEnot.get(
-          row.enot
-        );
-
-      if (!current) {
-        byEnot.set(
-          row.enot,
-          {
-            enot:
-              row.enot,
-
-            status:
-              row.status,
-
-            sku:
-              null,
-
-            sellerArticle:
-              row.enot,
-
-            productName:
-              row.productName,
-            searchIndex: [row.sellerArticle, row.sku, row.productName]
-              .filter(Boolean).join(" "),
-
-            revenue:
-              row.revenue,
-
-            operatingProfit:
-              row.operatingProfit,
-
-            purchases:
-              row.purchases,
-          }
-        );
-
-        continue;
-      }
-
-      current.searchIndex = [current.searchIndex, row.sellerArticle, row.sku, row.productName]
-        .filter(Boolean).join(" ");
-
-      current.revenue +=
-        row.revenue;
-
-      current.operatingProfit +=
-        row.operatingProfit;
-
-      current.purchases +=
-        row.purchases;
-
-      if (
-        !current.productName
-        &&
-        row.productName
-      ) {
-        current.productName =
-          row.productName;
-      }
-    }
-  }
-
-  return [
-    ...Array.from(
-      byEnot.values()
-    ),
-    ...unlinkedRows,
-  ];
-}
-
-
-export default function SkuListTabsClient({
-  photos,
-  ozonRows,
-  ozonOctoberRows,
-  wildberriesRows,
-  wildberriesOctoberRows,
-  yandexRows,
-  yandexOctoberRows,
-}: {
-  photos: CatalogPhotoMap;
-  ozonRows:
-    SkuListFinancialRow[];
-
-  ozonOctoberRows:
-    SkuListFinancialRow[];
-
-  wildberriesRows:
-    SkuListFinancialRow[];
-
-  wildberriesOctoberRows:
-    SkuListFinancialRow[];
-
-  yandexRows:
-    SkuListFinancialRow[];
-
-  yandexOctoberRows:
-    SkuListFinancialRow[];
+export default function SkuListTabsClient({ catalog, initialFrom, initialTo }: {
+  catalog: CatalogArticle[]; initialFrom: string; initialTo: string;
 }) {
-  const [
-    activeTab,
-    setActiveTab,
-  ] =
-    useState<MarketplaceTab>(
-      "all"
-    );
-
-  const photoCodes = useMemo(() => [...new Set([
-    ...ozonRows, ...ozonOctoberRows, ...wildberriesRows, ...wildberriesOctoberRows,
-    ...yandexRows, ...yandexOctoberRows,
-  ].flatMap(row => row.enot ? [row.enot] : []))].sort(), [
-    ozonRows, ozonOctoberRows, wildberriesRows, wildberriesOctoberRows, yandexRows, yandexOctoberRows,
-  ]);
+  const [cards, setCards] = useState(catalog);
+  const [activeTab, setActiveTab] = useState<"all" | Market>("all");
+  const [from, setFrom] = useState(initialFrom);
+  const [to, setTo] = useState(initialTo);
+  const [period, setPeriod] = useState<{ from: string; to: string; metrics: PeriodMetrics } | null>(null);
+  const [periodError, setPeriodError] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<LocalStatus | GlobalFlag | "all">("all");
+  const [sort, setSort] = useState<Sort>("revenue");
+  const [descending, setDescending] = useState(true);
+  const [statusError, setStatusError] = useState("");
+  const [saving, setSaving] = useState<string | null>(null);
+  const savingRef = useRef(false);
+  const [preview, setPreview] = useState<DisplayRow | null>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const { photos, photoCodes } = useMemo(() => {
+    const photos: CatalogPhotoMap = {};
+    const codes = new Set<string>();
+    for (const card of catalog) {
+      if (!card.enot) continue;
+      codes.add(card.enot);
+      addPhotoUrls(photos, card.enot, card.photo);
+    }
+    return { photos, photoCodes: [...codes].sort() };
+  }, [catalog]);
   const { urlsFor, retryPhoto, pendingPhoto } = useSkuCatalogPhotos(photos, photoCodes);
 
-  const [selectedYear, setSelectedYear] =
-    useState("2026");
-
-  const [selectedMonth, setSelectedMonth] =
-    useState("09");
-
-  const [statusOverrides, setStatusOverrides] =
-    useState<Record<string, ProductArticleStatus>>({});
-  const [searchQuery, setSearchQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState<ProductArticleStatus | "all">("all");
-
   useEffect(() => {
-    // A filter from one marketplace should not silently hide rows in another.
-    setStatusFilter("all");
-  }, [activeTab]);
-
-  const periodMarketplaceRows = useMemo(
-    () => {
-      if (
-        selectedYear === "2026"
-        && selectedMonth === "10"
-      ) {
-        return {
-          ozon: ozonOctoberRows,
-          wildberries: wildberriesOctoberRows,
-          yandexMarket: yandexOctoberRows,
-        };
-      }
-
-      return {
-        ozon: ozonRows,
-        wildberries: wildberriesRows,
-        yandexMarket: yandexRows,
-      };
-    },
-    [
-      selectedYear,
-      selectedMonth,
-      ozonRows,
-      ozonOctoberRows,
-      wildberriesRows,
-      wildberriesOctoberRows,
-      yandexRows,
-      yandexOctoberRows,
-    ]
-  );
-
-  const marketplaceRows = useMemo(
-    () => {
-      const applyStatusOverrides = (
-        source: SkuListFinancialRow[]
-      ) => source.map(row =>
-        row.enot && statusOverrides[row.enot]
-          ? {
-              ...row,
-              status: statusOverrides[row.enot],
-            }
-          : row
-      );
-
-      return {
-        ozon: applyStatusOverrides(periodMarketplaceRows.ozon),
-        wildberries: applyStatusOverrides(periodMarketplaceRows.wildberries),
-        yandexMarket: applyStatusOverrides(periodMarketplaceRows.yandexMarket),
-      };
-    },
-    [
-      periodMarketplaceRows,
-      statusOverrides,
-    ]
-  );
-
-
-  const allMarketplaceRows =
-    useMemo(
-      () =>
-        buildAllMarketplaceRows(
-          marketplaceRows.ozon,
-          marketplaceRows.wildberries,
-          marketplaceRows.yandexMarket
-        ),
-      [
-        marketplaceRows,
-      ]
-    );
-
-
-  const tableActive =
-    activeTab ===
-      "all"
-    ||
-    activeTab ===
-      "ozon"
-    ||
-    activeTab ===
-      "wildberries"
-    ||
-    activeTab ===
-      "yandex-market";
-
-
-  const rows =
-    activeTab ===
-      "all"
-
-      ? allMarketplaceRows
-
-      : activeTab ===
-          "wildberries"
-
-        ? marketplaceRows
-            .wildberries
-
-        : activeTab ===
-            "yandex-market"
-
-          ? marketplaceRows
-              .yandexMarket
-
-          : marketplaceRows
-              .ozon;
-
-  const filteredRows = useMemo(() => {
-    const terms = searchQuery.trim().toLocaleLowerCase("ru-RU")
-      .replaceAll("ё", "е").split(/\s+/).filter(Boolean);
-    return rows.filter(row => {
-      if (activeTab !== "all" && statusFilter !== "all" && row.status !== statusFilter) return false;
-      if (!terms.length) return true;
-      const text = [row.enot, row.sku, row.sellerArticle, row.productName, row.searchIndex]
-        .filter(Boolean).join(" ").toLocaleLowerCase("ru-RU").replaceAll("ё", "е");
-      return terms.every(term => text.includes(term));
-    });
-  }, [rows, activeTab, searchQuery, statusFilter]);
-
-  const [
-    savingMasterCodes,
-    setSavingMasterCodes,
-  ] =
-    useState<
-      Set<string>
-    >(
-      new Set()
-    );
-
-  const [
-    sortKey,
-    setSortKey,
-  ] =
-    useState<SortKey>(
-      "operatingProfit"
-    );
-
-  const [
-    sortDirection,
-    setSortDirection,
-  ] =
-    useState<SortDirection>(
-      "desc"
-    );
-
-  const productDialog = useRef<HTMLDialogElement>(null);
-  const [preview, setPreview] = useState<SkuListFinancialRow | null>(null);
-  function openProduct(row: SkuListFinancialRow) {
-    setPreview(row);
-  }
-  useEffect(() => {
-    const dialog = productDialog.current;
-    if (preview && dialog && !dialog.open) dialog.showModal();
+    if (preview && !dialog.current?.open) dialog.current?.showModal();
   }, [preview]);
 
-  function productTitle(row: SkuListFinancialRow) {
-    return <button type="button" className="sku-product-open" onClick={() => openProduct(row)}>
-      <SkuProductPhoto urls={urlsFor(row.enot)} pending={pendingPhoto(row.enot)}
-        onExhausted={() => retryPhoto(row.enot)} />
-      <span>{row.productName ?? row.sellerArticle}</span>
-    </button>;
-  }
+  const today = krasnoyarskToday();
+  const valid = isSkuDate(from) && isSkuDate(to) && from <= to && to <= today && periodDays(from, to) <= 366;
+  useEffect(() => {
+    if (!valid) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      setPeriodError("");
+      fetch("/api/sku-list/period?" + new URLSearchParams({ from, to }), { signal: controller.signal })
+        .then(async response => {
+          if (!response.ok) throw new Error("Не удалось загрузить выручку и выкупы за период.");
+          const metrics: PeriodMetrics = await response.json();
+          if (!controller.signal.aborted) setPeriod({ from, to, metrics });
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) setPeriodError("Не удалось загрузить выручку и выкупы за период.");
+        });
+    }, 120);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [from, to, valid]);
 
-  const totals =
-    useMemo(
-      () =>
-        filteredRows.reduce(
-          (
-            accumulator,
-            row
-          ) => ({
-            revenue:
-              accumulator.revenue
-              +
-              row.revenue,
-
-            operatingProfit:
-              accumulator.operatingProfit
-              +
-              row.operatingProfit,
-
-            purchases:
-              accumulator.purchases
-              +
-              row.purchases,
-          }),
-          {
-            revenue:
-              0,
-
-            operatingProfit:
-              0,
-
-            purchases:
-              0,
-          }
-        ),
-      [
-        filteredRows,
-      ]
-    );
-
-
-  const sortedRows =
-    useMemo(
-      () =>
-        filteredRows
-          .map(
-            (
-              row,
-              index
-            ) => ({
-              row,
-              index,
-            })
-          )
-          .sort(
-            (
-              left,
-              right
-            ) =>
-              compareRows(
-                left.row,
-                right.row,
-                sortKey,
-                sortDirection
-              )
-              ||
-              left.index
-              -
-              right.index
-          )
-          .map(
-            item =>
-              item.row
-          ),
-      [
-        filteredRows,
-        sortKey,
-        sortDirection,
-      ]
-    );
-
-  function handleSort(
-    key: SortKey
-  ) {
-    if (
-      sortKey ===
-      key
-    ) {
-      setSortDirection(
-        previous =>
-          previous ===
-            "asc"
-
-            ? "desc"
-
-            : "asc"
-      );
-
-      return;
+  const metrics = valid && period?.from === from && period?.to === to ? period.metrics : null;
+  const rows = useMemo(() => {
+    const groups = new Map<string, CatalogArticle[]>();
+    const indexes = new Map(markets.map(market => [market.id, new Map(metrics?.[market.id].rows.map(row => [row.item, row]))]));
+    for (const card of cards) {
+      if (activeTab !== "all" && card.marketplace !== activeTab) continue;
+      const key = activeTab === "all" && card.enot ? card.enot : keyOf(card);
+      const group = groups.get(key);
+      if (group) group.push(card);
+      else groups.set(key, [card]);
     }
-
-    setSortKey(
-      key
-    );
-
-    setSortDirection(
-      TEXT_SORT.has(
-        key
-      )
-
-        ? "asc"
-
-        : "desc"
-    );
-  }
-
-  async function handleStatusChange(
-    masterCode: string,
-    nextStatus: ProductArticleStatus
-  ) {
-    const previousStatus =
-      rows.find(
-        row =>
-          row.enot ===
-          masterCode
-      )?.status
-      ??
-      "Активный";
-
-    setStatusOverrides(previous => ({
-      ...previous,
-      [masterCode]: nextStatus,
-    }));
-
-    setSavingMasterCodes(
-      previous => {
-        const next =
-          new Set(
-            previous
-          );
-
-        next.add(
-          masterCode
-        );
-
-        return next;
-      }
-    );
-
-    try {
-      const response =
-        await fetch(
-          "/api/sku-list/status",
-          {
-            method:
-              "POST",
-
-            headers: {
-              "Content-Type":
-                "application/json",
-            },
-
-            body:
-              JSON.stringify({
-                masterCode,
-                status:
-                  nextStatus,
-              }),
-          }
-        );
-
-      if (!response.ok) {
-        throw new Error(
-          "Не удалось сохранить статус"
-        );
-      }
-    } catch (
-      error
-    ) {
-      console.error(
-        error
-      );
-
-      setStatusOverrides(previous => ({
-        ...previous,
-        [masterCode]: previousStatus,
+    const query = searchQuery.trim().toLocaleLowerCase("ru");
+    return [...groups].flatMap(([key, group]): DisplayRow[] => {
+      const first = group[0];
+      if (statusFilter !== "all" && !group.some(card =>
+        card.status === statusFilter || card.flags.some(flag => flag === statusFilter))) return [];
+      if (query && !group.some(card => [card.enot, card.sku, card.article, card.name].some(value =>
+        value?.toLocaleLowerCase("ru").includes(query)))) return [];
+      const value = (metric: "revenue" | "purchases") => sum(group.map(card => {
+        if (card.marketplace === "warehouse" || !metrics) return null;
+        const report = metrics[card.marketplace];
+        const days = metric === "revenue" ? report.revenueDays : report.purchaseDays;
+        return days ? Number(indexes.get(card.marketplace)?.get(card.item)?.[metric] ?? 0) : null;
       }));
-    } finally {
-      setSavingMasterCodes(
-        previous => {
-          const next =
-            new Set(
-              previous
-            );
+      return [{
+        key, enot: first.enot, article: first.article, name: group.find(card => card.name)?.name ?? null,
+        photo: group.find(card => card.photo)?.photo ?? null, cards: group,
+        revenue: value("revenue"), purchases: value("purchases"),
+      }];
+    }).sort((a, b) => {
+      const left = sort === "sku" ? a.cards[0].sku : a[sort];
+      const right = sort === "sku" ? b.cards[0].sku : b[sort];
+      if (left === null || right === null) return left === right ? 0 : left === null ? 1 : -1;
+      const result = typeof left === "number" && typeof right === "number"
+        ? left - right : String(left).localeCompare(String(right), "ru", { numeric: true });
+      return descending ? -result : result;
+    });
+  }, [activeTab, cards, metrics, searchQuery, statusFilter, sort, descending]);
 
-          next.delete(
-            masterCode
-          );
-
-          return next;
+  async function save(enot: string, change: StatusChange) {
+    if (savingRef.current) return;
+    savingRef.current = true;
+    setSaving(enot);
+    setStatusError("");
+    try {
+      const response = await fetch("/api/sku-list/status", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ masterCode: enot, ...change }),
+      });
+      if (!response.ok) throw Error();
+      setCards(previous => previous.map(card => {
+        if (card.enot !== enot) return card;
+        if ("flag" in change) {
+          return { ...card, flags: change.enabled
+            ? [...new Set([...card.flags, change.flag])] : card.flags.filter(flag => flag !== change.flag) };
         }
-      );
+        return card.marketplace === change.marketplace ? { ...card, status: change.status } : card;
+      }));
+    } catch {
+      setStatusError("Не удалось сохранить статус товара.");
+    } finally {
+      savingRef.current = false;
+      setSaving(null);
     }
   }
 
-  function SortHeading({
-    column,
-    label,
-  }: {
-    column:
-      SortKey;
-
-    label:
-      string;
-  }) {
-    const active =
-      sortKey ===
-      column;
-
-    return (
-      <th
-        data-sku-column={
-          column
-        }
-        aria-sort={
-          !active
-
-            ? "none"
-
-            : sortDirection ===
-                "asc"
-
-              ? "ascending"
-
-              : "descending"
-        }
-      >
-        <button
-          type="button"
-          className={
-            active
-
-              ? "sku-list-sort-button sku-list-sort-button--active"
-
-              : "sku-list-sort-button"
-          }
-          onClick={
-            () =>
-              handleSort(
-                column
-              )
-          }
-        >
-          <span>
-            {
-              label
-            }
-          </span>
-
-          {
-            active
-
-              ? (
-                <span
-                  className=
-                    "sku-list-sort-arrow"
-                  aria-hidden="true"
-                >
-                  {
-                    sortDirection ===
-                      "asc"
-
-                      ? "↑"
-
-                      : "↓"
-                  }
-                </span>
-              )
-
-              : null
-          }
-        </button>
-      </th>
-    );
+  function sortHeading(label: string, key: Sort, className?: string) {
+    return <th scope="col" className={className} aria-sort={sort === key ? descending ? "descending" : "ascending" : undefined}>
+      <button type="button" className="sku-list-sort-button" onClick={() => {
+        if (sort === key) setDescending(!descending);
+        else { setSort(key); setDescending(key === "revenue" || key === "purchases"); }
+      }}>{label}{sort === key ? (descending ? " ↓" : " ↑") : ""}</button>
+    </th>;
   }
+
+  const selected = markets.filter(market => activeTab === "all" || market.id === activeTab);
+  const gaps = metrics ? selected.flatMap(({ id, label }) => {
+    const days = periodDays(from, to);
+    const report = metrics[id];
+    if (report.unavailable) return [label + " · источник недоступен"];
+    if (report.revenueDays === days && report.purchaseDays === days) return [];
+    return [label + " · выручка " + report.revenueDays + "/" + days + " дн., выкупы " + report.purchaseDays + "/" + days + " дн."];
+  }) : [];
 
   return (
-    <section
-      className={
-        activeTab ===
-          "all"
-
-          ? "sku-list-data-section sku-list-data-section--all"
-
-          : activeTab ===
-              "wildberries"
-
-            ? "sku-list-data-section sku-list-data-section--wildberries"
-
-            : activeTab ===
-                "yandex-market"
-
-              ? "sku-list-data-section sku-list-data-section--yandex"
-
-              : "sku-list-data-section"
-      }
-      data-marketplace={
-        activeTab
-      }
-    >
-      <div
-        className="sku-list-toolbar"
-      >
-        <div
-          className=
-            "sku-list-tabs"
-          role="tablist"
-          aria-label=
-            "Маркетплейс"
-        >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={
-            activeTab ===
-              "all"
-          }
-          className={
-            activeTab ===
-              "all"
-
-              ? "sku-list-tab sku-list-tab--all sku-list-tab--active"
-
-              : "sku-list-tab sku-list-tab--all"
-          }
-          onClick={
-            () =>
-              setActiveTab(
-                "all"
-              )
-          }
-        >
-          Все площадки
-        </button>
-
-        <button
-          type="button"
-          role="tab"
-          aria-selected={
-            activeTab ===
-              "ozon"
-          }
-          className={
-            activeTab ===
-              "ozon"
-
-              ? "sku-list-tab sku-list-tab--ozon sku-list-tab--active"
-
-              : "sku-list-tab sku-list-tab--ozon"
-          }
-          onClick={
-            () =>
-              setActiveTab(
-                "ozon"
-              )
-          }
-        >
-          Ozon
-        </button>
-
-        <button
-          type="button"
-          role="tab"
-          aria-selected={
-            activeTab ===
-              "wildberries"
-          }
-          className={
-            activeTab ===
-              "wildberries"
-
-              ? "sku-list-tab sku-list-tab--wildberries sku-list-tab--active"
-
-              : "sku-list-tab sku-list-tab--wildberries"
-          }
-          onClick={
-            () =>
-              setActiveTab(
-                "wildberries"
-              )
-          }
-        >
-          Wildberries
-        </button>
-
-        <button
-          type="button"
-          role="tab"
-          aria-selected={
-            activeTab ===
-              "yandex-market"
-          }
-          className={
-            activeTab ===
-              "yandex-market"
-
-              ? "sku-list-tab sku-list-tab--yandex sku-list-tab--active"
-
-              : "sku-list-tab sku-list-tab--yandex"
-          }
-          onClick={
-            () =>
-              setActiveTab(
-                "yandex-market"
-              )
-          }
-        >
-          Яндекс Маркет
-        </button>
+    <section className="sku-list-table-shell" aria-label="Артикулы в наличии">
+      <div className="sku-list-toolbar">
+        <div className="sku-list-tabs" aria-label="Площадки">
+          {[{ id: "all", label: "Все площадки" }, ...markets].map(market => {
+            const id = market.id as typeof activeTab;
+            return <button type="button" key={id} aria-pressed={activeTab === id}
+              className={`sku-list-tab sku-list-tab--${id === "yandex_market" ? "yandex" : id}${activeTab === id ? " sku-list-tab--active" : ""}`}
+              onClick={() => { setActiveTab(id); setStatusFilter("all"); }}>{market.label}</button>;
+          })}
         </div>
-
-        <div className="sku-list-period-controls" aria-label="Период отчёта">
-          <div className="sku-list-period-control">
-            <ChoiceField
-              label="Год"
-              value={selectedYear}
-              onChange={setSelectedYear}
-              options={[{ value: "2026", label: "2026" }]}
-            />
-          </div>
-          <div className="sku-list-period-control">
-            <ChoiceField
-              label="Месяц"
-              value={selectedMonth}
-              onChange={setSelectedMonth}
-              options={[
-                { value: "09", label: "Сентябрь" },
-                { value: "10", label: "Октябрь" },
-              ]}
-            />
-          </div>
+        <div className="sku-list-period-controls">
+          <div className="sku-list-period-control"><span>С</span><DateField value={from} max={to}
+            aria-label="Начало периода" onChange={event => setFrom(event.target.value)} /></div>
+          <div className="sku-list-period-control"><span>По</span><DateField value={to} min={from} max={today}
+            aria-label="Конец периода" onChange={event => setTo(event.target.value)} /></div>
         </div>
-      <div className="sku-list-filters">
-        <label className="sku-list-search">
-          <input type="search" className="workspace-search-field" aria-label="Поиск товара в списке артикулов"
-            autoComplete="off"
-            value={searchQuery} onChange={event => setSearchQuery(event.target.value)} />
-        </label>
-        {activeTab !== "all" && (
+        <div className="sku-list-filters">
+          <label className="sku-list-search">
+            <input className="workspace-search-field" aria-label="Поиск товара в списке артикулов" type="search" autoComplete="off" value={searchQuery}
+              onChange={event => setSearchQuery(event.target.value)} />
+          </label>
           <label className="sku-list-filter-status">
             <select aria-label="Фильтр по статусу товара" value={statusFilter}
-              onChange={event => setStatusFilter(event.target.value as ProductArticleStatus | "all")}>
+              onChange={event => setStatusFilter(event.target.value as typeof statusFilter)}>
               <option value="all">Все статусы</option>
-              {STATUS_OPTIONS.map(status => <option key={status} value={status}>{status}</option>)}
+              {[...localStatuses, ...globalFlags].map(status => <option key={status}>{status}</option>)}
             </select>
           </label>
-        )}
+        </div>
       </div>
-
-      </div>
-      <dl className="sku-list-summary" aria-label="Итоги по выбранным товарам">
-        <div><dt>Выручка</dt><dd>{formatRubles(totals.revenue)}</dd></div>
-        <div><dt>Операционная прибыль</dt><dd>{formatRubles(totals.operatingProfit)}</dd></div>
-        <div><dt>Выкупы</dt><dd>{formatInteger(totals.purchases)} шт.</dd></div>
+      <dl className="sku-list-summary">
+        <div><dt>Выручка</dt><dd>{moneyText(sum(rows.map(row => row.revenue)))}</dd></div>
+        <div><dt>Выкупы</dt><dd>{purchasesText(sum(rows.map(row => row.purchases)))}</dd></div>
       </dl>
-      <dialog ref={productDialog} className="sku-product-preview" aria-label="Сведения о товаре"
-        onClose={() => setPreview(null)} onClick={event => {
-          if (event.target === event.currentTarget) productDialog.current?.close();
-        }}>
+      {!valid ? <p role="alert">Выберите период до 366 дней включительно.</p>
+        : periodError ? <p role="alert">{periodError}</p>
+          : !metrics ? <p role="status">Загружаем выручку и выкупы…</p>
+            : gaps.length > 0 && <p className="sku-list-data-gaps" role="status">Покрытие периода · {gaps.join("; ")}</p>}
+      {statusError && <p role="alert">{statusError}</p>}
+      <div className="sku-list-table-card">
+        <div className="sku-list-table-scroll">
+          <div className="sku-list-table-inner">
+            <table className="sku-list-table">
+              <colgroup>
+                <col className="sku-list-col-enot" /><col className="sku-list-col-status" />
+                {activeTab !== "all" && <><col className="sku-list-col-sku" /><col className="sku-list-col-seller" /></>}
+                <col className={activeTab === "all" ? "sku-list-col-product-all" : "sku-list-col-product"} /><col className="sku-list-col-number" /><col className="sku-list-col-number" />
+              </colgroup>
+              <thead><tr>
+                {sortHeading("ЕНОТ", "enot")}<th scope="col">Статус</th>
+                {activeTab !== "all" && <>{sortHeading("SKU", "sku")}{sortHeading("Артикул продавца", "article")}</>}
+                {sortHeading("Товар", "name")}{sortHeading("Выручка, ₽", "revenue")}{sortHeading("Выкупы, шт.", "purchases")}
+              </tr></thead>
+              <tbody>
+                {rows.length === 0 && <tr><td colSpan={activeTab === "all" ? 5 : 7}>По заданным условиям товары не найдены</td></tr>}
+                {rows.map(row => <tr key={row.key}>
+                  <td>{row.enot ?? "—"}</td>
+                  <td className="sku-list-status-cell">
+                    <div className="sku-list-scoped-statuses">
+                      {row.cards.filter((card, index, list) => card.marketplace !== "warehouse" &&
+                        list.findIndex(item => item.marketplace === card.marketplace) === index).map(card =>
+                        <label key={card.marketplace}>
+                          {activeTab === "all" && <small>{markets.find(market => market.id === card.marketplace)?.label}</small>}
+                          <span className="sku-list-status-control" data-status={card.status}>
+                            <select className="sku-list-status-select" value={card.status}
+                              aria-label={"Статус " + card.marketplace + " для " + (row.enot ?? row.article)}
+                              disabled={!row.enot || saving !== null}
+                              onChange={event => {
+                                if (row.enot && card.marketplace !== "warehouse") {
+                                  void save(row.enot, { marketplace: card.marketplace, status: event.target.value as LocalStatus });
+                                }
+                              }}>
+                              {localStatuses.map(status => <option key={status}>{status}</option>)}
+                            </select>
+                          </span>
+                        </label>)}
+                      {row.enot && <div className="sku-list-flags" aria-label="Признаки ЕНОТа для всех площадок">
+                        {globalFlags.map(flag => <label key={flag}>
+                          <input type="checkbox" checked={row.cards[0].flags.includes(flag)} disabled={saving !== null}
+                            onChange={event => { if (row.enot) void save(row.enot, { flag, enabled: event.target.checked }); }} />
+                          {flag}
+                        </label>)}
+                      </div>}
+                    </div>
+                  </td>
+                  {activeTab !== "all" && <><td>{row.cards[0].sku ?? "—"}</td><td>{row.article}</td></>}
+                  <td><button type="button" className="sku-product-open" onClick={() => setPreview(row)}>
+                    <SkuProductPhoto urls={urlsFor(row.enot)} pending={pendingPhoto(row.enot)}
+                      onExhausted={() => retryPhoto(row.enot)} /><span>{row.name ?? row.article}</span>
+                  </button></td>
+                  <td className="sku-list-number-cell">{moneyText(row.revenue)}</td><td className="sku-list-number-cell">{purchasesText(row.purchases)}</td>
+                </tr>)}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      <dialog ref={dialog} className="sku-product-preview" aria-label="Сведения о товаре"
+        onClose={() => setPreview(null)}
+        onClick={event => { if (event.target === dialog.current) dialog.current.close(); }}>
         {preview && <article>
-          <header><h2>{preview.productName ?? preview.sellerArticle}</h2>
-            <button type="button" className="home-icon-button" aria-label="Закрыть сведения" onClick={() => productDialog.current?.close()}>×</button></header>
+          <header><h2>{preview.name ?? preview.article}</h2>
+            <button type="button" className="home-icon-button" onClick={() => dialog.current?.close()}
+              aria-label="Закрыть сведения">×</button></header>
           <SkuProductPhoto large urls={urlsFor(preview.enot)} pending={pendingPhoto(preview.enot)}
             onExhausted={() => retryPhoto(preview.enot)} />
           <dl>
             <div><dt>ЕНОТ</dt><dd>{preview.enot ?? "—"}</dd></div>
-            <div><dt>Артикул</dt><dd>{preview.sellerArticle}</dd></div>
-            {preview.sku && <div><dt>SKU</dt><dd>{preview.sku}</dd></div>}
-            <div><dt>Выручка</dt><dd>{formatRubles(preview.revenue)}</dd></div>
-            <div><dt>Операционная прибыль</dt><dd>{formatRubles(preview.operatingProfit)}</dd></div>
-            <div><dt>Выкупы</dt><dd>{formatInteger(preview.purchases)} шт.</dd></div>
+            {preview.cards.map(card => <div key={keyOf(card)}>
+              <dt>{markets.find(market => market.id === card.marketplace)?.label ?? "Артикул"}</dt>
+              <dd>{card.article}{card.sku && card.sku !== card.article ? ` · SKU ${card.sku}` : ""}</dd>
+            </div>)}
+            <div><dt>Выручка</dt><dd>{moneyText(preview.revenue)}</dd></div>
+            <div><dt>Выкупы</dt><dd>{purchasesText(preview.purchases)}</dd></div>
           </dl>
         </article>}
       </dialog>
-
-      {
-        tableActive
-
-          ? (
-            <div className="sku-list-table-shell">
-              <div
-                className=
-                  "sku-list-table-card"
-              >
-                <div
-                  className=
-                    "sku-list-table-scroll"
-                >
-                  <div
-                    className=
-                      "sku-list-table-inner"
-                  >
-                    <table
-                      className=
-                        "sku-list-table"
-                    >
-                  <colgroup>
-                    {
-                      activeTab ===
-                        "all"
-
-                        ? (
-                          <>
-                            <col
-                              className=
-                                "sku-list-col-enot"
-                            />
-
-                            <col
-                              className=
-                                "sku-list-col-product-all"
-                            />
-
-                            <col
-                              className=
-                                "sku-list-col-number"
-                            />
-
-                            <col
-                              className=
-                                "sku-list-col-profit"
-                            />
-
-                            <col
-                              className=
-                                "sku-list-col-number"
-                            />
-                          </>
-                        )
-
-                        : (
-                          <>
-                            <col
-                              className=
-                                "sku-list-col-enot"
-                            />
-
-                            <col
-                              className=
-                                "sku-list-col-status"
-                            />
-
-                            <col
-                              className=
-                                "sku-list-col-sku"
-                            />
-
-                            <col
-                              className=
-                                "sku-list-col-seller"
-                            />
-
-                            <col
-                              className=
-                                "sku-list-col-product"
-                            />
-
-                            <col
-                              className=
-                                "sku-list-col-number"
-                            />
-
-                            <col
-                              className=
-                                "sku-list-col-profit"
-                            />
-
-                            <col
-                              className=
-                                "sku-list-col-number"
-                            />
-                          </>
-                        )
-                    }
-                  </colgroup>
-
-                  <thead>
-                    <tr>
-                      <SortHeading
-                        column="enot"
-                        label="ЕНОТ"
-                      />
-
-                      {
-                        activeTab ===
-                          "all"
-
-                          ? (
-                            <SortHeading
-                              column="productName"
-                              label="Товар"
-                            />
-                          )
-
-                          : (
-                            <>
-                              <SortHeading
-                                column="status"
-                                label="Статус"
-                              />
-
-                              <SortHeading
-                                column="sku"
-                                label="SKU"
-                              />
-
-                              <SortHeading
-                                column="sellerArticle"
-                                label="Артикул продавца"
-                              />
-
-                              <SortHeading
-                                column="productName"
-                                label="Товар"
-                              />
-                            </>
-                          )
-                      }
-
-                      <SortHeading
-                        column="revenue"
-                        label="Выручка, ₽"
-                      />
-
-                      <SortHeading
-                        column="operatingProfit"
-                        label="Операционная прибыль, ₽"
-                      />
-
-                      <SortHeading
-                        column="purchases"
-                        label="Выкупы, шт."
-                      />
-                    </tr>
-                  </thead>
-
-                  <tbody>
-                    {
-                      sortedRows.length === 0
-                        ? (
-                          <tr>
-                            <td
-                              colSpan={activeTab === "all" ? 5 : 8}
-                              className="sku-list-period-empty"
-                            >
-                              {searchQuery.trim() || (activeTab !== "all" && statusFilter !== "all")
-                                ? "По заданным условиям товары не найдены."
-                                : <>Данные за {selectedMonth === "10" ? "октябрь" : "сентябрь"} {selectedYear} для этого маркетплейса ещё не загружены.</>}
-                            </td>
-                          </tr>
-                        )
-                        : sortedRows.map(
-                        (
-                          row,
-                          index
-                        ) => {
-                          if (
-                            activeTab ===
-                            "all"
-                          ) {
-                            return (
-                              <tr
-                                key={
-                                  row.enot
-                                  ??
-                                  (
-                                    "all-"
-                                    +
-                                    index
-                                  )
-                                }
-                              >
-                                <td
-                                  className=
-                                    "sku-list-enot sku-list-compact-cell"
-                                >
-                                  {
-                                    row.enot
-                                    ??
-                                    "—"
-                                  }
-                                </td>
-
-                                <td
-                                  className=
-                                    "sku-list-text-cell"
-                                  title={
-                                    row.productName
-                                    ??
-                                    undefined
-                                  }
-                                >
-                                  {productTitle(row)}
-                                </td>
-
-                                <td
-                                  className=
-                                    "sku-list-number-cell"
-                                >
-                                  {
-                                    formatRubles(
-                                      row.revenue
-                                    )
-                                  }
-                                </td>
-
-                                <td
-                                  className={
-                                    row.operatingProfit <
-                                    0
-
-                                      ? "sku-list-number-cell sku-list-profit-negative"
-
-                                      : "sku-list-number-cell"
-                                  }
-                                >
-                                  {
-                                    formatRubles(
-                                      row.operatingProfit
-                                    )
-                                  }
-                                </td>
-
-                                <td
-                                  className=
-                                    "sku-list-number-cell"
-                                >
-                                  {
-                                    formatInteger(
-                                      row.purchases
-                                    )
-                                  }
-                                </td>
-                              </tr>
-                            );
-                          }
-
-                          const masterCode =
-                            row.enot
-                            ??
-                            "";
-
-                          const saving =
-                            masterCode
-                            &&
-                            savingMasterCodes.has(
-                              masterCode
-                            );
-
-                          return (
-                            <tr
-                              key={
-                                row.sellerArticle
-                                +
-                                "-"
-                                +
-                                index
-                              }
-                            >
-                              <td
-                                className=
-                                  "sku-list-enot sku-list-compact-cell"
-                              >
-                                {
-                                  row.enot
-                                  ??
-                                  "—"
-                                }
-                              </td>
-
-                              <td
-                                className=
-                                  "sku-list-status-cell"
-                              >
-                                <div
-                                  className=
-                                    "sku-list-status-control"
-                                  data-status={
-                                    row.status
-                                  }
-                                >
-                                  <select
-                                    className=
-                                      "sku-list-status-select"
-                                    value={
-                                      row.status
-                                    }
-                                    disabled={
-                                      !masterCode
-                                      ||
-                                      Boolean(
-                                        saving
-                                      )
-                                    }
-                                    aria-label={
-                                      "Статус "
-                                      +
-                                      (
-                                        row.sellerArticle
-                                      )
-                                    }
-                                    onChange={
-                                      event => {
-                                        if (
-                                          !masterCode
-                                        ) {
-                                          return;
-                                        }
-
-                                        handleStatusChange(
-                                          masterCode,
-                                          event
-                                            .target
-                                            .value as
-                                              ProductArticleStatus
-                                        );
-                                      }
-                                    }
-                                  >
-                                    {
-                                      STATUS_OPTIONS.map(
-                                        option => (
-                                          <option
-                                            key={
-                                              option
-                                            }
-                                            value={
-                                              option
-                                            }
-                                          >
-                                            {
-                                              option
-                                            }
-                                          </option>
-                                        )
-                                      )
-                                    }
-                                  </select>
-                                </div>
-                              </td>
-
-                              <td
-                                className=
-                                  "sku-list-sku sku-list-compact-cell"
-                              >
-                                {
-                                  row.sku
-                                  ??
-                                  "—"
-                                }
-                              </td>
-
-                              <td
-                                className=
-                                  "sku-list-text-cell"
-                                title={
-                                  row.sellerArticle
-                                }
-                              >
-                                {
-                                  row.sellerArticle
-                                }
-                              </td>
-
-                              <td
-                                className=
-                                  "sku-list-text-cell"
-                                title={
-                                  row.productName
-                                  ??
-                                  undefined
-                                }
-                              >
-                                {productTitle(row)}
-                              </td>
-
-                              <td
-                                className=
-                                  "sku-list-number-cell"
-                              >
-                                {
-                                  formatRubles(
-                                    row.revenue
-                                  )
-                                }
-                              </td>
-
-                              <td
-                                className={
-                                  row.operatingProfit <
-                                  0
-
-                                    ? "sku-list-number-cell sku-list-profit-negative"
-
-                                    : "sku-list-number-cell"
-                                }
-                              >
-                                {
-                                  formatRubles(
-                                    row.operatingProfit
-                                  )
-                                }
-                              </td>
-
-                              <td
-                                className=
-                                  "sku-list-number-cell"
-                              >
-                                {
-                                  formatInteger(
-                                    row.purchases
-                                  )
-                                }
-                              </td>
-                            </tr>
-                          );
-                        }
-                      )
-                    }
-                  </tbody>
-                    </table>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )
-
-          : (
-            <div
-              className=
-                "sku-list-empty-tab"
-              aria-live="polite"
-            >
-              Данные для этого раздела пока не добавлены.
-            </div>
-          )
-      }
     </section>
   );
 }

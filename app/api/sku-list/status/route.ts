@@ -1,196 +1,36 @@
-import {
-  NextRequest,
-  NextResponse,
-} from "next/server";
-import { getSupabaseServerSecretKey, getSupabaseServerUrl } from "@/lib/supabase/server-credentials";
+import { NextRequest, NextResponse } from "next/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { globalFlags, localStatuses, markets, type GlobalFlag, type LocalStatus } from "@/lib/sku-list/model";
+import { skuListUser } from "@/lib/sku-list/server";
 
-
-type ProductArticleStatus =
-  | "Активный"
-  | "Неактивный"
-  | "FBS"
-  | "Выводится из продажи"
-  | "Сезонный"
-  | "В пути";
-
-
-const ALLOWED_STATUSES =
-  new Set<ProductArticleStatus>([
-    "Активный",
-    "Неактивный",
-    "FBS",
-    "Выводится из продажи",
-    "Сезонный",
-    "В пути",
-  ]);
-
-
-function getSupabaseConfig() {
-  return {
-    supabaseUrl: getSupabaseServerUrl(),
-    supabaseKey: getSupabaseServerSecretKey(),
-  };
-}
-
-
-export async function POST(
-  request: NextRequest
-) {
-  try {
-    const body =
-      await request.json() as {
-        masterCode?: unknown;
-        status?: unknown;
-      };
-
-    const masterCode =
-      typeof body.masterCode ===
-        "string"
-
-        ? body.masterCode.trim()
-
-        : "";
-
-    const status =
-      typeof body.status ===
-        "string"
-
-        ? body.status as
-            ProductArticleStatus
-
-        : null;
-
-    if (!masterCode) {
-      return NextResponse.json(
-        {
-          ok:
-            false,
-
-          error:
-            "Не указан ЕНОТ",
-        },
-        {
-          status:
-            400,
-        }
-      );
-    }
-
-    if (
-      !status
-      ||
-      !ALLOWED_STATUSES.has(
-        status
-      )
-    ) {
-      return NextResponse.json(
-        {
-          ok:
-            false,
-
-          error:
-            "Недопустимый статус",
-        },
-        {
-          status:
-            400,
-        }
-      );
-    }
-
-    const {
-      supabaseUrl,
-      supabaseKey,
-    } =
-      getSupabaseConfig();
-
-    const response =
-      await fetch(
-        supabaseUrl
-        +
-        "/rest/v1/product_article_statuses"
-        +
-        "?on_conflict=master_code",
-        {
-          method:
-            "POST",
-
-          headers: {
-            apikey:
-              supabaseKey,
-
-            Authorization:
-              "Bearer "
-              +
-              supabaseKey,
-
-            "Content-Type":
-              "application/json",
-
-            Prefer:
-              "resolution=merge-duplicates,return=minimal",
-          },
-
-          body:
-            JSON.stringify({
-              master_code:
-                masterCode,
-
-              status,
-
-              updated_at:
-                new Date()
-                  .toISOString(),
-            }),
-
-          cache:
-            "no-store",
-        }
-      );
-
-    if (!response.ok) {
-      const responseText =
-        await response.text();
-
-      throw new Error(
-        "Supabase HTTP "
-        +
-        response.status
-        +
-        ": "
-        +
-        responseText
-      );
-    }
-
-    return NextResponse.json({
-      ok:
-        true,
-
-      masterCode,
-
-      status,
-    });
-  } catch (
-    error
-  ) {
-    console.error(
-      "Не удалось сохранить статус товара:",
-      error
-    );
-
-    return NextResponse.json(
-      {
-        ok:
-          false,
-
-        error:
-          "Не удалось сохранить статус товара",
-      },
-      {
-        status:
-          500,
-      }
-    );
+export async function POST(request: NextRequest) {
+  if (!await skuListUser()) return NextResponse.json({ error: "Требуется доступ к ПАНДЕ" }, { status: 401 });
+  const origin = request.headers.get("origin");
+  if (origin && new URL(origin).host !== (request.headers.get("x-forwarded-host") ?? request.nextUrl.host)) {
+    return NextResponse.json({ error: "Недопустимый источник запроса" }, { status: 403 });
   }
+  const body = await request.json().catch(() => null);
+  const master = typeof body?.masterCode === "string" ? body.masterCode.trim() : "";
+  if (!master || master.length > 80) return NextResponse.json({ error: "Укажите ЕНОТ" }, { status: 400 });
+
+  const db = createAdminClient();
+  let error;
+  if (globalFlags.includes(body.flag as GlobalFlag) && typeof body.enabled === "boolean") {
+    const result = body.enabled
+      ? await db.from("sku_product_flags").upsert({ master_code: master, flag: body.flag }, { onConflict: "master_code,flag" })
+      : await db.from("sku_product_flags").delete().eq("master_code", master).eq("flag", body.flag);
+    error = result.error;
+  } else if (localStatuses.includes(body.status as LocalStatus) && markets.some(market => market.id === body.marketplace)) {
+    const result = await db.from("sku_marketplace_statuses").upsert({
+      master_code: master, marketplace: body.marketplace, status: body.status,
+    }, { onConflict: "master_code,marketplace" });
+    error = result.error;
+  } else {
+    return NextResponse.json({ error: "Проверьте статус и площадку" }, { status: 400 });
+  }
+  if (error) {
+    console.error("[SKU LIST STATUS]", error);
+    return NextResponse.json({ error: "Не удалось сохранить статус" }, { status: 503 });
+  }
+  return NextResponse.json({ ok: true });
 }

@@ -155,7 +155,7 @@ export async function readFinance(from:string,to:string,scheme?:'fbo'|'fbs'){
  const [stockRun,ownStocks,products,statuses,vedOrders,vedItems]=await Promise.all([
   db.from('yandex_stock_sync_runs').select('id,snapshot_date').eq('status','success').order('created_at',{ascending:false}).limit(1).maybeSingle(),
   db.rpc('ozon_finance_stock_summary'),db.from('products').select('id,master_code').limit(10000),
-  db.from('product_article_statuses').select('master_code,status').limit(10000),
+  db.from('sku_marketplace_statuses').select('master_code,status').eq('marketplace','yandex_market').limit(10000),
   db.from('ved_orders').select('id,workflow_status,status').limit(10000),db.from('ved_order_items').select('product_id,ved_order_id,status,order_quantity,quantity').limit(10000)
  ]);
  const marketplaceStock=new Map<string,number>();let stockAvailable=false;
