@@ -68,6 +68,7 @@ export default function HeatmapChart({ market, label, articleLabel, source, from
   const [result, setResult] = useState<{ data: Result; selection: Selection }>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [requestSource,setRequestSource]=useState<"period"|"article">("period");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -91,7 +92,8 @@ export default function HeatmapChart({ market, label, articleLabel, source, from
     return () => controller.abort();
   }, [market, selection, job]);
 
-  function load(next: Selection) {
+  function load(next: Selection, source: "period"|"article") {
+    setRequestSource(source);
     setLoading(true);
     setError("");
     setSelection(next);
@@ -100,13 +102,13 @@ export default function HeatmapChart({ market, label, articleLabel, source, from
 
   function changeDates(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    load({ ...draft, article: selection.article });
+    load({ ...draft, article: selection.article }, "period");
   }
 
   function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const article = String(new FormData(event.currentTarget).get("article") ?? "").trim();
-    if (article) load({ ...selection, article });
+    if (article) load({ ...selection, article }, "article");
   }
 
   return (
@@ -121,15 +123,17 @@ export default function HeatmapChart({ market, label, articleLabel, source, from
           <Button type="submit" disabled={loading}>Обновить графики</Button>
         </fieldset>
         <p className={styles.note}>До {maxDays} дней. {source}</p>
+        {requestSource==="period"&&loading&&<p role="status" className={styles.note}>Загружаем заказы и отмены…</p>}
+        {requestSource==="period"&&error&&<p role="alert" className={styles.alert}>{error}</p>}
       </form>
-      {loading && <p role="status">Загружаем заказы и отмены…</p>}
-      {error && <p role="alert" className={styles.alert}>{error}</p>}
       {result && <HourlyChart title="Все артикулы" data={result.data.overall} selection={result.selection} label={label} />}
       <form className={styles.panel} onSubmit={search}>
         <fieldset className={styles.filters} disabled={loading}>
           <label className={styles.article}>{articleLabel}<input className="workspace-search-field" name="article" type="search" maxLength={160} required /></label>
           <Button type="submit" disabled={loading}>Найти артикул</Button>
         </fieldset>
+        {requestSource==="article"&&loading&&<p role="status" className={styles.note}>Загружаем данные артикула…</p>}
+        {requestSource==="article"&&error&&<p role="alert" className={styles.alert}>{error}</p>}
       </form>
       {result?.data.selected && <HourlyChart title={result.selection.article} data={result.data.selected}
         selection={result.selection} label={label} />}

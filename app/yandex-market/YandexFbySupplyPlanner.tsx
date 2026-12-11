@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import styles from "./YandexFbySupplyPlanner.module.css";
 import WorkspaceCollapsiblePanel from "../WorkspaceCollapsiblePanel";
+import SupplyIssueList from "../ui/SupplyIssueList";
 
 type Item = {
   offerId: string;
@@ -151,18 +152,11 @@ export default function YandexFbySupplyPlanner() {
           <p className={styles.info}>{plan.notice}</p>
           <p className={styles.meta}>Матрица допуска: {plan.eligibility.source} · {new Date(plan.eligibility.checkedAt).toLocaleString("ru-RU")} · исключено сочетаний SKU / кластер: {plan.eligibility.excludedCount} · без подтверждения: {plan.eligibility.unknownCount}</p>
           {plan.excluded.length > 0 && (
-            <div className={styles.alertWarning}>
-              <strong>Яндекс не принимает {plan.excluded.length} сочетаний «артикул / кластер».</strong> Они исключены из рассчитанной поставки до определения потребности.
-              <div className={styles.tableWrapper}>
-                <table>
-                  <thead><tr><th>Кластер</th><th>Артикул</th><th>Причина</th></tr></thead>
-                  <tbody>{plan.excluded.slice(0,80).map((x,i)=>(
-                    <tr key={x.cluster+x.offerId+i}><td>{x.cluster}</td><td>{x.offerId}</td><td>{x.reason}</td></tr>
-                  ))}</tbody>
-                </table>
-                {plan.excluded.length>80&&<p className={styles.meta}>Показаны первые 80 исключений.</p>}
-              </div>
-            </div>
+            <SupplyIssueList title={"Кластеры, которые требуют внимания · "+plan.excluded.length+" исключений"}
+              issues={plan.excluded.slice(0,80).map((x,i)=>({
+                id:x.cluster+x.offerId+i,name:x.cluster,article:x.offerId,message:x.reason,
+              }))}
+              footnote={(plan.excluded.length>80?"Показаны первые 80 исключений. ":"")+"Эти позиции исключены из расчёта. После обновления допуска пересчитайте поставку."}/>
           )}
 
           <div className={styles.selectionBar}>

@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { usePathname } from "next/navigation";
 
 import WorkspaceShell from "./WorkspaceShell";
+import WorkspaceFileDrop from "./ui/WorkspaceFileDrop";
 
 // ============================================================
 // ТИПЫ
@@ -69,6 +70,7 @@ export default function WorkspaceRouteFrame({
       module={pathname !== "/"}
     >
       {children}
+      <WorkspaceFileDrop key={pathname} />
     </WorkspaceShell>
   );
 }

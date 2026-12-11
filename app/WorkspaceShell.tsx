@@ -1135,24 +1135,24 @@ export default function WorkspaceShell({
                   const expanded = marketplaceMenus[market] ?? active;
                   const sections = marketplaceSections(market);
                   const activeSection = marketplaceSectionForPath(market, pathname);
-                  const salesHref = marketplaceHref(market, "sales");
                   return (
                     <div className="home-ved-nav-group" key={market}>
                       <div className="home-ved-nav-parent">
-                        <Link href={salesHref} data-marketplace={market}
+                        <button type="button" data-marketplace={market} data-marketplace-toggle="true"
+                          data-marketplace-expanded={expanded}
                           onClick={event => {
-                            setMarketplaceMenus(previous => ({ ...previous, [market]: true }));
-                            if (rawPathname !== salesHref) handleNavClick(event, `${market}:sales`);
+                            const narrow = window.matchMedia("(min-width: 801px)").matches &&
+                              Boolean(event.currentTarget.closest(".home-shell--sidebar-collapsed"));
+                            if (!narrow) setMarketplaceMenus(previous => ({ ...previous, [market]: !(previous[market] ?? active) }));
                           }}
                           className={navClass(market)}
-                          aria-label={label} title={label}>
+                          aria-label={label} title={label}
+                          aria-expanded={expanded} aria-controls={"workspace-market-" + market}>
                           <span className="home-brand-icon"><EmeraldSidebarIcon kind={icon} /></span>
                           <span className="home-workspace-label">{label}</span>
-                        </Link>
-                        <button type="button" className="home-ved-nav-toggle" aria-label={"Подразделы " + label}
-                          aria-expanded={expanded} aria-controls={"workspace-market-" + market}
-                          onClick={() => setMarketplaceMenus(previous => ({ ...previous, [market]: !expanded }))}>
-                          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>
+                          <span className="home-ved-nav-toggle home-marketplace-chevron" aria-hidden="true">
+                            <svg viewBox="0 0 16 16"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>
+                          </span>
                         </button>
                       </div>
                       <nav id={"workspace-market-" + market}

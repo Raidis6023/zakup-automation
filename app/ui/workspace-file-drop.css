@@ -1,0 +1,21 @@
+/* Non-interactive overlay: the actual target remains the existing file picker. */
+[data-file-drop-highlight="available"] {
+  outline: 2px dashed var(--ws-icon, var(--ui-accent, #a48458)) !important;
+  outline-offset: 3px;
+}
+[data-file-drop-highlight="target"] {
+  outline: 2px solid var(--ws-icon, var(--ui-accent, #a48458)) !important;
+  outline-offset: 3px;
+  box-shadow: 0 0 0 5px color-mix(in srgb,var(--ui-accent,#a48458) 15%,transparent) !important;
+}
+.workspace-file-drop-notice {
+  position: fixed; z-index: 2147483000; pointer-events: none;
+  left: 50%; bottom: 24px; transform: translateX(-50%);
+  max-width: min(660px, calc(100vw - 32px)); box-sizing: border-box;
+  padding: 12px 18px; border: 1px solid var(--ui-border,#cdbda6);
+  border-radius: var(--ui-surface-radius,12px); box-shadow: 0 8px 24px #0002;
+  background: #fff9ef; color: #242d35;
+  font-size: 13px; font-weight: 650; line-height: 1.4; text-align: center;
+}
+html[data-theme="dark"] .workspace-file-drop-notice { background:#1a222b; color:#f1e7d6; border-color:#46515b; }
+.workspace-file-drop-notice[data-error="true"] { border-color:var(--ui-feedback-error,#d95c5c); }
