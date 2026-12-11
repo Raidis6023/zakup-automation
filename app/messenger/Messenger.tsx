@@ -534,8 +534,8 @@ function Conversation({ chat, userId, client, savedFile, savedDraft, onDraftChan
           <button type="button" aria-label="Убрать цитату" onClick={() => changeDraft({ body, quote: null })}>×</button>
         </div>}
         {file && <LocalAttachment file={file} icon={<Icon name="file" />} compact onRemove={() => changeFile(null)} />}
-        <div className={styles.composerRow}>
-          <input type="file" ref={input} hidden onChange={event => {
+        <div className={styles.composerRow} data-file-drop-zone="Прикрепить файл к текущему сообщению">
+          <input type="file" ref={input} hidden disabled={sending} onChange={event => {
             const value = event.target.files?.[0];
             event.target.value = "";
             if (value) attach(value);

@@ -134,3 +134,15 @@
 .home-shell .home-sidebar .home-daily-exports-nav .home-workspace-label {
   white-space: normal;
 }
+
+/* Marketplace parent is one real button; its arrow is decorative. */
+.home-shell .home-sidebar button.home-workspace-link[data-marketplace-toggle] {
+  box-sizing: border-box; cursor: pointer; text-align: left; font-family: inherit;
+}
+.home-shell .home-sidebar button.home-workspace-link[data-marketplace-toggle]:focus-visible {
+  outline: 2px solid var(--ws-icon); outline-offset: -2px;
+}
+.home-shell .home-sidebar .home-marketplace-chevron {
+  pointer-events: none; color: inherit;
+}
+.home-shell .home-sidebar button[data-marketplace-toggle][aria-expanded="false"] .home-marketplace-chevron svg { transform: rotate(-90deg); }

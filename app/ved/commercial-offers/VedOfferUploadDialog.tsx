@@ -93,7 +93,7 @@ export default function VedOfferUploadDialog(){
    Загрузить КП
   </Button>
   {mounted&&open&&createPortal(<div className="ved-upload-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget&&!busy)setOpen(false);}}>
-   <div className="ved-upload-dialog" role="dialog" aria-modal="true" aria-labelledby="ved-upload-title">
+   <div className="ved-upload-dialog" data-file-drop-zone="Коммерческие предложения Excel" role="dialog" aria-modal="true" aria-labelledby="ved-upload-title">
     <div className="ved-upload-head">
      <div><h2 id="ved-upload-title">Загрузка коммерческого предложения</h2>
       <p>Исходный Excel сохраняется без изменений. Товары распознаются и добавляются в архив КП.</p></div>
@@ -110,7 +110,7 @@ export default function VedOfferUploadDialog(){
      </label>
     </div>
     <input ref={fileRef} type="file" className="ved-upload-file-input"
-      accept=".xlsx,.xls,.xlsm" multiple
+      accept=".xlsx,.xls,.xlsm" multiple disabled={busy}
       onChange={event=>{add(Array.from(event.target.files||[]));event.target.value="";}}/>
     <div className="ved-upload-drop-zone" role="button" tabIndex={0}
       onClick={()=>{if(!busy)fileRef.current?.click();}}

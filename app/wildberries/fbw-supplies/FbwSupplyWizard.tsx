@@ -2,6 +2,7 @@
 
 import {useMemo,useRef,useState} from "react";
 import styles from "./fbw-flow.module.css";
+import SupplyIssueList from "../../ui/SupplyIssueList";
 import {estimateFbwPacking, PALLET_TARE_KG} from "../../../lib/wb/fbw-packing";
 
 type DemandRow={
@@ -267,12 +268,15 @@ export default function FbwSupplyWizard(){
          <h3>Подготовить заявку в WB</h3>
          <p>Создадим настоящий черновик FBW в кабинете Wildberries, заполним и повторно проверим состав. Тип, точку сдачи и слот API черновиков не закрепляет. Их понадобится подтвердить в кабинете.</p>
          {draft?<p className={styles.ok}><strong>Черновик WB создан и проверен: {draft.draftId}</strong></p>:<>
-           <button className={styles.primary} type="button" onClick={createDraft}
+           {draftError?<SupplyIssueList title="Точки, которые требуют внимания" issues={[{
+             id:String(point.id),name:point.name,message:draftError,fallback:"WB не подтвердил создание черновика",
+             action:{label:"Повторить заявку",disabled:draftBusy||!demand?.fresh||!selected.length||
+               (type==="mono"&&(!packing.result?.canUseMono||packing.result.missingWeight>0)),onClick:()=>void createDraft()},
+           }]}/>:<button className={styles.primary} type="button" onClick={createDraft}
              disabled={draftBusy||!demand?.fresh||!selected.length||
                (type==="mono"&&(!packing.result?.canUseMono||packing.result.missingWeight>0))}>
              {draftBusy?"Создаю и проверяю черновик WB...":"Создать черновик WB с выбранными товарами"}
-           </button>
-           {draftError&&<p role="alert" className={styles.error}>{draftError}</p>}
+           </button>}
          </>}
          <div className={styles.draftAudit}>
            <button type="button" disabled={draftsLoading} onClick={checkDrafts}>

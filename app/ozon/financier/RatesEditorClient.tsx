@@ -122,7 +122,7 @@ export default function RatesEditorClient() {
           <span>Тарифы действуют с</span>
           <DateField value={effectiveDate} onChange={e=>setEffectiveDate(e.target.value)} disabled={busy} aria-label="Дата начала действия тарифов"/>
         </div>
-        <div className="ozf-rate-field">
+        <div className="ozf-rate-field" data-file-drop-zone="Импорт Excel: цена закупа, ТК Маяк и КМ">
           <span>Импорт Excel</span>
           <input ref={fileInput} type="file" accept=".xlsx,.xls" hidden disabled={busy} onChange={e=>{
             const file=e.target.files?.[0];

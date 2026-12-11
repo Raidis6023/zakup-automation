@@ -849,6 +849,7 @@ export default function ProfileAvatarUploader({
     <div
       className=
         "profile-avatar-control"
+      data-file-drop-zone="Фото профиля"
     >
 
       <button
@@ -917,6 +918,7 @@ export default function ProfileAvatarUploader({
         type="file"
 
         accept="image/jpeg,image/png,image/webp"
+        disabled={busy}
 
         className=
           "profile-avatar-input"

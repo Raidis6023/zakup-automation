@@ -97,7 +97,9 @@ assert.equal(mpNav.marketplaceSectionForPath("wildberries","/wildberries/fbw-sup
 assert.deepEqual(crumbs.workspaceBreadcrumbs("/wildberries/fbw-supplies").map(c=>c.label),["Главная","Поставки FBW","Формирование поставок"]);
 assert.equal(mpNav.marketplaceSectionForPath("ozon","/ozon/financier/settings"),"financier");
 assert.deepEqual(crumbs.workspaceBreadcrumbs("/ozon/financier/settings").map(c=>c.label),["Главная","Финансы","Настройки финансиста"]);
-assert.match(shell,/const salesHref = marketplaceHref\(market, "sales"\)/);
+assert.doesNotMatch(shell,/const salesHref = marketplaceHref\(market, "sales"\)/);
+assert.match(shell,/<button type="button" data-marketplace=\{market\} data-marketplace-toggle="true"/);
+assert.match(shell,/\[market\]: !\(previous\[market\] \?\? active\)/);
 assert.match(shell,/marketplaceSectionForPath\(market, pathname\)/);
 assert.match(read("app/EmeraldSidebarIcon.tsx"),/kind === "sales" \? "₽" : "¥"/);
 assert.match(read("app/ozon/supplies/page.tsx"),/<OzonFboSupplyClient/);
@@ -368,7 +370,7 @@ console.log("PASS finance settings theme and viewport, scrollable ENOT tables, e
  const doc=new EventTarget();doc.activeElement=null;
  let seq=0,modeChanged;const pending=new Map(),media=Object.assign(new EventTarget(),{matches:true});
  const win=Object.assign(new EventTarget(),{innerHeight:768,matchMedia:()=>media,requestAnimationFrame:fn=>{pending.set(++seq,fn);return seq;},cancelAnimationFrame:id=>pending.delete(id)});
- class MO{constructor(fn){modeChanged=fn;}observe(){}disconnect(){}}
+ class MO{constructor(fn){if(!modeChanged)modeChanged=fn;}observe(){}disconnect(){}}
  function emit(receiver,name,target,relatedTarget=null,extras={}){
    const event=new Event(name,{cancelable:true});for(const [k,v] of Object.entries({target,relatedTarget,pointerType:"mouse",...extras}))Object.defineProperty(event,k,{value:v});receiver.dispatchEvent(event);return event;
  }
@@ -392,7 +394,19 @@ console.log("PASS finance settings theme and viewport, scrollable ENOT tables, e
  emit(doc,"pointerover",wb.link);emit(sidebar,"click",wb.item);assert.deepEqual(opened(),[]);
  emit(doc,"pointerover",ozon.link);narrow=false;modeChanged();assert.deepEqual(opened(),[]);assert.equal(ozon.link.getAttribute("aria-expanded"),null);
  emit(doc,"pointerover",ym.link);assert.deepEqual(opened(),[]);
- narrow=true;modeChanged();emit(doc,"pointerover",ym.link);assert.deepEqual(opened(),[3]);dispose();assert.deepEqual(opened(),[]);assert.equal(ym.link.getAttribute("aria-controls"),null);
+ narrow=true;modeChanged();emit(doc,"pointerover",ym.link);assert.deepEqual(opened(),[3]);
+ // Real marketplace buttons are click-only in the narrow rail.
+ emit(doc,"pointerover",outside);
+ for(const g of [ozon,wb,ym]){g.link.setAttribute("data-marketplace-toggle","true");g.link.setAttribute("data-marketplace-expanded","true");}
+ emit(doc,"pointerover",ozon.link);assert.deepEqual(opened(),[]);
+ emit(sidebar,"focusin",ozon.link);assert.deepEqual(opened(),[]);
+ emit(sidebar,"click",ozon.link,null,{detail:1});assert.deepEqual(opened(),[1]);
+ emit(doc,"pointerover",ozon.link);emit(sidebar,"click",ozon.link,null,{detail:1});assert.deepEqual(opened(),[]);
+ emit(sidebar,"click",wb.link,null,{detail:0});assert.deepEqual(opened(),[2]);
+ emit(sidebar,"click",ym.link,null,{detail:1});assert.deepEqual(opened(),[3]);
+ emit(sidebar,"click",ym.item);assert.deepEqual(opened(),[]);
+ narrow=false;modeChanged();assert.equal(ozon.link.getAttribute("aria-expanded"),"true");
+ dispose();assert.deepEqual(opened(),[]);assert.equal(ym.link.getAttribute("aria-controls"),"subnav-3");
  console.log("PASS single collapsed flyout: retained focus, pointer crossing, VED, Escape, selection, mode changes and cleanup");
 }
 
@@ -554,3 +568,47 @@ assert.equal(flags(undefined,null,false,false,"network","network").finance.tone,
 assert.equal(flags(partial,null,false,false,undefined,"network").advertising.tone,"bad");
 assert.equal(flags(full,null,true,true).finance.tone,"neutral");
 console.log("PASS Ozon stable scheme disclosures, multiple independent metrics, scoped sticky headers, compact registries and period-aware synchronization indicators");
+
+const dropRules=loadTs("app/ui/file-drop-rules.ts");
+const xlsx={name:"Прайс.XLSX",type:"application/octet-stream"};
+const png={name:"image.png",type:"image/png"};
+assert.equal(dropRules.acceptsDroppedFile(xlsx,".xlsx,.xls"),true);
+assert.equal(dropRules.acceptsDroppedFile(png,"image/*"),true);
+assert.equal(dropRules.acceptsDroppedFile(png,".xlsx"),false);
+assert.equal(dropRules.droppedFileError([xlsx,xlsx],".xlsx",false),"В это поле можно перетащить только один файл.");
+assert.equal(dropRules.droppedFileError([xlsx,xlsx],".xlsx",true),"");
+assert.ok(dropRules.droppedFileError([xlsx,png],".xlsx",true));
+assert.ok(dropRules.droppedFileError([],"",true));
+assert.equal(dropRules.resolveDropTarget(["a"],[]),"a");
+assert.equal(dropRules.resolveDropTarget(["a","b"],[]),null);
+assert.equal(dropRules.resolveDropTarget(["a","b"],["b"]),"b");
+assert.equal(dropRules.resolveDropTarget(["a","b"],["a","b"]),null);
+const dropSource=read("app/ui/WorkspaceFileDrop.tsx");
+assert.match(dropSource,/querySelectorAll<HTMLInputElement>\('input\[type="file"\]'\)/);
+assert.match(dropSource,/target.input.files=transfer.files/);
+assert.match(dropSource,/target.input.dispatchEvent\(new Event\("change",\{bubbles:true\}\)\)/);
+assert.match(dropSource,/event.stopPropagation\(\)/);
+assert.match(dropSource,/aria-modal="true"/);
+assert.match(dropSource,/target.input.matches\(":disabled"\)/);
+assert.match(read("app/WorkspaceRouteFrame.tsx"),/<WorkspaceFileDrop key=\{pathname\}/);
+for(const name of ["app/ozon/financier/RatesEditorClient.tsx","app/profile/ProfileAvatarUploader.tsx","app/VedOrderExcelImport.tsx","app/ved/commercial-offers/VedOfferUploadDialog.tsx","app/messenger/Messenger.tsx"]){
+  assert.match(read(name),/data-file-drop-zone=/,name);
+}
+const supplyText=loadTs("app/ui/supply-issue-text.ts").supplyIssueText;
+assert.equal(supplyText("Ozon отклонил черновик: CAN_NOT_CREATE_DRAFT: NOT_AVAILABLE_CLUSTERS"),"Кластер недоступен для поставки");
+assert.equal(supplyText("HTTP 429"),"Маркетплейс ограничил частоту запросов");
+assert.equal(supplyText("Нет доступного таймслота"),"Нет доступного таймслота");
+assert.equal(supplyText(null,"Нет таймслота"),"Нет таймслота");
+for(const name of ["app/ozon/OzonFboSupplyClient.tsx","app/wildberries/fbw-supplies/FbwSupplyWizard.tsx","app/yandex-market/YandexFbySupplyPlanner.tsx"]){
+  assert.match(read(name),/<SupplyIssueList/,name);
+}
+const issueCss=read("app/ui/supply-issues.css");
+assert.match(issueCss,/grid-template-columns:minmax\(135px, .7fr\) minmax\(0,2fr\) auto/);
+assert.match(issueCss,/\.workspace-supply-issue > button \{ justify-self:end; \}/);
+const heatmap=read("app/order-heatmap/HeatmapChart.tsx");
+assert.match(heatmap,/load\(\{ \.\.\.draft, article: selection.article \}, "period"\)/);
+assert.match(heatmap,/load\(\{ \.\.\.selection, article \}, "article"\)/);
+assert.match(heatmap,/requestSource==="period"&&error&&<p role="alert"/);
+assert.match(heatmap,/requestSource==="article"&&error&&<p role="alert"/);
+assert.doesNotMatch(heatmap,/\{error && <p role="alert"/);
+console.log("PASS Workspace file drop: native chooser, formats, disabled/modal/ambiguous targets; compact three-market supply warnings, contextual heatmap alerts, click-only marketplace menu");
