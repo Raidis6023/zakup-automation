@@ -68,3 +68,53 @@ test("current stock includes linked cards on every marketplace and marketplace s
     await db.close();
   }
 });
+
+test("Ozon buyouts use saved sales and returns, with verified realization taking precedence per day", async () => {
+  const db = new PGlite();
+  try {
+    await db.exec(`
+      create role anon; create role authenticated; create role service_role bypassrls;
+      create table ozon_finance_sync_days(account_key text, day date, active_run_id text);
+      create table ozon_finance_accruals(account_key text, day date, run_id text, accrued_category text, raw jsonb);
+      create table ozon_finance_sku_map(account_key text, sku text, offer_id text);
+      create table ozon_finance_buyout_coverage(account_key text, day date, source text);
+      create table ozon_finance_buyouts_daily(account_key text,sale_date date,sku text,buyout_units integer,return_units integer,source text);
+      insert into ozon_finance_sku_map values ('main','101','O1'),('main','102','O1'),('other','101','OTHER');
+      insert into ozon_finance_sync_days values
+        ('main','2026-11-01','active'),('main','2026-11-02','verified'),
+        ('main','2026-11-03','empty'),('main','2026-11-04','missing-quantity'),('other','2026-11-05','other');
+      insert into ozon_finance_accruals values
+        ('main','2026-11-01','active','POSTING','{"posting":{"products":[
+          {"sku":101,"quantity":3,"commission":{"sale_amount":{"amount":"500"}}},
+          {"sku":102,"quantity":2,"commission":{"seller_price":{"amount":"200"}}}
+        ]}}'),
+        ('main','2026-11-01','active','POSTING','{"posting":{"products":[
+          {"sku":101,"quantity":-1,"commission":{"sale_price":{"amount":"-100"},"seller_price":{"amount":"100"}}},
+          {"sku":101,"quantity":9,"delivery":{"total_accrued":{"amount":"-50"}}}
+        ]}}'),
+        ('main','2026-11-01','superseded','POSTING','{"posting":{"products":[{"sku":101,"quantity":999,"commission":{"sale_amount":{"amount":"500"}}}]}}'),
+        ('main','2026-11-02','verified','POSTING','{"posting":{"products":[{"sku":101,"quantity":999,"commission":{"sale_amount":{"amount":"500"}}}]}}'),
+        ('main','2026-11-04','missing-quantity','POSTING','{"posting":{"products":[{"sku":101,"commission":{"sale_amount":{"amount":"500"}}}]}}');
+      insert into ozon_finance_buyout_coverage values ('main','2026-11-02','realization_report');
+      insert into ozon_finance_buyouts_daily values
+        ('main','2026-11-02','101',4,1,'realization_report'),
+        ('main','2026-11-02','101',999,0,'verified_actual_buyouts');
+      grant select on all tables in schema public to service_role;
+    `);
+    await db.exec(fs.readFileSync(path.resolve(__dirname, "../supabase/migrations/20261211120000_sku_list_ozon_buyouts.sql"), "utf8"));
+    await db.exec("set role service_role;");
+    async function buyouts(from, to) {
+      const { rows } = await db.query("select sku_list_ozon_buyouts($1,$2) as report", [from, to]);
+      return rows[0].report;
+    }
+    assert.deepEqual(await buyouts("2026-11-01", "2026-11-05"), {
+      covered: 3, rows: [{ item: "O1", purchases: 7 }],
+    });
+    assert.deepEqual(await buyouts("2026-11-03", "2026-11-03"), { covered: 1, rows: [] });
+    assert.deepEqual(await buyouts("2026-11-04", "2026-11-05"), { covered: 0, rows: [] });
+    await db.exec("reset role; set role authenticated;");
+    await assert.rejects(db.query("select sku_list_ozon_buyouts('2026-11-01','2026-11-01')"), { code: "42501" });
+  } finally {
+    await db.close();
+  }
+});

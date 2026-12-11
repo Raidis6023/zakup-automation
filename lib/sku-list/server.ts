@@ -41,26 +41,25 @@ function increment(rows: Map<string, Metrics>, item: string, key: "revenue" | "p
 
 async function ozonPeriod(db: Db, from: string, to: string): Promise<MarketPeriod> {
   const args = { p_from: from, p_to: to, p_account: "main" };
-  const [revenue, buyouts, financeDays, purchaseDays, mapping] = await Promise.all([
+  const [revenue, buyoutsResult, financeDays, mapping] = await Promise.all([
     pages<{ sku: string; revenue: string | number }>((start, end) =>
       db.rpc("ozon_finance_sales_revenue", args).order("sku").range(start, end)),
-    pages<{ offer_id: string | null; net_buyouts: string | number }>((start, end) =>
-      db.rpc("ozon_finance_realized_cost", args).order("offer_id").order("master_code").range(start, end)),
+    db.rpc("sku_list_ozon_buyouts", args),
     db.from("ozon_finance_sync_days").select("day").eq("account_key", "main").gte("day", from).lte("day", to),
-    db.from("ozon_finance_buyout_coverage").select("day").eq("account_key", "main").gte("day", from).lte("day", to),
     pages<{ sku: string; offer_id: string | null }>((start, end) => db.from("ozon_finance_sku_map")
       .select("sku,offer_id").eq("account_key", "main").order("sku").range(start, end)),
   ]);
+  const buyouts: { rows: { item: string; purchases: number }[]; covered: number } = unwrap(buyoutsResult);
   const offer = new Map(mapping.map(row => [String(row.sku), row.offer_id]));
   const rows = new Map<string, Metrics>();
   revenue.forEach(row => {
     const item = offer.get(String(row.sku));
     if (item) increment(rows, item, "revenue", Number(row.revenue));
   });
-  buyouts.forEach(row => {
-    if (row.offer_id) increment(rows, row.offer_id, "purchases", Number(row.net_buyouts));
+  buyouts.rows.forEach(row => {
+    increment(rows, row.item, "purchases", row.purchases);
   });
-  return { rows: [...rows.values()], revenueDays: unwrap(financeDays).length, purchaseDays: unwrap(purchaseDays).length };
+  return { rows: [...rows.values()], revenueDays: unwrap(financeDays).length, purchaseDays: buyouts.covered };
 }
 
 async function wbPeriod(db: Db, from: string, to: string): Promise<MarketPeriod> {

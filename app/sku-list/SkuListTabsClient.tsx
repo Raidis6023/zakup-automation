@@ -17,6 +17,7 @@ type StatusChange = { flag: GlobalFlag; enabled: boolean } | { marketplace: Mark
 type Sort = "enot" | "sku" | "article" | "name" | "revenue" | "purchases";
 
 const number = new Intl.NumberFormat("ru-RU");
+const emptyCatalog: CatalogArticle[] = [];
 const money = new Intl.NumberFormat("ru-RU", { style: "currency", currency: "RUB" });
 const moneyText = (value: number | null) => value === null ? "—" : money.format(value);
 const purchasesText = (value: number | null) => value === null ? "—" : number.format(value) + " шт.";
@@ -27,9 +28,9 @@ function sum(values: (number | null)[]) {
 }
 
 export default function SkuListTabsClient({ catalog, initialFrom, initialTo }: {
-  catalog: CatalogArticle[]; initialFrom: string; initialTo: string;
+  catalog: CatalogArticle[] | null; initialFrom: string; initialTo: string;
 }) {
-  const [cards, setCards] = useState(catalog);
+  const [cards, setCards] = useState(catalog ?? emptyCatalog);
   const [activeTab, setActiveTab] = useState<"all" | Market>("all");
   const [from, setFrom] = useState(initialFrom);
   const [to, setTo] = useState(initialTo);
@@ -47,7 +48,7 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo }: {
   const { photos, photoCodes } = useMemo(() => {
     const photos: CatalogPhotoMap = {};
     const codes = new Set<string>();
-    for (const card of catalog) {
+    for (const card of catalog ?? emptyCatalog) {
       if (!card.enot) continue;
       codes.add(card.enot);
       addPhotoUrls(photos, card.enot, card.photo);
@@ -63,7 +64,7 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo }: {
   const today = krasnoyarskToday();
   const valid = isSkuDate(from) && isSkuDate(to) && from <= to && to <= today && periodDays(from, to) <= 366;
   useEffect(() => {
-    if (!valid) return;
+    if (!valid || !catalog) return;
     const controller = new AbortController();
     const timer = setTimeout(() => {
       setPeriodError("");
@@ -78,7 +79,7 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo }: {
         });
     }, 120);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [from, to, valid]);
+  }, [catalog, from, to, valid]);
 
   const metrics = valid && period?.from === from && period?.to === to ? period.metrics : null;
   const rows = useMemo(() => {
@@ -200,10 +201,10 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo }: {
         <div><dt>Выручка</dt><dd>{moneyText(sum(rows.map(row => row.revenue)))}</dd></div>
         <div><dt>Выкупы</dt><dd>{purchasesText(sum(rows.map(row => row.purchases)))}</dd></div>
       </dl>
-      {!valid ? <p role="alert">Выберите период до 366 дней включительно.</p>
+      {catalog && (!valid ? <p role="alert">Выберите период до 366 дней включительно.</p>
         : periodError ? <p role="alert">{periodError}</p>
           : !metrics ? <p role="status">Загружаем выручку и выкупы…</p>
-            : gaps.length > 0 && <p className="sku-list-data-gaps" role="status">Покрытие периода · {gaps.join("; ")}</p>}
+            : gaps.length > 0 && <p className="sku-list-data-gaps" role="status">Покрытие периода · {gaps.join("; ")}</p>)}
       {statusError && <p role="alert">{statusError}</p>}
       <div className="sku-list-table-card">
         <div className="sku-list-table-scroll">
@@ -220,7 +221,10 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo }: {
                 {sortHeading("Товар", "name")}{sortHeading("Выручка, ₽", "revenue")}{sortHeading("Выкупы, шт.", "purchases")}
               </tr></thead>
               <tbody>
-                {rows.length === 0 && <tr><td colSpan={activeTab === "all" ? 5 : 7}>По заданным условиям товары не найдены</td></tr>}
+                {rows.length === 0 && <tr><td colSpan={activeTab === "all" ? 5 : 7}>
+                  {catalog ? "По заданным условиям товары не найдены"
+                    : <span role="alert">Не удалось загрузить список артикулов и остатки.</span>}
+                </td></tr>}
                 {rows.map(row => <tr key={row.key}>
                   <td>{row.enot ?? "—"}</td>
                   <td className="sku-list-status-cell">
