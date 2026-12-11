@@ -17,8 +17,8 @@ assert.ok(shell.indexOf('import '+JSON.stringify("./workspace-unified-tables.css
 assert.match(css,/\.home-shell\[data-accent-area\] table thead > tr > th/);
 assert.match(css,/\.home-shell\[data-accent-area\] table tbody > tr > td/);
 const foundation = read("app/ui/tokens.css");
-assert.match(foundation, /--ui-theme-page: #f8f5f0/);
-assert.match(foundation, /html\[data-theme="dark"\]\s*\{[^}]*--ui-theme-page: #171513/);
+assert.match(foundation, /--ui-theme-page: #eceef0/);
+assert.match(foundation, /html\[data-theme="dark"\]\s*\{[^}]*--ui-theme-page: #171819/);
 assert.match(css, /--panda-table-background: var\(--ui-theme-surface\)/);
 assert.match(css, /--panda-table-border: var\(--ui-theme-border\)/);
 assert.match(css, /height: var\(--ui-table-header-height\)/);

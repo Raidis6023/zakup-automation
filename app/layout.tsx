@@ -4,6 +4,7 @@ import type {
 } from "next";
 
 import WorkspaceRouteFrame from "./WorkspaceRouteFrame";
+import { defaultPalette, systemDarkQuery, themeModeKey, themePaletteCss, themePaletteKey, themePalettes } from "./ui/theme-palettes";
 
 import "./globals.css";
 import "./ui/tokens.css";
@@ -25,33 +26,40 @@ export const metadata: Metadata = {
 
 const themeScript = `
 (function () {
-  try {
-    var savedTheme =
-      localStorage.getItem("zakup-theme");
+  var root = document.documentElement;
+  var query = window.matchMedia(${JSON.stringify(systemDarkQuery)});
+  var modeKey = ${JSON.stringify(themeModeKey)};
+  var paletteKey = ${JSON.stringify(themePaletteKey)};
+  var palettes = ${JSON.stringify(themePalettes.map(({ id }) => id))};
 
-    var theme =
-      savedTheme === "dark"
-        ? "dark"
-        : savedTheme === "light"
-        ? "light"
-        : window.matchMedia(
-            "(prefers-color-scheme: dark)"
-          ).matches
-        ? "dark"
-        : "light";
-
-    document.documentElement
-      .setAttribute(
-        "data-theme",
-        theme
-      );
-  } catch (e) {
-    document.documentElement
-      .setAttribute(
-        "data-theme",
-        "light"
-      );
+  function applyMode(mode) {
+    var preference = mode === "dark" || mode === "light" ? mode : "system";
+    var theme = preference === "system" ? (query.matches ? "dark" : "light") : preference;
+    root.dataset.themeMode = preference;
+    root.dataset.theme = theme;
+    root.classList.toggle("dark", theme === "dark");
   }
+
+  function applyPalette(palette) {
+    root.dataset.palette = palettes.includes(palette) ? palette : ${JSON.stringify(defaultPalette)};
+  }
+
+  var savedMode;
+  var savedPalette;
+  try {
+    savedMode = localStorage.getItem(modeKey);
+    savedPalette = localStorage.getItem(paletteKey);
+  } catch {}
+  applyMode(savedMode);
+  applyPalette(savedPalette);
+
+  query.addEventListener("change", function () {
+    if (root.dataset.themeMode === "system") applyMode("system");
+  });
+  window.addEventListener("storage", function (event) {
+    if (event.key === modeKey || event.key === null) applyMode(event.newValue);
+    if (event.key === paletteKey || event.key === null) applyPalette(event.newValue);
+  });
 })();
 `;
 
@@ -70,6 +78,7 @@ export default function RootLayout({
       suppressHydrationWarning
     >
       <head>
+        <style>{themePaletteCss}</style>
         <script
           dangerouslySetInnerHTML={{
             __html: themeScript,

@@ -1957,7 +1957,7 @@ span {
     inherit;
 
   background:
-    var(--ozon-green);
+    var(--ui-theme-primary);
 
   transition:
     width 220ms ease;

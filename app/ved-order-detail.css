@@ -279,9 +279,6 @@
   background: var(--ws-surface-hover);
   appearance: none;
 }
-.ved-order-side-panel progress::-webkit-progress-bar { background: var(--ws-surface-hover); }
-.ved-order-side-panel progress::-webkit-progress-value { background: var(--ui-theme-accent); border-radius: 99px; }
-.ved-order-side-panel progress::-moz-progress-bar { background: var(--ui-theme-accent); border-radius: 99px; }
 
 .ved-order-issues {
   list-style: none;
