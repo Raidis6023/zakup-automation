@@ -313,6 +313,7 @@
     );
   min-height: 320px;
   max-height: 68vh;
+  overflow: auto;
   scrollbar-gutter: stable;
   background: var(--ws-surface);
 }
@@ -975,7 +976,7 @@ html[data-theme="dark"]
   .sku-list-filter-status { flex: 1 1 100%; }
 }
 
-/* A populated SKU table owns the remaining viewport height, like the sales
+/* The SKU table owns the remaining viewport height, like the sales
    screens. The lower registry stays visible. Opening it restores natural
    page scrolling; no overflow is hidden on the document or workspace. */
 @media (min-width: 801px) and (min-height: 640px) {
@@ -1006,30 +1007,22 @@ html[data-theme="dark"]
     gap: var(--ui-surface-grid-gap);
   }
   .home-shell .workspace-content--module .sku-list-page:has(.sku-list-table-scroll):not(:has(.sku-new-section [aria-expanded="true"])) > .sku-list-container > * {
-    flex: 0 0 auto;
     margin-block: 0 !important;
   }
-  .home-shell .workspace-content--module .sku-list-page:has(.sku-list-table-scroll):not(:has(.sku-new-section [aria-expanded="true"])) .sku-list-data-section {
-    display: flex;
-    flex-direction: column;
-    flex: 1 1 0;
-    min-height: 160px;
-    min-width: 0;
-  }
-  .home-shell .sku-list-page:has(.sku-list-table-scroll):not(:has(.sku-new-section [aria-expanded="true"])) :is(.sku-list-toolbar, .sku-list-filters) {
+  .home-shell .sku-list-page:has(.sku-list-table-scroll):not(:has(.sku-new-section [aria-expanded="true"])) > .sku-list-container > :not(.sku-list-table-shell) {
     flex: 0 0 auto;
   }
   .home-shell .sku-list-page:has(.sku-list-table-scroll):not(:has(.sku-new-section [aria-expanded="true"])) :is(.sku-list-table-shell, .sku-list-table-card) {
     display: flex;
     flex-direction: column;
-    flex: 1 1 auto;
-    min-height: 0;
+    flex: 1 1 0;
+    min-height: min-content;
     min-width: 0;
   }
   .home-shell .sku-list-page:has(.sku-list-table-scroll):not(:has(.sku-new-section [aria-expanded="true"])) .sku-list-table-scroll {
     flex: 1 1 0;
     height: auto;
-    min-height: 0;
+    min-height: 160px;
     max-height: none;
     overflow: auto;
     overscroll-behavior: contain;

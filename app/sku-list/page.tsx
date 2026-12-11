@@ -20,8 +20,7 @@ export default async function SkuListPage() {
     <main className="page sku-list-page">
       <div className="container sku-list-container">
         <PageHeader variant="sku-list" title="Список артикулов" />
-        {catalog ? <SkuListTabsClient catalog={catalog} initialFrom={skuDay(yesterday, -29)} initialTo={yesterday} />
-          : <p className="error-box" role="alert">Не удалось загрузить список артикулов и остатки.</p>}
+        <SkuListTabsClient catalog={catalog} initialFrom={skuDay(yesterday, -29)} initialTo={yesterday} />
         <VedNewProductsClient />
       </div>
     </main>

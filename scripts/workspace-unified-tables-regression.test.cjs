@@ -225,7 +225,7 @@ console.log("PASS transient sales-header hover and one three-market finance pres
 const skuFit = read("app/sku-list/sku-list.css");
 assert.match(skuFit,/\.sku-list-page:has\(\.sku-list-table-scroll\):not\(:has\(\.sku-new-section \[aria-expanded="true"\]\)\)/);
 assert.match(skuFit,/height: 100dvh;/);
-assert.match(skuFit,/\.sku-list-table-scroll\s*\{\s*flex: 1 1 0;\s*height: auto;\s*min-height: 0;\s*max-height: none;\s*overflow: auto;/);
+assert.match(skuFit,/\.sku-list-table-scroll\s*\{\s*flex: 1 1 0;\s*height: auto;\s*min-height: 160px;\s*max-height: none;\s*overflow: auto;/);
 const fboStyle = read("app/ozon/ozon-reference.css");
 assert.doesNotMatch(fboStyle,/ozon-fbo-page-header-space/);
 assert.match(fboStyle,/\.ozon-fbo-supply-facts\s*\{[^}]*grid-template-columns: repeat\(4, minmax\(0, 1fr\)\) minmax\(235px, 1.5fr\)/);
