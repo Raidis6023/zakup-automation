@@ -4,11 +4,13 @@ import Button from "./ui/Button";
 import VedOrderAddItemsDialog from "./VedOrderAddItemsDialog";
 import VedOrderPreparationBlocks from "./VedOrderPreparationBlocks";
 import { vehicles } from "@/lib/procurement/china-plan";
+import "./ved-order-detail.css";
 
 import {
   useEffect,
   useState,
   Fragment,
+  type ReactNode,
 } from "react";
 
 
@@ -298,6 +300,15 @@ type HandoffSendResponse = {
 
   readiness?: HandoffReadiness;
 };
+
+const orderPageSize = 8;
+const orderStages = [
+  { label: "Подготовка", statuses: ["draft", "returned_for_edit"] },
+  { label: "ВЭД", statuses: ["sent_to_ved", "ved_in_work"] },
+  { label: "Производство", statuses: ["production_confirmed"] },
+  { label: "В пути", statuses: ["in_transit"] },
+  { label: "Прибыл", statuses: ["arrived"] },
+];
 
 
 // ============================================================
@@ -954,11 +965,13 @@ export default function VedOrderDetailClient(
     orderId,
     excelExportUrl,
     excelExportAvailable,
+    workflowActions,
   }:
   {
     orderId: string;
     excelExportUrl?: string;
     excelExportAvailable?: boolean;
+    workflowActions?: ReactNode;
   }
 ) {
 
@@ -1085,13 +1098,9 @@ export default function VedOrderDetailClient(
     );
 
 
-  const [
-    showProblems,
-    setShowProblems,
-  ] =
-    useState(
-      false
-    );
+  const [itemQuery, setItemQuery] = useState("");
+  const [itemFilter, setItemFilter] = useState("all");
+  const [itemPage, setItemPage] = useState(1);
 
 
   const [
@@ -1482,6 +1491,7 @@ export default function VedOrderDetailClient(
           ? caughtError.message
           : "Неизвестная ошибка проверки готовности"
       );
+      setHandoff(null);
 
     } finally {
 
@@ -3234,18 +3244,40 @@ export default function VedOrderDetailClient(
     data.totals;
 
 
-  const statistics =
-    data.statistics;
-
-
   const items =
     data.items
     ??
     [];
 
+  const problemsByItem = new Map<string, string[]>();
+  const issueCounts = new Map<string, number>();
+  for (const { item_id, problems = [] } of handoff?.problem_items ?? []) {
+    if (!item_id) continue;
+    problemsByItem.set(item_id, problems);
+    for (const problem of new Set(problems)) {
+      issueCounts.set(problem, (issueCounts.get(problem) ?? 0) + 1);
+    }
+  }
+  const commonIssues = [...issueCounts].sort((a, b) => b[1] - a[1]).slice(0, 3);
+  const eligibleItems = items.filter(item => item.moq_review_status !== "rejected");
+  const readyCount = handoff ? eligibleItems.filter(item => !problemsByItem.has(item.id)).length : null;
+  const query = itemQuery.trim().toLocaleLowerCase("ru");
+  const activeIssue = itemFilter.startsWith("issue:") ? itemFilter.slice(6) : null;
+  const filteredItems = items.filter(item => {
+    const problems = problemsByItem.get(item.id);
+    if (itemFilter === "problems" && !problems) return false;
+    if (itemFilter === "ready" && (!handoff || problems || item.moq_review_status === "rejected")) return false;
+    if (activeIssue && !problems?.includes(activeIssue)) return false;
+    return !query || [item.product_name_snapshot, item.our_article_snapshot, item.chinese_article_snapshot]
+      .some(value => value?.toLocaleLowerCase("ru").includes(query));
+  });
+  const pageCount = Math.max(1, Math.ceil(filteredItems.length / orderPageSize));
+  const currentPage = Math.min(itemPage, pageCount);
+  const pageOffset = (currentPage - 1) * orderPageSize;
+  const pageItems = filteredItems.slice(pageOffset, pageOffset + orderPageSize);
 
   const selectedItem =
-    items.find(
+    pageItems.find(
       (
         item
       ) =>
@@ -3358,31 +3390,32 @@ export default function VedOrderDetailClient(
   const chinaLoadReady = !chinaVehicle || (!unknownVolume.length &&
     chinaVolume >= chinaVehicle.capacity - 10 - 1e-8 && chinaVolume <= chinaVehicle.capacity + 1e-8);
 
-  const canSendToVedStatus =
-    preparationEditable;
+  const pricePartial = shipmentItems.some(item => !(Number(item.unit_price_cny) > 0));
+  const weightPartial = shipmentItems.some(item => !(Number(item.carton_weight_kg_snapshot) > 0));
+  const stageIndex = orderStages.findIndex(stage => stage.statuses.includes(order.workflow_status));
+  const dates = [
+    { label: "Передан в ВЭД", value: order.first_sent_to_ved_at },
+    { label: "Взял в работу ВЭД", value: order.ved_taken_at },
+    { label: "В производство", value: order.production_handoff_date },
+    { label: "Ожидаемое прибытие", value: order.expected_arrival_date },
+    { label: "Фактическое прибытие", value: order.actual_arrival_date },
+  ].filter(date => date.value);
 
+  function filterItems(value: string) {
+    setItemFilter(value);
+    setItemPage(1);
+    setSelectedItemId(null);
+  }
 
-  const problemCount =
-    handoff
-      ?.problem_items
-      ?.reduce(
-        (
-          sum,
-          item
-        ) =>
-          sum
-          +
-          (
-            item.problems
-              ?.length
-            ??
-            0
-          ),
-        0
-      )
-    ??
-    0;
+  function changeItemPage(page: number) {
+    setItemPage(page);
+    setSelectedItemId(null);
+  }
 
+  function toggleItem(itemId: string) {
+    setSelectedItemId(current => current === itemId ? null : itemId);
+    setVedSaveMessage("");
+  }
 
   // Original item editor with MOQ, price, calculations and VED controls.
   // Mount only once, inside the currently expanded table row.
@@ -4746,1395 +4779,268 @@ export default function VedOrderDetailClient(
   ) : null;
 
 
-  // ==========================================================
-  // UI
-  // ==========================================================
-
   return (
-
-    <>
-
-
-      {/* ======================================================
-          ORDER HEADER
-          ====================================================== */}
-
-      <section
-        className="section"
-
-        style={{
-          padding:
-            "18px 20px",
-        }}
-      >
-
-        {/* Данные заказа слева, экспорт справа */}
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "20px",
-            flexWrap: "wrap",
-          }}
-        >
-          <div
-            style={{
-              flex: "1 1 880px",
-              minWidth: 0,
-            }}
-          >
-
-        <div className="small-label">
-          ЗАКАЗ В КИТАЙ
+    <div className="ved-order-layout">
+      <header className="ved-order-heading">
+        <div>
+          <div className="ved-order-title">
+            <h1>Заказ в Китай{order.order_number ? " · " + order.order_number : ""}</h1>
+            <span className="ved-order-status">{getWorkflowLabel(order.workflow_status)}</span>
+          </div>
+          <div className="ved-order-meta">
+            <span>Ответственный: <strong>{order.preparation_responsible_name ?? "—"}</strong></span>
+            <span>Отдел: <strong>{order.preparation_department === "analytics" ? "Аналитика" :
+              order.preparation_department === "procurement" ? "Закуп" : "—"}</strong></span>
+            <time dateTime={order.created_at} title="Дата создания">{formatDate(order.created_at)}</time>
+            {(!preparationEditable || order.ved_responsible_name) &&
+              <span>Ответственный ВЭД: <strong>{order.ved_responsible_name ?? "не назначен"}</strong></span>}
+          </div>
         </div>
-
-
-        <div
-          style={{
-            display:
-              "flex",
-
-            alignItems:
-              "center",
-
-            gap:
-              "12px",
-
-            flexWrap:
-              "wrap",
-
-            marginTop:
-              "5px",
-          }}
-        >
-
-          <h2
-            style={{
-              margin:
-                0,
-
-              fontSize:
-                "25px",
-
-              lineHeight:
-                1.15,
-            }}
-          >
-
-            {order.order_number
-
-              ? `Заказ ${order.order_number}`
-
-              : "Черновик заказа"}
-
-          </h2>
-
-
-          <div
-            style={{
-              padding:
-                "5px 9px",
-
-              border:
-                "1px solid var(--border)",
-
-              borderRadius:
-                "999px",
-
-              fontSize:
-                "12px",
-
-              fontWeight:
-                700,
-            }}
-          >
-
-            {getWorkflowLabel(
-              order.workflow_status
-            )}
-
-          </div>
-
-        </div>
-
-
-        <div
-          style={{
-            display:
-              "grid",
-
-            gridTemplateColumns:
-              "repeat(auto-fit, minmax(170px, 1fr))",
-
-            gap:
-              "8px 22px",
-
-            marginTop:
-              "16px",
-
-            fontSize:
-              "13px",
-          }}
-        >
-
-          <div>
-
-            <span className="muted">
-              Ответственный:{" "}
-            </span>
-
-            <strong>
-              {order
-                .preparation_responsible_name
-                ??
-                "—"}
-            </strong>
-
-          </div>
-
-
-          <div>
-
-            <span className="muted">
-              Отдел:{" "}
-            </span>
-
-            <strong>
-
-              {order
-                .preparation_department ===
-                "analytics"
-
-                ? "Аналитика"
-
-                : order
-                    .preparation_department ===
-                    "procurement"
-
-                  ? "Закуп"
-
-                  : "—"}
-
-            </strong>
-
-          </div>
-
-
-          <div>
-
-            <span className="muted">
-              Транспорт:{" "}
-            </span>
-
-            <strong>
-
-              {order
-                .calculation_scenario ===
-                "container"
-
-                ? "Контейнер"
-
-                : order
-                    .calculation_scenario ===
-                    "truck"
-
-                  ? "Фура"
-
-                  : "—"}
-
-            </strong>
-
-            <span className="muted">
-              {" "}· {targetDays} дней
-            </span>
-
-          </div>
-
-
-          <div>
-
-            <span className="muted">
-              Создан:{" "}
-            </span>
-
-            <strong>
-              {formatDate(
-                order.created_at
-              )}
-            </strong>
-
-          </div>
-
-
-          <div>
-
-            <span className="muted">
-              Ответственный ВЭД:{" "}
-            </span>
-
-            <strong>
-              {order
-                .ved_responsible_name
-                ??
-                "не назначен"}
-            </strong>
-
-          </div>
-
-        </div>
-
-          </div>
-
+        <div className="ved-order-actions">
+          {preparationEditable && (
+            <VedOrderAddItemsDialog
+              orderId={orderId}
+              existingProductIds={items.flatMap(item => item.product_id ? [item.product_id] : [])}
+              onAdded={refreshAll}
+            />
+          )}
           {excelExportAvailable && excelExportUrl && (
-            <a
-              href={excelExportUrl}
-              className="secondary-button"
-              title="Экспортировать актуальный заказ в Excel"
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
-                textAlign: "center",
-                textDecoration: "none",
-                whiteSpace: "nowrap",
-                flexShrink: 0,
-                minHeight: "40px",
-                marginLeft: "auto",
-              }}
-            >
-              Экспорт Excel
-            </a>
+            <a href={excelExportUrl} className="secondary-button ved-order-export">Экспорт Excel</a>
+          )}
+          {preparationEditable && (
+            <Button variant="secondary" disabled={!handoff?.ready || !chinaLoadReady || sendingHandoff || loadingHandoff}
+              onClick={() => void sendToVed()}>
+              {sendingHandoff ? "Передаём…" : "Передать в ВЭД"}
+            </Button>
           )}
         </div>
+      </header>
 
-      </section>
-
-
-      {/* ======================================================
-          READINESS
-          ====================================================== */}
-
-      {statistics && (
-
-        <section
-          style={{
-            marginTop:
-              "14px",
-          }}
-        >
-
-          <div
-            style={{
-              marginBottom:
-                "7px",
-            }}
-          >
-            <strong>
-              Готовность
-            </strong>
-          </div>
-
-
-          <div
-            style={{
-              display:
-                "grid",
-
-              gridTemplateColumns:
-                "repeat(auto-fit, minmax(115px, 1fr))",
-
-              gap:
-                "8px",
-            }}
-          >
-
-            <CompactMetric
-              label="Товаров"
-              value={
-                formatNumber(
-                  statistics.items_count
-                )
-              }
-            />
-
-
-            <CompactMetric
-              label="Оба блока"
-              value={
-                formatNumber(
-                  statistics.terms_confirmed
-                )
-              }
-            />
-
-
-            <CompactMetric
-              label="Характеристики"
-              value={formatNumber(statistics.characteristics_confirmed)}
-            />
-
-            <CompactMetric
-              label="Условия заказа"
-              value={formatNumber(statistics.order_block_confirmed)}
-            />
-
-            <CompactMetric
-              label="Ждут"
-              value={
-                formatNumber(
-                  statistics.terms_pending
-                )
-              }
-            />
-
-
-            <CompactMetric
-              label="Готовы"
-              value={
-                formatNumber(
-                  statistics.ready_for_transport
-                )
-              }
-            />
-
-
-            <CompactMetric
-              label="Нет кит. артикула"
-              value={
-                formatNumber(
-                  statistics
-                    .missing_chinese_article
-                )
-              }
-            />
-
-
-            <CompactMetric
-              label="Нет веса"
-              value={
-                formatNumber(
-                  statistics.missing_weight
-                )
-              }
-            />
-
-
-            <CompactMetric
-              label="Проверка MOQ"
-              value={
-                formatNumber(
-                  statistics
-                    .moq_review_pending
-                )
-              }
-            />
-
-          </div>
-
-        </section>
-
-      )}
-
-
-      {/* ======================================================
-          TOTALS
-          ====================================================== */}
+      {workflowActions}
 
       {totals && (
-
-        <section
-          style={{
-            marginTop:
-              "14px",
-          }}
-        >
-
-          <div
-            style={{
-              marginBottom:
-                "7px",
-            }}
-          >
-            <strong>
-              Итоги
-            </strong>
-          </div>
-
-
-          <div
-            style={{
-              display:
-                "grid",
-
-              gridTemplateColumns:
-                "repeat(auto-fit, minmax(130px, 1fr))",
-
-              gap:
-                "8px",
-            }}
-          >
-
-            <CompactMetric
-              label="Коробов"
-              value={
-                formatNumber(
-                  totals.total_cartons
-                )
-              }
-            />
-
-
-            <CompactMetric
-              label="Единиц"
-              value={
-                formatNumber(
-                  totals.total_units
-                )
-              }
-            />
-
-
-            <CompactMetric
-              label="Стоимость"
-              value={
-                `${formatNumber(
-                  totals.total_price_cny,
-                  2
-                )} CNY`
-              }
-            />
-
-
-            <CompactMetric
-              label="Объём"
-              value={
-                `${formatNumber(
-                  totals.total_volume_m3,
-                  3
-                )} м³`
-              }
-            />
-
-
-            <CompactMetric
-              label="Вес"
-              value={
-                `${formatNumber(
-                  totals.total_weight_tons,
-                  3
-                )} т`
-              }
-            />
-
-          </div>
-
-        </section>
-
+        <dl className="ved-order-totals" aria-label="Итоги заказа">
+          <div><dt>Позиций</dt><dd>{formatNumber(items.length)}</dd></div>
+          <div><dt>Коробов</dt><dd>{formatNumber(totals.total_cartons)}</dd></div>
+          <div><dt>Единиц</dt><dd>{formatNumber(totals.total_units)}</dd></div>
+          <div><dt>Стоимость</dt><dd>{formatNumber(totals.total_price_cny, 2)} CNY
+            {pricePartial && <small>Частично</small>}</dd></div>
+          <div><dt>Расчётный вес</dt><dd>{formatNumber(totals.total_weight_tons, 3)} т
+            {weightPartial && <small>Частично</small>}</dd></div>
+        </dl>
       )}
 
-
-      {chinaVehicle && (
-        <section className="section">
-          <h2 className="section-title">Загрузка транспорта</h2>
-          {preparationEditable && (
-            <label>Транспорт{" "}
-              <select className="input" value={chinaVehicle.id} disabled={changingTransport}
-                onChange={event => void changeChinaVehicle(event.target.value)}>
-                {vehicles.map(vehicle => <option key={vehicle.id} value={vehicle.id}>{vehicle.label}</option>)}
-              </select>
-            </label>
-          )}
-          <p>{formatNumber(chinaVolume, 3)} / {chinaVehicle.capacity} м³ · цель {formatNumber(chinaVehicle.capacity - 1.5, 1)}–{chinaVehicle.capacity} м³</p>
-          {unknownVolume.length > 0 && <p>Объём предварительный. Уточните параметры коробов: {unknownVolume
-            .map(item => item.our_article_snapshot || item.product_name_snapshot).join(", ")}.</p>}
-          {chinaVolume > chinaVehicle.capacity && <p>Превышение {formatNumber(chinaVolume - chinaVehicle.capacity, 3)} м³</p>}
-          {chinaVolume < chinaVehicle.capacity - 10 && <p>До минимальной загрузки {formatNumber(chinaVehicle.capacity - 10 - chinaVolume, 3)} м³</p>}
-          {transportError && <p role="alert">{transportError}</p>}
-        </section>
-      )}
-
-      {/* ======================================================
-          ITEMS
-          ====================================================== */}
-
-      <section
-        className="section"
-
-        style={{
-          marginTop:
-            "18px",
-        }}
-      >
-
-        <div
-          style={{
-            display:
-              "flex",
-
-            justifyContent:
-              "space-between",
-
-            alignItems:
-              "center",
-
-            gap:
-              "12px",
-
-            flexWrap:
-              "wrap",
-          }}
-        >
-
-          <h2
-            className="section-title"
-
-            style={{
-              margin:
-                0,
-            }}
-          >
-            Состав заказа
-          </h2>
-
-
-          <div style={{ display: "flex", alignItems: "center", gap: "14px", flexWrap: "wrap" }}>
-            <span className="muted">
-              {formatNumber(items.length)} товаров
-            </span>
-            {(["draft", "returned_for_edit"].includes(order.workflow_status)) && (
-              <VedOrderAddItemsDialog
-                orderId={orderId}
-                existingProductIds={items.filter(item => item.product_id !== null)
-                  .map(item => item.product_id as string)}
-                onAdded={refreshAll}
-              />
-            )}
+      <div className="ved-order-workarea">
+        <section className="ved-order-panel ved-order-items" aria-labelledby="ved-order-items-heading">
+          <div className="ved-order-table-toolbar">
+            <h2 id="ved-order-items-heading">Состав заказа</h2>
+            <input type="search" className="input workspace-search-field" autoComplete="off"
+              aria-label="Поиск по названию или артикулу" value={itemQuery}
+              onChange={event => {
+                setItemQuery(event.target.value);
+                changeItemPage(1);
+              }} />
+            <select className="input" aria-label="Фильтр позиций заказа" value={itemFilter}
+              onChange={event => filterItems(event.target.value)}>
+              <option value="all">Все позиции</option>
+              <option value="problems" disabled={!handoff}>Нужно заполнить</option>
+              <option value="ready" disabled={!handoff}>Готовы к передаче</option>
+              {activeIssue && <option value={itemFilter}>{activeIssue}</option>}
+            </select>
           </div>
 
-        </div>
-        {removeError && (
-          <p role="alert" className="ved-add-remove-error">{removeError}</p>
-        )}
+          {removeError && <p role="alert" className="ved-add-remove-error ved-order-inline-message">{removeError}</p>}
 
-
-        <div
-          className="muted"
-
-          style={{
-            marginTop:
-              "5px",
-          }}
-        >
-          Нажмите на товар, чтобы раскрыть данные прямо под строкой. Повторное нажатие свернёт карточку.
-        </div>
-
-
-        <div
-          style={{
-            overflowX:
-              "auto",
-
-            marginTop:
-              "14px",
-          }}
-        >
-
-          <table
-            style={{
-              width:
-                "100%",
-
-              minWidth:
-                "920px",
-
-              borderCollapse:
-                "separate",
-
-              borderSpacing:
-                "0 6px",
-
-              fontSize:
-                "13px",
-            }}
-          >
-
-            <thead>
-
-              <tr>
-
-                {[
-                  "Фото",
-                  "Китайский арт.",
-                  "Наш артикул",
-                  "Товар",
-                  "Коробов",
-                  "Шт.",
-                  "Сумма",
-                  "Статус",
-                ].map(
-                  (
-                    title
-                  ) => (
-
-                    <th
-                      key={
-                        title
-                      }
-
-                      style={{
-                        textAlign:
-                          "left",
-
-                        padding:
-                          "5px 10px",
-
-                        whiteSpace:
-                          "nowrap",
-
-                        fontWeight:
-                          600,
-
-                        opacity:
-                          0.7,
-                      }}
-                    >
-                      {title}
-                    </th>
-
-                  )
-                )}
-
-              </tr>
-
-            </thead>
-
-
-            <tbody>
-
-              {items.map(
-                (
-                  item
-                ) => {
-
-                  const selected =
-                    selectedItem
-                      ?.id ===
-                    item.id;
-
+          <div className="ved-order-table-scroll">
+            <table className="ved-order-table">
+              <colgroup>
+                <col />
+                <col className="ved-order-col-article" />
+                <col className="ved-order-col-article" />
+                <col className="ved-order-col-count" />
+                <col className="ved-order-col-count" />
+                <col className="ved-order-col-amount" />
+                <col className="ved-order-col-status" />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th scope="col">Товар</th>
+                  <th scope="col">Наш артикул</th>
+                  <th scope="col">Кит. артикул</th>
+                  <th scope="col" className="ved-order-numeric">Коробов</th>
+                  <th scope="col" className="ved-order-numeric">Шт.</th>
+                  <th scope="col" className="ved-order-numeric">Сумма</th>
+                  <th scope="col">Статус</th>
+                </tr>
+              </thead>
+              <tbody>
+                {pageItems.length === 0 && <tr><td className="ved-order-empty" colSpan={7}>
+                  {items.length ? "Нет позиций по выбранным условиям" : "В заказе пока нет товаров"}
+                </td></tr>}
+                {pageItems.map(item => {
+                  const selected = selectedItem?.id === item.id;
+                  const problems = problemsByItem.get(item.id);
+                  const name = item.product_name_snapshot || item.our_article_snapshot || "Без названия";
+                  const status = getItemListStatus(item);
+                  const displayStatus = handoff && status !== "Не заказывать" && status !== "Решение по MOQ"
+                    ? (problems ? "Нужно заполнить" : "Готов") : status;
 
                   return (
-
                     <Fragment key={item.id}>
-
-                    <tr
-                      key={item.id}
-                      role="button"
-                      tabIndex={0}
-                      aria-expanded={selected}
-                      aria-label={`Товар ${item.our_article_snapshot ?? "без артикула"}: ${selected ? "свернуть" : "раскрыть"}`}
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter" || event.key === " ") {
-                          event.preventDefault();
-                          setSelectedItemId((current) =>
-                            current === item.id ? null : item.id
-                          );
-                          setVedSaveMessage("");
-                        }
-                      }}
-                      onClick={
-                        () => {
-
-                          setSelectedItemId((current) =>
-                            current === item.id ? null : item.id
-                          );
-
-                          setVedSaveMessage(
-                            ""
-                          );
-
-                        }
-                      }
-
-                      style={{
-                        cursor:
-                          "pointer",
-
-                        background:
-                          selected
-                            ? "var(--card)"
-                            : "transparent",
-
-                        outline:
-                          selected
-                            ? "1px solid var(--border)"
-                            : "1px solid transparent",
-                      }}
-                    >
-
-                      <td
-                        style={{
-                          padding:
-                            "8px 10px",
-
-                          borderRadius:
-                            "10px 0 0 10px",
-                        }}
-                      >
-
-                        <ProductPhoto
-                          url={
-                            item.photo_url
-                          }
-
-                          article={
-                            item
-                              .our_article_snapshot
-                          }
-
-                          size={
-                            48
-                          }
-                        />
-
-                      </td>
-
-
-                      <td
-                        style={{
-                          padding:
-                            "8px 10px",
-
-                          whiteSpace:
-                            "nowrap",
-                        }}
-                      >
-                        {item
-                          .chinese_article_snapshot
-                          ??
-                          "—"}
-                      </td>
-
-
-                      <td
-                        style={{
-                          padding:
-                            "8px 10px",
-
-                          whiteSpace:
-                            "nowrap",
-
-                          fontWeight:
-                            700,
-                        }}
-                      >
-                        <span
-                          aria-hidden="true"
-                          style={{
-                            display: "inline-block",
-                            width: "18px",
-                            fontSize: "17px",
-                            color: selected ? "var(--text)" : "var(--muted)",
-                          }}
-                        >
-                          {selected ? "▾" : "▸"}
-                        </span>
-                        {item.our_article_snapshot ?? "—"}
-                      </td>
-
-
-                      <td
-                        style={{
-                          padding:
-                            "8px 10px",
-
-                          minWidth:
-                            "260px",
-                        }}
-                      >
-                        {item
-                          .product_name_snapshot
-                          ??
-                          "—"}
-                      </td>
-
-
-                      <td
-                        style={{
-                          padding:
-                            "8px 10px",
-
-                          whiteSpace:
-                            "nowrap",
-                        }}
-                      >
-                        {formatNumber(
-                          item.cartons
-                        )}
-                      </td>
-
-
-                      <td
-                        style={{
-                          padding:
-                            "8px 10px",
-
-                          whiteSpace:
-                            "nowrap",
-
-                          fontWeight:
-                            700,
-                        }}
-                      >
-                        {formatNumber(
-                          item.order_quantity
-                        )}
-                      </td>
-
-
-                      <td
-                        style={{
-                          padding:
-                            "8px 10px",
-
-                          whiteSpace:
-                            "nowrap",
-                        }}
-                      >
-
-                        {item
-                          .total_price_cny ===
-                        null
-
-                          ? "—"
-
-                          : `${formatNumber(
-                              item
-                                .total_price_cny,
-                              2
-                            )} CNY`}
-
-                      </td>
-
-
-                      <td
-                        style={{
-                          padding:
-                            "8px 10px",
-
-                          whiteSpace:
-                            "nowrap",
-
-                          borderRadius:
-                            "0 10px 10px 0",
-
-                          fontWeight:
-                            600,
-                        }}
-                      >
-                        {getItemListStatus(
-                          item
-                        )}
-
-                        {item.added_manually &&
-                          (["draft", "returned_for_edit"].includes(order.workflow_status)) && (
-                            <button type="button" className="ved-add-remove"
-                              disabled={removingItemId !== null}
-                              onClick={event => {
+                      <tr className="ved-order-item-row" data-expanded={selected}
+                        onClick={() => toggleItem(item.id)}>
+                        <td>
+                          <div className="ved-order-item-product">
+                            <ProductPhoto url={item.photo_url} article={item.our_article_snapshot} size={38} />
+                            <button type="button" className="ved-order-item-toggle" aria-expanded={selected}
+                              aria-controls={selected ? "ved-order-item-detail" : undefined}
+                              title={name} onClick={event => {
                                 event.stopPropagation();
-                                void removeManualItem(item.id);
-                              }}
-                              onKeyDown={event => event.stopPropagation()}
-                              aria-label={"Удалить из заказа: " + (item.our_article_snapshot || item.product_name_snapshot || "товар")}
-                            >
-                              {removingItemId === item.id ? "Удаляем…" : "Удалить"}
-                            </button>
-                          )}
-                      </td>
-
-                    </tr>
-
-                    {selected && (
-                      <tr>
-                        <td
-                          colSpan={8}
-                          style={{
-                            padding: "8px 14px 18px",
-                            background: "var(--card)",
-                            borderBottom: "1px solid var(--border)",
-                          }}
-                        >
-                          {expandedItemDetail}
+                                toggleItem(item.id);
+                              }}>{name}</button>
+                          </div>
                         </td>
+                        <td className="ved-order-article">{item.our_article_snapshot || "—"}</td>
+                        <td>{item.chinese_article_snapshot || "—"}</td>
+                        <td className="ved-order-numeric">{formatNumber(item.cartons)}</td>
+                        <td className="ved-order-numeric"><strong>{formatNumber(item.order_quantity)}</strong></td>
+                        <td className="ved-order-numeric">
+                          {item.total_price_cny === null ? "—" : formatNumber(item.total_price_cny, 2) + " CNY"}
+                        </td>
+                        <td><span className="ved-order-item-status" data-status={displayStatus}>
+                          {displayStatus}
+                          <span className="ved-order-chevron" aria-hidden="true" />
+                        </span></td>
                       </tr>
-                    )}
-
+                      {selected && (
+                        <tr className="ved-order-detail-row">
+                          <td colSpan={7}>
+                            {(Boolean(problems?.length) || (preparationEditable && item.added_manually)) && (
+                              <div className="ved-order-detail-tools">
+                                {Boolean(problems?.length) && <ul aria-label="Проблемы позиции">
+                                  {problems?.map(problem => <li key={problem}>{problem}</li>)}
+                                </ul>}
+                                {preparationEditable && item.added_manually && (
+                                  <button type="button" className="ved-add-remove" disabled={removingItemId !== null}
+                                    aria-label={"Удалить из заказа: " + name} onClick={() => void removeManualItem(item.id)}>
+                                    {removingItemId === item.id ? "Удаляем…" : "Удалить из заказа"}
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                            {expandedItemDetail}
+                          </td>
+                        </tr>
+                      )}
                     </Fragment>
-
                   );
+                })}
+              </tbody>
+            </table>
+          </div>
 
-                }
+          <footer className="ved-order-pagination">
+            <span role="status">{filteredItems.length
+              ? `Показано ${pageOffset + 1}–${pageOffset + pageItems.length} из ${filteredItems.length}`
+              : "Показано 0 позиций"}
+              {filteredItems.length !== items.length && ` · всего в заказе ${items.length}`}
+            </span>
+            {pageCount > 1 && <nav aria-label="Страницы состава заказа">
+              <Button variant="secondary" aria-label="Предыдущая страница" disabled={currentPage === 1}
+                onClick={() => changeItemPage(currentPage - 1)}><span aria-hidden="true">‹</span></Button>
+              <span aria-label="Номер страницы">{currentPage} / {pageCount}</span>
+              <Button variant="secondary" aria-label="Следующая страница" disabled={currentPage === pageCount}
+                onClick={() => changeItemPage(currentPage + 1)}><span aria-hidden="true">›</span></Button>
+            </nav>}
+          </footer>
+        </section>
+
+        <aside className="ved-order-sidebar" aria-label="Подготовка заказа">
+          <section className="ved-order-panel ved-order-side-panel">
+            <h2>Готовность к передаче в ВЭД</h2>
+            <p className="ved-order-readiness" aria-live="polite">
+              {readyCount !== null ? `${readyCount} из ${eligibleItems.length} позиций готовы`
+                : loadingHandoff ? "Проверяем готовность…" : "Готовность не проверена"}
+            </p>
+            {readyCount !== null && <progress aria-label="Готовность к передаче в ВЭД"
+              value={readyCount} max={Math.max(1, eligibleItems.length)} />}
+            {commonIssues.length > 0 && <ul className="ved-order-issues">
+              {commonIssues.map(([issue, count]) => (
+                <li key={issue}>
+                  <button type="button" aria-pressed={activeIssue === issue}
+                    onClick={() => filterItems(activeIssue === issue ? "all" : "issue:" + issue)}>
+                    <span>{issue}</span><strong>{count}</strong>
+                    <span className="ved-order-chevron" aria-hidden="true" />
+                  </button>
+                </li>
+              ))}
+            </ul>}
+            <div className="ved-order-side-actions">
+              {problemsByItem.size > 0 && (
+                <Button variant="secondary" aria-pressed={itemFilter === "problems"}
+                  onClick={() => filterItems(itemFilter === "problems" ? "all" : "problems")}>
+                  {itemFilter === "problems" ? "Все позиции" : "Показать проблемы"}
+                </Button>
               )}
-
-            </tbody>
-
-          </table>
-
-        </div>
-
-      </section>
-
-
-      {/* ======================================================
-          HANDOFF
-          ====================================================== */}
-
-      <section
-        className="section"
-
-        style={{
-          marginTop:
-            "18px",
-
-          padding:
-            "16px 20px",
-        }}
-      >
-
-        <div
-          style={{
-            display:
-              "flex",
-
-            justifyContent:
-              "space-between",
-
-            alignItems:
-              "center",
-
-            gap:
-              "14px",
-
-            flexWrap:
-              "wrap",
-          }}
-        >
-
-          <div>
-
-            <div
-              style={{
-                fontWeight:
-                  700,
-
-                fontSize:
-                  "17px",
-              }}
-            >
-              Готовность к передаче в ВЭД
+              <button type="button" className="ved-order-text-button" disabled={loadingHandoff || sendingHandoff}
+                onClick={() => void loadHandoffReadiness()}>Проверить</button>
             </div>
-
-
-            <div
-              className="muted"
-
-              style={{
-                marginTop:
-                  "4px",
-              }}
-            >
-
-              {loadingHandoff
-
-                ? "Проверяем готовность..."
-
-                : handoff?.ready
-
-                  ? "Все обязательные данные заполнены"
-
-                  : `${formatNumber(
-                      problemCount
-                    )} незаполненных данных`}
-
-            </div>
-
-          </div>
-
-
-          <div
-            style={{
-              display:
-                "flex",
-
-              gap:
-                "8px",
-
-              flexWrap:
-                "wrap",
-            }}
-          >
-
-            {!handoff?.ready
-              &&
-              problemCount > 0 && (
-
-              <Button variant="secondary"
-                type="button"
-
-                
-
-                onClick={
-                  () => {
-
-                    setShowProblems(
-                      (
-                        current
-                      ) =>
-                        !current
-                    );
-
-                  }
-                }
-              >
-                {showProblems
-                  ? "Скрыть проблемы"
-                  : "Показать проблемы"}
-              </Button>
-
-            )}
-
-
-            <Button variant="secondary"
-              type="button"
-
-              
-
-              disabled={
-                loadingHandoff
-                ||
-                sendingHandoff
-              }
-
-              onClick={
-                () => {
-
-                  void loadHandoffReadiness();
-
-                }
-              }
-            >
-              Проверить
-            </Button>
-
-
-            {canSendToVedStatus && (
-
-              <Button
-                type="button"
-
-                
-
-                disabled={
-                  !handoff?.ready
-                  || !chinaLoadReady
-                  ||
-                  sendingHandoff
-                  ||
-                  loadingHandoff
-                }
-
-                onClick={
-                  () => {
-
-                    void sendToVed();
-
-                  }
-                }
-              >
-                {sendingHandoff
-                  ? "Передаём..."
-                  : "Передать в ВЭД"}
-              </Button>
-
-            )}
-
-          </div>
-
-        </div>
-
-
-        {showProblems
-          &&
-          handoff
-            ?.problem_items
-          &&
-          handoff
-            .problem_items
-            .length > 0 && (
-
-          <div
-            style={{
-              display:
-                "grid",
-
-              gap:
-                "8px",
-
-              marginTop:
-                "14px",
-            }}
-          >
-
-            {handoff
-              .problem_items
-              .map(
-                (
-                  problemItem
-                ) => (
-
-                  <div
-                    key={
-                      problemItem.item_id
-                      ??
-                      problemItem.our_article
-                      ??
-                      problemItem.product_name
-                      ??
-                      "problem"
-                    }
-
-                    style={{
-                      padding:
-                        "11px 13px",
-
-                      border:
-                        "1px solid var(--border)",
-
-                      borderRadius:
-                        "9px",
-                    }}
-                  >
-
-                    <strong>
-                      {problemItem
-                        .our_article
-                        ??
-                        "Без нашего артикула"}
-                    </strong>
-
-
-                    <div
-                      className="muted"
-
-                      style={{
-                        marginTop:
-                          "3px",
-                      }}
-                    >
-                      {problemItem
-                        .product_name
-                        ??
-                        "Наименование не указано"}
-                    </div>
-
-
-                    <div
-                      style={{
-                        display:
-                          "flex",
-
-                        gap:
-                          "6px 14px",
-
-                        flexWrap:
-                          "wrap",
-
-                        marginTop:
-                          "7px",
-
-                        fontSize:
-                          "12px",
-                      }}
-                    >
-
-                      {problemItem
-                        .problems
-                        ?.map(
-                          (
-                            problem,
-                            index
-                          ) => (
-
-                            <span
-                              key={
-                                `${problem}-${index}`
-                              }
-                            >
-                              • {problem}
-                            </span>
-
-                          )
-                        )}
-
-                    </div>
-
-                  </div>
-
-                )
+            {handoffError && <p className="ved-order-error" role="alert">{handoffError}</p>}
+            {handoffMessage && <p role="status">{handoffMessage}</p>}
+          </section>
+
+          <section className="ved-order-panel ved-order-side-panel">
+            <h2>Загрузка транспорта</h2>
+            {chinaVehicle && preparationEditable ? (
+              <select aria-label="Транспорт заказа" className="input ved-order-vehicle" value={chinaVehicle.id}
+                disabled={changingTransport} onChange={event => void changeChinaVehicle(event.target.value)}>
+                {vehicles.map(vehicle => <option key={vehicle.id} value={vehicle.id}>{vehicle.label}</option>)}
+              </select>
+            ) : <p className="ved-order-transport-caption">
+              {chinaVehicle?.label ?? (order.calculation_scenario === "container" ? "Контейнер" : "Фура")}
+              {" · "}{targetDays} дней
+            </p>}
+            {chinaVehicle ? <>
+              <strong className="ved-order-volume">{formatNumber(chinaVolume, 3)} / {chinaVehicle.capacity} м³</strong>
+              <progress aria-label="Заполняемость транспорта" value={Math.min(chinaVolume, chinaVehicle.capacity)}
+                max={chinaVehicle.capacity} />
+              <div className="ved-order-volume-labels">
+                <span>Цель {formatNumber(chinaVehicle.capacity - 1.5, 1)}–{chinaVehicle.capacity} м³</span>
+                <span>{chinaVolume > chinaVehicle.capacity ? "Превышение" : "Свободно"}{" "}
+                  {formatNumber(Math.abs(chinaVehicle.capacity - chinaVolume), 3)} м³</span>
+              </div>
+              {unknownVolume.length > 0 && <p className="ved-order-error">
+                Уточните параметры коробов: {unknownVolume.map(item =>
+                  item.our_article_snapshot || item.product_name_snapshot).join(", ")}.
+              </p>}
+              {chinaVolume < chinaVehicle.capacity - 10 && <p>
+                До минимальной загрузки {formatNumber(chinaVehicle.capacity - 10 - chinaVolume, 3)} м³
+              </p>}
+              <p className="ved-order-transport-caption">
+                {preparationEditable && <>{targetDays} дней · </>}Укладка по габаритам не проверена
+              </p>
+            </> : totals && <strong className="ved-order-volume">{formatNumber(totals.total_volume_m3, 3)} м³</strong>}
+            {transportError && <p className="ved-order-error" role="alert">{transportError}</p>}
+          </section>
+
+          {(stageIndex >= 0 || dates.length > 0) && (
+            <section className="ved-order-panel ved-order-stage-panel" aria-label="Этапы заказа">
+              {stageIndex >= 0 && (
+                <ol className="ved-order-stages">
+                  {orderStages.map((stage, index) => (
+                    <li key={stage.label} aria-current={index === stageIndex ? "step" : undefined}>{stage.label}</li>
+                  ))}
+                </ol>
               )}
-
-          </div>
-
-        )}
-
-
-        {handoffError && (
-
-          <div
-            style={{
-              marginTop:
-                "10px",
-
-              color:
-                "#d64545",
-
-              fontWeight:
-                600,
-            }}
-          >
-            {handoffError}
-          </div>
-
-        )}
-
-
-        {handoffMessage && (
-
-          <div
-            style={{
-              marginTop:
-                "10px",
-
-              fontWeight:
-                700,
-            }}
-          >
-            {handoffMessage}
-          </div>
-
-        )}
-
-      </section>
-
-
-      {/* ======================================================
-          DATES
-          ====================================================== */}
-
-      <section
-        className="section"
-
-        style={{
-          marginTop:
-            "14px",
-
-          padding:
-            "14px 20px",
-        }}
-      >
-
-        <div
-          style={{
-            display:
-              "grid",
-
-            gridTemplateColumns:
-              "repeat(auto-fit, minmax(180px, 1fr))",
-
-            gap:
-              "10px",
-          }}
-        >
-
-          <div>
-
-            <div className="card-label">
-              Передан в ВЭД
-            </div>
-
-            <strong>
-              {formatDate(
-                order.first_sent_to_ved_at
+              {dates.length > 0 && (
+                <dl className="ved-order-dates">
+                  {dates.map(date => <div key={date.label}><dt>{date.label}</dt><dd>{formatDate(date.value)}</dd></div>)}
+                </dl>
               )}
-            </strong>
-
-          </div>
-
-
-          <div>
-
-            <div className="card-label">
-              Взял в работу ВЭД
-            </div>
-
-            <strong>
-              {formatDate(
-                order.ved_taken_at
-              )}
-            </strong>
-
-          </div>
-
-
-          <div>
-
-            <div className="card-label">
-              В производство
-            </div>
-
-            <strong>
-              {formatDate(
-                order.production_handoff_date
-              )}
-            </strong>
-
-          </div>
-
-
-          <div>
-
-            <div className="card-label">
-              Ожидаемое прибытие
-            </div>
-
-            <strong>
-              {formatDate(
-                order.expected_arrival_date
-              )}
-            </strong>
-
-          </div>
-
-
-          <div>
-
-            <div className="card-label">
-              Фактическое прибытие
-            </div>
-
-            <strong>
-              {formatDate(
-                order.actual_arrival_date
-              )}
-            </strong>
-
-          </div>
-
-        </div>
-
-      </section>
-
-    </>
-
+            </section>
+          )}
+        </aside>
+      </div>
+    </div>
   );
-
 }

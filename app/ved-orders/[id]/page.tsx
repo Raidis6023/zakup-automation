@@ -1,4 +1,3 @@
-import PageHeader from "../../ui/PageHeader";
 import VedTakeInWorkPanel
   from "../../VedTakeInWorkPanel";
 
@@ -294,56 +293,16 @@ export default async function VedOrderPage({
         className="container"
       >
 
-        {/* ====================================================
-            ШАПКА С КОНТЕКСТНОЙ НАВИГАЦИЕЙ
-            ==================================================== */}
-
-        <PageHeader
-          title="Заказ в Китай"
-          eyebrow="СИСТЕМА ЗАКУПА"
-          description="Формирование и контроль заказа ВЭД."
-          actions={needsOzonPhotos ? <AutoVedOrderPhotos orderId={id} /> : null}
-        />
-
-
-        {/* ====================================================
-            ВЗЯТЬ В РАБОТУ
-            ==================================================== */}
-
-        <VedTakeInWorkPanel
-          orderId={
-            id
-          }
-        />
-
-
-        {/* ====================================================
-            ПРОИЗВОДСТВО
-            ==================================================== */}
-
-        <VedProductionPanel
-          orderId={
-            id
-          }
-        />
-
-
-        {/* ====================================================
-            ДЕТАЛИЗАЦИЯ ЗАКАЗА И ЭКСПОРТ EXCEL
-            ==================================================== */}
-
+        {needsOzonPhotos && <AutoVedOrderPhotos orderId={id} />}
         <VedOrderDetailClient
-          orderId={
-            id
-          }
-
-          excelExportUrl={
-            excelExportUrl
-          }
-
-          excelExportAvailable={
-            excelExportAvailable
-          }
+          key={id}
+          orderId={id}
+          excelExportUrl={excelExportUrl}
+          excelExportAvailable={excelExportAvailable}
+          workflowActions={<>
+            <VedTakeInWorkPanel orderId={id} />
+            <VedProductionPanel orderId={id} />
+          </>}
         />
 
       </div>
