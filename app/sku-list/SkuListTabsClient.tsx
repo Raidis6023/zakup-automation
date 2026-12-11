@@ -3,14 +3,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DateField } from "@/app/ui/WorkspaceDateFields";
 import SkuProductPhoto, { useSkuCatalogPhotos } from "./SkuProductPhoto";
-import { addPhotoUrls, type CatalogPhotoMap } from "@/lib/products/catalog-photo-urls";
+import { photoUrls } from "@/lib/products/catalog-photo-urls";
 import {
   globalFlags, localStatuses, markets, isSkuDate, krasnoyarskToday, periodDays,
   type CatalogArticle, type GlobalFlag, type LocalStatus, type Market, type PeriodMetrics,
 } from "@/lib/sku-list/model";
 
 type DisplayRow = {
-  key: string; enot: string | null; article: string; name: string | null; photo: string | null;
+  key: string; enot: string | null; article: string; name: string | null;
   cards: CatalogArticle[]; revenue: number | null; purchases: number | null;
 };
 type StatusChange = { flag: GlobalFlag; enabled: boolean } | { marketplace: Market; status: LocalStatus };
@@ -45,17 +45,18 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo }: {
   const savingRef = useRef(false);
   const [preview, setPreview] = useState<DisplayRow | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
-  const { photos, photoCodes } = useMemo(() => {
-    const photos: CatalogPhotoMap = {};
-    const codes = new Set<string>();
-    for (const card of catalog ?? emptyCatalog) {
-      if (!card.enot) continue;
-      codes.add(card.enot);
-      addPhotoUrls(photos, card.enot, card.photo);
-    }
-    return { photos, photoCodes: [...codes].sort() };
-  }, [catalog]);
-  const { urlsFor, retryPhoto, pendingPhoto } = useSkuCatalogPhotos(photos, photoCodes);
+  const catalogPhotos = useSkuCatalogPhotos();
+
+  function productPhoto(row: DisplayRow, large = false) {
+    const candidates = row.cards.filter(card => card.marketplace !== "warehouse");
+    const keys = candidates.map(keyOf);
+    const urls = [...new Set([
+      ...photoUrls(row.cards.map(card => card.photo)),
+      ...keys.flatMap(key => catalogPhotos.photos[key] ?? []),
+    ])].filter(url => !catalogPhotos.failed.has(url));
+    return <SkuProductPhoto large={large} urls={urls} pending={keys.some(key => !catalogPhotos.finished.has(key))}
+      onExhausted={() => catalogPhotos.requestPhotos(keys)} onFail={catalogPhotos.markFailed} />;
+  }
 
   useEffect(() => {
     if (preview && !dialog.current?.open) dialog.current?.showModal();
@@ -107,7 +108,7 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo }: {
       }));
       return [{
         key, enot: first.enot, article: first.article, name: group.find(card => card.name)?.name ?? null,
-        photo: group.find(card => card.photo)?.photo ?? null, cards: group,
+        cards: group,
         revenue: value("revenue"), purchases: value("purchases"),
       }];
     }).sort((a, b) => {
@@ -209,7 +210,7 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo }: {
       <div className="sku-list-table-card">
         <div className="sku-list-table-scroll">
           <div className="sku-list-table-inner">
-            <table className="sku-list-table">
+            <table className="sku-list-table" data-all-markets={activeTab === "all"}>
               <colgroup>
                 <col className="sku-list-col-enot" /><col className="sku-list-col-status" />
                 {activeTab !== "all" && <><col className="sku-list-col-sku" /><col className="sku-list-col-seller" /></>}
@@ -228,11 +229,12 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo }: {
                 {rows.map(row => <tr key={row.key}>
                   <td>{row.enot ?? "—"}</td>
                   <td className="sku-list-status-cell">
+                    <div className="sku-list-status-layout">
                     <div className="sku-list-scoped-statuses">
                       {row.cards.filter((card, index, list) => card.marketplace !== "warehouse" &&
                         list.findIndex(item => item.marketplace === card.marketplace) === index).map(card =>
                         <label key={card.marketplace}>
-                          {activeTab === "all" && <small>{markets.find(market => market.id === card.marketplace)?.label}</small>}
+                          {activeTab === "all" && <small title={markets.find(market => market.id === card.marketplace)?.label}>{card.marketplace === "wildberries" ? "WB" : card.marketplace === "yandex_market" ? "ЯМ" : "Ozon"}</small>}
                           <span className="sku-list-status-control" data-status={card.status}>
                             <select className="sku-list-status-select" value={card.status}
                               aria-label={"Статус " + card.marketplace + " для " + (row.enot ?? row.article)}
@@ -246,6 +248,7 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo }: {
                             </select>
                           </span>
                         </label>)}
+                    </div>
                       {row.enot && <div className="sku-list-flags" aria-label="Признаки ЕНОТа для всех площадок">
                         {globalFlags.map(flag => <label key={flag}>
                           <input type="checkbox" checked={row.cards[0].flags.includes(flag)} disabled={saving !== null}
@@ -257,8 +260,7 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo }: {
                   </td>
                   {activeTab !== "all" && <><td>{row.cards[0].sku ?? "—"}</td><td>{row.article}</td></>}
                   <td><button type="button" className="sku-product-open" onClick={() => setPreview(row)}>
-                    <SkuProductPhoto urls={urlsFor(row.enot)} pending={pendingPhoto(row.enot)}
-                      onExhausted={() => retryPhoto(row.enot)} /><span>{row.name ?? row.article}</span>
+                    {productPhoto(row)}<span>{row.name ?? row.article}</span>
                   </button></td>
                   <td className="sku-list-number-cell">{moneyText(row.revenue)}</td><td className="sku-list-number-cell">{purchasesText(row.purchases)}</td>
                 </tr>)}
@@ -274,8 +276,7 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo }: {
           <header><h2>{preview.name ?? preview.article}</h2>
             <button type="button" className="home-icon-button" onClick={() => dialog.current?.close()}
               aria-label="Закрыть сведения">×</button></header>
-          <SkuProductPhoto large urls={urlsFor(preview.enot)} pending={pendingPhoto(preview.enot)}
-            onExhausted={() => retryPhoto(preview.enot)} />
+          {productPhoto(preview, true)}
           <dl>
             <div><dt>ЕНОТ</dt><dd>{preview.enot ?? "—"}</dd></div>
             {preview.cards.map(card => <div key={keyOf(card)}>

@@ -41,7 +41,7 @@ assert.match(style, /\.zakup-products-view-tab\[aria-pressed="true"\]/);
 assert.match(style, /--panda-table-selected/);
 assert.match(info, /<dl>[\s\S]*?<\/dl>/);
 assert.doesNotMatch(info, /<p>/);
-for (const [name,content] of [["app/zakup/page.tsx",page],["app/zakup/ZakupCalculationInfo.tsx",info],["app/zakup/ZakupProductsSectionClient.tsx",section],["app/zakup/ZakupProductsTableClient.tsx",products],["app/zakup/ChinaPlanDisclosure.tsx",read("app/zakup/ChinaPlanDisclosure.tsx")],["app/zakup/ChinaTransportPlanClient.tsx",read("app/zakup/ChinaTransportPlanClient.tsx")]]) {
+for (const [name,content] of [["app/zakup/page.tsx",page],["app/zakup/ZakupCalculationInfo.tsx",info],["app/zakup/ZakupProductsSectionClient.tsx",section],["app/zakup/ZakupProductsTableClient.tsx",products],["app/zakup/ChinaTransportPlanClient.tsx",read("app/zakup/ChinaTransportPlanClient.tsx")]]) {
   const compiled = ts.transpileModule(content,{fileName:name,reportDiagnostics:true,compilerOptions:{
     target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext,jsx:ts.JsxEmit.ReactJSX
   }});

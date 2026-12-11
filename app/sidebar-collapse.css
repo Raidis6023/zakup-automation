@@ -28,8 +28,7 @@
   z-index: 51;
   box-sizing: border-box;
   width: var(--workspace-sidebar-width, var(--workspace-sidebar-expanded-width));
-  /* Screenshot: logo border y=72, topbar border y=73. */
-  height: calc(var(--home-topbar-height) + 1px);
+  height: var(--home-topbar-height);
   margin: 0;
   margin-bottom: 0;
   padding: 0 var(--ui-space-2);
@@ -503,8 +502,8 @@
   .home-shell .home-company-logo {
     transition: width var(--ui-sidebar-motion-duration) var(--ui-panel-motion-easing);
   }
-  .home-shell--sidebar-collapsed .workspace-panda-clean-wordmark { display: none; }
-  .home-shell--sidebar-collapsed .workspace-panda-horizontal { justify-content: center; }
+  .home-shell.home-shell--sidebar-collapsed .workspace-panda-clean-wordmark { display: none; }
+  .home-shell.home-shell--sidebar-collapsed .workspace-panda-horizontal { justify-content: center; }
 }
 @media (min-width: 801px) and (prefers-reduced-motion: reduce) {
   .home-shell :is(.home-topbar, .home-company-logo) { transition: none; }

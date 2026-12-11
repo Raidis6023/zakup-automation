@@ -1,89 +1,115 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { addPhotoUrls, type CatalogPhotoMap } from "@/lib/products/catalog-photo-urls";
 
-const emptyUrls: string[] = [];
-
-export function useSkuCatalogPhotos(initial: CatalogPhotoMap, codes: string[]) {
+export function useSkuCatalogPhotos() {
   const [extra, setExtra] = useState<CatalogPhotoMap>({});
-  const [broken, setBroken] = useState<Set<string>>(new Set());
+  const [failed, setFailed] = useState<Set<string>>(new Set());
   const [finished, setFinished] = useState<Set<string>>(new Set());
-  const attempted = useRef(new Set<string>());
+  const enqueue = useRef<(items: string[]) => void>(() => {});
 
   useEffect(() => {
     const controller = new AbortController();
-    const pending = codes.filter(code => !attempted.current.has(code) &&
-      (broken.has(code) || !Object.hasOwn(initial, code) || !initial[code].length));
+    const requested = new Set<string>();
+    const pending: string[] = [];
+    let running = false;
+    let timer: number | undefined;
     async function load() {
-      for (let offset = 0; offset < pending.length && !controller.signal.aborted; offset += 80) {
-        const batch = pending.slice(offset, offset + 80);
+      if (running) return;
+      running = true;
+      while (pending.length && !controller.signal.aborted) {
+        const items = pending.splice(0, 80);
         try {
           const response = await fetch("/api/sku-list/photos", {
             method: "POST",
-            headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({codes: batch}),
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ items }),
             signal: controller.signal,
           });
           if (!response.ok) throw new Error("Не удалось получить фотографии");
-          const data = await response.json() as {photos?: CatalogPhotoMap};
+          const data = await response.json() as { photos?: CatalogPhotoMap };
           if (controller.signal.aborted) return;
           setExtra(previous => {
-            const next = {...previous};
-            for (const code of batch) {
-              if (data.photos && Object.hasOwn(data.photos, code)) addPhotoUrls(next, code, data.photos[code]);
+            const next = { ...previous };
+            for (const item of items) {
+              if (data.photos && Object.hasOwn(data.photos, item)) addPhotoUrls(next, item, data.photos[item]);
             }
             return next;
           });
         } catch {
           if (controller.signal.aborted) return;
         }
-        if (controller.signal.aborted) return;
-        batch.forEach(code => attempted.current.add(code));
-        setFinished(previous => new Set([...previous, ...batch]));
+        setFinished(previous => new Set([...previous, ...items]));
       }
+      running = false;
     }
-    void load();
-    return () => controller.abort();
-  }, [codes, initial, broken]);
-
-  function urlsFor(code: string | null): string[] {
-    if (!code) return emptyUrls;
-    const saved = Object.hasOwn(initial, code) ? initial[code] : emptyUrls;
-    const found = Object.hasOwn(extra, code) ? extra[code] : emptyUrls;
-    return [...new Set([...saved, ...found])];
-  }
+    enqueue.current = items => {
+      for (const item of items) {
+        if (requested.has(item)) continue;
+        requested.add(item);
+        pending.push(item);
+      }
+      if (pending.length && !running && timer === undefined) {
+        timer = window.setTimeout(() => {
+          timer = undefined;
+          void load();
+        }, 30);
+      }
+    };
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+      enqueue.current = () => {};
+    };
+  }, []);
 
   return {
-    urlsFor,
-    retryPhoto: (code: string | null) => {
-      if (!code || attempted.current.has(code)) return;
-      setBroken(previous => previous.has(code) ? previous : new Set([...previous, code]));
-    },
-    pendingPhoto: (code: string | null) => Boolean(code && !finished.has(code) &&
-      (broken.has(code) || !Object.hasOwn(initial, code) || !initial[code].length)),
+    photos: extra,
+    failed,
+    finished,
+    requestPhotos: useCallback((items: string[]) => enqueue.current(items), []),
+    markFailed: useCallback((url: string) => {
+      setFailed(previous => previous.has(url) ? previous : new Set([...previous, url]));
+    }, []),
   };
 }
 
-export default function SkuProductPhoto({ urls, pending, large = false, onExhausted }: {
+export default function SkuProductPhoto({ urls, pending, large = false, onExhausted, onFail }: {
   urls: string[];
   pending: boolean;
   large?: boolean;
   onExhausted: () => void;
+  onFail: (url: string) => void;
 }) {
-  const [failed, setFailed] = useState<string[]>([]);
-  const url = urls.find(value => !failed.includes(value));
-  const status = pending ? "Загрузка фотографии" : "Фото отсутствует в доступных источниках";
-  return <span className={"sku-product-photo" + (large ? " sku-product-photo--large" : "")}
-    title={url ? undefined : status} aria-label={url ? undefined : status}>
-    {url ? <img key={url} src={url} alt="" loading={large ? "eager" : "lazy"} referrerPolicy="no-referrer"
-      onError={() => {
-        setFailed(previous => previous.includes(url) ? previous : [...previous, url]);
-        if (urls.every(candidate => candidate === url || failed.includes(candidate))) onExhausted();
-      }} /> :
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
-        <rect x="3" y="4" width="18" height="16" rx="3" /><circle cx="9" cy="10" r="2" />
-        <path d="m5 17 5-5 3 3 3-3 3 4" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>}
+  const slot = useRef<HTMLSpanElement>(null);
+  const [loaded, setLoaded] = useState<string | null>(null);
+  const url = urls[0];
+  useEffect(() => {
+    if (url || !pending || !slot.current) return;
+    if (large || typeof IntersectionObserver === "undefined") {
+      onExhausted();
+      return;
+    }
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) {
+        observer.disconnect();
+        onExhausted();
+      }
+    }, { rootMargin: "180px" });
+    observer.observe(slot.current);
+    return () => observer.disconnect();
+  }, [large, onExhausted, pending, url]);
+
+  const ready = Boolean(url && loaded === url);
+  const status = url || pending ? "Загрузка фотографии" : "Фото отсутствует в доступных источниках";
+  return <span ref={slot} className={"sku-product-photo" + (large ? " sku-product-photo--large" : "")}
+    title={ready ? undefined : status} aria-label={ready ? undefined : status}>
+    {!ready && <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+      <rect x="3" y="4" width="18" height="16" rx="3" /><circle cx="9" cy="10" r="2" />
+      <path d="m5 17 5-5 3 3 3-3 3 4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>}
+    {url && <img key={url} src={url} alt="" loading={large ? "eager" : "lazy"} decoding="async" referrerPolicy="no-referrer"
+      data-ready={ready} onLoad={() => setLoaded(url)} onError={() => onFail(url)} />}
   </span>;
 }

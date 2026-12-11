@@ -1075,6 +1075,7 @@ html[data-theme="dark"]
 }
 
 .sku-product-photo {
+  position: relative;
   width: 28px;
   height: 28px;
   flex: 0 0 28px;
@@ -1086,14 +1087,19 @@ html[data-theme="dark"]
   color: var(--ws-text-secondary);
   background: var(--ws-surface-raised, var(--ws-surface));
 }
-.sku-product-photo img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.sku-product-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.sku-product-photo img[data-ready="false"] { visibility: hidden; }
 .sku-product-photo svg { width: 17px; height: 17px; opacity: .7; }
 .sku-product-photo--large { width: 100%; height: 220px; flex-basis: auto; margin-block: 8px; }
 .sku-product-photo--large svg { width: 44px; height: 44px; }
-.sku-list-scoped-statuses { display: grid; gap: 5px; }
-.sku-list-scoped-statuses > label { display: grid; gap: 2px; }
+.sku-list-status-layout, .sku-list-scoped-statuses { display: flex; align-items: center; gap: 5px; }
+.sku-list-status-layout { justify-content: center; flex-wrap: wrap; }
+.sku-list-scoped-statuses > label { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.sku-list-scoped-statuses .sku-list-status-control { width: 106px; }
+.sku-list-table[data-all-markets="true"] .sku-list-col-status { width: 575px; }
+.sku-list-table[data-all-markets="false"] .sku-list-col-status { width: 250px; }
 .sku-list-scoped-statuses small, .sku-list-data-gaps { color: var(--ws-text-muted); }
-.sku-list-flags { display: flex; flex-wrap: wrap; gap: 4px 10px; white-space: normal; }
+.sku-list-flags { display: flex; align-items: center; gap: 4px 8px; white-space: nowrap; }
 .sku-list-flags label { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; }
 .sku-list-flags input { margin: 0; accent-color: var(--ws-accent, #c9a776); }
 .sku-list-period-controls .sku-list-period-control { display: flex; align-items: center; gap: 5px; }

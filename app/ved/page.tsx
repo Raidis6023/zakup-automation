@@ -1388,7 +1388,7 @@ export default async function VedPage() {
           tone="general"
           icon="vedOrders"
           title="Заказы ВЭД"
-          collapsible={false}
+          initiallyExpanded
           meta={
             `Всего: ${orders.length}`
           }

@@ -570,11 +570,9 @@ export default function WorkspaceShell({
 
       case "ved":
         return pathname === "/orders"
-          || pathname === "/commercial-offers"
-          || pathname === "/registry"
-          || pathname.startsWith("/registry/")
-          || pathname === "/documents"
-          || pathname === "/references"
+          || ["/commercial-offers", "/registry", "/documents", "/references"].some(
+            path => pathname === path || pathname.startsWith(path + "/")
+          )
           || (isVedOrderDetail && vedOrderSource === "ved");
 
       case "ved-orders":
@@ -1077,31 +1075,25 @@ export default function WorkspaceShell({
 
                 <div className="home-ved-nav-group">
                   <div className="home-ved-nav-parent">
-                    <Link
-                      href="/orders"
+                    <button
+                      type="button"
+                      data-sidebar-disclosure={vedMenuExpanded}
                       onClick={event => {
-                        setVedMenuExpanded(true);
-                        handleNavClick(event, "ved");
+                        if (!event.currentTarget.closest(".home-shell--sidebar-collapsed") ||
+                            window.matchMedia("(max-width: 800px)").matches) {
+                          setVedMenuExpanded(open => !open);
+                        }
                       }}
                       className={navClass("ved")}
-                      aria-current={isNavActive("ved") ? "page" : undefined}
                       aria-label="ВЭД"
-                      title="ВЭД"
+                      aria-expanded={vedMenuExpanded}
+                      aria-controls="workspace-ved-subnav"
                     >
                       <span className="home-brand-icon"><EmeraldSidebarIcon kind="globe" /></span>
                       <span className="home-workspace-label">ВЭД</span>
-                    </Link>
-                    <button
-                      className="home-ved-nav-toggle"
-                      type="button"
-                      aria-label={vedMenuExpanded ? "Свернуть подразделы ВЭД" : "Развернуть подразделы ВЭД"}
-                      aria-expanded={vedMenuExpanded}
-                      aria-controls="workspace-ved-subnav"
-                      onClick={() => setVedMenuExpanded(open => !open)}
-                    >
-                      <svg viewBox="0 0 24 24" aria-hidden="true">
-                        <path d="m6 9 6 6 6-6" />
-                      </svg>
+                      <span className="home-ved-nav-toggle home-marketplace-chevron" aria-hidden="true">
+                        <svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg>
+                      </span>
                     </button>
                   </div>
                   <nav
@@ -1158,7 +1150,7 @@ export default function WorkspaceShell({
                     <div className="home-ved-nav-group" key={market}>
                       <div className="home-ved-nav-parent">
                         <button type="button" data-marketplace={market} data-marketplace-toggle="true"
-                          data-marketplace-expanded={expanded}
+                          data-marketplace-expanded={expanded} data-sidebar-disclosure={expanded}
                           onClick={event => {
                             const narrow = window.matchMedia("(min-width: 801px)").matches &&
                               Boolean(event.currentTarget.closest(".home-shell--sidebar-collapsed"));

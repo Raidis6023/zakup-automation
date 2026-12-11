@@ -22,11 +22,11 @@ export function addPhotoUrls(map: CatalogPhotoMap, code: string, value: unknown)
 
 export function yandexPhotoUrls(raw: unknown): string[] {
   if (!raw || typeof raw !== "object") return [];
-  const offer = (raw as {offer?: {pictures?: unknown; mediaFiles?: {pictures?: unknown}}}).offer;
-  if (!offer) return [];
-  const media = Array.isArray(offer.mediaFiles?.pictures) ? offer.mediaFiles.pictures : [];
-  return [...new Set([
-    ...photoUrls(offer.pictures),
-    ...photoUrls(media.map(item => typeof item === "object" && item !== null ? (item as {url?: unknown}).url : item)),
-  ])];
+  type PictureSource = { pictures?: unknown; mediaFiles?: { pictures?: unknown } };
+  const entry = raw as PictureSource & { offer?: PictureSource; mapping?: PictureSource };
+  const extract = (value: unknown) => photoUrls((Array.isArray(value) ? value : [value]).map(item =>
+    typeof item === "object" && item !== null ? (item as { url?: unknown }).url : item));
+  return [...new Set([entry.offer, entry.mapping, entry].flatMap(source => [
+    ...extract(source?.pictures), ...extract(source?.mediaFiles?.pictures),
+  ]))];
 }

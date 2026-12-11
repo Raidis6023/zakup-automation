@@ -1,10 +1,10 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { Avatar, Expressions, Sticker, type StickerId } from "./appearance";
-import { attachmentLimit, bucket, uploadAttachment } from "./attachment";
+import { attachmentKind, attachmentLimit, bucket, uploadAttachment, type DraftAttachment } from "./attachment";
 import { ChatAttachment, LocalAttachment } from "./AttachmentPreview";
 import GroupSettings from "./GroupSettings";
 import NewChat from "./NewChat";
@@ -34,6 +34,7 @@ type Message = {
   body: string;
   file_name: string | null;
   file_path: string | null;
+  file_as_document?: boolean;
   created_at: string;
   request_id?: string;
   sticker?: StickerId | null;
@@ -41,7 +42,7 @@ type Message = {
   quote?: Quote | null;
   reactions?: Reaction[];
 };
-type Outgoing = { request: string; body: string; file: File | null; sticker: StickerId | null; quote: Quote | null };
+type Outgoing = { request: string; body: string; attachment: DraftAttachment | null; sticker: StickerId | null; quote: Quote | null };
 type Reader = { last_read: number; joined_after: number };
 type Thread = { messages: Message[]; readers: Reader[]; first_unread: number | null; last_read: number; has_older: boolean; has_newer: boolean };
 type PageOptions = { before?: number; after?: number; target?: number; open?: boolean };
@@ -57,8 +58,8 @@ const glyphs = {
   back: "m14 6-6 6 6 6",
   chat: "M17 7V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2m3-7h9a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2v3l-4-3h-5a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2Z",
   attach: "M20.5 11.5l-8.3 8.3a5 5 0 0 1-7.1-7.1l9.1-9.1a3.3 3.3 0 0 1 4.7 4.7l-9.2 9.2a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8",
-  expressions: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-13.2 2a4.7 4.7 0 0 0 8.4 0M9 9h.01M15 9h.01",
-  send: "m3 4 18 8-18 8 4-8-4-8Zm4 8h14",
+  expressions: "M13 21H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v7m-8 8 8-8h-5a3 3 0 0 0-3 3v5M8 8h.01M15 8h.01M8 12c1 1.5 2.6 2 4.2 1.3",
+  photo: "M3 6h18v13H3zm3 10 4-4 3 3 2-2 3 3M7.5 9.5h.01",
   panel: "M3 5h18v14H3zM15 5v14",
   file: "M6 3h8l4 4v14H6zm8 0v5h4M9 13h6m-6 4h6",
   pin: "m14 4 6 6-3 1-3 3v3l-2 2-3-3-5 5m5-5-3-3 2-2h3l3-3z",
@@ -72,8 +73,8 @@ function Delivery({ read }: { read: number }) {
   const title = read ? "Прочитано · " + read : "Не прочитано";
   return <span className={styles.delivery} data-read={Boolean(read)} aria-label={title} title={title} role="img">
     <svg viewBox="0 0 24 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="m3 8 4 4L17 2" />
-      {read > 0 && <path d="m11 12 2.5 2.5L23 5" />}
+      <path d="m2 8 4 4 9-9" />
+      {read > 0 && <path d="m8 8 4 4 9-9" />}
     </svg>
   </span>;
 }
@@ -88,15 +89,15 @@ function quoteFor(message: Message): Quote {
   return { id: message.id, name: message.sender_name, text: (message.body || message.file_name || "Сообщение").slice(0, 180) };
 }
 
-function QuoteCard({ quote, onJump }: { quote: Quote; onJump: (id: number) => void }) {
+function QuoteCard({ quote, showName, onJump }: { quote: Quote; showName: boolean; onJump: (id: number) => void }) {
   return <button type="button" className={styles.quoteCard} onClick={() => onJump(quote.id)}>
-    <strong>{quote.name}</strong><span>{quote.text}</span>
+    {showName && <strong>{quote.name}</strong>}<span>{quote.text}</span>
   </button>;
 }
 
 function Conversation({ chat, userId, client, savedFile, savedDraft, onDraftChange, onFileChange, onBack, onChanged }: {
-  chat: Chat; userId: string; client: Client; savedFile?: File; savedDraft?: Draft;
-  onDraftChange: (draft: Draft) => void; onFileChange: (file: File | null) => void;
+  chat: Chat; userId: string; client: Client; savedFile?: DraftAttachment; savedDraft?: Draft;
+  onDraftChange: (draft: Draft) => void; onFileChange: (file: DraftAttachment | null) => void;
   onBack: () => void; onChanged: () => void;
 }) {
   const [messages, setMessages] = useState<Message[]>([]);
@@ -147,14 +148,16 @@ function Conversation({ chat, userId, client, savedFile, savedDraft, onDraftChan
   const [actionError, setActionError] = useState("");
   const draftKey = "panda-messenger-draft:" + userId + ":" + chat.id;
   const [draft, setDraft] = useState(() => savedDraft ?? readDraft(draftKey));
-  const [file, setFile] = useState<File | null>(savedFile ?? null);
+  const [file, setFile] = useState<DraftAttachment | null>(savedFile ?? null);
+  const [dropZone, setDropZone] = useState<"document" | "photo" | null>(null);
+  const timeline = useRef<HTMLDivElement>(null);
   const { body, quote } = draft;
   function changeDraft(next: Draft) {
     onDraftChange(next);
     setDraft(next);
     saveDraft(draftKey, next);
   }
-  function changeFile(next: File | null) {
+  function changeFile(next: DraftAttachment | null) {
     onFileChange(next);
     setFile(next);
   }
@@ -384,28 +387,60 @@ function Conversation({ chat, userId, client, savedFile, savedDraft, onDraftChan
     }
   }
 
-  function attach(value: File) {
+  function attach(value: File, asDocument = false) {
+    if (sending) return;
     if (value.size > attachmentLimit || value.name.length > 255) {
       setActionError("Размер файла должен быть до 200 МБ, имя — до 255 символов.");
       return;
     }
     setActionError("");
-    changeFile(value);
+    changeFile({ file: value, asDocument });
+    requestAnimationFrame(() => textarea.current?.focus());
+  }
+
+  function detectDropZone(event: DragEvent) {
+    const bounds = timeline.current?.getBoundingClientRect();
+    return bounds && event.clientY >= bounds.top + bounds.height / 2 ? "photo" : "document";
+  }
+
+  function dragFiles(event: DragEvent) {
+    if (files || !event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = sending ? "none" : "copy";
+    if (!sending) setDropZone(detectDropZone(event));
+  }
+
+  function dropFiles(event: DragEvent) {
+    if (files || !event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault();
+    setDropZone(null);
+    if (sending) return;
+    const picked = event.dataTransfer.files;
+    if (picked.length !== 1) {
+      setActionError("Выберите один файл для сообщения.");
+      return;
+    }
+    const asDocument = detectDropZone(event) === "document";
+    if (!asDocument && attachmentKind(picked[0].name) !== "photo") {
+      setActionError("Для этого формата используйте верхнюю зону «Как файл».");
+      return;
+    }
+    attach(picked[0], asDocument);
   }
 
   async function deliver(message: Outgoing) {
     setSending(true);
     setActionError("");
-    setProgress(message.file ? 0 : null);
+    setProgress(message.attachment ? 0 : null);
     try {
-      if (message.file && alreadyUploaded.current !== message.request) {
+      if (message.attachment && alreadyUploaded.current !== message.request) {
         const path = chat.id + "/" + userId + "/" + message.request;
-        await uploadAttachment(client, path, message.file, setProgress);
+        await uploadAttachment(client, path, message.attachment.file, setProgress);
         alreadyUploaded.current = message.request;
       }
-      const result = await client.rpc("workspace_chat_send_everyday", {
+      const result = await client.rpc(message.attachment?.asDocument ? "workspace_chat_send_document" : "workspace_chat_send_everyday", {
         p_chat: chat.id, p_request: message.request, p_body: message.body,
-        p_file_name: message.file?.name ?? null, p_sticker: message.sticker, p_reply: message.quote?.id ?? null,
+        p_file_name: message.attachment?.file.name ?? null, p_sticker: message.sticker, p_reply: message.quote?.id ?? null,
       });
       if (result.error || !result.data) throw result.error;
       const accepted = { ...(result.data as Message), quote: message.quote };
@@ -430,7 +465,7 @@ function Conversation({ chat, userId, client, savedFile, savedDraft, onDraftChan
     if (outgoing || (!sticker && !body.trim() && !file)) return;
     const message = {
       request: crypto.randomUUID(), sticker,
-      body: sticker ? "" : body.trim(), file: sticker ? null : file, quote,
+      body: sticker ? "" : body.trim(), attachment: sticker ? null : file, quote,
     };
     if (!historic.current) setPosition(true);
     setOutgoing(message);
@@ -476,7 +511,12 @@ function Conversation({ chat, userId, client, savedFile, savedDraft, onDraftChan
   }
 
   return (
-    <section className={styles.conversation} data-details={detailsOpen} aria-label={chat.title}>
+    <section className={styles.conversation} data-custom-file-drop={files ? undefined : ""}
+      onDragEnter={dragFiles} onDragOver={dragFiles} onDrop={dropFiles}
+      onDragLeave={event => {
+        if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setDropZone(null);
+      }}
+      onDragEnd={() => setDropZone(null)} data-details={detailsOpen} aria-label={chat.title}>
       <header className={styles.chatHeader}>
         <button type="button" className={styles.back} onClick={onBack} aria-label="К списку чатов"><Icon name="back" /></button>
         <Avatar name={chat.title} path={chat.avatar_path} client={client} symbol={chat.group_avatar} />
@@ -494,7 +534,11 @@ function Conversation({ chat, userId, client, savedFile, savedDraft, onDraftChan
           {chat.is_group && <button type="button" title="Настройки группы" aria-label="Настройки группы" onClick={() => setGroupSettings(true)}>⚙</button>}
         </div>
       </header>
-      <div className={styles.timeline}>
+      <div className={styles.timeline} ref={timeline}>
+        {dropZone && <div className={styles.dropOverlay} aria-hidden="true">
+          <div data-current={dropZone === "document"}><Icon name="file" /><strong>Как файл</strong><span>Скачать оригинал отдельным файлом</span></div>
+          <div data-current={dropZone === "photo"}><Icon name="photo" /><strong>Как фото</strong><span>Показать изображение прямо в переписке</span></div>
+        </div>}
       <div className={styles.history} ref={list} onScroll={event => {
         const element = event.currentTarget;
         const bottom = !historic.current && element.scrollHeight - element.scrollTop - element.clientHeight < 48;
@@ -519,11 +563,11 @@ function Conversation({ chat, userId, client, savedFile, savedDraft, onDraftChan
                 <div className={own ? styles.ownRow : styles.incomingRow}>
                 {!own && chat.is_group && <Avatar name={message.sender_name} path={message.avatar_path} client={client} />}
                 <article className={own ? styles.ownMessage : styles.message}>
-                  {!own && <strong>{message.sender_name}</strong>}
-                  {!files && message.quote && <QuoteCard quote={message.quote} onJump={jumpTo} />}
+                  {!own && chat.is_group && <strong>{message.sender_name}</strong>}
+                  {!files && message.quote && <QuoteCard quote={message.quote} showName={chat.is_group} onJump={jumpTo} />}
                   {!files && (message.sticker ? <Sticker id={message.sticker} /> : message.body && <p>{message.body}</p>)}
                   {message.file_name && message.file_path && <ChatAttachment key={message.file_path} fileName={message.file_name}
-                    path={message.file_path} client={client} inline={!files} icon={<Icon name="file" />}
+                    path={message.file_path} client={client} inline={!files} asDocument={message.file_as_document} icon={<Icon name="file" />}
                     downloading={downloading === message.id} disabled={downloading !== null} onDownload={() => void download(message)} />}
                   {!files && <MessageActions reactions={message.reactions ?? []} disabled={reactingTo !== null}
                     onReply={() => { changeDraft({ body, quote: quoteFor(message) }); textarea.current?.focus(); }}
@@ -539,9 +583,9 @@ function Conversation({ chat, userId, client, savedFile, savedDraft, onDraftChan
           })}
           {!files && outgoing && !messages.some(message => message.request_id === outgoing.request) && (
             <article className={styles.ownMessage} data-pending>
-              {outgoing.quote && <QuoteCard quote={outgoing.quote} onJump={jumpTo} />}
+              {outgoing.quote && <QuoteCard quote={outgoing.quote} showName={chat.is_group} onJump={jumpTo} />}
               {outgoing.sticker ? <Sticker id={outgoing.sticker} /> : outgoing.body && <p>{outgoing.body}</p>}
-              {outgoing.file && <LocalAttachment file={outgoing.file} icon={<Icon name="file" />} />}
+              {outgoing.attachment && <LocalAttachment file={outgoing.attachment.file} asDocument={outgoing.attachment.asDocument} icon={<Icon name="file" />} />}
               <footer className={styles.messageStatus}>
                 {sending ? <span role="status">{progress === null ? "Отправляем…" : progress < 100 ? "Загрузка " + progress + "%" : "Отправляем…"}</span> : <>
                   <span>Не отправлено</span>
@@ -571,7 +615,7 @@ function Conversation({ chat, userId, client, savedFile, savedDraft, onDraftChan
         {sharedStatus === "error" && <p role="status">Не удалось загрузить файлы.</p>}
         {sharedStatus === "ready" && !sharedFiles.length && <p>В этом чате пока нет файлов.</p>}
         {sharedStatus === "ready" && sharedFiles.map(item => <ChatAttachment key={item.id}
-          fileName={item.file_name!} path={item.file_path!} client={client} inline={false}
+          fileName={item.file_name!} path={item.file_path!} client={client} inline={false} asDocument={item.file_as_document}
           icon={<Icon name="file" />} downloading={downloading === item.id} disabled={downloading !== null}
           onDownload={() => void download(item)} />)}
         <button type="button" className={styles.allFiles} disabled={loadingOlder || sending}
@@ -581,19 +625,18 @@ function Conversation({ chat, userId, client, savedFile, savedDraft, onDraftChan
       {!files && <form className={styles.composer} onSubmit={event => { event.preventDefault(); send(); }}>
         {expressions && <Expressions onEmoji={insertEmoji} onSticker={send} close={() => setExpressions(false)} canSend={!outgoing} />}
         {quote && <div className={styles.draftQuote}>
-          <QuoteCard quote={quote} onJump={jumpTo} />
+          <QuoteCard quote={quote} showName={chat.is_group} onJump={jumpTo} />
           <button type="button" aria-label="Убрать цитату" onClick={() => changeDraft({ body, quote: null })}>×</button>
         </div>}
-        {file && <LocalAttachment file={file} icon={<Icon name="file" />} compact onRemove={() => changeFile(null)} />}
-        <div className={styles.composerRow} data-file-drop-zone="Прикрепить файл к текущему сообщению">
+        {file && <LocalAttachment file={file.file} asDocument={file.asDocument} icon={<Icon name="file" />} compact onRemove={() => changeFile(null)} />}
+        <div className={styles.composerRow}>
           <input type="file" ref={input} hidden disabled={sending} onChange={event => {
             const value = event.target.files?.[0];
             event.target.value = "";
-            if (value) attach(value);
+            if (value) attach(value, true);
           }} />
           <button type="button" className={styles.iconButton} aria-label="Прикрепить файл" onClick={() => input.current?.click()} disabled={sending}><Icon name="attach" /></button>
-          <button type="button" className={styles.iconButton} aria-label="Эмодзи и стикеры" aria-expanded={expressions} onClick={() => setExpressions(open => !open)}><Icon name="expressions" /></button>
-          <div className={styles.editor} data-text={body}><textarea ref={textarea} aria-label="Сообщение" placeholder="Написать сообщение" rows={1} maxLength={4000} value={body}
+          <div className={styles.editor} data-text={body}><textarea ref={textarea} aria-label="Сообщение" placeholder="Сообщение" enterKeyHint="send" rows={1} maxLength={4000} value={body}
             onChange={event => changeDraft({ body: event.target.value, quote })}
             onPaste={event => {
               const image = clipboardPhoto(event.clipboardData);
@@ -605,10 +648,10 @@ function Conversation({ chat, userId, client, savedFile, savedDraft, onDraftChan
             onKeyDown={event => {
               if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                 event.preventDefault();
-                event.currentTarget.form?.requestSubmit();
+                if (!event.repeat) send();
               }
             }} /></div>
-          <button type="submit" className={styles.send} aria-label={sending ? "Отправляем" : "Отправить"} disabled={!!outgoing || (!body.trim() && !file)}><Icon name="send" /></button>
+          <button type="button" className={styles.iconButton} aria-label="Эмодзи и стикеры" aria-expanded={expressions} onClick={() => setExpressions(open => !open)}><Icon name="expressions" /></button>
         </div>
       </form>}
     </section>
@@ -630,7 +673,7 @@ export default function Messenger() {
   const [creating, setCreating] = useState(false);
   const [pinning, setPinning] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
-  const [fileDrafts, setFileDrafts] = useState<Record<string, File | undefined>>({});
+  const [fileDrafts, setFileDrafts] = useState<Record<string, DraftAttachment | undefined>>({});
   const [error, setError] = useState("");
   const refresh = useRef<() => void>(() => {});
   const onChanged = useCallback(() => window.dispatchEvent(new Event(messengerChanged)), []);

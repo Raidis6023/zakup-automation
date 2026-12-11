@@ -51,7 +51,8 @@ const disclosure = read("app/WorkspaceCollapsiblePanel.tsx");
 assert.match(financePanel,/collapsible=\{false\}/);
 assert.doesNotMatch(financePanel,/ws-panel-message|Пока без себестоимости|Подробная аналитика доступна/);
 assert.match(disclosure,/role=\{collapsible \? "button" : undefined\}/);
-assert.match(disclosure,/collapsible && expanded/);
+assert.match(disclosure,/\(!collapsible \|\| expanded\) && children/);
+assert.match(read("app/ved/page.tsx"), /title="Заказы ВЭД"\s+initiallyExpanded/);
 for (const file of ["app/ved/commercial-offers/VedOfferUploadDialog.tsx", "app/ved/registry/calculator/VedWholeOfferCalculator.tsx", "app/ved/references/VedTariffEditor.tsx"]) {
   assert.match(read(file), /import Button from "@\/app\/ui\/Button"/);
 }
@@ -392,13 +393,12 @@ console.log("PASS finance settings theme and viewport, scrollable ENOT tables, e
  emit(doc,"pointerover",ozon.link);narrow=false;modeChanged();assert.deepEqual(opened(),[]);assert.equal(ozon.link.getAttribute("aria-expanded"),null);
  emit(doc,"pointerover",ym.link);assert.deepEqual(opened(),[]);
  narrow=true;modeChanged();emit(doc,"pointerover",ym.link);assert.deepEqual(opened(),[3]);
- // Real marketplace buttons are click-only in the narrow rail.
+ // Every grouped parent opens on hover or keyboard focus in the narrow rail.
  emit(doc,"pointerover",outside);
- for(const g of [ozon,wb,ym]){g.link.setAttribute("data-marketplace-toggle","true");g.link.setAttribute("data-marketplace-expanded","true");}
- emit(doc,"pointerover",ozon.link);assert.deepEqual(opened(),[]);
- emit(sidebar,"focusin",ozon.link);assert.deepEqual(opened(),[]);
+ for(const g of [ved,ozon,wb,ym]) g.link.dataset.sidebarDisclosure="true";
+ emit(doc,"pointerover",ozon.link);assert.deepEqual(opened(),[1]);
+ emit(sidebar,"focusin",ozon.link);assert.deepEqual(opened(),[1]);
  emit(sidebar,"click",ozon.link,null,{detail:1});assert.deepEqual(opened(),[1]);
- emit(doc,"pointerover",ozon.link);emit(sidebar,"click",ozon.link,null,{detail:1});assert.deepEqual(opened(),[]);
  emit(sidebar,"click",wb.link,null,{detail:0});assert.deepEqual(opened(),[2]);
  emit(sidebar,"click",ym.link,null,{detail:1});assert.deepEqual(opened(),[3]);
  emit(sidebar,"click",ym.item);assert.deepEqual(opened(),[]);
@@ -488,17 +488,9 @@ assert.match(chinaCss,/\.china-plan-filters\s*\{[^}]*flex-wrap: nowrap;/);
 assert.match(chinaCss,/\.china-plan-demand-scroll\s*\{[^}]*max-height: min\(56dvh, 640px\);[^}]*overflow: auto;/);
 assert.match(chinaCss,/\.china-plan-demand-scroll .china-plan-demand thead > tr > th\s*\{[^}]*position: sticky;[^}]*top: 0;/);
 const chinaPage=read("app/zakup/page.tsx");
-const chinaDisclosure=read("app/zakup/ChinaPlanDisclosure.tsx");
 assert.match(chinaPage,/className="page zakup-reference-page china-transport-page"/);
-assert.match(chinaPage,/<ChinaPlanDisclosure label="Снимки остатков">/);
-assert.match(chinaClient,/<ChinaPlanDisclosure label="Сравнить варианты">/);
 assert.doesNotMatch(chinaPage+chinaClient,/<summary>(?:Снимки остатков|Сравнить варианты)<\/summary>/);
-assert.match(chinaDisclosure,/import Button from "\.\.\/ui\/Button"/);
-assert.match(chinaDisclosure,/useWorkspaceDisclosure\(\)/);
-assert.match(chinaDisclosure,/<Button variant="secondary" className="china-plan-disclosure-trigger" aria-expanded=\{expanded\}/);
-assert.match(chinaDisclosure,/aria-controls=\{contentId\} onClick=\{toggle\}/);
-assert.match(chinaDisclosure,/id=\{contentId\} hidden=\{!expanded\}/);
-assert.match(chinaCss,/\.china-plan-disclosure-body\[hidden\]\s*\{ display: none; \}/);
+assert.doesNotMatch(chinaPage+chinaClient,/Снимки остатков|Сравнить варианты/);
 assert.match(chinaCss,/\.china-plan-actions \.zakup-v2-action-controls\s*\{ align-items: flex-start; \}/);
 assert.match(chinaCss,/\.china-plan-actions \.zakup-calc-info\s*\{ margin: 0; \}/);
 assert.match(chinaCss,/\.china-plan-actions \.zakup-calc-info-trigger,\s*\.china-plan-actions \.zakup-calculate-form > \.primary-button\s*\{[^}]*height: var\(--ui-control-height-compact\);/);
@@ -507,10 +499,10 @@ assert.match(chinaClient,/<progress aria-label="Загрузка выбранн�
 assert.match(chinaClient,/<Link className="china-plan-arrival-link" href=\{"\/orders\/" \+ entry.orderId\}>/);
 assert.match(chinaCss,/\.china-plan-panel \.china-plan-arrival-link\s*\{\s*color: var\(--china-plan-accent\);/);
 assert.match(chinaClient,/className="china-plan-panel china-plan-demand-panel"/);
-assert.ok(chinaCss.includes('.home-shell:has(.china-transport-page .china-plan-demand-scroll):not(:has(.china-transport-page .zakup-products-toggle[aria-expanded="true"])) > .home-main'));
-assert.match(chinaCss,/height: 100dvh;/);
-assert.match(chinaCss,/\.container > \.china-plan-demand-panel\s*\{[^}]*flex: 0 1 auto;[^}]*min-height: 144px;/);
-assert.match(chinaCss,/\.china-plan-demand-scroll\s*\{\s*flex: 0 1 auto;\s*height: auto;\s*min-height: 0;\s*overflow: auto;/);
+assert.match(chinaPage,/className="china-plan-workspace"/);
+assert.match(chinaCss,/html:has\(\.china-transport-page\) \{ scrollbar-gutter: stable; \}/);
+assert.match(chinaCss,/\.china-plan-workspace > \.china-plan-demand-panel\s*\{[^}]*min-height: 144px;/);
+assert.doesNotMatch(chinaCss,/zakup-products-toggle/);
 assert.doesNotMatch(chinaCss,/overflow(?:-y)?: hidden/);
 console.log("PASS collapsible Yandex article results, shared procurement controls, accessible disclosures, themed arrival links and viewport-fit demand scroll");
 
@@ -588,9 +580,16 @@ assert.match(dropSource,/event.stopPropagation\(\)/);
 assert.match(dropSource,/aria-modal="true"/);
 assert.match(dropSource,/target.input.matches\(":disabled"\)/);
 assert.match(read("app/WorkspaceRouteFrame.tsx"),/<WorkspaceFileDrop key=\{pathname\}/);
-for(const name of ["app/ozon/financier/RatesEditorClient.tsx","app/profile/ProfileAvatarUploader.tsx","app/VedOrderExcelImport.tsx","app/ved/commercial-offers/VedOfferUploadDialog.tsx","app/messenger/Messenger.tsx"]){
+for(const name of ["app/ozon/financier/RatesEditorClient.tsx","app/profile/ProfileAvatarUploader.tsx","app/VedOrderExcelImport.tsx","app/ved/commercial-offers/VedOfferUploadDialog.tsx"]){
   assert.match(read(name),/data-file-drop-zone=/,name);
 }
+const messenger=read("app/messenger/Messenger.tsx");
+assert.match(dropSource,/closest\("\[data-custom-file-drop\]"\)/);
+assert.match(messenger,/data-custom-file-drop=/);
+assert.match(messenger,/Как файл[\s\S]*Как фото/);
+assert.match(messenger,/!own && chat.is_group && <strong>/);
+assert.match(messenger,/if \(!event.repeat\) send\(\)/);
+assert.doesNotMatch(messenger,/type="submit"/);
 const supplyText=loadTs("app/ui/supply-issue-text.ts").supplyIssueText;
 assert.equal(supplyText("Ozon отклонил черновик: CAN_NOT_CREATE_DRAFT: NOT_AVAILABLE_CLUSTERS"),"Кластер недоступен для поставки");
 assert.equal(supplyText("HTTP 429"),"Маркетплейс ограничил частоту запросов");

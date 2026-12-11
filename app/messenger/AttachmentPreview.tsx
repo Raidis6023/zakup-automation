@@ -2,16 +2,10 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { createClient } from "@/lib/supabase/client";
-import { bucket } from "./attachment";
+import { attachmentKind, bucket } from "./attachment";
 import styles from "./messenger.module.css";
 
 type Client = ReturnType<typeof createClient>;
-
-function attachmentKind(name: string) {
-  if (/\.(?:avif|gif|jpe?g|png|webp)$/i.test(name)) return "photo";
-  if (/\.(?:mp4|webm|mov|m4v|ogv)$/i.test(name)) return "video";
-  return "file";
-}
 
 const labels = { photo: "Фото", video: "Видео", file: "Файл" };
 const size = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 });
@@ -22,10 +16,10 @@ function formatSize(bytes: number) {
   return size.format(bytes / 1024 ** 2) + " МБ";
 }
 
-export function LocalAttachment({ file, icon, compact = false, onRemove }: {
-  file: File; icon: ReactNode; compact?: boolean; onRemove?: () => void;
+export function LocalAttachment({ file, asDocument, icon, compact = false, onRemove }: {
+  file: File; asDocument?: boolean; icon: ReactNode; compact?: boolean; onRemove?: () => void;
 }) {
-  const kind = attachmentKind(file.name);
+  const kind = asDocument ? "file" : attachmentKind(file.name);
   const [preview, setPreview] = useState<{ file: File; url: string } | null>(null);
   useEffect(() => {
     if (kind !== "photo") return;
@@ -47,11 +41,11 @@ export function LocalAttachment({ file, icon, compact = false, onRemove }: {
   </div>;
 }
 
-export function ChatAttachment({ fileName, path, client, inline, icon, downloading, disabled, onDownload }: {
-  fileName: string; path: string; client: Client; inline: boolean; icon: ReactNode;
+export function ChatAttachment({ fileName, path, client, inline, asDocument, icon, downloading, disabled, onDownload }: {
+  fileName: string; path: string; client: Client; inline: boolean; asDocument?: boolean; icon: ReactNode;
   downloading: boolean; disabled: boolean; onDownload: () => void;
 }) {
-  const kind = attachmentKind(fileName);
+  const kind = asDocument ? "file" : attachmentKind(fileName);
   const container = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
   const [videoRequested, setVideoRequested] = useState(false);
