@@ -43,10 +43,7 @@ export type StickerId = keyof typeof stickers;
 
 export function Sticker({ id }: { id: StickerId }) {
   const sticker = stickers[id];
-  return <span className={styles.sticker}>
-    <span className={styles.stickerArt} aria-hidden="true"><i>{sticker.icon}</i></span>
-    <strong>{sticker.label}</strong>
-  </span>;
+  return <span className={styles.stickerArt} role="img" aria-label={sticker.label}><i aria-hidden="true">{sticker.icon}</i></span>;
 }
 
 const emoji = ["🙂", "😀", "😂", "😉", "😍", "🤔", "😅", "😮", "🙈", "😎", "😬", "🙃", "🙌", "👍", "👎", "👌", "👏", "🙏", "🤝", "💪", "🧡", "❤️", "🔥", "✨", "🎉", "✅", "👀", "📝", "📌", "📦", "📊", "💡", "🚀", "⚡", "⏳", "🫡"];
@@ -66,7 +63,7 @@ export function Expressions({ onEmoji, onSticker, close, canSend }: {
     {tab === "emoji"
       ? <div className={styles.emojis}>{emoji.map(item => <button key={item} type="button" onClick={() => onEmoji(item)}>{item}</button>)}</div>
       : <div className={styles.stickers}>{(Object.keys(stickers) as StickerId[]).map(id => (
-        <button key={id} type="button" onClick={() => onSticker(id)} disabled={!canSend}><Sticker id={id} /></button>
+        <button key={id} type="button" aria-label={stickers[id].label} title={stickers[id].label} onClick={() => onSticker(id)} disabled={!canSend}><Sticker id={id} /></button>
       ))}</div>}
   </div>;
 }

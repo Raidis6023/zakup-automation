@@ -1,10 +1,11 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { Avatar, Expressions, Sticker, type StickerId } from "./appearance";
 import { attachmentLimit, bucket, uploadAttachment } from "./attachment";
+import { ChatAttachment, LocalAttachment } from "./AttachmentPreview";
 import GroupSettings from "./GroupSettings";
 import { MessengerDesktopToggle, messengerChanged, messengerViewed } from "./notifications";
 import styles from "./messenger.module.css";
@@ -48,7 +49,8 @@ const glyphs = {
   add: "M12 5v14M5 12h14",
   back: "m14 6-6 6 6 6",
   chat: "M17 7V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2m3-7h9a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2v3l-4-3h-5a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2Z",
-  attach: "m8 13 5-5a2 2 0 0 1 3 3l-7 7a4 4 0 0 1-6-6l8-8a5 5 0 0 1 7 7l-7 7",
+  attach: "M20.5 11.5l-8.3 8.3a5 5 0 0 1-7.1-7.1l9.1-9.1a3.3 3.3 0 0 1 4.7 4.7l-9.2 9.2a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8",
+  expressions: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-13.2 2a4.7 4.7 0 0 0 8.4 0M9 9h.01M15 9h.01",
   send: "m3 4 18 8-18 8 4-8-4-8Zm4 8h14",
   file: "M6 3h8l4 4v14H6zm8 0v5h4M9 13h6m-6 4h6",
 };
@@ -237,9 +239,9 @@ function Conversation({ chat, userId, client, onBack, onChanged }: {
   }, [chat.id, client, files, history]);
 
   const newest = messages.at(-1)?.id;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (list.current && scrolledToEnd.current && !files) list.current.scrollTop = list.current.scrollHeight;
-  }, [newest, files, outgoing?.request]);
+  }, [newest, files, outgoing?.request, body, file]);
 
   function selectPanel(showFiles: boolean) {
     if (files === showFiles) return;
@@ -389,7 +391,9 @@ function Conversation({ chat, userId, client, onBack, onChanged }: {
                 <article className={own ? styles.ownMessage : styles.message}>
                   {!own && <strong>{message.sender_name}</strong>}
                   {!files && (message.sticker ? <Sticker id={message.sticker} /> : message.body && <p>{message.body}</p>)}
-                  {message.file_name && <button type="button" className={styles.attachment} onClick={() => void download(message)} disabled={downloading !== null}><Icon name="file" />{downloading === message.id ? "Скачивание…" : message.file_name}</button>}
+                  {message.file_name && message.file_path && <ChatAttachment key={message.file_path} fileName={message.file_name}
+                    path={message.file_path} client={client} inline={!files} icon={<Icon name="file" />}
+                    downloading={downloading === message.id} disabled={downloading !== null} onDownload={() => void download(message)} />}
                   <footer className={styles.messageStatus}>
                     <time dateTime={message.created_at}>{time.format(new Date(message.created_at))}</time>
                     {own && <Delivery read={readers.filter(reader => reader.last_read >= message.id && reader.joined_after < message.id).length} />}
@@ -402,7 +406,7 @@ function Conversation({ chat, userId, client, onBack, onChanged }: {
           {!files && outgoing && !messages.some(message => message.request_id === outgoing.request) && (
             <article className={styles.ownMessage} data-pending>
               {outgoing.sticker ? <Sticker id={outgoing.sticker} /> : outgoing.body && <p>{outgoing.body}</p>}
-              {outgoing.file && <p>{outgoing.file.name}</p>}
+              {outgoing.file && <LocalAttachment file={outgoing.file} icon={<Icon name="file" />} />}
               <footer className={styles.messageStatus}>
                 {sending ? <span role="status">{progress === null ? "Отправляем…" : progress < 100 ? "Загрузка " + progress + "%" : "Отправляем…"}</span> : <>
                   <span>Не отправлено</span>
@@ -418,7 +422,7 @@ function Conversation({ chat, userId, client, onBack, onChanged }: {
       {groupSettings && <GroupSettings client={client} chatId={chat.id} initialTitle={chat.title} onClose={() => setGroupSettings(false)} onSaved={onChanged} />}
       {!files && <form className={styles.composer} onSubmit={event => { event.preventDefault(); send(); }}>
         {expressions && <Expressions onEmoji={insertEmoji} onSticker={send} close={() => setExpressions(false)} canSend={!outgoing} />}
-        {file && <div className={styles.pendingFile}><Icon name="file" /><span>{file.name}</span><button type="button" onClick={() => { setFile(null); }} aria-label="Убрать вложение" disabled={sending}>×</button></div>}
+        {file && <LocalAttachment file={file} icon={<Icon name="file" />} compact onRemove={() => setFile(null)} />}
         <div className={styles.composerRow}>
           <input type="file" ref={input} hidden onChange={event => {
             const value = event.target.files?.[0];
@@ -432,15 +436,15 @@ function Conversation({ chat, userId, client, onBack, onChanged }: {
             setFile(value);
           }} />
           <button type="button" className={styles.iconButton} aria-label="Прикрепить файл" onClick={() => input.current?.click()} disabled={sending}><Icon name="attach" /></button>
-          <button type="button" className={styles.iconButton} aria-label="Эмодзи и стикеры" aria-expanded={expressions} onClick={() => setExpressions(open => !open)}>☺</button>
-          <textarea ref={textarea} aria-label="Сообщение" placeholder="Написать сообщение" rows={1} maxLength={4000} value={body}
+          <button type="button" className={styles.iconButton} aria-label="Эмодзи и стикеры" aria-expanded={expressions} onClick={() => setExpressions(open => !open)}><Icon name="expressions" /></button>
+          <div className={styles.editor} data-text={body}><textarea ref={textarea} aria-label="Сообщение" placeholder="Написать сообщение" rows={1} maxLength={4000} value={body}
             onChange={event => setBody(event.target.value)}
             onKeyDown={event => {
               if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                 event.preventDefault();
                 event.currentTarget.form?.requestSubmit();
               }
-            }} />
+            }} /></div>
           <button type="submit" className={styles.send} aria-label={sending ? "Отправляем" : "Отправить"} disabled={!!outgoing || (!body.trim() && !file)}><Icon name="send" /></button>
         </div>
       </form>}
