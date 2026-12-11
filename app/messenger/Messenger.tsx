@@ -4,7 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { Avatar, Expressions, Sticker, type StickerId } from "./appearance";
-import { attachmentKind, attachmentLimit, bucket, uploadAttachment, type DraftAttachment } from "./attachment";
+import { attachmentKind, attachmentLimit, bucket, createMessageRequestId, uploadAttachment, type DraftAttachment } from "./attachment";
 import { ChatAttachment, LocalAttachment } from "./AttachmentPreview";
 import GroupSettings from "./GroupSettings";
 import NewChat from "./NewChat";
@@ -438,7 +438,7 @@ function Conversation({ chat, userId, client, savedFile, savedDraft, onDraftChan
         await uploadAttachment(client, path, message.attachment.file, setProgress);
         alreadyUploaded.current = message.request;
       }
-      const result = await client.rpc(message.attachment?.asDocument ? "workspace_chat_send_document" : "workspace_chat_send_everyday", {
+      const result = await client.rpc("workspace_chat_send_everyday", {
         p_chat: chat.id, p_request: message.request, p_body: message.body,
         p_file_name: message.attachment?.file.name ?? null, p_sticker: message.sticker, p_reply: message.quote?.id ?? null,
       });
@@ -463,9 +463,10 @@ function Conversation({ chat, userId, client, savedFile, savedDraft, onDraftChan
 
   function send(sticker: StickerId | null = null) {
     if (outgoing || (!sticker && !body.trim() && !file)) return;
+    const attachment = sticker ? null : file;
     const message = {
-      request: crypto.randomUUID(), sticker,
-      body: sticker ? "" : body.trim(), attachment: sticker ? null : file, quote,
+      request: createMessageRequestId(attachment?.asDocument === true), sticker,
+      body: sticker ? "" : body.trim(), attachment, quote,
     };
     if (!historic.current) setPosition(true);
     setOutgoing(message);
