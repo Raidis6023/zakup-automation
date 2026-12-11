@@ -4524,6 +4524,14 @@ export default function HomeHeaderActions() {
                     Мой профиль
                   </Link>
 
+                  <Link
+                    href="/settings"
+                    className={styles.profileMenuLink}
+                    onClick={() => setOpenPanel(null)}
+                  >
+                    Настройки
+                  </Link>
+
 
                   <button
                     type="button"

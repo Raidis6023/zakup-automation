@@ -46,6 +46,7 @@ const routes: Record<string, RouteSpec> = {
   "/messenger": { label: "Мессенджер" },
   "/tasks": { label: "Задачи" },
   "/profile": { label: "Профиль" },
+  "/settings": { label: "Настройки" },
   "/admin": { label: "Администрирование" },
   "/admin/users": { label: "Сотрудники", parent: "/admin" },
   "/admin/api": { label: "API", parent: "/admin" },

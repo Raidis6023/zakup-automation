@@ -1,0 +1,19 @@
+.sections {
+  max-inline-size: var(--ui-dialog-default);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--ui-theme-border);
+  border-radius: var(--ui-surface-radius);
+  background: var(--ui-theme-surface);
+  color: var(--ui-theme-text);
+  font: var(--ui-font-control);
+}
+
+.sections li {
+  padding: var(--ui-space-3) var(--ui-space-4);
+}
+
+.sections li + li {
+  border-block-start: 1px solid var(--ui-theme-border);
+}
