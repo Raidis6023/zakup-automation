@@ -97,8 +97,7 @@
       0.16
     );
 
-  --home-topbar-height:
-    72px;
+  --home-topbar-height: var(--ui-topbar-height);
 
   background:
     var(--ws-page);
@@ -267,522 +266,6 @@ html[data-theme="dark"]
 }
 
 
-
-/* ============================================================
-   ЕДИНЫЕ ЦВЕТОВЫЕ ТЕМЫ WORKSPACE ПО ТЕКУЩЕМУ РАЗДЕЛУ
-   Смысловые статусы (успех, ошибка, отмена) сохраняют цвет.
-   Интерактивные элементы и SVG-полосы берут оттенок страницы.
-   ============================================================ */
-
-.home-shell[data-accent-area="general"] {
-  --ws-blue: #11865d;
-  --ws-blue-hover: #0b6c4b;
-  --ws-blue-soft: #e0f2e8;
-  --ws-icon: #11865d;
-  --ws-nav-hover-text: #11865d;
-  --ws-active: #11865d;
-  --ws-surface-hover: #e0f2e8;
-  --button: #11865d;
-  --button-hover: #0b6c4b;
-  --button-text: #ffffff;
-  --accent: #11865d;
-  --ws-decor-1-from: color-mix(in srgb, #169968 94%, #000000);
-  --ws-decor-1-to: color-mix(in srgb, color-mix(in srgb, #169968 94%, #000000) 77%, color-mix(in srgb, #45BD93 94%, #000000));
-  --ws-decor-2-from: color-mix(in srgb, color-mix(in srgb, #169968 94%, #000000) 30%, color-mix(in srgb, #45BD93 94%, #000000));
-  --ws-decor-2-to: color-mix(in srgb, #45BD93 94%, #000000);
-  --ws-decor-3-from: color-mix(in srgb, color-mix(in srgb, #45BD93 94%, #000000) 35%, color-mix(in srgb, #489C80 94%, #000000));
-  --ws-decor-3-to: color-mix(in srgb, #489C80 94%, #000000);
-  --ws-decor-4-from: color-mix(in srgb, color-mix(in srgb, #489C80 94%, #000000) 70%, color-mix(in srgb, #326A56 94%, #000000));
-  --ws-decor-4-mid: color-mix(in srgb, color-mix(in srgb, #489C80 94%, #000000) 35%, color-mix(in srgb, #326A56 94%, #000000));
-  --ws-decor-4-to: color-mix(in srgb, #326A56 94%, #000000);
-}
-
-html[data-theme="dark"] .home-shell[data-accent-area="general"] {
-  --ws-blue: #177c5e;
-  --ws-blue-hover: #0b6c4b;
-  --ws-blue-soft: #15392d;
-  --ws-icon: #37c98e;
-  --ws-nav-hover-text: #37c98e;
-  --ws-active: #177c5e;
-  --ws-surface-hover: #15392d;
-  --button: #177c5e;
-  --button-hover: #0b6c4b;
-  --button-text: #ffffff;
-  --accent: #177c5e;
-  --ws-decor-1-from: #169968;
-  --ws-decor-1-to: color-mix(in srgb, #169968 77%, #45BD93);
-  --ws-decor-2-from: color-mix(in srgb, #169968 30%, #45BD93);
-  --ws-decor-2-to: #45BD93;
-  --ws-decor-3-from: color-mix(in srgb, #45BD93 35%, #489C80);
-  --ws-decor-3-to: #489C80;
-  --ws-decor-4-from: color-mix(in srgb, #489C80 70%, #326A56);
-  --ws-decor-4-mid: color-mix(in srgb, #489C80 35%, #326A56);
-  --ws-decor-4-to: #326A56;
-}
-
-.home-shell[data-accent-area="ozon"] {
-  --ws-blue: #157dbc;
-  --ws-blue-hover: #0b6295;
-  --ws-blue-soft: #e3f3ff;
-  --ws-icon: #157dbc;
-  --ws-nav-hover-text: #157dbc;
-  --ws-active: #157dbc;
-  --ws-surface-hover: #e3f3ff;
-  --button: #157dbc;
-  --button-hover: #0b6295;
-  --button-text: #ffffff;
-  --accent: #157dbc;
-  --ws-decor-1-from: color-mix(in srgb, #168ACB 94%, #000000);
-  --ws-decor-1-to: color-mix(in srgb, color-mix(in srgb, #168ACB 94%, #000000) 77%, color-mix(in srgb, #58B3DD 94%, #000000));
-  --ws-decor-2-from: color-mix(in srgb, color-mix(in srgb, #168ACB 94%, #000000) 30%, color-mix(in srgb, #58B3DD 94%, #000000));
-  --ws-decor-2-to: color-mix(in srgb, #58B3DD 94%, #000000);
-  --ws-decor-3-from: color-mix(in srgb, color-mix(in srgb, #58B3DD 94%, #000000) 35%, color-mix(in srgb, #6098B5 94%, #000000));
-  --ws-decor-3-to: color-mix(in srgb, #6098B5 94%, #000000);
-  --ws-decor-4-from: color-mix(in srgb, color-mix(in srgb, #6098B5 94%, #000000) 70%, color-mix(in srgb, #466B85 94%, #000000));
-  --ws-decor-4-mid: color-mix(in srgb, color-mix(in srgb, #6098B5 94%, #000000) 35%, color-mix(in srgb, #466B85 94%, #000000));
-  --ws-decor-4-to: color-mix(in srgb, #466B85 94%, #000000);
-}
-
-html[data-theme="dark"] .home-shell[data-accent-area="ozon"] {
-  --ws-blue: #266fa7;
-  --ws-blue-hover: #1c5f90;
-  --ws-blue-soft: #162d40;
-  --ws-icon: #75c4f2;
-  --ws-nav-hover-text: #75c4f2;
-  --ws-active: #266fa7;
-  --ws-surface-hover: #162d40;
-  --button: #266fa7;
-  --button-hover: #1c5f90;
-  --button-text: #ffffff;
-  --accent: #266fa7;
-  --ws-decor-1-from: #168ACB;
-  --ws-decor-1-to: color-mix(in srgb, #168ACB 77%, #58B3DD);
-  --ws-decor-2-from: color-mix(in srgb, #168ACB 30%, #58B3DD);
-  --ws-decor-2-to: #58B3DD;
-  --ws-decor-3-from: color-mix(in srgb, #58B3DD 35%, #6098B5);
-  --ws-decor-3-to: #6098B5;
-  --ws-decor-4-from: color-mix(in srgb, #6098B5 70%, #466B85);
-  --ws-decor-4-mid: color-mix(in srgb, #6098B5 35%, #466B85);
-  --ws-decor-4-to: #466B85;
-}
-
-.home-shell[data-accent-area="wildberries"] {
-  --ws-blue: #8231b4;
-  --ws-blue-hover: #692398;
-  --ws-blue-soft: #f4e9fb;
-  --ws-icon: #8231b4;
-  --ws-nav-hover-text: #8231b4;
-  --ws-active: #8231b4;
-  --ws-surface-hover: #f4e9fb;
-  --button: #8231b4;
-  --button-hover: #692398;
-  --button-text: #ffffff;
-  --accent: #8231b4;
-  --ws-decor-1-from: color-mix(in srgb, #8A32B4 94%, #000000);
-  --ws-decor-1-to: color-mix(in srgb, color-mix(in srgb, #8A32B4 94%, #000000) 77%, color-mix(in srgb, #B170D0 94%, #000000));
-  --ws-decor-2-from: color-mix(in srgb, color-mix(in srgb, #8A32B4 94%, #000000) 30%, color-mix(in srgb, #B170D0 94%, #000000));
-  --ws-decor-2-to: color-mix(in srgb, #B170D0 94%, #000000);
-  --ws-decor-3-from: color-mix(in srgb, color-mix(in srgb, #B170D0 94%, #000000) 35%, color-mix(in srgb, #956FAE 94%, #000000));
-  --ws-decor-3-to: color-mix(in srgb, #956FAE 94%, #000000);
-  --ws-decor-4-from: color-mix(in srgb, color-mix(in srgb, #956FAE 94%, #000000) 70%, color-mix(in srgb, #654C7D 94%, #000000));
-  --ws-decor-4-mid: color-mix(in srgb, color-mix(in srgb, #956FAE 94%, #000000) 35%, color-mix(in srgb, #654C7D 94%, #000000));
-  --ws-decor-4-to: color-mix(in srgb, #654C7D 94%, #000000);
-}
-
-html[data-theme="dark"] .home-shell[data-accent-area="wildberries"] {
-  --ws-blue: #792ba4;
-  --ws-blue-hover: #69228f;
-  --ws-blue-soft: #2a1b38;
-  --ws-icon: #d7a0ef;
-  --ws-nav-hover-text: #d7a0ef;
-  --ws-active: #792ba4;
-  --ws-surface-hover: #2a1b38;
-  --button: #792ba4;
-  --button-hover: #69228f;
-  --button-text: #ffffff;
-  --accent: #792ba4;
-  --ws-decor-1-from: #8A32B4;
-  --ws-decor-1-to: color-mix(in srgb, #8A32B4 77%, #B170D0);
-  --ws-decor-2-from: color-mix(in srgb, #8A32B4 30%, #B170D0);
-  --ws-decor-2-to: #B170D0;
-  --ws-decor-3-from: color-mix(in srgb, #B170D0 35%, #956FAE);
-  --ws-decor-3-to: #956FAE;
-  --ws-decor-4-from: color-mix(in srgb, #956FAE 70%, #654C7D);
-  --ws-decor-4-mid: color-mix(in srgb, #956FAE 35%, #654C7D);
-  --ws-decor-4-to: #654C7D;
-}
-
-.home-shell[data-accent-area="yandex-market"] {
-  --ws-blue: #b65a15;
-  --ws-blue-hover: #97420d;
-  --ws-blue-soft: #fff0e0;
-  --ws-icon: #b65a15;
-  --ws-nav-hover-text: #b65a15;
-  --ws-active: #b65a15;
-  --ws-surface-hover: #fff0e0;
-  --button: #b65a15;
-  --button-hover: #97420d;
-  --button-text: #ffffff;
-  --accent: #b65a15;
-  --ws-decor-1-from: color-mix(in srgb, #CA6320 94%, #000000);
-  --ws-decor-1-to: color-mix(in srgb, color-mix(in srgb, #CA6320 94%, #000000) 77%, color-mix(in srgb, #E18E4C 94%, #000000));
-  --ws-decor-2-from: color-mix(in srgb, color-mix(in srgb, #CA6320 94%, #000000) 30%, color-mix(in srgb, #E18E4C 94%, #000000));
-  --ws-decor-2-to: color-mix(in srgb, #E18E4C 94%, #000000);
-  --ws-decor-3-from: color-mix(in srgb, color-mix(in srgb, #E18E4C 94%, #000000) 35%, color-mix(in srgb, #C78D60 94%, #000000));
-  --ws-decor-3-to: color-mix(in srgb, #C78D60 94%, #000000);
-  --ws-decor-4-from: color-mix(in srgb, color-mix(in srgb, #C78D60 94%, #000000) 70%, color-mix(in srgb, #8B5C40 94%, #000000));
-  --ws-decor-4-mid: color-mix(in srgb, color-mix(in srgb, #C78D60 94%, #000000) 35%, color-mix(in srgb, #8B5C40 94%, #000000));
-  --ws-decor-4-to: color-mix(in srgb, #8B5C40 94%, #000000);
-}
-
-html[data-theme="dark"] .home-shell[data-accent-area="yandex-market"] {
-  --ws-blue: #a7541d;
-  --ws-blue-hover: #8b4315;
-  --ws-blue-soft: #3b281b;
-  --ws-icon: #ffb67b;
-  --ws-nav-hover-text: #ffb67b;
-  --ws-active: #a7541d;
-  --ws-surface-hover: #3b281b;
-  --button: #a7541d;
-  --button-hover: #8b4315;
-  --button-text: #ffffff;
-  --accent: #a7541d;
-  --ws-decor-1-from: #CA6320;
-  --ws-decor-1-to: color-mix(in srgb, #CA6320 77%, #E18E4C);
-  --ws-decor-2-from: color-mix(in srgb, #CA6320 30%, #E18E4C);
-  --ws-decor-2-to: #E18E4C;
-  --ws-decor-3-from: color-mix(in srgb, #E18E4C 35%, #C78D60);
-  --ws-decor-3-to: #C78D60;
-  --ws-decor-4-from: color-mix(in srgb, #C78D60 70%, #8B5C40);
-  --ws-decor-4-mid: color-mix(in srgb, #C78D60 35%, #8B5C40);
-  --ws-decor-4-to: #8B5C40;
-}
-
-/* Маркетплейсы используют свои цвета не только на боковой панели,
-   но и внутри страниц. Это не меняет фон, геометрию и смысловые статусы. */
-/* ============================================================
-   ТЁМНЫЙ ГРАФИТОВЫЙ ИЗУМРУД
-   Согласованная более тёмная палитра для dark + general.
-   Цветовые схемы Ozon/WB/ЯМ и светлая тема не затрагиваются.
-   ============================================================ */
-
-html[data-theme="dark"] .home-shell[data-accent-area="general"] {
-  /* Общий фон и единая оболочка. */
-  --ws-page: #080f0e;
-  --ws-sidebar: #070d0c;
-  --ws-topbar: rgba(7, 13, 12, 0.97);
-
-  /* Блоки и шапки таблиц отделены по яркости. */
-  --ws-surface: #0d1b17;
-  --ws-surface-soft: #13231e;
-  --ws-surface-hover: #173328;
-
-  /* Спокойные контуры, без светло-зелёной сетки. */
-  --ws-border: #263a32;
-  --ws-border-soft: #1d3028;
-
-  /* Читаемые подписи и числа. */
-  --ws-text: #edf4ef;
-  --ws-text-secondary: #b9cec1;
-  --ws-text-muted: #91a59b;
-  --ws-nav-text: #dcebe0;
-
-  /* Те же поверхности для элементов, использующих старые токены. */
-  --background: var(--ws-page);
-  --surface: var(--ws-surface);
-  --surface-soft: var(--ws-surface-soft);
-  --surface-strong: #192f26;
-  --input: #0a1512;
-  --secondary-button: #152b22;
-  --secondary-button-hover: #1d382d;
-  --border: var(--ws-border);
-  --border-soft: var(--ws-border-soft);
-  --border-strong: #355244;
-  --text: var(--ws-text);
-  --text-secondary: var(--ws-text-secondary);
-  --text-muted: var(--ws-text-muted);
-}
-
-/* Небольшое разделение строк без яркой зелёной заливки.
-   Селектор действует только на обычные таблицы общих разделов. */
-html[data-theme="dark"] .home-shell[data-accent-area="general"]
-.workspace-content--module .table tbody tr {
-  background: #0d1916;
-}
-
-html[data-theme="dark"] .home-shell[data-accent-area="general"]
-.workspace-content--module .table tbody tr:nth-child(even) {
-  background: #101e19;
-}
-
-html[data-theme="dark"] .home-shell[data-accent-area="general"]
-.workspace-content--module .table tbody tr:hover {
-  background: var(--ws-surface-hover);
-}
-
-
-/* ============================================================
-   ТЁМНЫЕ ГРАФИТОВЫЕ ТЕМЫ МАРКЕТПЛЕЙСОВ
-   Принцип как в немаркетплейсных разделах: очень тёмный фон,
-   панели, таблицы, спокойные бордеры, фирменный акцент.
-   Только тёмная тема, только соответствующий маршрут.
-   Светлые темы, смысловые статусы и механика страниц не меняются.
-   ============================================================ */
-
-html[data-theme="dark"] .home-shell[data-accent-area="ozon"] {
-  --ws-page: #090f15;
-  --ws-sidebar: #070d13;
-  --ws-topbar: rgba(7, 13, 19, 0.97);
-
-  --ws-surface: #101e2b;
-  --ws-surface-soft: #16293a;
-  --ws-surface-hover: #1a344b;
-  --ws-border: #264259;
-  --ws-border-soft: #1d364a;
-
-  --ws-text: #f0f6fc;
-  --ws-text-secondary: #b4c9d7;
-  --ws-text-muted: #91aabd;
-  --ws-nav-text: #f0f6fc;
-
-  --ws-blue: #167db8;
-  --ws-blue-hover: #116ca2;
-  --ws-active: #167db8;
-  --ws-icon: #42b4ec;
-  --ws-nav-hover-text: #42b4ec;
-  --ws-blue-soft: #16293a;
-
-  --background: var(--ws-page);
-  --surface: var(--ws-surface);
-  --surface-soft: var(--ws-surface-soft);
-  --surface-strong: #152b3e;
-  --input: #0c1720;
-  --secondary-button: #16293a;
-  --secondary-button-hover: #1a344b;
-  --border: var(--ws-border);
-  --border-soft: var(--ws-border-soft);
-  --border-strong: #264259;
-  --text: var(--ws-text);
-  --text-secondary: var(--ws-text-secondary);
-  --text-muted: var(--ws-text-muted);
-  --button: #167db8;
-  --button-hover: #116ca2;
-  --button-text: #ffffff;
-  --accent: #42b4ec;
-
-  --ws-table-row-odd: #101b26;
-  --ws-table-row-even: #132230;
-}
-
-html[data-theme="dark"] .home-shell[data-accent-area="wildberries"] {
-  --ws-page: #100d17;
-  --ws-sidebar: #0c0a12;
-  --ws-topbar: rgba(12, 10, 18, 0.97);
-
-  --ws-surface: #1c1629;
-  --ws-surface-soft: #251d35;
-  --ws-surface-hover: #352648;
-  --ws-border: #3c3052;
-  --ws-border-soft: #302640;
-
-  --ws-text: #f4f0f8;
-  --ws-text-secondary: #c6bbd2;
-  --ws-text-muted: #aea4bb;
-  --ws-nav-text: #f4f0f8;
-
-  --ws-blue: #8038b0;
-  --ws-blue-hover: #712c9f;
-  --ws-active: #8038b0;
-  --ws-icon: #c17ae6;
-  --ws-nav-hover-text: #c17ae6;
-  --ws-blue-soft: #251d35;
-
-  --background: var(--ws-page);
-  --surface: var(--ws-surface);
-  --surface-soft: var(--ws-surface-soft);
-  --surface-strong: #241b34;
-  --input: #15111e;
-  --secondary-button: #251d35;
-  --secondary-button-hover: #352648;
-  --border: var(--ws-border);
-  --border-soft: var(--ws-border-soft);
-  --border-strong: #3c3052;
-  --text: var(--ws-text);
-  --text-secondary: var(--ws-text-secondary);
-  --text-muted: var(--ws-text-muted);
-  --button: #8038b0;
-  --button-hover: #712c9f;
-  --button-text: #ffffff;
-  --accent: #c17ae6;
-
-  --ws-table-row-odd: #191525;
-  --ws-table-row-even: #20192d;
-}
-
-html[data-theme="dark"] .home-shell[data-accent-area="yandex-market"] {
-  --ws-page: #0e0d0c;
-  --ws-sidebar: #0b0a09;
-  --ws-topbar: rgba(11, 10, 9, 0.97);
-
-  --ws-surface: #191613;
-  --ws-surface-soft: #241c17;
-  --ws-surface-hover: #33261c;
-  --ws-border: #3a3028;
-  --ws-border-soft: #2d251e;
-
-  --ws-text: #f2eee9;
-  --ws-text-secondary: #c8bcb0;
-  --ws-text-muted: #a99d91;
-  --ws-nav-text: #f2eee9;
-
-  --ws-blue: #a95723;
-  --ws-blue-hover: #94491b;
-  --ws-active: #a95723;
-  --ws-icon: #e99a58;
-  --ws-nav-hover-text: #e99a58;
-  --ws-blue-soft: #241c17;
-
-  --background: var(--ws-page);
-  --surface: var(--ws-surface);
-  --surface-soft: var(--ws-surface-soft);
-  --surface-strong: #211a15;
-  --input: #11100e;
-  --secondary-button: #241c17;
-  --secondary-button-hover: #33261c;
-  --border: var(--ws-border);
-  --border-soft: var(--ws-border-soft);
-  --border-strong: #3a3028;
-  --text: var(--ws-text);
-  --text-secondary: var(--ws-text-secondary);
-  --text-muted: var(--ws-text-muted);
-  --button: #a95723;
-  --button-hover: #94491b;
-  --button-text: #ffffff;
-  --accent: #e99a58;
-
-  --ws-table-row-odd: #151310;
-  --ws-table-row-even: #191613;
-}
-
-/* Стандартные таблицы каждого маркетплейса. */
-html[data-theme="dark"] .home-shell:is(
-  [data-accent-area="ozon"],
-  [data-accent-area="wildberries"],
-  [data-accent-area="yandex-market"]
-) .workspace-content--module .table tbody tr:nth-child(odd) {
-  background: var(--ws-table-row-odd);
-}
-
-html[data-theme="dark"] .home-shell:is(
-  [data-accent-area="ozon"],
-  [data-accent-area="wildberries"],
-  [data-accent-area="yandex-market"]
-) .workspace-content--module .table tbody tr:nth-child(even) {
-  background: var(--ws-table-row-even);
-}
-
-html[data-theme="dark"] .home-shell:is(
-  [data-accent-area="ozon"],
-  [data-accent-area="wildberries"],
-  [data-accent-area="yandex-market"]
-) .workspace-content--module .table tbody tr:hover {
-  background: var(--ws-surface-hover);
-}
-
-/* Ozon: таблицы продаж, остатков и карточек. */
-html[data-theme="dark"] .home-shell[data-accent-area="ozon"]
-.ozon-reference-page :is(.ozon-products-table, .ozon-daily-table, .ozon-unlinked-table) tbody tr:nth-child(odd) {
-  background: var(--ws-table-row-odd);
-}
-
-html[data-theme="dark"] .home-shell[data-accent-area="ozon"]
-.ozon-reference-page :is(.ozon-products-table, .ozon-daily-table, .ozon-unlinked-table) tbody tr:nth-child(even) {
-  background: var(--ws-table-row-even);
-}
-
-html[data-theme="dark"] .home-shell[data-accent-area="ozon"]
-.ozon-reference-page :is(.ozon-products-table, .ozon-daily-table, .ozon-unlinked-table) tbody tr:hover {
-  background: var(--ws-surface-hover);
-}
-
-/* WB: заливку задаём ячейкам, поскольку таблица уже использует td background. */
-html[data-theme="dark"] .home-shell[data-accent-area="wildberries"]
-.wb-reference-page .wb-products-sort-table tbody tr:nth-child(odd) td {
-  background: var(--ws-table-row-odd);
-}
-
-html[data-theme="dark"] .home-shell[data-accent-area="wildberries"]
-.wb-reference-page .wb-products-sort-table tbody tr:nth-child(even) td {
-  background: var(--ws-table-row-even);
-}
-
-html[data-theme="dark"] .home-shell[data-accent-area="wildberries"]
-.wb-reference-page .wb-products-sort-table tbody tr:hover td {
-  background: var(--ws-surface-hover);
-}
-
-/* Товарные строки Яндекс Маркета строятся через details/summary, а не tr. */
-html[data-theme="dark"] .home-shell[data-accent-area="yandex-market"]
-.yandex-reference-page .ym-product-details:nth-of-type(odd) > summary {
-  background: var(--ws-table-row-odd);
-}
-
-html[data-theme="dark"] .home-shell[data-accent-area="yandex-market"]
-.yandex-reference-page .ym-product-details:nth-of-type(even) > summary {
-  background: var(--ws-table-row-even);
-}
-
-html[data-theme="dark"] .home-shell[data-accent-area="yandex-market"]
-.yandex-reference-page .ym-product-details > summary:hover {
-  background: var(--ws-surface-hover);
-}
-
-/* Фирменные акценты и бордеры кастомных товарных таблиц. */
-html[data-theme="dark"] .home-shell[data-accent-area="wildberries"]
-.wb-reference-page {
-  --wb-products-border: color-mix(in srgb, var(--ws-border) 65%, transparent);
-  --wb-products-border-strong: var(--ws-border);
-  --wb-products-hover: var(--ws-surface-hover);
-}
-html[data-theme="dark"] .home-shell[data-accent-area="yandex-market"]
-.yandex-reference-page {
-  --ym-products-orange: var(--ws-icon);
-  --ym-products-orange-readable: var(--ws-icon);
-  --ym-products-border: color-mix(in srgb, var(--ws-border) 65%, transparent);
-  --ym-products-border-strong: var(--ws-border);
-  --ym-products-hover: var(--ws-surface-hover);
-}
-
-
-/* ============================================================
-   КОНТРАСТ: светло-изумрудный для надписей и иконок,
-   тёмный изумруд для кнопок с белым текстом в тёмной теме.
-   ============================================================ */
-
-.home-shell[data-accent-area="general"] {
-  --button: #11865d;
-  --button-hover: #0b6c4b;
-  --button-text: #ffffff;
-}
-
-html[data-theme="dark"] .home-shell[data-accent-area="general"]
-.workspace-content--module .primary-button {
-  background: var(--ws-active);
-  border-color: var(--ws-active);
-  color: #ffffff;
-}
-
-html[data-theme="dark"] .home-shell[data-accent-area="general"]
-.workspace-content--module .primary-button:hover:not(:disabled) {
-  background: #0b6c4b;
-  border-color: #0b6c4b;
-}
-
-html[data-theme="dark"] .home-shell[data-accent-area="general"]
-.home-calendar-day.today {
-  background: var(--ws-active);
-  color: #ffffff;
-}
 
 /* ============================================================
    ОБЩАЯ ОБОЛОЧКА
@@ -1107,8 +590,7 @@ html[data-theme="dark"] .home-shell[data-accent-area="general"]
     22px;
 
   padding:
-    10px
-    24px;
+    4px var(--ui-space-6);
 
   background:
     var(--ws-topbar);
@@ -1147,8 +629,7 @@ html[data-theme="dark"] .home-shell[data-accent-area="general"]
       55vw
     );
 
-  height:
-    42px;
+  height: var(--ui-control-height-compact);
 
   padding:
     0
@@ -1579,11 +1060,8 @@ html[data-theme="dark"]
 
 
 .home-calendar-day.today {
-  background:
-    var(--ws-blue);
-
-  color:
-    #ffffff;
+  background: var(--button);
+  color: var(--button-text);
 }
 
 
@@ -1982,7 +1460,7 @@ button.active {
    ============================================================ */
 
 .home-shell {
-  --workspace-page-gutter: 56px;
+  --workspace-page-gutter: var(--ui-space-6);
 }
 
 .home-shell > .home-main > .home-content {
@@ -1992,13 +1470,13 @@ button.active {
 
 @media (max-width: 800px) {
   .home-shell {
-    --workspace-page-gutter: 20px;
+    --workspace-page-gutter: var(--ui-space-4);
   }
 }
 
 @media (max-width: 520px) {
   .home-shell {
-    --workspace-page-gutter: 16px;
+    --workspace-page-gutter: var(--ui-space-4);
   }
 }
 
@@ -2035,11 +1513,9 @@ button.active {
 }
 
 
-/* One geometric origin for all PANDA page headings: content gutter + 48px
-   sidebar-collapse reserve. Apply it to PageHeader, not unrelated headers
-   or the body tables. The home title uses the same origin. */
+/* Keep room for the desktop toggle, which sits outside the sidebar. */
 .home-shell {
-  --workspace-heading-inset: 48px;
+  --workspace-heading-inset: 20px;
 }
 @media (min-width: 801px) {
   .home-shell--dashboard .home-title-row > div:first-child {
@@ -2048,14 +1524,17 @@ button.active {
   .home-shell .workspace-content--module .workspace-page-header {
     padding-inline-start: var(--workspace-heading-inset) !important;
   }
-  /* The Unit Economics module has its own 20px horizontal body padding.
-     Remove only that duplicate offset from its title, not its tables. */
-  .home-shell .workspace-content--module .unit-page > .workspace-page-header > :first-child {
-    margin-inline-start: -20px;
-  }
 }
-@media (min-width: 801px) and (max-width: 900px) {
-  .home-shell .workspace-content--module .unit-page > .workspace-page-header > :first-child {
-    margin-inline-start: -12px;
+
+@media (min-width: 801px) {
+  .home-shell .home-topbar { height: var(--home-topbar-height); }
+  .home-shell .home-topbar .home-avatar {
+    width: var(--ui-control-height-compact);
+    height: var(--ui-control-height-compact);
+    flex-basis: var(--ui-control-height-compact);
+    background: var(--ws-surface-hover);
+    color: var(--ws-text);
   }
+  .home-shell .home-topbar .home-profile { padding-block: 0; }
+  .home-shell .home-topbar .home-search { min-width: 140px; }
 }

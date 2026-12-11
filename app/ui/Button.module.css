@@ -8,14 +8,11 @@
   gap: var(--ui-control-gap);
   padding: var(--ui-control-padding-y) var(--ui-control-padding-x);
   border: 1px solid var(--ui-primary-border);
-  border-radius: calc(var(--ui-control-radius) + 1px);
+  border-radius: var(--ui-control-radius);
   background: var(--ui-primary-background);
   color: var(--ui-primary-text);
   box-shadow: var(--ui-primary-shadow);
-  font: inherit;
-  font-size: var(--ui-font-size);
-  font-weight: var(--ui-font-weight);
-  line-height: 1;
+  font: var(--ui-font-control);
   text-decoration: none;
   white-space: nowrap;
   cursor: pointer;
@@ -25,7 +22,7 @@
 }
 
 .control:hover:not(:disabled) {
-  filter: brightness(1.06);
+  background: var(--ui-theme-primary-hover);
   box-shadow: var(--ui-primary-hover-shadow);
 }
 
@@ -51,9 +48,7 @@
   background: var(--ui-surface);
   color: var(--ui-text-secondary);
   box-shadow: none;
-  font-size: var(--ui-font-size-compact);
-  font-weight: var(--ui-font-weight-secondary);
-  line-height: normal;
+  font: var(--ui-font-control);
 }
 
 .secondary:hover:not(:disabled) {

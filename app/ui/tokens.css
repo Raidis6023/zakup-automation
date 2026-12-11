@@ -1,15 +1,72 @@
-/* Shared UI settings. Only migrated components consume these variables.
- * Legacy --ws-* values are a compatibility bridge during gradual migration.
- */
+@font-face {
+  font-family: "Golos Text";
+  src: url("/fonts/golos-text.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: Literata;
+  src: url("/fonts/literata-italic.woff2") format("woff2");
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+}
+
+/* Source of workspace typography, geometry and semantic colors.
+   Existing --ws-* readers are mapped in workspace-unified-champagne.css. */
 :root {
-  --ui-control-height: 40px;
-  --ui-control-height-compact: 38px;
+  --ui-font-family: "Golos Text", Arial, sans-serif;
+  --ui-font-mono: ui-monospace, Consolas, monospace;
+  --ui-font-page: 650 24px/30px var(--ui-font-family);
+  --ui-font-section: 650 18px/24px var(--ui-font-family);
+  --ui-font-panel: 600 16px/22px var(--ui-font-family);
+  --ui-font-body: 400 14px/20px var(--ui-font-family);
+  --ui-font-table: 400 13px/18px var(--ui-font-family);
+  --ui-font-control: 600 13px/18px var(--ui-font-family);
+  --ui-font-label: 500 12px/16px var(--ui-font-family);
+  --ui-font-meta: 400 11px/15px var(--ui-font-family);
+  --ui-font-metric: 600 20px/26px var(--ui-font-family);
+  --ui-font-chat-date: italic 400 14px/20px Literata, Georgia, serif;
+
+  --ui-space-1: 4px;
+  --ui-space-2: 8px;
+  --ui-space-3: 12px;
+  --ui-space-4: 16px;
+  --ui-space-6: 24px;
+  --ui-space-8: 32px;
+  --ui-sidebar-expanded: 218px;
+  --ui-sidebar-collapsed: 64px;
+  --ui-topbar-height: 48px;
+  --ui-dialog-small: 420px;
+  --ui-dialog-default: 560px;
+  --ui-dialog-wide: 760px;
+  --ui-drawer-width: 320px;
+  --ui-drawer-wide: 380px;
+  --ui-table-row-height: 36px;
+  --ui-table-row-height-wrapped: 42px;
+  --ui-table-thumbnail: 28px;
+
+  --ui-theme-page: #f8f5f0;
+  --ui-theme-chrome: #f0ebe3;
+  --ui-theme-surface: #fffcf8;
+  --ui-theme-border: #ddd4c8;
+  --ui-theme-text: #27211c;
+  --ui-theme-muted: #655b51;
+  --ui-theme-primary: #d6b17e;
+  --ui-theme-primary-hover: #c9a373;
+  --ui-theme-primary-text: #2d2115;
+  --ui-theme-accent: #76501f;
+  --ui-theme-selection: #f1e3d0;
+  --ui-control-height: 36px;
+  --ui-control-height-compact: 32px;
   --ui-control-radius: 8px;
   --ui-control-gap: 8px;
   --ui-control-padding-x: 18px;
-  --ui-control-padding-y: 8px;
+  --ui-control-padding-y: 6px;
   --ui-control-padding-x-compact: 14px;
-  --ui-control-padding-y-compact: 9px;
+  --ui-control-padding-y-compact: 5px;
   --ui-font-size: 13px;
   --ui-font-size-compact: 12px;
   --ui-font-weight: 700;
@@ -20,13 +77,13 @@
   --ui-panel-motion-easing: cubic-bezier(0.4, 0, 0.2, 1);
   --ui-focus-width: 2px;
   --ui-focus-offset: 3px;
-  --ui-feedback-success: #31966c;
-  --ui-feedback-warning: #b07924;
-  --ui-feedback-error: #d95c5c;
+  --ui-feedback-success: #21684a;
+  --ui-feedback-warning: #7a4a0c;
+  --ui-feedback-error: #a33f38;
   /* Central geometry. Original dimensions intentionally preserved. */
   --ui-surface-card-padding: 16px;
   --ui-surface-section-padding: 18px;
-  --ui-surface-radius: 10px;
+  --ui-surface-radius: 12px;
   --ui-surface-section-gap: 18px;
   --ui-surface-grid-gap: 12px;
   --ui-metric-grid-gap: 12px;
@@ -63,10 +120,10 @@
   --ui-panel-icon-svg-size: 23px;
   --ui-panel-title-size: 15px;
   --ui-panel-caption-size: 11px;
-  --ui-table-header-height: 40px;
+  --ui-table-header-height: 36px;
   --ui-table-header-font-size: 12px;
-  --ui-table-compact-header-font-size: 10px;
-  --ui-table-body-font-size: 12px;
+  --ui-table-compact-header-font-size: 12px;
+  --ui-table-body-font-size: 13px;
   --ui-table-comfortable-font-size: 13px;
   --ui-table-sort-padding-block: 12px;
   --ui-table-sort-padding-inline: 10px;
@@ -101,30 +158,17 @@
   --ui-disabled-border: var(--ui-border);
 }
 
-/* Preserve the existing WB appearance for the first migration.
- * These are theme values, not page-specific button selectors.
- */
-.wb-reference-page.workspace-ui {
-  --ui-primary-background: linear-gradient(135deg, var(--ui-accent) 0%, color-mix(in srgb, var(--ui-accent) 72%, #bb89e1) 52%, var(--ui-accent-hover) 100%);
-  --ui-primary-border: color-mix(in srgb, var(--ui-accent) 24%, transparent);
-  --ui-primary-shadow: 0 6px 16px rgba(180, 16, 190, 0.22);
-  --ui-primary-hover-shadow: 0 8px 20px rgba(180, 16, 190, 0.29);
-  --ui-disabled-text: #9f4e8d;
-  --ui-disabled-background: linear-gradient(135deg, #f8e8f4 0%, #f3e1f5 52%, #eee4fa 100%);
-  --ui-disabled-border: rgba(203, 17, 171, 0.16);
-}
-
-html[data-theme="dark"] .wb-reference-page.workspace-ui {
-  --ui-primary-background: linear-gradient(135deg, var(--ui-accent) 0%, color-mix(in srgb, var(--ui-accent) 70%, #aa70d5) 54%, var(--ui-accent-hover) 100%);
-  --ui-primary-border: color-mix(in srgb, var(--ui-accent) 30%, transparent);
-  --ui-primary-shadow: 0 6px 18px rgba(203, 17, 171, 0.24);
-  --ui-disabled-text: #d7a8cf;
-  --ui-disabled-background: linear-gradient(135deg, rgba(110, 51, 96, 0.52) 0%, rgba(101, 54, 107, 0.52) 100%);
-  --ui-disabled-border: rgba(225, 129, 205, 0.18);
-}
-
-/* Theme-aware status text contrast. */
 html[data-theme="dark"] {
+  --ui-theme-page: #171513;
+  --ui-theme-chrome: #191614;
+  --ui-theme-surface: #231f1c;
+  --ui-theme-border: #3b342e;
+  --ui-theme-text: #f1ede6;
+  --ui-theme-muted: #b9b0a4;
+  --ui-theme-primary: #f2cc99;
+  --ui-theme-primary-hover: #f6dbb8;
+  --ui-theme-accent: #f2cc99;
+  --ui-theme-selection: #352d24;
   --ui-feedback-success: #65c894;
   --ui-feedback-warning: #e3ac61;
   --ui-feedback-error: #ee8585;

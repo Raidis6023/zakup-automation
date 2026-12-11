@@ -2,17 +2,12 @@
    The document is styled only while Workspace is mounted; login is unaffected.
    No scrollbar-gutter or overflow override: short pages still have no scrollbar. */
 html:has(body > .home-shell[data-accent-area]) {
-  --panda-table-scroll-track: #eee1ce;
-  --panda-table-scroll-thumb: #82725e;
-  --panda-table-scroll-hover: #615342;
+  --panda-table-scroll-track: var(--ui-theme-chrome);
+  --panda-table-scroll-thumb: var(--ui-theme-muted);
+  --panda-table-scroll-hover: var(--ui-theme-text);
   --panda-table-scroll-size: 10px;
   scrollbar-color: var(--panda-table-scroll-thumb) var(--panda-table-scroll-track);
   scrollbar-width: thin;
-}
-html[data-theme="dark"]:has(body > .home-shell[data-accent-area]) {
-  --panda-table-scroll-track: #212b35;
-  --panda-table-scroll-thumb: #b89a72;
-  --panda-table-scroll-hover: #d9b27c;
 }
 /* scrollbar-color inherits; opt the shell back out, letting its explicit
    table selectors and hidden navigation scrollports retain their own rules. */
@@ -57,29 +52,16 @@ html[data-theme="dark"]:has(body > .home-shell[data-accent-area]) {
 /* Две независимые палитры. Не используем prefers-color-scheme:
    выбор пользователя хранится в html[data-theme]. */
 .home-shell[data-accent-area] {
-  --panda-table-background: #fff9ef;
-  --panda-table-background-alt: #f8f0e5;
-  --panda-table-heading: #eee1ce;
-  --panda-table-border: #ddccb4;
-  --panda-table-hover: #e9ddcb;
-  --panda-table-fg: #101820;
-  --panda-table-muted: #687482;
-  --panda-table-code: #101820;
-  --panda-table-discontinued: #efe5d8;
-  --panda-table-selected: #e8dece;
-}
-
-html[data-theme="dark"] .home-shell[data-accent-area] {
-  --panda-table-background: #1a222b;
-  --panda-table-background-alt: #1e2731;
-  --panda-table-heading: #212b35;
-  --panda-table-border: #36404b;
-  --panda-table-hover: #2b3540;
-  --panda-table-fg: #f5f0e9;
-  --panda-table-muted: #a9adb2;
-  --panda-table-code: #d9b27c;
-  --panda-table-discontinued: #202831;
-  --panda-table-selected: #293440;
+  --panda-table-background: var(--ui-theme-surface);
+  --panda-table-background-alt: var(--ui-theme-surface);
+  --panda-table-heading: var(--ws-surface-soft);
+  --panda-table-border: var(--ui-theme-border);
+  --panda-table-hover: var(--ws-surface-hover);
+  --panda-table-fg: var(--ui-theme-text);
+  --panda-table-muted: var(--ui-theme-muted);
+  --panda-table-code: var(--ui-theme-accent);
+  --panda-table-discontinued: var(--ws-surface-soft);
+  --panda-table-selected: var(--ui-theme-selection);
 }
 
 /* Одни геометрия и поверхность для обычных HTML-таблиц на всех
@@ -89,22 +71,20 @@ html[data-theme="dark"] .home-shell[data-accent-area] {
   border-spacing: 0;
   background: var(--panda-table-background);
   color: var(--panda-table-fg);
-  font-size: 12px;
+  font: var(--ui-font-table);
   font-variant-numeric: tabular-nums;
 }
 
 .home-shell[data-accent-area] table thead > tr > th {
   box-sizing: border-box;
-  height: 42px;
+  height: var(--ui-table-header-height);
   padding: 8px 10px !important;
   background: var(--panda-table-heading) !important;
   color: var(--panda-table-muted) !important;
-  font-size: 11px !important;
-  font-weight: 700;
-  line-height: 1.25;
+  font: var(--ui-font-label) !important;
   vertical-align: middle;
   opacity: 1 !important;
-  border-right: 1px solid var(--panda-table-border) !important;
+  border-right: 0 !important;
   border-bottom: 1px solid var(--panda-table-border) !important;
   box-shadow: none !important;
 }
@@ -114,7 +94,7 @@ html[data-theme="dark"] .home-shell[data-accent-area] {
 }
 
 .home-shell[data-accent-area] table thead > tr > th > button {
-  min-height: 42px;
+  min-height: var(--ui-table-header-height);
   color: var(--panda-table-muted);
   font-size: 11px;
 }
@@ -128,12 +108,12 @@ html[data-theme="dark"] .home-shell[data-accent-area] {
    возвратов и иные семантические статусы. Они оформлены локально. */
 .home-shell[data-accent-area] table tbody > tr > td {
   box-sizing: border-box;
-  height: 39px;
+  height: var(--ui-table-row-height);
   padding: 7px 10px !important;
-  font-size: 12px !important;
-  line-height: 1.35;
+  font-size: var(--ui-table-body-font-size) !important;
+  line-height: 18px;
   vertical-align: middle;
-  border-right: 1px solid var(--panda-table-border) !important;
+  border-right: 0 !important;
   border-bottom: 1px solid var(--panda-table-border) !important;
 }
 

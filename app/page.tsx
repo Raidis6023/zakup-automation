@@ -1,4 +1,3 @@
-import WorkspaceDecoration from "./WorkspaceDecoration";
 import HomeMarketplaceCards, {
   type HomeMarketplaceMetric,
   type HomePeriodMetrics,
@@ -82,7 +81,6 @@ export default function Home() {
           <h1>Главная страница</h1>
           <p>Основные рабочие пространства и быстрый доступ к разделам системы</p>
         </div>
-        <WorkspaceDecoration />
       </div>
       <HomeMarketplaceCards metrics={metrics} />
     </section>

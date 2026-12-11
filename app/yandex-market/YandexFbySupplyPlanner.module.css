@@ -127,8 +127,8 @@
 }
 .primary {
   border-color: var(--ws-blue);
-  background: var(--ws-blue);
-  color: #fff;
+  background: var(--button);
+  color: var(--button-text);
 }
 .primary:hover:not(:disabled) {
   border-color: var(--ws-blue-hover);

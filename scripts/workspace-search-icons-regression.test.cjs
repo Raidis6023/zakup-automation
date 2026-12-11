@@ -41,7 +41,7 @@ assert.ok(!header.includes("Поиск по товарам, SKU, докумен�
 const theme = read("app/workspace-unified-champagne.css");
 assert.ok(theme.includes(".home-shell input.workspace-search-field"), "Search icon shared across pages");
 assert.ok(theme.includes('html[data-theme="dark"] .home-shell input.workspace-search-field'), "Search icon respects dark theme");
-assert.ok(theme.includes("stroke='%23101820'") && theme.includes("stroke='%23d9b27c'"), "Use the brand icon colors");
+assert.ok(theme.includes("stroke='%23655b51'") && theme.includes("stroke='%23b9b0a4'"), "Use the brand icon colors");
 const pilotStyles = read("app/unit-economics/unit-economics-pilot.css");
 assert.match(pilotStyles, /\.unit-version-root \.unit-pilot \.unit-table-toolbar input\s*\{[\s\S]*?background:var\(--ws-surface\)/,
   "Pilot stylesheet resets background subproperties through shorthand");

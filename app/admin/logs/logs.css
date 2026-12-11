@@ -65,7 +65,7 @@
   background: var(--ws-surface-hover); border-color: var(--ws-blue);
 }
 .logs-details-button[aria-expanded="true"] {
-  background: var(--ws-blue); color: var(--button-text); border-color: var(--ws-blue);
+  background: var(--button); color: var(--button-text); border-color: var(--ws-blue);
 }
 .logs-status--pending { color: var(--ws-text-secondary); background: var(--ws-surface-soft); }
 
@@ -118,10 +118,10 @@
 }
 .logs-dialog-footer { justify-content: flex-end; padding: 13px 24px; border-top: 1px solid var(--ws-border); }
 .logs-dialog-footer button {
-  background: var(--ws-blue); color: var(--button-text); border: 1px solid var(--ws-blue);
+  background: var(--button); color: var(--button-text); border: 1px solid var(--ws-blue);
   padding: 9px 18px; border-radius: 9px; cursor: pointer; font-weight: 700; font-size: 12px;
 }
-.logs-dialog-footer button:hover { background: var(--ws-blue-hover); }
+.logs-dialog-footer button:hover { background: var(--button-hover); }
 @media (max-width: 600px) {
   .logs-dialog-backdrop { padding: 8px; }
   .logs-dialog-header,.logs-dialog-body { padding: 16px; }
