@@ -1,0 +1,117 @@
+import "server-only";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { createClient } from "@/lib/supabase/server";
+import { netDeliveredEntries, type ConfirmedReturn, type Line } from "@/lib/yandex/finance";
+import type { CatalogArticle, MarketPeriod, Metrics, PeriodMetrics } from "./model";
+
+type Db = ReturnType<typeof createAdminClient>;
+type QueryPage<T> = { data: T[] | null; error: unknown };
+async function pages<T>(read: (start: number, end: number) => PromiseLike<QueryPage<T>>) {
+  const rows: T[] = [];
+  for (let start = 0;; start += 1000) {
+    const { data, error } = await read(start, start + 999);
+    if (error || !data) throw error ?? new Error("Нет ответа базы");
+    rows.push(...data);
+    if (data.length < 1000) return rows;
+  }
+}
+function unwrap<T>({ data, error }: { data: T | null; error: unknown }): T {
+  if (error || data == null) throw error ?? new Error("Нет ответа базы");
+  return data;
+}
+
+export async function skuListUser() {
+  const session = await createClient();
+  const { data, error } = await session.auth.getClaims();
+  if (error || !data?.claims?.sub) return null;
+  const access = await createAdminClient().from("app_user_access").select("is_blocked")
+    .eq("user_id", data.claims.sub).maybeSingle();
+  return !access.error && access.data && !access.data.is_blocked ? data.claims.sub : null;
+}
+
+export async function readSkuCatalog(): Promise<CatalogArticle[]> {
+  return unwrap(await createAdminClient().rpc("sku_list_live_catalog"));
+}
+
+function increment(rows: Map<string, Metrics>, item: string, key: "revenue" | "purchases", amount: number) {
+  const row = rows.get(item) ?? { item, revenue: null, purchases: null };
+  row[key] = (row[key] ?? 0) + amount;
+  rows.set(item, row);
+}
+
+async function ozonPeriod(db: Db, from: string, to: string): Promise<MarketPeriod> {
+  const args = { p_from: from, p_to: to, p_account: "main" };
+  const [revenue, buyouts, financeDays, purchaseDays, mapping] = await Promise.all([
+    pages<{ sku: string; revenue: string | number }>((start, end) =>
+      db.rpc("ozon_finance_sales_revenue", args).order("sku").range(start, end)),
+    pages<{ offer_id: string | null; net_buyouts: string | number }>((start, end) =>
+      db.rpc("ozon_finance_realized_cost", args).order("offer_id").order("master_code").range(start, end)),
+    db.from("ozon_finance_sync_days").select("day").eq("account_key", "main").gte("day", from).lte("day", to),
+    db.from("ozon_finance_buyout_coverage").select("day").eq("account_key", "main").gte("day", from).lte("day", to),
+    pages<{ sku: string; offer_id: string | null }>((start, end) => db.from("ozon_finance_sku_map")
+      .select("sku,offer_id").eq("account_key", "main").order("sku").range(start, end)),
+  ]);
+  const offer = new Map(mapping.map(row => [String(row.sku), row.offer_id]));
+  const rows = new Map<string, Metrics>();
+  revenue.forEach(row => {
+    const item = offer.get(String(row.sku));
+    if (item) increment(rows, item, "revenue", Number(row.revenue));
+  });
+  buyouts.forEach(row => {
+    if (row.offer_id) increment(rows, row.offer_id, "purchases", Number(row.net_buyouts));
+  });
+  return { rows: [...rows.values()], revenueDays: unwrap(financeDays).length, purchaseDays: unwrap(purchaseDays).length };
+}
+
+async function wbPeriod(db: Db, from: string, to: string): Promise<MarketPeriod> {
+  const report: { rows: Metrics[]; covered: number } = unwrap(await db.rpc("sku_list_wb_finance", { p_from: from, p_to: to }));
+  return { rows: report.rows, revenueDays: report.covered, purchaseDays: report.covered };
+}
+
+async function yandexPeriod(db: Db, from: string, to: string): Promise<MarketPeriod> {
+  const [snapshotsResult, storedLines] = await Promise.all([
+    db.from("yandex_finance_daily_snapshots").select("snapshot_day")
+      .gte("snapshot_day", from).lte("snapshot_day", to),
+    pages<{ snapshot_day: string; payload: Line }>((start, end) => db.from("yandex_finance_daily_lines")
+      .select("snapshot_day,payload").gte("snapshot_day", from).lte("snapshot_day", to)
+      .eq("payload->>source", "income").order("snapshot_day").order("line_index").range(start, end)),
+  ]);
+  const days = new Set(unwrap(snapshotsResult).map(row => row.snapshot_day));
+  const lines = storedLines.filter(row => days.has(row.snapshot_day) && row.payload.orderDate === row.snapshot_day)
+    .map(row => row.payload);
+  const orders = [...new Set(lines.map(line => line.orderId).filter(Boolean))];
+  const confirmed: ConfirmedReturn[] = [];
+  for (let index = 0; index < orders.length; index += 150) {
+    const matches = await pages<{ return_id: string; order_id: string; shop_sku: string; quantity: number }>(
+      (start, end) => db.from("yandex_return_items").select("return_id,order_id,shop_sku,quantity")
+        .in("order_id", orders.slice(index, index + 150))
+        .order("return_id").order("order_id").order("shop_sku").range(start, end));
+    const ids = [...new Set(matches.map(row => row.return_id))];
+    for (let offset = 0; offset < ids.length; offset += 150) {
+      const confirmedIds = new Set(unwrap(await db.from("yandex_returns").select("return_id")
+        .in("return_id", ids.slice(offset, offset + 150)).eq("return_type", "RETURN").eq("refund_status", "REFUNDED"))
+        .map(row => row.return_id));
+      for (const row of matches) if (confirmedIds.has(row.return_id)) {
+        confirmed.push({ return_id: row.return_id, order_id: row.order_id, article: row.shop_sku, quantity: row.quantity });
+      }
+    }
+  }
+  const rows = new Map<string, Metrics>();
+  for (const row of netDeliveredEntries(lines, confirmed)) {
+    increment(rows, row.article, "revenue", row.netAmount);
+    increment(rows, row.article, "purchases", row.netQuantity);
+  }
+  for (const row of rows.values()) if (row.revenue !== null) row.revenue /= 100;
+  return { rows: [...rows.values()], revenueDays: days.size, purchaseDays: days.size };
+}
+
+export async function readSkuPeriod(from: string, to: string): Promise<PeriodMetrics> {
+  const db = createAdminClient();
+  const results = await Promise.allSettled([ozonPeriod(db, from, to), wbPeriod(db, from, to), yandexPeriod(db, from, to)]);
+  const reports = results.map((result, index): MarketPeriod => {
+    if (result.status === "fulfilled") return result.value;
+    console.error("[SKU LIST PERIOD]", index, result.reason);
+    return { rows: [], revenueDays: 0, purchaseDays: 0, unavailable: true };
+  });
+  return { ozon: reports[0], wildberries: reports[1], yandex_market: reports[2] };
+}

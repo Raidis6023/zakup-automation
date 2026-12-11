@@ -73,13 +73,13 @@ assert.throws(
 );
 
 const sku = read("app/sku-list/page.tsx");
-assert.match(sku, /getSupabaseServerUrl\(\)/);
-assert.match(sku, /getSupabaseServerSecretKey\(\)/);
-assert.match(sku, /if \(!response\.ok\)\s*\{\s*throw new Error/);
-assert.doesNotMatch(sku, /return \[\] as T/);
-assert.match(sku, /Ошибка загрузки ЕНОТ и SKU/);
+assert.match(sku, /readSkuCatalog\(\)/);
+assert.match(sku, /Не удалось загрузить список артикулов и остатки/);
+assert.match(read("lib/sku-list/server.ts"), /createAdminClient\(\)\.rpc\("sku_list_live_catalog"\)/);
+assert.match(read("app/api/sku-list/status/route.ts"), /const db = createAdminClient\(\)/);
+assert.match(read("lib/supabase/admin.ts"), /fetch: getServerSupabaseFetch\(\)/);
 assert.match(read("app/zakup/page.tsx"), /createAdminClient\(\)\.rpc\("get_china_dashboard"\)/);
-for (const file of ["app/ved/page.tsx", "app/actions.ts", "app/api/sku-list/status/route.ts"]) {
+for (const file of ["app/ved/page.tsx", "app/actions.ts"]) {
   const content = read(file);
   assert.match(content, /getSupabaseServerSecretKey\(\)/, file);
   assert.match(content, /getSupabaseServerUrl\(\)/, file);
