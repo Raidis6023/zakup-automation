@@ -1,5 +1,7 @@
 "use client";
 
+import WorkspaceSearch from "./ui/WorkspaceSearch";
+
 import Link
   from "next/link";
 
@@ -93,24 +95,7 @@ function CalendarIcon() {
 }
 
 
-function ChevronIcon() {
 
-  return (
-
-    <svg
-      viewBox="0 0 24 24"
-      aria-hidden="true"
-    >
-
-      <path
-        d="m7 9 5 5 5-5"
-      />
-
-    </svg>
-
-  );
-
-}
 
 
 function ArrowLeftIcon() {
@@ -3345,6 +3330,7 @@ export default function HomeHeaderActions() {
       >
 
         <HeaderCurrencyRates />
+        <WorkspaceSearch />
 
         {/* ====================================================
             TASKS
@@ -4429,37 +4415,6 @@ export default function HomeHeaderActions() {
 
             </span>
 
-
-            <span
-              className=
-                "home-profile-text"
-            >
-
-              <strong>
-                {
-                  profileFullName
-                }
-              </strong>
-
-
-              <span>
-                {
-                  profileRoleName
-                }
-              </span>
-
-            </span>
-
-
-            <span
-              className="
-                home-profile-chevron
-              "
-            >
-
-              <ChevronIcon />
-
-            </span>
 
           </button>
 

@@ -444,14 +444,17 @@ export default function HomeMarketplaceCards({ metrics }: {
       )
     : null;
   const targetRect = draggingId && proposedLayout ? proposedLayout[draggingId] : null;
+  const compact = boardSize.width > 0 && boardSize.width < 1020;
+  const cards = compact ? [...metrics].sort((a, b) => slots[a.id] - slots[b.id]) : metrics;
 
   return (
     <div
       ref={boardRef}
       className="home-marketplace-board"
+      data-compact={compact}
       aria-label="Финансовые показатели маркетплейсов"
     >
-      {draggingId && targetRect && (
+      {!compact && draggingId && targetRect && (
         <div
           className={"home-marketplace-drop-slot home-marketplace-drop-slot--" + draggingId}
           style={{
@@ -463,9 +466,9 @@ export default function HomeMarketplaceCards({ metrics }: {
         />
       )}
 
-      {layout && metrics.map(metric => {
+      {(layout || compact) && cards.map(metric => {
         const id = metric.id;
-        const dimensions = layout[id];
+        const dimensions = layout?.[id];
         const isDragging = draggingId === id;
         const isResizing = resizingId === id;
         const position = isDragging && dragPosition ? dragPosition : dimensions;
@@ -478,15 +481,15 @@ export default function HomeMarketplaceCards({ metrics }: {
               (isDragging ? " home-marketplace-metric-card--dragging" : "") +
               (isResizing ? " home-marketplace-metric-card--resizing" : "")
             }
-            style={{
+            style={!compact && dimensions && position ? {
               width: dimensions.width,
               height: dimensions.height,
               transform: "translate3d(" + position.x + "px, " + position.y + "px, 0)",
-            }}
+            } : undefined}
           >
             <div
               className="home-marketplace-card-header"
-              onPointerDown={event => startDrag(event, id)}
+              onPointerDown={compact ? undefined : event => startDrag(event, id)}
               onPointerMove={moveDrag}
               onPointerUp={endDrag}
               onPointerCancel={endDrag}
@@ -539,7 +542,7 @@ export default function HomeMarketplaceCards({ metrics }: {
                 <strong>{formatRubles(data.operatingProfit)}</strong>
               </div>
             </div>
-            {([
+            {!compact && ([
               ["left", "Слева"],
               ["right", "Справа"],
               ["top", "Сверху"],

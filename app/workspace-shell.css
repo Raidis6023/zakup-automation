@@ -514,12 +514,52 @@ html[data-theme="dark"]
 
 }
 
-/* Breadcrumbs sit in normal flow. They wrap with the workspace instead of
-   overlaying the title or its actions when screen width changes. */
-.workspace-page-breadcrumbs {
+/* Keep the current path aligned with the global actions. */
+.home-shell .workspace-topbar-path { flex: 1 1 auto; min-width: 0; }
+.home-shell .home-topbar .home-profile {
+  display: grid;
+  place-items: center;
   min-width: 0;
-  padding-block: var(--ui-space-2);
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 50%;
 }
+.workspace-search-trigger svg { width: 20px; height: 20px; }
+@media (max-width: 800px) {
+  .home-shell .workspace-topbar-path { width: 100%; }
+}
+.workspace-search-dialog {
+  inline-size: min(var(--ui-dialog-default), calc(100vw - 32px));
+  max-block-size: min(680px, calc(100dvh - 32px));
+  padding: var(--ui-space-4);
+  border: 1px solid var(--ws-border);
+  border-radius: var(--ui-surface-radius);
+  background: var(--ws-surface);
+  color: var(--ws-text);
+  box-shadow: var(--ws-shadow-popup);
+}
+.workspace-search-dialog::backdrop { background: rgb(23 21 19 / 45%); }
+.workspace-search-dialog-form { display: flex; gap: var(--ui-space-2); align-items: center; }
+.workspace-search-dialog-form input {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--ui-control-height);
+  border: 1px solid var(--ws-border);
+  border-radius: var(--ui-control-radius);
+  background: var(--ws-surface);
+  color: var(--ws-text);
+}
+.workspace-search-dialog ul { list-style: none; margin: var(--ui-space-2) 0 0; padding: 0; }
+.workspace-search-dialog li a {
+  display: flex; justify-content: space-between; gap: var(--ui-space-3);
+  padding: var(--ui-space-2);
+  border-radius: var(--ui-control-radius);
+  color: var(--ws-text);
+  text-decoration: none;
+}
+.workspace-search-dialog li a:hover { background: var(--ws-surface-hover); }
+.workspace-search-dialog small { color: var(--ws-text-secondary); font: var(--ui-font-label); }
 
 @media (max-width: 520px) {
   .home-shell[data-messenger] .home-topbar-right {

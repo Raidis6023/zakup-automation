@@ -37,7 +37,8 @@ assert.match(styles,/\.sku-list-search \{/);
 assert.match(styles,/\.sku-list-filter-status \{/);
 assert.match(styles,/\.sku-list-filters/);
 const modeStyles = read("app/WorkspaceModeSwitcher.module.css");
-assert.match(source,/maxWidth:\s*totalsLayout[\s\S]*?totalsLayout\.left - 12/,"Search controls must stop before the measured totals panel");
+assert.match(source, /className="sku-list-toolbar"[\s\S]*?className="sku-list-filters"[\s\S]*?className="sku-list-summary"/,
+  "Filters share the report toolbar and totals occupy their own row");
 assert.match(modeStyles,/--mode-foreground:\s*var\(--ws-text-muted\)/,"Light work mode must mirror the inactive moon");
 assert.match(modeStyles,/--mode-foreground:\s*var\(--ws-blue\)/,"Light admin mode must mirror the selected sun");
 assert.match(modeStyles,/:global\(html\[data-theme="dark"\]\) \.modeButton \{/,"Dark work mode must mirror the inactive sun");

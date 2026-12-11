@@ -2886,3 +2886,24 @@ html[data-theme="dark"] .home-header-sync-notification--marketplace.home-header-
 }
 .home-shell .home-bell-popup .home-notification-item strong { font-size: 12px; line-height: 1.3; }
 .home-shell .home-bell-popup .home-notification-item span { font-size: 11px; line-height: 1.3; }
+
+.home-shell--dashboard .home-marketplace-board { margin-top: var(--ui-space-4); }
+.home-shell--dashboard .home-marketplace-metric-card { border-radius: var(--ui-surface-radius); }
+.home-shell--dashboard .home-marketplace-board[data-compact="true"] {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: start;
+  gap: var(--ui-space-3);
+  height: auto;
+  min-height: 0;
+  overflow: visible;
+}
+.home-marketplace-board[data-compact="true"] .home-marketplace-metric-card {
+  position: relative; inset: auto; height: auto; min-height: 112px; will-change: auto;
+}
+.home-marketplace-board[data-compact="true"] .home-marketplace-card-header {
+  cursor: default; flex-wrap: wrap;
+}
+@media (max-width: 520px) {
+  .home-shell--dashboard .home-marketplace-board[data-compact="true"] { grid-template-columns: minmax(0, 1fr); }
+}

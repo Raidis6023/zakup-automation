@@ -41,6 +41,7 @@ import "./sku-list.css";
 
 
 type ProductMappingRow = {
+  main_photo_url?: string | null;
   offer_id: string | null;
   master_code: string | null;
   ozon_product_id: string | number | null;
@@ -106,17 +107,13 @@ async function supabaseGet<T>(path: string): Promise<T> {
 
 async function getProductMappings():
 Promise<ProductMappingRow[]> {
-  return supabaseGet<ProductMappingRow[]>(
-    "products"
-    +
-    "?select=offer_id,master_code,ozon_product_id,name"
-    +
-    "&offer_id=not.is.null"
-    +
-    "&master_code=not.is.null"
-    +
-    "&limit=2000"
-  );
+  const query = "products?select=offer_id,master_code,ozon_product_id,name";
+  const filter = "&offer_id=not.is.null&master_code=not.is.null&limit=2000";
+  try {
+    return await supabaseGet<ProductMappingRow[]>(query + ",main_photo_url" + filter);
+  } catch {
+    return supabaseGet<ProductMappingRow[]>(query + filter);
+  }
 }
 
 
@@ -823,6 +820,12 @@ export default async function SkuListPage() {
   }
 
   const [mappings, wbMappings, yandexMappings, yandexProducts, statuses] = mappingData;
+  const photos: Record<string, string> = {};
+  for (const { master_code, main_photo_url } of mappings) {
+    if (master_code && main_photo_url?.startsWith("https://") && !Object.hasOwn(photos, master_code)) {
+      Object.defineProperty(photos, master_code, { value: main_photo_url, enumerable: true });
+    }
+  }
 
   const ozonRows =
     buildOzonRows(
@@ -893,6 +896,7 @@ export default async function SkuListPage() {
           />
 
         <SkuListTabsClient
+          photos={photos}
           ozonRows={
             ozonRows
           }

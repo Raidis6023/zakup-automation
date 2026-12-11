@@ -902,3 +902,12 @@ html[data-theme="dark"]
   }
 
 }
+
+.home-shell .ved-reference-page .ved-summary-card {
+  min-height: 54px; padding: 8px 12px; box-shadow: none; background: var(--ws-surface);
+}
+.home-shell .ved-reference-page .ved-summary-copy strong { font: var(--ui-font-metric); }
+.home-shell .ved-reference-page .ved-orders-section .ved-orders-table :is(th, td):first-child {
+  position: sticky; inset-inline-start: 0; z-index: 1;
+}
+.home-shell .ved-reference-page .ved-orders-section .ved-orders-table th:first-child { z-index: 3; }

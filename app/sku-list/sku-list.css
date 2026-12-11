@@ -1058,3 +1058,41 @@ html[data-theme="dark"]
     overscroll-behavior: contain;
   }
 }
+
+.home-shell .sku-list-data-section .sku-list-toolbar { flex-wrap: wrap; padding: 0; gap: var(--ui-space-3); }
+.home-shell .sku-list-toolbar .sku-list-filters { flex: 1 1 180px; margin: 0; width: auto; }
+.home-shell .sku-list-data-section .sku-list-tab {
+  background: transparent; color: var(--ws-text-secondary); border: 0; border-radius: 0;
+  border-bottom: 2px solid transparent;
+}
+.home-shell .sku-list-data-section .sku-list-tab--active {
+  border-bottom-color: var(--ui-theme-accent); color: var(--ui-theme-accent);
+}
+.sku-list-summary {
+  display: flex; flex-wrap: wrap; gap: var(--ui-space-2) var(--ui-space-6);
+  padding: var(--ui-space-2) 0; margin: var(--ui-space-2) 0;
+  border-block: 1px solid var(--ws-border);
+}
+.sku-list-summary > div { display: flex; align-items: baseline; gap: var(--ui-space-3); }
+.sku-list-summary dt { color: var(--ws-text-secondary); font: var(--ui-font-label); }
+.sku-list-summary dd { margin: 0; font: var(--ui-font-panel); font-variant-numeric: tabular-nums; }
+.sku-product-open {
+  display: flex; align-items: center; gap: var(--ui-space-2); max-width: 100%; padding: 0;
+  border: 0; color: var(--ws-text); background: transparent; font: inherit; text-align: start; cursor: pointer;
+}
+.sku-product-open:hover { color: var(--ui-theme-accent); }
+.sku-product-open span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sku-product-open img { border-radius: 4px; object-fit: cover; flex-shrink: 0; }
+.sku-product-preview {
+  inset: 0 0 0 auto; margin: 0; width: min(100%, var(--ui-drawer-wide));
+  height: 100dvh; max-height: 100dvh; padding: 0; border: 0;
+  border-inline-start: 1px solid var(--ws-border); background: var(--ws-surface); color: var(--ws-text);
+}
+.sku-product-preview::backdrop { background: rgb(23 21 19 / 30%); }
+.sku-product-preview > article { min-height: 100%; padding: var(--ui-space-4); }
+.sku-product-preview header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--ui-space-3); }
+.sku-product-preview h2 { font: var(--ui-font-section); overflow-wrap: anywhere; }
+.sku-product-preview img { width: 100%; max-height: 180px; object-fit: contain; }
+.sku-product-preview dl > div { display: flex; justify-content: space-between; gap: var(--ui-space-3); padding-block: 8px; border-bottom: 1px solid var(--ws-border); }
+.sku-product-preview dt { color: var(--ws-text-secondary); }
+.sku-product-preview dd { margin: 0; overflow-wrap: anywhere; text-align: end; }

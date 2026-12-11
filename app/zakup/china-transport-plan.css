@@ -28,15 +28,15 @@
 .china-plan-disclosure-body[hidden] { display: none; }
 /* Align the information circle with the calculation button, even when
    the form renders an error message below the button. */
-.china-plan-panel .zakup-v2-action-controls { align-items: flex-start; }
-.china-plan-panel .zakup-calc-info { margin: 0; }
-.china-plan-panel .zakup-calc-info-trigger,
-.china-plan-panel .zakup-calculate-form > .primary-button {
+.china-plan-actions .zakup-v2-action-controls { align-items: flex-start; }
+.china-plan-actions .zakup-calc-info { margin: 0; }
+.china-plan-actions .zakup-calc-info-trigger,
+.china-plan-actions .zakup-calculate-form > .primary-button {
   box-sizing: border-box;
   height: var(--ui-control-height-compact);
   min-height: var(--ui-control-height-compact);
 }
-.china-plan-panel .zakup-calc-info-trigger { width: var(--ui-control-height-compact); }
+.china-plan-actions .zakup-calc-info-trigger { width: var(--ui-control-height-compact); }
 .china-plan-vehicle { margin-block-start: 12px; }
 .china-plan-load strong { font-size: var(--ui-panel-title-size); font-weight: 750; font-variant-numeric: tabular-nums; }
 .china-plan-panel progress {
@@ -245,4 +245,22 @@ html[data-theme="dark"] .china-plan-panel {
     overflow: auto;
     overscroll-behavior: contain;
   }
+}
+
+.china-transport-page .china-plan-actions {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-space-3);
+  margin-bottom: var(--ui-space-3);
+}
+.china-transport-page .china-plan-actions > :last-child { margin-inline-start: auto; }
+.china-plan-freshness { display: grid; color: var(--ws-text-secondary); font: var(--ui-font-label); }
+.china-plan-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--ui-space-3); }
+.china-plan-summary > div { display: grid; align-content: start; gap: 3px; padding-inline: var(--ui-space-3); }
+.china-plan-summary > div + div { border-inline-start: 1px solid var(--ws-border); }
+.china-plan-summary span, .china-plan-summary small { color: var(--ws-text-secondary); font: var(--ui-font-label); }
+.china-plan-summary strong { font: var(--ui-font-panel); }
+.china-plan-disclosures { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--ui-space-2); }
+.china-plan-disclosures > :has([aria-expanded="true"]) { flex-basis: 100%; }
+@media (max-width: 760px) {
+  .china-plan-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .china-plan-summary > div:nth-child(odd) { border-inline-start: 0; }
 }

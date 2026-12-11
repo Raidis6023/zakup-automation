@@ -50,6 +50,7 @@ type Client = ReturnType<typeof createClient>;
 
 const time = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit" });
 const date = new Intl.DateTimeFormat("ru-RU", { dateStyle: "long" });
+const shortDate = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long" });
 const glyphs = {
   search: "M20 20l-4.3-4.3M17 11a6 6 0 1 1-12 0 6 6 0 0 1 12 0Z",
   add: "M12 5v14M5 12h14",
@@ -58,6 +59,7 @@ const glyphs = {
   attach: "M20.5 11.5l-8.3 8.3a5 5 0 0 1-7.1-7.1l9.1-9.1a3.3 3.3 0 0 1 4.7 4.7l-9.2 9.2a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8",
   expressions: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-13.2 2a4.7 4.7 0 0 0 8.4 0M9 9h.01M15 9h.01",
   send: "m3 4 18 8-18 8 4-8-4-8Zm4 8h14",
+  panel: "M3 5h18v14H3zM15 5v14",
   file: "M6 3h8l4 4v14H6zm8 0v5h4M9 13h6m-6 4h6",
   pin: "m14 4 6 6-3 1-3 3v3l-2 2-3-3-5 5m5-5-3-3 2-2h3l3-3z",
 };
@@ -105,6 +107,33 @@ function Conversation({ chat, userId, client, savedFile, savedDraft, onDraftChan
   const [groupSettings, setGroupSettings] = useState(false);
   const [changingMute, setChangingMute] = useState(false);
   const [files, setFiles] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [sharedFiles, setSharedFiles] = useState<Message[]>([]);
+  const [sharedStatus, setSharedStatus] = useState<"loading" | "ready" | "error">("loading");
+  const latestMessage = messages.at(-1)?.id;
+
+  useEffect(() => {
+    if (!detailsOpen) return;
+    const abort = new AbortController();
+    async function read() {
+      try {
+        const { data, error } = await client.rpc("workspace_chat_everyday_page", {
+          p_chat: chat.id, p_files: true,
+        }).abortSignal(abort.signal);
+        if (abort.signal.aborted) return;
+        if (error || !data) {
+          setSharedStatus("error");
+          return;
+        }
+        setSharedFiles((data as Thread).messages.filter(item => item.file_path && item.file_name).slice(0, 3));
+        setSharedStatus("ready");
+      } catch {
+        if (!abort.signal.aborted) setSharedStatus("error");
+      }
+    }
+    void read();
+    return () => abort.abort();
+  }, [chat.id, client, detailsOpen, latestMessage]);
   const [loaded, setLoaded] = useState(false);
   const [hasOlder, setHasOlder] = useState(false);
   const [hasNewer, setHasNewer] = useState(false);
@@ -447,7 +476,7 @@ function Conversation({ chat, userId, client, savedFile, savedDraft, onDraftChan
   }
 
   return (
-    <section className={styles.conversation} aria-label={chat.title}>
+    <section className={styles.conversation} data-details={detailsOpen} aria-label={chat.title}>
       <header className={styles.chatHeader}>
         <button type="button" className={styles.back} onClick={onBack} aria-label="К списку чатов"><Icon name="back" /></button>
         <Avatar name={chat.title} path={chat.avatar_path} client={client} symbol={chat.group_avatar} />
@@ -457,7 +486,9 @@ function Conversation({ chat, userId, client, savedFile, savedDraft, onDraftChan
         </div>
         <div className={styles.filters} aria-label="Разделы чата">
           <button type="button" aria-pressed={!files} onClick={() => selectPanel(false)} disabled={loadingOlder || sending}>Чат</button>
-          <button type="button" aria-pressed={files} onClick={() => selectPanel(true)} disabled={loadingOlder || sending}>Файлы</button>
+          <button type="button" className={styles.iconButton} aria-label="Сведения о чате"
+            title="Сведения о чате" aria-expanded={detailsOpen}
+            onClick={() => { if (!detailsOpen) setSharedStatus("loading"); setDetailsOpen(!detailsOpen); }}><Icon name="panel" /></button>
           <button type="button" title={chat.muted ? "Включить оповещения" : "Выключить оповещения"}
             aria-label={chat.muted ? "Включить оповещения" : "Выключить оповещения"} aria-pressed={!!chat.muted} disabled={changingMute} onClick={() => void mute()}>{chat.muted ? "🔕" : "🔔"}</button>
           {chat.is_group && <button type="button" title="Настройки группы" aria-label="Настройки группы" onClick={() => setGroupSettings(true)}>⚙</button>}
@@ -477,11 +508,13 @@ function Conversation({ chat, userId, client, savedFile, savedDraft, onDraftChan
           {!historyError && !messages.length && <p className={styles.notice}>{!loaded ? "Загрузка…" : files ? "В этом чате пока нет файлов." : "Начните переписку."}</p>}
           {messages.map((message, index) => {
             const own = message.sender_id === userId;
-            const stamp = date.format(new Date(message.created_at));
+            const written = new Date(message.created_at);
+            const stamp = date.format(written);
+            const dayLabel = written.getFullYear() === new Date().getFullYear() ? shortDate.format(written) : stamp;
             const previous = messages[index - 1];
             return (
               <div key={message.id} data-message={message.id} data-highlighted={focusedId === message.id} tabIndex={-1}>
-                {(!previous || stamp !== date.format(new Date(previous.created_at))) && <div className={styles.date}><span>{stamp}</span></div>}
+                {(!previous || stamp !== date.format(new Date(previous.created_at))) && <div className={styles.date}><time dateTime={message.created_at}>{dayLabel}</time></div>}
                 {!files && unreadBoundary === message.id && <div className={styles.unreadBoundary}>Новые сообщения</div>}
                 <div className={own ? styles.ownRow : styles.incomingRow}>
                 {!own && chat.is_group && <Avatar name={message.sender_name} path={message.avatar_path} client={client} />}
@@ -526,6 +559,24 @@ function Conversation({ chat, userId, client, savedFile, savedDraft, onDraftChan
         disabled={loadingOlder} onClick={() => void navigateHistory("latest")}>↓ К последним</button>}
       </div>
       {actionError && <p className={styles.error} role="alert">{actionError}</p>}
+      {detailsOpen && <aside className={styles.chatDetails} aria-label="Сведения о чате">
+        <header><h2>Сведения</h2><button type="button" className={styles.iconButton}
+          aria-label="Закрыть сведения" onClick={() => setDetailsOpen(false)}>×</button></header>
+        <div className={styles.detailsIdentity}>
+          <Avatar name={chat.title} path={chat.avatar_path} client={client} symbol={chat.group_avatar} />
+          <strong>{chat.title}</strong>
+        </div>
+        <h3>Общие файлы</h3>
+        {sharedStatus === "loading" && <p role="status">Загружаем файлы…</p>}
+        {sharedStatus === "error" && <p role="status">Не удалось загрузить файлы.</p>}
+        {sharedStatus === "ready" && !sharedFiles.length && <p>В этом чате пока нет файлов.</p>}
+        {sharedStatus === "ready" && sharedFiles.map(item => <ChatAttachment key={item.id}
+          fileName={item.file_name!} path={item.file_path!} client={client} inline={false}
+          icon={<Icon name="file" />} downloading={downloading === item.id} disabled={downloading !== null}
+          onDownload={() => void download(item)} />)}
+        <button type="button" className={styles.allFiles} disabled={loadingOlder || sending}
+          onClick={() => { selectPanel(true); setDetailsOpen(false); }}>Все файлы →</button>
+      </aside>}
       {groupSettings && <GroupSettings client={client} chatId={chat.id} initialTitle={chat.title} onClose={() => setGroupSettings(false)} onSaved={onChanged} />}
       {!files && <form className={styles.composer} onSubmit={event => { event.preventDefault(); send(); }}>
         {expressions && <Expressions onEmoji={insertEmoji} onSticker={send} close={() => setExpressions(false)} canSend={!outgoing} />}
