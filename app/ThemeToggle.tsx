@@ -1,60 +1,10 @@
 "use client";
 
-import {
-  useEffect,
-  useState,
-} from "react";
-
-type Theme = "light" | "dark";
+import { setThemeMode, useThemePreferences } from "./ui/theme-preferences";
 
 export default function ThemeToggle() {
-  const [theme, setTheme] =
-    useState<Theme>("light");
-
-  const [mounted, setMounted] =
-    useState(false);
-
-  useEffect(() => {
-    const currentTheme =
-      document.documentElement
-        .dataset.theme as Theme | undefined;
-
-    setTheme(
-      currentTheme === "dark"
-        ? "dark"
-        : "light"
-    );
-
-    setMounted(true);
-  }, []);
-
-  function toggleTheme() {
-    const nextTheme: Theme =
-      theme === "dark"
-        ? "light"
-        : "dark";
-
-    document.documentElement.dataset.theme =
-      nextTheme;
-
-    localStorage.setItem(
-      "zakup-theme",
-      nextTheme
-    );
-
-    setTheme(nextTheme);
-  }
-
-  if (!mounted) {
-    return (
-      <button
-        className="theme-toggle"
-        type="button"
-      >
-        Тема
-      </button>
-    );
-  }
+  const { theme } = useThemePreferences();
+  const toggleTheme = () => setThemeMode(theme === "dark" ? "light" : "dark");
 
   return (
     <button

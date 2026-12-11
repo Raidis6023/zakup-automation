@@ -5,8 +5,8 @@
   font-family: inherit;
   font-size: var(--ui-font-size);
   line-height: 1.45;
-  --china-plan-accent: #906130;
-  --china-plan-fill: #a8753c2b;
+  --china-plan-accent: var(--ui-theme-accent);
+  --china-plan-fill: color-mix(in srgb, var(--china-plan-accent) 16%, transparent);
   border: 1px solid var(--ws-border);
   border-radius: var(--ui-surface-radius);
   background: var(--ws-surface);
@@ -38,7 +38,6 @@
   width: 100%;
   height: 10px;
   margin-block: 8px;
-  accent-color: var(--panda-table-code, currentColor);
   cursor: default;
   pointer-events: none;
 }
@@ -92,10 +91,6 @@ html[data-theme="dark"] .china-plan-panel :is(input, select) { color-scheme: dar
 .china-plan-item:hover { text-decoration: underline; }
 
 
-html[data-theme="dark"] .china-plan-panel {
-  --china-plan-accent: #e6bc7e;
-  --china-plan-fill: #d3a76a29;
-}
 .home-shell[data-accent-area] .china-plan-panel .china-plan-table thead > tr > th {
   font-family: inherit;
   font-size: var(--ui-table-header-font-size) !important;

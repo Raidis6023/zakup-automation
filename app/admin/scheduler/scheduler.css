@@ -1,6 +1,5 @@
 .scheduler-page{min-width:0}
-.scheduler-root{--scheduler-gold:#ae8044;--scheduler-gold-text:#745326;--scheduler-primary-from:#e5c694;--scheduler-primary-to:#cda16a;display:flex;flex-direction:column;gap:14px;min-width:0;color:var(--text)}
-html[data-theme="dark"] .scheduler-root{--scheduler-gold:#d3ad73;--scheduler-gold-text:#e6c58e;--scheduler-primary-from:#e7ca95;--scheduler-primary-to:#cfa46e}
+.scheduler-root{--scheduler-gold:var(--ui-theme-accent);--scheduler-gold-text:var(--ui-theme-accent);display:flex;flex-direction:column;gap:14px;min-width:0;color:var(--text)}
 .scheduler-toolbar,.scheduler-group-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
 .scheduler-toolbar p{margin:4px 0 0;color:var(--text-muted);font-size:12px}
 .scheduler-actions,.scheduler-group-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
@@ -17,9 +16,9 @@ html[data-theme="dark"] .scheduler-root{--scheduler-gold:#d3ad73;--scheduler-gol
 .scheduler-root .scheduler-control{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-width:0;min-height:36px;padding:6px 10px;border:1.5px solid var(--scheduler-gold);border-radius:10px;background:transparent;color:var(--text);font-size:12px;font-weight:700;line-height:1.2;white-space:nowrap;transition:background .15s,border-color .15s,opacity .15s}
 .scheduler-control svg{height:20px;width:20px;flex:0 0 20px;color:var(--scheduler-gold-text)}
 .scheduler-root .scheduler-control:not(:disabled):hover{background:color-mix(in srgb,var(--scheduler-gold) 12%,var(--surface));border-color:var(--scheduler-gold)}
-.scheduler-root .scheduler-control--primary{background:linear-gradient(180deg,var(--scheduler-primary-from),var(--scheduler-primary-to));color:#171410;border-color:var(--scheduler-gold);box-shadow:inset 0 1px 0 rgba(255,255,255,.25)}
-.scheduler-control--primary svg{color:#171410}
-.scheduler-root .scheduler-control--primary:not(:disabled):hover{background:linear-gradient(180deg,#f0d7ae,#d9af78);border-color:var(--scheduler-gold)}
+.scheduler-root .scheduler-control--primary{background:var(--ui-theme-primary);color:var(--ui-theme-primary-text);border-color:var(--ui-theme-primary)}
+.scheduler-control--primary svg{color:inherit}
+.scheduler-root .scheduler-control--primary:not(:disabled):hover{background:var(--ui-theme-primary-hover);border-color:var(--ui-theme-primary-hover)}
 .scheduler-root .scheduler-control:disabled{opacity:.48;cursor:not-allowed}
 .scheduler-root .scheduler-control--compact{min-height:26px;padding:3px 12px;gap:7px;border-width:1px;border-radius:8px;font-size:11px}
 .scheduler-control--compact svg{height:14px;width:14px;flex-basis:14px}
@@ -32,9 +31,6 @@ html[data-theme="dark"] .scheduler-root{--scheduler-gold:#d3ad73;--scheduler-gol
 .scheduler-group-head h2{margin:0;font-size:16px}
 .scheduler-group-head>span,.scheduler-group-actions>span{font-size:12px;color:var(--text-muted)}
 .scheduler-group progress{display:block;width:100%;height:4px;margin:10px 0 13px;border:1px solid color-mix(in srgb,var(--scheduler-gold) 45%,var(--border));border-radius:3px;appearance:none;background:var(--surface-soft);overflow:hidden}
-.scheduler-group progress::-webkit-progress-bar{background:var(--surface-soft)}
-.scheduler-group progress::-webkit-progress-value{background:linear-gradient(90deg,var(--scheduler-primary-to),var(--scheduler-primary-from))}
-.scheduler-group progress::-moz-progress-bar{background:var(--scheduler-gold)}
 .scheduler-table-scroll{overflow-x:auto}
 .scheduler-group table,.scheduler-diagnostics table{width:100%;border-collapse:collapse;font-size:12px;min-width:680px;table-layout:fixed}
 .scheduler-group th,.scheduler-group td,.scheduler-diagnostics th,.scheduler-diagnostics td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--border-soft,var(--border));vertical-align:middle;overflow-wrap:anywhere}

@@ -1,21 +1,17 @@
 "use client";
 
 import {
-  useEffect,
   useRef,
-  useState,
 } from "react";
 
-import {
-  flushSync,
-} from "react-dom";
+import { setThemeMode, useThemePreferences } from "./ui/theme-preferences";
+import type { Theme } from "./ui/theme-palettes";
 
 
 // ============================================================
 // ТИПЫ
 // ============================================================
 
-type Theme = "light" | "dark";
 
 type ThemeViewTransition = {
   finished: Promise<void>;
@@ -100,156 +96,16 @@ function MoonIcon() {
 
 export default function HomeThemeToggle() {
 
-  const [
-    theme,
-    setTheme,
-  ] =
-    useState<Theme>(
-      "light"
-    );
+  const { theme } = useThemePreferences();
+  const activeTransitionRef = useRef<ThemeViewTransition | null>(null);
 
-
-  const activeTransitionRef =
-    useRef<
-      ThemeViewTransition | null
-    >(
-      null
-    );
-
-
-  // ==========================================================
-  // ВОССТАНАВЛИВАЕМ ТЕКУЩУЮ ТЕМУ
-  // ==========================================================
-
-  useEffect(
-    () => {
-
-      const documentTheme =
-        document
-          .documentElement
-          .dataset
-          .theme;
-
-
-      if (
-        documentTheme === "light"
-        ||
-        documentTheme === "dark"
-      ) {
-
-        setTheme(
-          documentTheme
-        );
-
-        return;
-
-      }
-
-
-      try {
-
-        const savedTheme =
-          window.localStorage.getItem(
-            "theme"
-          )
-          ??
-          window.localStorage.getItem(
-            "zakup-theme"
-          );
-
-
-        setTheme(
-          savedTheme === "dark"
-            ? "dark"
-            : "light"
-        );
-
-      } catch {
-
-        setTheme(
-          "light"
-        );
-
-      }
-
-    },
-    []
-  );
-
-
-  // ==========================================================
-  // ПЕРЕКЛЮЧЕНИЕ ТЕМЫ
-  // ==========================================================
-
-  function applyTheme(
-    nextTheme: Theme
-  ) {
-
-    const root =
-      document.documentElement;
-
-
-    if (
-      root.dataset.theme === nextTheme
-    ) {
-
-      setTheme(
-        nextTheme
-      );
-
+  function applyTheme(nextTheme: Theme) {
+    const root = document.documentElement;
+    if (root.dataset.theme === nextTheme) {
+      setThemeMode(nextTheme);
       return;
-
     }
-
-
-    // ========================================================
-    // МЕНЯЕМ ТЕМУ ВСЕГО ДОКУМЕНТА
-    // ========================================================
-
-    const updateDocumentTheme =
-      () => {
-
-        root.dataset.theme =
-          nextTheme;
-
-        root.classList.toggle(
-          "dark",
-          nextTheme === "dark"
-        );
-
-
-        try {
-
-          window.localStorage.setItem(
-            "theme",
-            nextTheme
-          );
-
-          window.localStorage.setItem(
-            "zakup-theme",
-            nextTheme
-          );
-
-        } catch {
-
-          // localStorage может быть недоступен.
-          // Переключению темы это не мешает.
-
-        }
-
-
-        flushSync(
-          () => {
-
-            setTheme(
-              nextTheme
-            );
-
-          }
-        );
-
-      };
-
+    const updateDocumentTheme = () => setThemeMode(nextTheme);
 
     // ========================================================
     // ПРОВЕРЯЕМ НАСТРОЙКУ АНИМАЦИИ

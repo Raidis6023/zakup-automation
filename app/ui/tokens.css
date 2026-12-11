@@ -48,17 +48,17 @@
   --ui-table-row-height-wrapped: 42px;
   --ui-table-thumbnail: 28px;
 
-  --ui-theme-page: #f8f5f0;
-  --ui-theme-chrome: #f0ebe3;
-  --ui-theme-surface: #fffcf8;
-  --ui-theme-border: #ddd4c8;
-  --ui-theme-text: #27211c;
-  --ui-theme-muted: #655b51;
-  --ui-theme-primary: #d6b17e;
-  --ui-theme-primary-hover: #c9a373;
-  --ui-theme-primary-text: #2d2115;
-  --ui-theme-accent: #76501f;
-  --ui-theme-selection: #f1e3d0;
+  --ui-theme-page: #eceef0;
+  --ui-theme-chrome: #e2e4e7;
+  --ui-theme-surface: #fafafb;
+  --ui-theme-border: #cdd1d6;
+  --ui-theme-text: #24272b;
+  --ui-theme-muted: #595d65;
+  --ui-theme-primary: #e39468;
+  --ui-theme-primary-hover: color-mix(in srgb, var(--ui-theme-primary) 87%, var(--ui-theme-text));
+  --ui-theme-primary-text: #261811;
+  --ui-theme-accent: #984523;
+  --ui-theme-selection: #f2d8ca;
   --ui-control-height: 36px;
   --ui-control-height-compact: 32px;
   --ui-control-radius: 8px;
@@ -159,16 +159,16 @@
 }
 
 html[data-theme="dark"] {
-  --ui-theme-page: #171513;
-  --ui-theme-chrome: #191614;
-  --ui-theme-surface: #231f1c;
-  --ui-theme-border: #3b342e;
-  --ui-theme-text: #f1ede6;
-  --ui-theme-muted: #b9b0a4;
-  --ui-theme-primary: #f2cc99;
-  --ui-theme-primary-hover: #f6dbb8;
-  --ui-theme-accent: #f2cc99;
-  --ui-theme-selection: #352d24;
+  --ui-theme-page: #171819;
+  --ui-theme-chrome: #1e1f21;
+  --ui-theme-surface: #222426;
+  --ui-theme-border: #3b3e42;
+  --ui-theme-text: #f3f0ed;
+  --ui-theme-muted: #b8b8bc;
+  --ui-theme-primary: #e39468;
+  --ui-theme-primary-hover: color-mix(in srgb, var(--ui-theme-primary) 87%, var(--ui-theme-text));
+  --ui-theme-accent: #e39468;
+  --ui-theme-selection: #4b342d;
   --ui-feedback-success: #65c894;
   --ui-feedback-warning: #e3ac61;
   --ui-feedback-error: #ee8585;
@@ -180,4 +180,30 @@ html[data-theme="dark"] {
   align-items: center;
   flex-wrap: wrap;
   gap: var(--ui-control-gap);
+}
+
+
+/* Capacity and completion meters use the same fill as primary actions. */
+.home-shell progress,
+.workspace-progress {
+  appearance: none;
+  border-radius: 99px;
+  border: 0;
+  overflow: hidden;
+  accent-color: var(--ui-theme-primary);
+  background: var(--ui-theme-border);
+}
+.home-shell progress::-webkit-progress-bar,
+.workspace-progress::-webkit-progress-bar {
+  background: var(--ui-theme-border);
+}
+.home-shell progress::-webkit-progress-value,
+.workspace-progress::-webkit-progress-value {
+  border-radius: 99px;
+  background: var(--ui-theme-primary);
+}
+.home-shell progress::-moz-progress-bar,
+.workspace-progress::-moz-progress-bar {
+  border-radius: 99px;
+  background: var(--ui-theme-primary);
 }
