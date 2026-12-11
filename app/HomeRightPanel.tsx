@@ -629,6 +629,7 @@ export default function HomeRightPanel() {
         <ToggleIcon />
       </button>
 
+      <div className="home-right-panel-content">
       <section
         className="
           home-right-panel-section
@@ -959,6 +960,7 @@ export default function HomeRightPanel() {
           }
         </div>
       </section>
+    </div>
     </aside>
   );
 }

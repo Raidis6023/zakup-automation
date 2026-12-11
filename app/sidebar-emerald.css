@@ -298,3 +298,30 @@ html[data-theme="dark"] .home-shell[data-accent-area] {
   .home-shell .home-sidebar .home-workspace-link,
   .home-shell .home-sidebar .home-workspace-label { transition: none; }
 }
+
+/* The compact rail is 64px wide. Center the icon slot and the hover/active
+   surface together; the clipped label must not reserve flex space. */
+@media (min-width: 801px) {
+  .home-shell.home-shell--sidebar-collapsed .home-sidebar :is(.home-workspaces-primary, .home-workspaces-secondary) .home-workspace-link {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    justify-content: center;
+    padding-inline: 0;
+    gap: 0;
+  }
+  .home-shell.home-shell--sidebar-collapsed .home-sidebar .home-workspace-link .home-workspace-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    margin: 0;
+    pointer-events: none;
+  }
+  .home-shell.home-shell--sidebar-collapsed .home-sidebar .home-workspace-link :is(.home-brand-icon, .home-workspace-icon) {
+    margin: 0;
+    flex-shrink: 0;
+  }
+}

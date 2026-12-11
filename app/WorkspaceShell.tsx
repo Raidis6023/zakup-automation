@@ -1344,8 +1344,9 @@ export default function WorkspaceShell({
           </button>
 
           <div className="workspace-topbar-path">
-            <Breadcrumbs items={pathname === "/" ? [{ href: "/", label: "Главная" }]
-              : workspaceBreadcrumbs(pathname, vedOrderSource)} />
+            {pathname !== "/" && pathname !== "/admin" && (
+              <Breadcrumbs items={workspaceBreadcrumbs(pathname, vedOrderSource)} />
+            )}
           </div>
           <HomeHeaderActions />
           <MessengerToast toast={messengerNotifications.toast} dismiss={messengerNotifications.dismiss} />

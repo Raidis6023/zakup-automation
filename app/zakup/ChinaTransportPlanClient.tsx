@@ -61,9 +61,6 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
   }).sort((a, b) => (a.dueDay ?? Infinity) - (b.dueDay ?? Infinity) ||
     a.product.enot.localeCompare(b.product.enot)) ?? [];
 
-  const bestTruck = plans.current.find(plan => plan.vehicle.id !== "container" && plan.volume >= plan.vehicle.capacity - 10);
-  const truckBenefit = plans.best?.vehicle.id === "container" && bestTruck ? plans.best.loss - bestTruck.loss : 0;
-
   function openDraft() {
     const id = requestId ?? crypto.randomUUID();
     setRequestId(id);
@@ -77,11 +74,6 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
       else setError(result.error ?? "Не удалось открыть заказ");
     });
   }
-
-  const container = plans.current.find(plan => plan.vehicle.id === "container");
-  const truck = picked !== "container" ? selected : bestTruck ?? plans.current.find(plan => plan.vehicle.id !== "container");
-  const loadLabel = (plan: Dispatch | undefined) => plan
-    ? volume(plan.vehicle.id === picked ? selectedVolume : plan.volume) + " / " + plan.vehicle.capacity + " м³" : "—";
 
   return <>
     <div className="china-plan-actions">
@@ -98,12 +90,22 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
           {plans.best && <small>Прибытие {dateLabel(today, plans.best.arrivalDay)}</small>}
           {!plans.best && plans.future[0] && <small>Добор {dateLabel(today, plans.future[0].orderDay)}</small>}
         </div>
-        <div><span>Контейнер</span><strong>{loadLabel(container)}</strong></div>
-        <div><span>Фура</span><strong>{loadLabel(truck)}</strong>
-          {truckBenefit > 0.1 && <small>Снижает риск дефицита на {number(truckBenefit)} шт.</small>}
+        <div className="china-plan-fill">
+          <span>Заполняемость</span>
+          <strong>{selected ? volume(selectedVolume) + " / " + capacity + " м³" : "—"}</strong>
+          {selected && <progress aria-label="Загрузка выбранного транспорта" value={Math.min(selectedVolume, capacity)} max={capacity} />}
         </div>
-        <div><span>Вне отправки</span><strong>{outsideLines} позиций</strong>
-          <small>{selectedCartons} кор. · {selectedLines.length} ЕНОТ в отправке</small>
+        <div>
+          <span>{selectedVolume > capacity ? "Превышение" : "Свободно"}</span>
+          <strong>{selected ? volume(Math.abs(capacity - selectedVolume)) + " м³" : "—"}</strong>
+          <small>{!selected ? "Нет расчёта" : selectedVolume > capacity ? "Превышена вместимость" :
+            volumeMissing > 0 ? "До минимума: " + volume(volumeMissing) + " м³" :
+            selectedVolume >= capacity - 1.5 ? "Целевая загрузка · до минимума 0 м³" : "Минимум достигнут · до минимума 0 м³"}</small>
+        </div>
+        <div>
+          <span>Под риском</span>
+          <strong>{updatedLoss != null ? "≈ " + number(updatedLoss) + " шт." : "—"}</strong>
+          <small>{selected ? "Укладка по габаритам не проверена" : "Нет расчёта"}</small>
         </div>
       </div>
       <div className="china-plan-vehicle">
@@ -117,13 +119,7 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
             }} />
         </div>
       </div>
-      <p className="china-plan-load"><strong>{volume(selectedVolume)} / {capacity} м³</strong> · {selectedCartons} кор. · {selectedLines.length} ЕНОТ · вне отправки {outsideLines}</p>
-      <progress aria-label="Загрузка выбранного транспорта" value={Math.min(selectedVolume, capacity)} max={capacity} />
-      <p>{selectedVolume > capacity ? "Превышение " + volume(selectedVolume - capacity) + " м³" :
-        "Свободно " + volume(capacity - selectedVolume) + " м³"}
-        {volumeMissing > 0 ? " · до минимума " + volume(volumeMissing) + " м³" :
-          selectedVolume > capacity ? "" : selectedVolume >= capacity - 1.5 ? " · целевая загрузка" : " · до цели " + volume(capacity - 1.5 - selectedVolume) + " м³"}</p>
-      {selected && <p>Под риском около {number(updatedLoss ?? 0)} шт. · укладка по габаритам не проверена</p>}
+      {selected && <p className="china-plan-load">{selectedCartons} кор. · {selectedLines.length} ЕНОТ · вне отправки {outsideLines}</p>}
       {missingPackaging > 0 && <p className="china-plan-notice">
         Без данных короба: {missingPackaging} ЕНОТ. Эти товары не входят в расчёт загрузки.{" "}
         <Link href="/logistics-import">Открыть «Габариты»</Link>

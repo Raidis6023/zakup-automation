@@ -1096,3 +1096,27 @@ html[data-theme="dark"]
 .sku-product-preview dl > div { display: flex; justify-content: space-between; gap: var(--ui-space-3); padding-block: 8px; border-bottom: 1px solid var(--ws-border); }
 .sku-product-preview dt { color: var(--ws-text-secondary); }
 .sku-product-preview dd { margin: 0; overflow-wrap: anywhere; text-align: end; }
+
+/* Use one focus border, not the global outline plus local shadow. */
+.home-shell .sku-list-page .sku-list-search input.workspace-search-field:focus {
+  outline: 0;
+  box-shadow: none;
+  border-color: var(--ui-theme-accent);
+}
+
+.sku-product-photo {
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 4px;
+  color: var(--ws-text-secondary);
+  background: var(--ws-surface-raised, var(--ws-surface));
+}
+.sku-product-photo img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.sku-product-photo svg { width: 17px; height: 17px; opacity: .7; }
+.sku-product-photo--large { width: 100%; height: 220px; flex-basis: auto; margin-block: 8px; }
+.sku-product-photo--large svg { width: 44px; height: 44px; }

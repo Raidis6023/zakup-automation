@@ -244,11 +244,11 @@ html.dark
 .home-shell .workspace-panda-horizontal {
   box-sizing: border-box;
   display: flex;
-  flex: 0 1 194px;
+  flex: 0 1 auto;
   align-items: center;
-  justify-content: flex-start;
+  justify-content: center;
   gap: 5px;
-  width: 194px;
+  width: max-content;
   max-width: 100%;
   height: 44px;
   overflow: hidden;
@@ -281,3 +281,5 @@ html.dark
   box-shadow: none;
   transform: none;
 }
+
+.home-shell .home-company-logo { justify-content: center; align-items: center; }

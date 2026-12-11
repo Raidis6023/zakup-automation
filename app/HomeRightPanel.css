@@ -1434,3 +1434,29 @@ html[data-theme="dark"] .home-sync-notification--marketplace.home-sync-notificat
 .home-sync-notification--marketplace.home-sync-notification--alert .home-sync-notification-copy strong {color:#d74449;}
 html[data-theme="dark"] .home-sync-notification--marketplace.home-sync-notification--alert .home-sync-notification-copy strong {color:#ff8187;}
 .home-sync-notification--marketplace:not(.home-sync-notification--alert):not(.home-sync-notification--progress) .home-sync-notification-copy strong {color:#15965f;}
+
+/* Notifications use their natural height. Only the panel as a whole may
+   scroll when its contents genuinely exceed the screen. */
+.home-right-panel { display: block; }
+.home-right-panel-content {
+  height: 100%;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: minmax(min(220px, 40dvh), 1fr) auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.home-right-panel-content .home-right-panel-section:first-child {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.home-right-panel-content .home-right-panel-task-list { max-height: none; flex: 1 1 auto; min-height: 0; }
+.home-right-panel-content .home-right-panel-notifications,
+.home-right-panel-content .home-sync-notification-list { max-height: none; overflow: visible; }
+.home-right-panel-content .home-sync-notification:not(.home-sync-notification--exiting) { max-height: none; }
+.home-right-panel-content .home-sync-notification-copy :is(strong, span) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+}
