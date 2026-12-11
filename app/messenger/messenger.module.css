@@ -50,7 +50,7 @@
 .desktopToggle { width: 32px; height: 36px; border-radius: 8px; }
 .desktopToggle:hover, .desktopToggle[aria-pressed="true"] { background: var(--chat-selected); }
 .inboxTitle h1 { font-size: 19px; font-weight: 720; margin: 0; }
-.newChat, .send, .iconButton, .back {
+.newChat, .iconButton, .back {
   flex: 0 0 38px;
   display: grid;
   width: 38px;
@@ -59,7 +59,7 @@
   border: 1px solid transparent;
   border-radius: 10px;
 }
-.newChat, .send, .primary { background: var(--ui-theme-primary); color: var(--ui-theme-primary-text); font-weight: 700; }
+.newChat, .primary { background: var(--ui-theme-primary); color: var(--ui-theme-primary-text); font-weight: 700; }
 .iconButton, .back { color: var(--chat-muted); }
 .messenger svg { width: 20px; height: 20px; flex: none; }
 .search {
@@ -156,14 +156,14 @@
   max-width: min(78%, 680px);
   padding: 8px 11px;
   border: 1px solid var(--chat-line);
-  border-radius: 12px 12px 12px 3px;
+  border-radius: 15px 15px 15px 5px;
   background: var(--chat-surface);
   font-size: 14px;
   overflow-wrap: anywhere;
 }
 .ownMessage {
   margin-inline-start: auto;
-  border-radius: 12px 12px 3px 12px;
+  border-radius: 15px 15px 5px 15px;
   background: var(--chat-own);
   border-color: var(--chat-own-line);
 }
@@ -181,9 +181,48 @@
 .thread .notice { align-self: center; }
 .error { color: var(--chat-text); border-inline-start: 3px solid var(--ui-feedback-error, #d95c5c); }
 
-.composer { position: relative; border-top: 1px solid var(--chat-line); padding: 10px clamp(10px, 3vw, 30px); background: var(--chat-surface); }
-.composerRow { align-items: flex-end; gap: clamp(4px, 1vw, 10px); }
-.composerRow :is(.iconButton, .send) svg { width: 20px; height: 20px; }
+.composer {
+  position: relative;
+  padding: 8px clamp(10px, 3vw, 30px) 12px;
+  background: var(--chat-quiet);
+}
+.composerRow {
+  align-items: flex-end;
+  gap: 5px;
+  padding: 2px 5px;
+  border: 1px solid var(--chat-line);
+  border-radius: 18px;
+  background: var(--chat-surface);
+}
+.composerRow .iconButton { border-radius: 13px; }
+.composerRow .iconButton svg { width: 20px; height: 20px; }
+.dropOverlay {
+  position: absolute;
+  z-index: 5;
+  inset: 8px;
+  display: grid;
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  pointer-events: none;
+}
+.dropOverlay > div {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 2px dashed var(--chat-line);
+  border-radius: 15px;
+  background: var(--chat-surface);
+  color: var(--chat-text);
+  text-align: center;
+}
+.dropOverlay > div[data-current="true"] {
+  border-color: var(--chat-accent);
+  background: var(--chat-selected);
+}
+.dropOverlay span { color: var(--chat-muted); font-size: 13px; }
+.dropOverlay svg { width: 28px; height: 28px; color: var(--chat-mark); }
 .editor {
   min-width: 0;
   flex: 1;
@@ -325,7 +364,7 @@ button.removeAttachment { flex: none; min-width: 30px; min-height: 30px; border-
   position: absolute;
   z-index: 4;
   bottom: calc(100% + 6px);
-  inset-inline-start: clamp(8px, 3vw, 24px);
+  inset-inline-end: clamp(8px, 3vw, 30px);
   width: min(330px, calc(100% - 16px));
   padding: 10px;
   border: 1px solid var(--chat-line);

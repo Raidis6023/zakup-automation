@@ -1,5 +1,13 @@
 import type { createClient } from "@/lib/supabase/client";
 
+export type DraftAttachment = { file: File; asDocument: boolean };
+
+export function attachmentKind(name: string) {
+  if (/\.(?:avif|gif|jpe?g|png|webp)$/i.test(name)) return "photo";
+  if (/\.(?:mp4|webm|mov|m4v|ogv)$/i.test(name)) return "video";
+  return "file";
+}
+
 export const bucket = "workspace-messenger";
 export const attachmentLimit = 200 * 1024 * 1024;
 const chunkSize = 6 * 1024 * 1024;

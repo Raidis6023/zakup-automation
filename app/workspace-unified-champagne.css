@@ -449,25 +449,44 @@ html[data-theme="dark"] .home-shell[data-accent-area] .workspace-content--module
 /* Ready/connected, warnings, errors and financial profit/loss retain their
    dedicated status colors for readability. */
 
-/* Selected route uses the same champagne icon tile in both themes. */
-.home-shell[data-accent-area] .home-sidebar :is(.home-workspace-link--active, .home-ved-subnav-link--active)
+/* Draw the selection on the row so its dimensions match inactive rows. */
+.home-shell[data-accent-area][data-workspace-mode] .home-sidebar
+:is(.home-workspace-link.home-workspace-link--active, .home-ved-subnav-link.home-ved-subnav-link--active) {
+  color: var(--ws-nav-text);
+  background: transparent;
+  border-color: transparent;
+  box-shadow: inset 0 0 0 2px var(--button);
+}
+
+.home-shell[data-accent-area][data-workspace-mode] .home-sidebar
+:is(.home-workspace-link.home-workspace-link--active, .home-ved-subnav-link.home-ved-subnav-link--active)
 :is(.home-brand-icon, .home-workspace-icon) {
-  box-sizing: border-box;
-  width: 34px;
-  height: 34px;
-  flex: 0 0 34px;
-  border-radius: var(--ui-control-radius);
-  border: 0;
-  background: var(--button);
-  color: var(--button-text);
+  color: var(--ws-utility-icon);
+  background: transparent;
   box-shadow: none;
 }
 
-.home-shell[data-accent-area] .home-sidebar :is(.home-workspace-link--active, .home-ved-subnav-link--active)
+.home-shell[data-accent-area][data-workspace-mode] .home-sidebar
+:is(.home-workspace-link.home-workspace-link--active, .home-ved-subnav-link.home-ved-subnav-link--active)
 :is(.home-brand-icon, .home-workspace-icon)::before,
-.home-shell[data-accent-area] .home-sidebar :is(.home-workspace-link--active, .home-ved-subnav-link--active)
+.home-shell[data-accent-area][data-workspace-mode] .home-sidebar
+:is(.home-workspace-link.home-workspace-link--active, .home-ved-subnav-link.home-ved-subnav-link--active)
 :is(.home-brand-icon, .home-workspace-icon)::after {
   content: none;
+}
+
+@media (min-width: 801px) {
+  .home-shell.home-shell--sidebar-collapsed[data-accent-area][data-workspace-mode] .home-sidebar
+  .home-workspace-link.home-workspace-link--active {
+    box-shadow: none;
+  }
+
+  .home-shell.home-shell--sidebar-collapsed[data-accent-area][data-workspace-mode] .home-sidebar
+  .home-workspace-link.home-workspace-link--active
+  :is(.home-brand-icon, .home-workspace-icon) {
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 2px var(--button);
+  }
 }
 
 /* Shared search affordance: a magnifying glass replaces placeholder prose.

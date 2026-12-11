@@ -180,3 +180,30 @@ export async function readCatalogPhotos(codes: string[]): Promise<CatalogPhotoMa
   }
   return result;
 }
+
+/** Use each marketplace's exact catalog ID even when it has no linked ENOT. */
+export async function readCatalogCardPhotos(keys: string[]): Promise<CatalogPhotoMap> {
+  const result: CatalogPhotoMap = Object.create(null);
+  const markets = new Map<string, string[]>();
+  for (const key of keys) {
+    const separator = key.indexOf(":");
+    const market = key.slice(0, separator);
+    const id = key.slice(separator + 1);
+    const ids = markets.get(market) ?? [];
+    ids.push(id);
+    markets.set(market, ids);
+  }
+  const ozonIds = markets.get("ozon") ?? [];
+  const wbIds = markets.get("wildberries") ?? [];
+  const yandexIds = markets.get("yandex_market") ?? [];
+  const [ozon, wb, yandex] = await Promise.all([
+    ozonIds.length ? ozonCatalog(ozonIds) : null,
+    wbIds.length ? wbCatalog() : null,
+    yandexIds.length ? createAdminClient().from("yandex_products")
+      .select("offer_id,raw_data").in("offer_id", yandexIds) : null,
+  ]);
+  for (const id of ozonIds) addPhotoUrls(result, "ozon:" + id, ozon?.get(id));
+  for (const id of wbIds) addPhotoUrls(result, "wildberries:" + id, wb?.get(id));
+  for (const row of yandex?.data ?? []) addPhotoUrls(result, "yandex_market:" + row.offer_id, yandexPhotoUrls(row.raw_data));
+  return result;
+}

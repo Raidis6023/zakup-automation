@@ -181,6 +181,7 @@ export default function WorkspaceCollapsiblePanel({
   onAction,
   actionDisabled = false,
   collapsible = true,
+  initiallyExpanded = false,
   className,
   children,
 }: {
@@ -221,13 +222,14 @@ export default function WorkspaceCollapsiblePanel({
     string;
 
   collapsible?: boolean;
+  initiallyExpanded?: boolean;
 
   children?:
     ReactNode;
 }) {
 
   const { expanded, contentId, toggle, onHeaderKeyDown } =
-    useWorkspaceDisclosure();
+    useWorkspaceDisclosure(initiallyExpanded);
 
   return (
     <section
@@ -384,7 +386,7 @@ export default function WorkspaceCollapsiblePanel({
 
 
       {
-        collapsible && expanded
+        (!collapsible || expanded) && children
           ? (
             <div
               id={

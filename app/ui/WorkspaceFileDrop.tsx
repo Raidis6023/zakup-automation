@@ -42,6 +42,11 @@ export default function WorkspaceFileDrop(){
     function isFileDrag(event:DragEvent){
       return Array.from(event.dataTransfer?.types??[]).includes("Files")||Boolean(event.dataTransfer?.files.length);
     }
+    function customDrop(event: DragEvent) {
+      return event.target instanceof Element &&
+        event.target.closest("[data-custom-file-drop]") &&
+        !event.target.closest('[aria-modal="true"],dialog[open]');
+    }
     function clear(){
       highlighted.forEach(zone=>zone.removeAttribute("data-file-drop-highlight"));
       highlighted=[];
@@ -53,6 +58,7 @@ export default function WorkspaceFileDrop(){
     }
     function over(event:DragEvent){
       if(!isFileDrag(event))return;
+      if(customDrop(event)){clear();setNotice(null);return;}
       event.preventDefault();
       event.stopPropagation();
       const all=candidates(),target=choose(all,event.target);
@@ -72,6 +78,7 @@ export default function WorkspaceFileDrop(){
     }
     function onDrop(event:DragEvent){
       if(!isFileDrag(event))return;
+      if(customDrop(event)){clear();setNotice(null);return;}
       // Do not navigate to the local file or run a second, legacy drop handler.
       event.preventDefault();
       event.stopPropagation();

@@ -3,7 +3,6 @@
 import { useMemo, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import Button from "../ui/Button";
-import ChinaPlanDisclosure from "./ChinaPlanDisclosure";
 import { ChoiceField } from "../ui/WorkspaceDateFields";
 import Link from "next/link";
 import { createChinaTransportDraft } from "../actions";
@@ -13,9 +12,8 @@ const volume = (value: number) => value.toLocaleString("ru-RU", { maximumFractio
 const number = (value: number) => value.toLocaleString("ru-RU", { maximumFractionDigits: 1 });
 const dateLabel = (today: string, day: number) => dateAt(today, day).split("-").reverse().join(".");
 
-export default function ChinaTransportPlanClient({ today, runId, plans, calculation, snapshots }: {
+export default function ChinaTransportPlanClient({ today, runId, plans, calculation }: {
   calculation: ReactNode;
-  snapshots: ReactNode;
   today: string;
   runId: string | null;
   plans: { best: Dispatch | null; current: Dispatch[]; future: Dispatch[]; split: Dispatch | null };
@@ -91,9 +89,22 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
           {!plans.best && plans.future[0] && <small>Добор {dateLabel(today, plans.future[0].orderDay)}</small>}
         </div>
         <div className="china-plan-fill">
-          <span>Заполняемость</span>
-          <strong>{selected ? volume(selectedVolume) + " / " + capacity + " м³" : "—"}</strong>
-          {selected && <progress aria-label="Загрузка выбранного транспорта" value={Math.min(selectedVolume, capacity)} max={capacity} />}
+          <div className="china-plan-fill-heading">
+            <span>Заполняемость</span>
+            <div className="china-plan-vehicle-choice">
+              <ChoiceField variant="field" label="Транспорт для заказа" value={picked} disabled={pending}
+                options={vehicles.map(vehicle => ({ value: vehicle.id, label: vehicle.label }))}
+                onChange={id => {
+                  const vehicle = vehicles.find(option => option.id === id);
+                  if (vehicle) setPicked(vehicle.id);
+                }} />
+            </div>
+            <strong>{selected ? volume(selectedVolume) + " / " + capacity + " м³" : "—"}</strong>
+          </div>
+          {selected && <>
+            <progress aria-label="Загрузка выбранного транспорта" value={Math.min(selectedVolume, capacity)} max={capacity} />
+            <small className="china-plan-load">{selectedCartons} кор. · {selectedLines.length} ЕНОТ · вне отправки {outsideLines} ЕНОТ</small>
+          </>}
         </div>
         <div>
           <span>{selectedVolume > capacity ? "Превышение" : "Свободно"}</span>
@@ -105,45 +116,13 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
         <div>
           <span>Под риском</span>
           <strong>{updatedLoss != null ? "≈ " + number(updatedLoss) + " шт." : "—"}</strong>
-          <small>{selected ? "Укладка по габаритам не проверена" : "Нет расчёта"}</small>
+          {!selected && <small>Нет расчёта</small>}
         </div>
       </div>
-      <div className="china-plan-vehicle">
-        <span>Транспорт для заказа</span>
-        <div className="china-plan-vehicle-choice">
-          <ChoiceField variant="field" label="Транспорт для заказа" value={picked} disabled={pending}
-            options={vehicles.map(vehicle => ({ value: vehicle.id, label: vehicle.label }))}
-            onChange={id => {
-              const value = vehicles.find(vehicle => vehicle.id === id);
-              if (value) setPicked(value.id);
-            }} />
-        </div>
-      </div>
-      {selected && <p className="china-plan-load">{selectedCartons} кор. · {selectedLines.length} ЕНОТ · вне отправки {outsideLines}</p>}
       {missingPackaging > 0 && <p className="china-plan-notice">
         Без данных короба: {missingPackaging} ЕНОТ. Эти товары не входят в расчёт загрузки.{" "}
         <Link href="/logistics-import">Открыть «Габариты»</Link>
       </p>}
-      <div className="china-plan-disclosures">
-      {snapshots}
-      <ChinaPlanDisclosure label="Сравнить варианты">
-        <div className="china-plan-scroll">
-          <table className="china-plan-table china-plan-comparison" aria-label="Сравнение вариантов доставки">
-            <thead><tr><th>Отправка</th><th>Передать в ВЭД</th><th>Приход</th><th>Загрузка</th><th>Продажи под риском, шт.</th></tr></thead>
-            <tbody>{[...plans.current, ...plans.future, ...plans.split ? [plans.split] : []].map((plan, index) =>
-              <tr key={plan.vehicle.id + "-" + index}>
-                <td>{plan === plans.split ? "Вторая отправка · " : ""}{plan.vehicle.label}</td>
-                <td>{dateLabel(today, plan.orderDay)}</td>
-                <td>{dateLabel(today, plan.arrivalDay)}</td>
-                <td>{volume(plan.volume)} м³
-                  {plan.volume < plan.vehicle.capacity - 10 && (" · не хватает " + volume(plan.vehicle.capacity - 10 - plan.volume) + " м³")}</td>
-                <td>{number(Math.max(0, plan.loss))}</td>
-              </tr>)}</tbody>
-          </table>
-        </div>
-        {selected?.searchLimited && <p>Подбор предварительный. Показан лучший из проверенных составов.</p>}
-      </ChinaPlanDisclosure>
-      </div>
     </section>
     <section className="china-plan-panel china-plan-demand-panel">
       <div className="china-plan-heading">
@@ -176,6 +155,9 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
             const key = picked + ":" + product.id;
             const canEdit = product.cartonM3 > 0 && product.cartonUnits > 0 && line.need > 0;
             const cartons = getCartons(line);
+            const recentChange = line.recentRate - line.rate;
+            const showRecentChange = line.rate > 0 && Math.abs(recentChange) >= Math.max(3 / 7, line.rate * 0.3);
+            const change = line.adjustment || (showRecentChange ? recentChange / line.rate : 0);
             const missingCarton = product.cartonUnits <= 0
               ? (product.cartonM3 > 0 ? "Нет вложимости" : "Нет вложимости и объёма")
               : "Нет объёма короба";
@@ -184,10 +166,20 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
                 <td><button className="china-plan-item" type="button" aria-expanded={expanded === key}
                   onClick={() => setExpanded(expanded === key ? null : key)}><span aria-hidden="true">{expanded === key ? "▾" : "▸"}</span>{product.name}</button>
                   <small>{product.enot} · {product.article}</small></td>
-                <td>{number(line.rate)} {line.adjustment ? (line.adjustment > 0 ? "↑ +10%" : "↓ −10%") : ""}
-                  {Math.abs(line.recentRate - line.rate) >= Math.max(3 / 7, line.rate * 0.3) &&
-                    <small>{line.recentRate > line.rate ? "Рост продаж" : "Снижение продаж"} · {number(line.recentRate)}</small>}</td>
-                <td>{number(product.stock)} / {number(product.arrivals.reduce((sum, entry) => sum + entry.units, 0))}</td>
+                <td>{number(line.rate)}
+                  {change !== 0 && <small className="china-plan-rate-change" data-direction={change > 0 ? "up" : "down"}
+                    title={line.adjustment ? "Корректировка расчётного темпа" : "Темп последней полной недели к расчётному темпу"}>
+                    <span aria-hidden="true">{change > 0 ? "↑" : "↓"} </span>
+                    {change > 0 ? "+" : "−"}{number(Math.abs(change) * 100)}%
+                  </small>}
+                </td>
+                <td>{number(product.stock)} / {number(product.arrivals.reduce((sum, entry) => sum + entry.units, 0))}
+                  {product.arrivals.map((entry, index) => <small key={index}>
+                    ВЭД: {number(entry.units)} шт. · {entry.orderId
+                      ? <Link className="china-plan-arrival-link" href={"/orders/" + entry.orderId}>{entry.day ?? "Без даты прибытия"}</Link>
+                      : (entry.day ?? "Без даты прибытия")}
+                  </small>)}
+                </td>
                 <td>{dueDay === null ? "—" : dateLabel(today, dueDay)}
                   {dueDay !== null && dueDay <= reviewDays &&
                     <small>{dueDay < 0 ? "Срок прошёл" : dueDay === 0 ? "Пора заказывать" : "Скоро к заказу"}</small>}</td>
@@ -209,8 +201,6 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
                 <StockProjection today={today} plan={selected} line={{ ...line, cartons }} />
                 <p>Продажи за 4 недели: {product.weeks.join(" / ")} шт. · в коробе {product.cartonUnits || "—"} шт.</p>
                 {firstGap && <p>Под риском около {number(firstGap.units)} шт. до {dateLabel(today, firstGap.end)} включительно.</p>}
-                {product.arrivals.length > 0 && <ul>{product.arrivals.map((entry, index) =>
-                  <li key={index}>{entry.orderId ? <Link className="china-plan-arrival-link" href={"/orders/" + entry.orderId}>{entry.day ?? "Дата не определена"}</Link> : (entry.day ?? "Дата не определена")} · {number(entry.units)} шт.</li>)}</ul>}
               </div></td></tr>}
             </tbody>;
           })}
