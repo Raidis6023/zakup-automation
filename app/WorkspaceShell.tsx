@@ -71,32 +71,6 @@ import { beginSidebarMotion } from "./ui/sidebar-motion";
 // ИКОНКИ
 // ============================================================
 
-function SearchIcon() {
-
-  return (
-
-    <svg
-      viewBox="0 0 24 24"
-      aria-hidden="true"
-    >
-
-      <circle
-        cx="11"
-        cy="11"
-        r="7"
-      />
-
-      <path
-        d="m20 20-4.2-4.2"
-      />
-
-    </svg>
-
-  );
-
-}
-
-
 function AdminEmployeesIcon() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -1369,36 +1343,10 @@ export default function WorkspaceShell({
             </svg>
           </button>
 
-          <div
-            className=
-              "home-search"
-          >
-
-            <span
-              className=
-                "home-search-icon"
-            >
-              <SearchIcon />
-            </span>
-
-
-            <input
-              type="text"
-
-              aria-label="Поиск"
-            />
-
-
-            <span
-              className=
-                "home-search-shortcut"
-            >
-              Ctrl + K
-            </span>
-
+          <div className="workspace-topbar-path">
+            <Breadcrumbs items={pathname === "/" ? [{ href: "/", label: "Главная" }]
+              : workspaceBreadcrumbs(pathname, vedOrderSource)} />
           </div>
-
-
           <HomeHeaderActions />
           <MessengerToast toast={messengerNotifications.toast} dismiss={messengerNotifications.dismiss} />
 
@@ -1414,13 +1362,6 @@ export default function WorkspaceShell({
             }`
           }
         >
-
-          {module && pathname !== "/messenger" && (
-            <div className="workspace-page-breadcrumbs">
-              <Breadcrumbs items={workspaceBreadcrumbs(pathname, vedOrderSource)} />
-            </div>
-          )}
-
 
           {
             children

@@ -127,3 +127,13 @@
   .ozf-ozon-finance .ozf-sync-indicator { flex: 1 1 155px; max-width: none; }
   .ozf-ozon-finance .ozf-metric-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+.ozf-ozon-finance .ozf-kpi { min-height: 64px; padding: 8px 10px; align-items: flex-start; }
+.ozf-ozon-finance .ozf-kpi :is(span, strong) { text-align: start; }
+.ozf-ozon-finance .ozf-kpi strong { font: var(--ui-font-metric); }
+.ozf-ozon-finance .ozf-kpi-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  margin-bottom: var(--ui-space-2);
+}
+.ozf-ozon-finance .ozf-data-details { margin-block: var(--ui-space-2); color: var(--ws-text-secondary); }
+.ozf-ozon-finance .ozf-data-details > summary { cursor: pointer; font: var(--ui-font-label); }

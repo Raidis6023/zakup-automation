@@ -72,22 +72,23 @@ export default async function ZakupPage() {
   return <main className="page zakup-reference-page china-transport-page">
     <div className="container">
       <PageHeader variant="zakup" title="Китай — расчёт потребности" />
-      <section className="china-plan-panel china-plan-heading">
-        <div>
-          <strong>Последний расчёт: {stamp(run?.calculated_at)}</strong>
-          <p>Продажи: {stamp(run?.sales_date_from)} – {stamp(run?.sales_date_to)}</p>
-          <ChinaPlanDisclosure label="Снимки остатков">
-            <p>АВЕДЭКС {stamp(run?.own_stock_snapshot_date)} · ОХ {stamp(run?.responsible_storage_snapshot_date)} ·
-              Ozon {stamp(run?.ozon_stock_snapshot_date)} · WB {stamp(run?.wb_stock_snapshot_at)} · Яндекс {stamp(run?.yandex_stock_snapshot_date)}</p>
-          </ChinaPlanDisclosure>
-        </div>
-        <div className="zakup-v2-action-controls">
-          <ZakupCalculationInfo />
-          <ZakupCalculateButton />
-        </div>
-      </section>
       {problem && <p role="alert" className="china-plan-panel">{problem}</p>}
-      <ChinaTransportPlanClient key={run?.id ?? "new"} today={today} runId={run?.id ?? null} plans={plans} />
+      <ChinaTransportPlanClient key={run?.id ?? "new"} today={today} runId={run?.id ?? null} plans={plans}
+        calculation={<>
+          <div className="zakup-v2-action-controls">
+            <ZakupCalculationInfo />
+            <ZakupCalculateButton />
+          </div>
+          <div className="china-plan-freshness">
+            <strong>Последний расчёт: {stamp(run?.calculated_at)}</strong>
+            <span>Продажи: {stamp(run?.sales_date_from)} – {stamp(run?.sales_date_to)}</span>
+          </div>
+        </>}
+        snapshots={<ChinaPlanDisclosure label="Снимки остатков">
+          <p>АВЕДЭКС {stamp(run?.own_stock_snapshot_date)} · ОХ {stamp(run?.responsible_storage_snapshot_date)} ·
+            Ozon {stamp(run?.ozon_stock_snapshot_date)} · WB {stamp(run?.wb_stock_snapshot_at)} · Яндекс {stamp(run?.yandex_stock_snapshot_date)}</p>
+        </ChinaPlanDisclosure>}
+      />
       <ZakupProductsSectionClient skuCount={items.length}>
         <ZakupProductsTableClient items={stockItems} today={today} />
       </ZakupProductsSectionClient>

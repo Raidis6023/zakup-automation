@@ -1,12 +1,9 @@
 "use client";
 
 import { ChoiceField } from "@/app/ui/WorkspaceDateFields";
-import { observeWorkspaceGeometry } from "../ui/sidebar-motion";
 
 import {
-  useCallback,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -56,14 +53,6 @@ type SortKey =
 type SortDirection =
   | "asc"
   | "desc";
-
-
-type TotalsLayout = {
-  left: number;
-  revenueWidth: number;
-  profitWidth: number;
-  purchasesWidth: number;
-};
 
 
 const STATUS_OPTIONS:
@@ -349,6 +338,7 @@ SkuListFinancialRow[] {
 
 
 export default function SkuListTabsClient({
+  photos,
   ozonRows,
   ozonOctoberRows,
   wildberriesRows,
@@ -356,6 +346,7 @@ export default function SkuListTabsClient({
   yandexRows,
   yandexOctoberRows,
 }: {
+  photos: Record<string, string>;
   ozonRows:
     SkuListFinancialRow[];
 
@@ -542,170 +533,24 @@ export default function SkuListTabsClient({
       "desc"
     );
 
-  const tableShellRef =
-    useRef<HTMLDivElement>(
-      null
-    );
+  const productDialog = useRef<HTMLDialogElement>(null);
+  const [preview, setPreview] = useState<SkuListFinancialRow | null>(null);
+  function openProduct(row: SkuListFinancialRow) {
+    setPreview(row);
+  }
+  useEffect(() => {
+    const dialog = productDialog.current;
+    if (preview && dialog && !dialog.open) dialog.showModal();
+  }, [preview]);
 
-
-  const tableScrollRef =
-    useRef<HTMLDivElement>(
-      null
-    );
-
-
-  const [
-    totalsLayout,
-    setTotalsLayout,
-  ] =
-    useState<TotalsLayout | null>(
-      null
-    );
-
-
-  const measureTotals =
-    useCallback(
-      () => {
-        const shell =
-          tableShellRef.current;
-
-        const scroll =
-          tableScrollRef.current;
-
-        if (
-          !shell
-          ||
-          !scroll
-        ) {
-          return;
-        }
-
-        const revenueHeader =
-          scroll.querySelector<HTMLElement>(
-            '[data-sku-column="revenue"]'
-          );
-
-        const profitHeader =
-          scroll.querySelector<HTMLElement>(
-            '[data-sku-column="operatingProfit"]'
-          );
-
-        const purchasesHeader =
-          scroll.querySelector<HTMLElement>(
-            '[data-sku-column="purchases"]'
-          );
-
-        if (
-          !revenueHeader
-          ||
-          !profitHeader
-          ||
-          !purchasesHeader
-        ) {
-          return;
-        }
-
-        const shellRect =
-          shell.getBoundingClientRect();
-
-        const revenueRect =
-          revenueHeader.getBoundingClientRect();
-
-        const profitRect =
-          profitHeader.getBoundingClientRect();
-
-        const purchasesRect =
-          purchasesHeader.getBoundingClientRect();
-
-        const previousHeader =
-          revenueHeader.previousElementSibling;
-
-        const dividerWidth =
-          previousHeader
-
-            ? (
-                Number.parseFloat(
-                  window
-                    .getComputedStyle(
-                      previousHeader
-                    )
-                    .borderRightWidth
-                )
-                ||
-                0
-              )
-
-            : 0;
-
-        setTotalsLayout({
-          left:
-            revenueRect.left
-            -
-            shellRect.left
-            -
-            72
-            -
-            dividerWidth,
-
-          revenueWidth:
-            profitRect.left
-            -
-            revenueRect.left,
-
-          profitWidth:
-            purchasesRect.left
-            -
-            profitRect.left,
-
-          purchasesWidth:
-            purchasesRect.right
-            -
-            purchasesRect.left,
-        });
-      },
-      []
-    );
-
-
-  useLayoutEffect(
-    () => {
-      if (
-        !tableActive
-      ) {
-        return;
-      }
-
-      const shell =
-        tableShellRef.current;
-
-      const scroll =
-        tableScrollRef.current;
-
-      if (
-        !shell
-        ||
-        !scroll
-      ) {
-        return;
-      }
-
-      measureTotals();
-
-      const geometry = observeWorkspaceGeometry(shell, [shell, scroll], measureTotals);
-      scroll.addEventListener("scroll", geometry.request, { passive: true });
-
-      return () => {
-        scroll.removeEventListener("scroll", geometry.request);
-        geometry.dispose();
-      };
-    },
-    [
-      activeTab,
-      tableActive,
-      measureTotals,
-    ]
-  );
-
+  function productTitle(row: SkuListFinancialRow) {
+    const url = row.enot && Object.hasOwn(photos, row.enot) ? photos[row.enot] : undefined;
+    return <button type="button" className="sku-product-open" onClick={() => openProduct(row)}>
+      {url && <img src={url} alt="" width="28" height="28" loading="lazy"
+        referrerPolicy="no-referrer" onError={event => { event.currentTarget.hidden = true; }} />}
+      <span>{row.productName ?? row.sellerArticle}</span>
+    </button>;
+  }
 
   const totals =
     useMemo(
@@ -1048,7 +893,7 @@ export default function SkuListTabsClient({
               )
           }
         >
-          Все МП
+          Все площадки
         </button>
 
         <button
@@ -1098,7 +943,7 @@ export default function SkuListTabsClient({
               )
           }
         >
-          WB
+          Wildberries
         </button>
 
         <button
@@ -1148,17 +993,7 @@ export default function SkuListTabsClient({
             />
           </div>
         </div>
-      </div>
-      <div
-        className="sku-list-filters"
-        style={{
-          // The totals bar starts at the measured revenue-column boundary.
-          // Keep the search and status filter to its left, including on resize.
-          maxWidth: totalsLayout
-            ? Math.max(0, totalsLayout.left - 12)
-            : "calc(100% - 340px)",
-        }}
-      >
+      <div className="sku-list-filters">
         <label className="sku-list-search">
           <input type="search" className="workspace-search-field" aria-label="Поиск товара в списке артикулов"
             autoComplete="off"
@@ -1175,120 +1010,42 @@ export default function SkuListTabsClient({
         )}
       </div>
 
+      </div>
+      <dl className="sku-list-summary" aria-label="Итоги по выбранным товарам">
+        <div><dt>Выручка</dt><dd>{formatRubles(totals.revenue)}</dd></div>
+        <div><dt>Операционная прибыль</dt><dd>{formatRubles(totals.operatingProfit)}</dd></div>
+        <div><dt>Выкупы</dt><dd>{formatInteger(totals.purchases)} шт.</dd></div>
+      </dl>
+      <dialog ref={productDialog} className="sku-product-preview" aria-label="Сведения о товаре"
+        onClose={() => setPreview(null)} onClick={event => {
+          if (event.target === event.currentTarget) productDialog.current?.close();
+        }}>
+        {preview && <article>
+          <header><h2>{preview.productName ?? preview.sellerArticle}</h2>
+            <button type="button" className="home-icon-button" aria-label="Закрыть сведения" onClick={() => productDialog.current?.close()}>×</button></header>
+          {preview.enot && Object.hasOwn(photos, preview.enot) && <img src={photos[preview.enot]} alt=""
+            referrerPolicy="no-referrer" onError={event => { event.currentTarget.hidden = true; }} />}
+          <dl>
+            <div><dt>ЕНОТ</dt><dd>{preview.enot ?? "—"}</dd></div>
+            <div><dt>Артикул</dt><dd>{preview.sellerArticle}</dd></div>
+            {preview.sku && <div><dt>SKU</dt><dd>{preview.sku}</dd></div>}
+            <div><dt>Выручка</dt><dd>{formatRubles(preview.revenue)}</dd></div>
+            <div><dt>Операционная прибыль</dt><dd>{formatRubles(preview.operatingProfit)}</dd></div>
+            <div><dt>Выкупы</dt><dd>{formatInteger(preview.purchases)} шт.</dd></div>
+          </dl>
+        </article>}
+      </dialog>
+
       {
         tableActive
 
           ? (
-            <div
-              ref={
-                tableShellRef
-              }
-              className=
-                "sku-list-table-shell"
-            >
-              <div
-                className=
-                  "sku-list-totals-viewport"
-                style={
-                  totalsLayout
-
-                    ? {
-                        left:
-                          totalsLayout.left,
-
-                        width:
-                          72
-                          +
-                          totalsLayout.revenueWidth
-                          +
-                          totalsLayout.profitWidth
-                          +
-                          totalsLayout.purchasesWidth,
-
-                        gridTemplateColumns:
-                          "72px "
-                          +
-                          totalsLayout.revenueWidth
-                          +
-                          "px "
-                          +
-                          totalsLayout.profitWidth
-                          +
-                          "px "
-                          +
-                          totalsLayout.purchasesWidth
-                          +
-                          "px",
-
-                        visibility:
-                          "visible",
-                      }
-
-                    : {
-                        visibility:
-                          "hidden",
-                      }
-                }
-                aria-label={
-                  activeTab ===
-                    "all"
-
-                    ? "Итоги по всем маркетплейсам"
-
-                    : "Итоги по маркетплейсу"
-                }
-              >
-                <div
-                  className=
-                    "sku-list-total-cell sku-list-total-label"
-                >
-                  ИТОГО
-                </div>
-
-                <div
-                  className=
-                    "sku-list-total-cell sku-list-total-value"
-                >
-                  {
-                    formatRubles(
-                      totals.revenue
-                    )
-                  }
-                </div>
-
-                <div
-                  className=
-                    "sku-list-total-cell sku-list-total-value"
-                >
-                  {
-                    formatRubles(
-                      totals.operatingProfit
-                    )
-                  }
-                </div>
-
-                <div
-                  className=
-                    "sku-list-total-cell sku-list-total-value sku-list-total-value--last"
-                >
-                  {
-                    formatInteger(
-                      totals.purchases
-                    )
-                    +
-                    " шт."
-                  }
-                </div>
-              </div>
-
+            <div className="sku-list-table-shell">
               <div
                 className=
                   "sku-list-table-card"
               >
                 <div
-                  ref={
-                    tableScrollRef
-                  }
                   className=
                     "sku-list-table-scroll"
                 >
@@ -1496,11 +1253,7 @@ export default function SkuListTabsClient({
                                     undefined
                                   }
                                 >
-                                  {
-                                    row.productName
-                                    ??
-                                    "—"
-                                  }
+                                  {productTitle(row)}
                                 </td>
 
                                 <td
@@ -1681,11 +1434,7 @@ export default function SkuListTabsClient({
                                   undefined
                                 }
                               >
-                                {
-                                  row.productName
-                                  ??
-                                  "—"
-                                }
+                                {productTitle(row)}
                               </td>
 
                               <td

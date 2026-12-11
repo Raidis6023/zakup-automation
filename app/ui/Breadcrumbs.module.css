@@ -73,7 +73,7 @@
   border-radius: 3px;
   overflow: hidden;
   color: inherit;
-  font: var(--ui-font-label);
+  font: var(--ui-font-body);
   text-decoration: none;
   text-overflow: ellipsis;
   white-space: nowrap;

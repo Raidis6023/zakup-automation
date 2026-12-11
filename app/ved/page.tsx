@@ -1388,7 +1388,7 @@ export default async function VedPage() {
           tone="general"
           icon="vedOrders"
           title="Заказы ВЭД"
-          subtitle="Переданные, активные и завершённые заказы."
+          collapsible={false}
           meta={
             `Всего: ${orders.length}`
           }
@@ -1553,7 +1553,7 @@ export default async function VedPage() {
 
                                 <td className="left">
 
-                                  <span
+                                  {order.created_by_name !== "Импорт внешних заказов" && <span
                                     className={
                                       `ved-status ${workflowStatusClass(
                                         order.workflow_status
@@ -1572,7 +1572,7 @@ export default async function VedPage() {
                                       )
                                     }
 
-                                  </span>
+                                  </span>}
 
                                   {order.created_by_name === "Импорт внешних заказов" && (
                                     <ExternalVedStatus

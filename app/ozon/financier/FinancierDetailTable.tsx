@@ -243,9 +243,9 @@ export default function FinancierDetailTable({
   const totalMain=uniqueStock(rows,stockKey,r=>r.main_stock),totalOx=uniqueStock(rows,stockKey,r=>r.ox_stock),totalChina=uniqueStock(rows,stockKey,r=>r.in_china);
   const totalOzon=knownSum(rows,r=>r.ozon_stock),totalBalance=[totalMain,totalOx,totalOzon].every(x=>x!==null)?Number(totalMain)+Number(totalOx)+Number(totalOzon):null;
   const kpis=[
+    {name:"Выручка",value:money(sumRevenue),tone:""},
     {name:profitIsPartial?"Операционная прибыль (предв.)":"Операционная прибыль",
       value:money(operatingProfit),tone:moneyTone(operatingProfit)},
-    {name:"Выручка",value:money(sumRevenue),tone:moneyTone(sumRevenue)},
     {name:profitIsPartial?"Рентабельность (предв.)":"Рентабельность",value:pct(profitability),tone:moneyTone(profitability)},
     {name:"Реклама",
       value:money(adAmount),tone:adAmount==null?"":Math.abs(adAmount)>0?"ozf-bad":"ozf-good"},
@@ -283,6 +283,9 @@ export default function FinancierDetailTable({
         {(k.name==='Выручка'||k.name.startsWith('Операционная прибыль'))?<button type="button" className="ozf-kpi-link" onClick={()=>setGraphMetric(k.name==='Выручка'?'revenue':'profit')}>{k.name}</button>:<span>{k.name}</span>}<strong>{k.value}</strong>
       </div>)}
     </div>
+    {profitIsPartial && <p className="ozf-notice" role="status">Операционная прибыль предварительная. {adReferenceOnly || adUnknown ? "Реклама подтверждена не полностью." : "Часть позиций требует проверки исходных данных."}</p>}
+    <details className="ozf-data-details">
+      <summary>Подробности о полноте данных и остатках</summary>
     {includeUnallocated&&referenceBySku!==null&&<p className="ozf-notice" role="status" style={{marginTop:8}}>
       Реклама по кампаниям Performance за {data?.from} — {data?.to}: {money(-Math.abs(referenceBySku))}{!data?.ads_covered?' (данные пока неполные)':''}.
       Начисления рекламы Seller за тот же период: {sellerAdGlobal===null||sellerAdvertisingUnconfirmed?'ещё не подтверждены':money(sellerAdGlobal)}.
@@ -307,6 +310,7 @@ export default function FinancierDetailTable({
       {data.stock_as_of.ox_at&&<> Аведэкс ОХ: снимок от {data.stock_as_of.ox_at.split('-').reverse().join('.')}.</>}
       {' '}Остатки собственных складов не обновляются вместе с остатками маркетплейса.
     </p>}
+    </details>
     <FinanceDynamics key={graphMetric} marketplace="ozon" revision={data?.cache_updated_at??''} from={data?.from??''} to={data?.to??''} offers={includeUnallocated?undefined:rows.map(r=>r.offer_id)} selected={graphMetric} expectedProfit={profitIsPartial?null:operatingProfit}/><div className="ozf-section-tools">
       <input className="workspace-search-field" aria-label="Поиск товаров" value={search}
         onChange={e=>setSearch(e.target.value)} />

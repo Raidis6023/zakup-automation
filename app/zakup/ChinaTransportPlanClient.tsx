@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import Button from "../ui/Button";
 import ChinaPlanDisclosure from "./ChinaPlanDisclosure";
@@ -13,7 +13,9 @@ const volume = (value: number) => value.toLocaleString("ru-RU", { maximumFractio
 const number = (value: number) => value.toLocaleString("ru-RU", { maximumFractionDigits: 1 });
 const dateLabel = (today: string, day: number) => dateAt(today, day).split("-").reverse().join(".");
 
-export default function ChinaTransportPlanClient({ today, runId, plans }: {
+export default function ChinaTransportPlanClient({ today, runId, plans, calculation, snapshots }: {
+  calculation: ReactNode;
+  snapshots: ReactNode;
   today: string;
   runId: string | null;
   plans: { best: Dispatch | null; current: Dispatch[]; future: Dispatch[]; split: Dispatch | null };
@@ -76,22 +78,34 @@ export default function ChinaTransportPlanClient({ today, runId, plans }: {
     });
   }
 
+  const container = plans.current.find(plan => plan.vehicle.id === "container");
+  const truck = picked !== "container" ? selected : bestTruck ?? plans.current.find(plan => plan.vehicle.id !== "container");
+  const loadLabel = (plan: Dispatch | undefined) => plan
+    ? volume(plan.vehicle.id === picked ? selectedVolume : plan.volume) + " / " + plan.vehicle.capacity + " м³" : "—";
+
   return <>
-    <section className="china-plan-panel">
-      <div className="china-plan-heading">
-        <div>
-          <h2>{plans.best ? "Рекомендация ПАНДЫ: " + plans.best.vehicle.label : "Транспорт пока не набран"}</h2>
-          {plans.best && <p>Передать сегодня · расчётный приход {dateLabel(today, plans.best.arrivalDay)}</p>}
-          {plans.best?.vehicle.id === "container" && <p>Загрузка в допустимом диапазоне. Контейнер приоритетный по стоимости логистики.</p>}
-          {plans.best && plans.best.vehicle.id !== "container" && <p>Контейнер не набрал минимальную загрузку.</p>}
-          {truckBenefit > 0.1 && <p>Фура сокращает прогнозный дефицит примерно на {number(truckBenefit)} шт.</p>}
-          {!plans.best && plans.future[0] && <p>Ближайший расчётный добор: {dateLabel(today, plans.future[0].orderDay)}</p>}
+    <div className="china-plan-actions">
+      {calculation}
+      <Button type="button" onClick={openDraft} disabled={pending}>
+        {pending ? "Открываем черновик…" : "Оформить заказ"}
+      </Button>
+    </div>
+    {error && <p role="alert" className="china-plan-notice">{error}</p>}
+    <section className="china-plan-panel china-plan-transport">
+      <div className="china-plan-summary">
+        <div><span>Рекомендация</span>
+          <strong>{plans.best?.vehicle.label ?? "Транспорт пока не набран"}</strong>
+          {plans.best && <small>Прибытие {dateLabel(today, plans.best.arrivalDay)}</small>}
+          {!plans.best && plans.future[0] && <small>Добор {dateLabel(today, plans.future[0].orderDay)}</small>}
         </div>
-        <Button type="button" onClick={openDraft} disabled={pending}>
-          {pending ? "Открываем черновик…" : "Оформить заказ"}
-        </Button>
+        <div><span>Контейнер</span><strong>{loadLabel(container)}</strong></div>
+        <div><span>Фура</span><strong>{loadLabel(truck)}</strong>
+          {truckBenefit > 0.1 && <small>Снижает риск дефицита на {number(truckBenefit)} шт.</small>}
+        </div>
+        <div><span>Вне отправки</span><strong>{outsideLines} позиций</strong>
+          <small>{selectedCartons} кор. · {selectedLines.length} ЕНОТ в отправке</small>
+        </div>
       </div>
-      {error && <p role="alert">{error}</p>}
       <div className="china-plan-vehicle">
         <span>Транспорт для заказа</span>
         <div className="china-plan-vehicle-choice">
@@ -114,6 +128,8 @@ export default function ChinaTransportPlanClient({ today, runId, plans }: {
         Без данных короба: {missingPackaging} ЕНОТ. Эти товары не входят в расчёт загрузки.{" "}
         <Link href="/logistics-import">Открыть «Габариты»</Link>
       </p>}
+      <div className="china-plan-disclosures">
+      {snapshots}
       <ChinaPlanDisclosure label="Сравнить варианты">
         <div className="china-plan-scroll">
           <table className="china-plan-table china-plan-comparison" aria-label="Сравнение вариантов доставки">
@@ -131,12 +147,13 @@ export default function ChinaTransportPlanClient({ today, runId, plans }: {
         </div>
         {selected?.searchLimited && <p>Подбор предварительный. Показан лучший из проверенных составов.</p>}
       </ChinaPlanDisclosure>
+      </div>
     </section>
     <section className="china-plan-panel china-plan-demand-panel">
       <div className="china-plan-heading">
         <h2>Потребность в закупке</h2>
         <div className="china-plan-filters">
-          <input className="input workspace-search-field" type="search" aria-label="Поиск по ЕНОТу, артикулу или названию" placeholder="ЕНОТ, артикул или товар"
+          <input className="input workspace-search-field" type="search" aria-label="Поиск по ЕНОТу, артикулу или названию"
             value={query} onChange={event => setQuery(event.target.value)} />
           <div className="china-plan-filter-choice">
             <ChoiceField variant="field" label="Фильтр потребности" value={only} onChange={setOnly}

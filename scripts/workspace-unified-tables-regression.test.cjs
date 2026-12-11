@@ -255,7 +255,8 @@ assert.match(motionTokens,/--ui-panel-motion-duration: 700ms/);
 assert.match(motionTokens,/--ui-panel-motion-easing: cubic-bezier\(0\.4, 0, 0\.2, 1\)/);
 assert.match(shell,/beginSidebarMotion\(shell\)/);
 assert.match(read("app/sidebar-collapse.css"),/grid-template-columns var\(--ui-sidebar-motion-duration\) var\(--ui-panel-motion-easing\)/);
-for (const file of ["app/sku-list/SkuListTabsClient.tsx","app/HomeMarketplaceCards.tsx","app/components/finance/BiChart.tsx"]) {
+assert.match(read("app/sku-list/SkuListTabsClient.tsx"), /className="sku-list-summary"/);
+for (const file of ["app/HomeMarketplaceCards.tsx","app/components/finance/BiChart.tsx"]) {
   const source = read(file);
   assert.match(source,/observeWorkspaceGeometry\(/);
   assert.match(source,/geometry\.dispose\(\)/);
@@ -498,9 +499,9 @@ assert.match(chinaDisclosure,/<Button variant="secondary" className="china-plan-
 assert.match(chinaDisclosure,/aria-controls=\{contentId\} onClick=\{toggle\}/);
 assert.match(chinaDisclosure,/id=\{contentId\} hidden=\{!expanded\}/);
 assert.match(chinaCss,/\.china-plan-disclosure-body\[hidden\]\s*\{ display: none; \}/);
-assert.match(chinaCss,/\.china-plan-panel \.zakup-v2-action-controls\s*\{ align-items: flex-start; \}/);
-assert.match(chinaCss,/\.china-plan-panel \.zakup-calc-info\s*\{ margin: 0; \}/);
-assert.match(chinaCss,/\.china-plan-panel \.zakup-calc-info-trigger,\s*\.china-plan-panel \.zakup-calculate-form > \.primary-button\s*\{[^}]*height: var\(--ui-control-height-compact\);/);
+assert.match(chinaCss,/\.china-plan-actions \.zakup-v2-action-controls\s*\{ align-items: flex-start; \}/);
+assert.match(chinaCss,/\.china-plan-actions \.zakup-calc-info\s*\{ margin: 0; \}/);
+assert.match(chinaCss,/\.china-plan-actions \.zakup-calc-info-trigger,\s*\.china-plan-actions \.zakup-calculate-form > \.primary-button\s*\{[^}]*height: var\(--ui-control-height-compact\);/);
 assert.match(chinaCss,/\.china-plan-panel progress\s*\{[^}]*cursor: default;[^}]*pointer-events: none;/);
 assert.match(chinaClient,/<progress aria-label="Загрузка выбранного транспорта"/);
 assert.match(chinaClient,/<Link className="china-plan-arrival-link" href=\{"\/orders\/" \+ entry.orderId\}>/);
