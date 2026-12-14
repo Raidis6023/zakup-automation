@@ -8,6 +8,7 @@ export type {FinanceMetric} from './finance-series';
 const names={orders:'Заказы',buyouts:'Выкупы',revenue:'Выручка',profit:'Операционная прибыль',marketplace:'Затраты МП',advertising:'Реклама',inbound:'Логистика вход'};
 const colors={revenue:'#5de0bd',marketplace:'#729bff',advertising:'#ffb66e',inbound:'#b49aff',profit:'#5de0bd',orders:'#729bff',buyouts:'#b49aff'};
 const metricKeys=['orders','buyouts','revenue','profit'] as const;
+const ozonFlowColors={profit:'#26856b',advertising:'#ad5a21',inbound:'#466fb8',marketplace:'#6b508c'};
 const flowColors:Record<string,string>={profit:'#e5484d',advertising:'#f5c542',inbound:'#f5f7fb',marketplace:'#05070b'};
 export default function FinanceDynamics({marketplace,from,to,offer,offers,selected='orders',revision='',provided,expectedProfit=null,compact=false}:{marketplace:'ozon'|'yandex'|'wb';from:string;to:string;offer?:string;offers?:string[];selected?:FinanceMetric;revision?:string;provided?:FinancePoint[];expectedProfit?:number|null;compact?:boolean}){
  const [metric,setMetric]=useState<FinanceMetric>(selected),[points,setPoints]=useState<FinancePoint[]|null>(provided??null),[error,setError]=useState(''),[flow,setFlow]=useState(false),[zero,setZero]=useState(false);
@@ -16,6 +17,7 @@ export default function FinanceDynamics({marketplace,from,to,offer,offers,select
  const offerKey=offers?.slice().sort().join('\0');useEffect(()=>{setMetric(selected);setMetrics([selected]);setFlow(false)},[selected]);
  const chosen=multi?metricKeys.filter(k=>metrics.includes(k)):[metric];
  useEffect(()=>{if(provided){setPoints(provided);return;}let live=true;setPoints(null);setError('');if(!from||!to)return;prepareFinanceSeries(marketplace,from,to,revision).then(bundle=>{if(live)setPoints(dailyChanges(bundle,marketplace,offer,offerKey?.split('\0')))}).catch(e=>{if(live)setError(e.message)});return()=>{live=false}},[marketplace,from,to,offer,offerKey,revision,provided]);
+ const structureColors:Record<string,string>=multi?ozonFlowColors:flowColors;
  const keys=flow?(['profit','advertising','inbound','marketplace'] as const):chosen;
  // Exclude days with no financial operations in an article-scoped chart.
  // A booking without any charge is not evidence of revenue/profit.
@@ -38,20 +40,32 @@ export default function FinanceDynamics({marketplace,from,to,offer,offers,select
  {multi?<button type="button" aria-pressed={!flow} onClick={()=>setFlow(false)}>Показатели</button>:
  metricKeys.map(k=><button type="button" aria-pressed={!flow&&metric===k} onClick={()=>{setMetric(k);setFlow(false)}} key={k}>{names[k]}</button>)}
  <button type="button" aria-pressed={flow} onClick={()=>setFlow(true)}>Структура, %</button></div>
- {multi&&!flow?<div className="ozf-metric-controls"><div role="group" aria-label="Показатели на графиках" className="ozf-metric-options">
+ {multi&&!flow?<div className="ozf-metric-controls"><div role="group" aria-label="Показатели на графике" className="ozf-metric-options">
  {metricKeys.map(k=><label key={k}><input type="checkbox" checked={metrics.includes(k)} onChange={()=>setMetrics(old=>old.includes(k)?old.filter(item=>item!==k):[...old,k])}/>{names[k]}</label>)}
- </div>{scaleButton}</div>:<div className="bi-title"><h3>{flow?'Структура затрат и результата':labelFor(metric)}</h3>{!flow&&scaleButton}</div>}
- {error?<p className="ozf-error" role="alert">{error==='Failed to fetch'?'Не удалось получить данные графиков. Проверьте соединение и обновите расчёт.':error}</p>:!points?<div className="bi-skeleton" role="status">Подготавливаем весь период…</div>:!flow&&chosen.length===0?<p className="bi-note">Выберите хотя бы один показатель.</p>:unavailable&&(!multi||flow)?<p className="ozf-error" role="alert">Для выбранного графика пока нет подтверждённых данных.</p>:<>
+ </div>{scaleButton}</div>:<div className="bi-title">
+  <h3>{flow?'Структура затрат и результата':labelFor(metric)}</h3>
+  {flow&&multi?<div className="bi-legend ozf-structure-legend">{keys.map(k=><span key={k}><i style={{background:structureColors[k]}}/>{names[k]}</span>)}</div>:!flow&&scaleButton}
+ </div>}
+
+ {error?<p className="ozf-error" role="alert">{error==='Failed to fetch'?'Не удалось получить данные графиков. Проверьте соединение и обновите расчёт.':error}</p>:!points?<div className="bi-skeleton" role="status">Подготавливаем весь период…</div>:!flow&&chosen.length===0?<p className="bi-note">Выберите хотя бы один показатель.</p>:unavailable?<p className="ozf-error" role="alert">Для выбранного графика пока нет подтверждённых данных.</p>:<>
   {mismatch&&<p className="ozf-notice" role="status">Дневная прибыль пока не сверена с итогом периода: сумма по дням {new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(actual!)} ₽, итог {new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(expectedProfit!)} ₽, расхождение {new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(actual!-expectedProfit!)} ₽. График доступен для анализа, но суммы пока нельзя считать сверенными.</p>}
   {hasGaps&&<p className="bi-note">Часть дней не содержит достаточных данных для выбранной метрики. Пропуски не заменены нулём.</p>}
   {!flow&&chosen.includes('profit')&&points?.some(p=>p.provisional)&&<p className="bi-note">Прибыль по отдельным дням предварительная: показана известная часть расчёта, не окончательный финансовый итог.</p>}
   {provisionalFlow&&<p className="bi-note">Структура предварительная: доли рассчитаны только из известных величин. Отсутствующие статьи не заменены нулями; 100% здесь не означает полный финансовый результат.</p>}
   {marketplace==='ozon'&&flow&&<p className="bi-note">Реклама в структуре: фактические доступные расходы кампаний по дате показов, при отсутствии истории показываются начисления Seller. Эти суммы справочные и не вычитаются повторно из прибыли. Остальные доли предварительные до сверки бухгалтерских дат.{incompletePerformance?' История кампаний ещё неполная.':''}</p>}
-  {flow?<><BiChart points={plot} series={keys.map(key=>({key,label:names[key],color:flowColors[key],negativeColor:key==='profit'?'#ef4444':undefined}))} unit="%" stacked zero={zero} compact={compact} label="Доли затрат и прибыли по дням"/><div className="bi-legend">{keys.map(k=><span key={k}><i style={{background:flowColors[k]}}/>{names[k]}</span>)}</div></>:
-  <div className={multi?'ozf-metric-grid':''} data-metric-count={chosen.length}>{chosen.map(k=><div className={multi?'ozf-metric-chart':''} key={k}>
-   {multi&&<h3>{labelFor(k)}</h3>}
-   {plot.some(p=>p.values[k]!==null)?<BiChart points={plot} series={[{key:k,label:names[k],color:colors[k],negativeColor:k==='profit'?'#ef4444':undefined}]} unit={k==='orders'||k==='buyouts'?'шт.':'₽'} zero={zero} compact={compact||(multi&&chosen.length>1)} label={names[k]}/>:<p className="bi-note">Нет подтверждённых данных.</p>}
-  </div>)}</div>}
+  {flow?<><BiChart points={plot} series={keys.map(key=>({key,label:names[key],color:structureColors[key]}))}
+    unit="%" stacked zero={zero} compact={compact} insidePercent={multi} label="Доли затрат и прибыли по дням"/>
+    {!multi&&<div className="bi-legend">{keys.map(k=><span key={k}><i style={{background:structureColors[k]}}/>{names[k]}</span>)}</div>}</>
+  :<>
+   {multi&&chosen.length>1&&<div className="bi-legend">{chosen.map(k=><span key={k}><i style={{background:k==="profit"?"#bd6b40":colors[k]}}/>{names[k]}</span>)}</div>}
+   <BiChart points={plot} series={chosen.map(key=>({key,label:names[key],
+     color:multi&&key==="profit"?"#bd6b40":colors[key],
+     unit:key==="orders"||key==="buyouts"?"шт.":"₽",
+     negativeColor:!multi&&key==="profit"?"#ef4444":undefined,
+   }))} unit={chosen[0]==="orders"||chosen[0]==="buyouts"?"шт.":"₽"} zero={zero} compact={compact}
+    lineOnly={multi} label={chosen.length===1?labelFor(chosen[0]):"Показатели по дням"}/>
+  </>}
+
  </>}
  </section>;
 }

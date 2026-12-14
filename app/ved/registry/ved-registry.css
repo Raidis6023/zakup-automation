@@ -44,12 +44,6 @@
 .ved-registry-state--review{color:#eab36e;border-color:rgba(234,179,110,.36);background:rgba(234,179,110,.08)}
 .ved-registry-state--new{color:var(--ws-text-muted);background:var(--ws-surface-soft,var(--ws-surface))}
 .ved-registry-version-cell{min-width:145px}
-.ved-registry-history{position:relative;margin-top:6px}
-.ved-registry-history summary{font-size:11px;color:var(--ws-active,#37c98e);cursor:pointer;white-space:nowrap}
-.ved-registry-history-list{display:grid;gap:5px;min-width:220px;padding:8px 0;max-height:240px;overflow-y:auto}
-.ved-registry-history-list a{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;color:var(--ws-text);text-decoration:none;background:var(--ws-surface-soft,var(--ws-surface));border:1px solid var(--ws-border);border-radius:7px;padding:8px}
-.ved-registry-history-list a:hover{border-color:#37c98e}
-.ved-registry-history-list a>span:last-child{grid-column:1/-1;color:var(--ws-text-muted);font-size:11px}
 .ved-registry-empty{padding:28px;text-align:center;color:var(--ws-text-muted);font-size:12px}
 .ved-registry-empty a{color:var(--ws-active,#37c98e)}
 .ved-registry-warning{font-size:11px!important;margin:4px 0 12px!important;color:#eab36e!important}

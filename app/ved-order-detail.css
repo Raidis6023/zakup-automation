@@ -388,3 +388,47 @@
   .ved-order-table-toolbar h2 { grid-column: 1 / -1; }
   .ved-order-table-toolbar select { max-width: 175px; }
 }
+
+@media (min-width: 1121px) and (min-height: 640px) {
+  .home-shell:has(.ved-order-layout--draft) > .home-main {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    min-height: 0;
+  }
+  .home-shell:has(.ved-order-layout--draft) > .home-main > .home-content,
+  .workspace-content--module .ved-order-page:has(.ved-order-layout--draft),
+  .ved-order-page:has(.ved-order-layout--draft) > .container,
+  .ved-order-layout--draft {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  .home-shell:has(.ved-order-layout--draft) > .home-main > .home-content {
+    padding-bottom: var(--ui-space-4);
+  }
+  .ved-order-layout--draft > :not(.ved-order-workarea) { flex-shrink: 0; }
+  .ved-order-layout--draft .ved-order-workarea {
+    flex: 1 1 0;
+    min-height: 0;
+    align-items: stretch;
+  }
+  .ved-order-layout--draft .ved-order-items {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .ved-order-layout--draft .ved-order-table-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  .ved-order-layout--draft .ved-order-sidebar {
+    grid-template-rows: minmax(min-content, 3fr) minmax(min-content, 2fr) auto;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+}

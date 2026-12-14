@@ -173,7 +173,9 @@ type WorkspaceNavKey =
   | "ved-registry"
   | "ved-documents"
   | "ved-references"
-  | "unit-economics"
+  | "analytics"
+  | "analytics-products"
+  | "analytics-reference"
   | "ozon"
   | "wildberries"
   | "yandex-market"
@@ -229,6 +231,8 @@ export default function WorkspaceShell({
 
   const [marketplaceMenus, setMarketplaceMenus] = useState<Partial<Record<"ozon" | "wildberries" | "yandex-market", boolean>>>({});
   const [vedMenuExpanded, setVedMenuExpanded] = useState(false);
+  const [analyticsMenu, setAnalyticsMenu] = useState<boolean | null>(null);
+  const analyticsExpanded = analyticsMenu ?? pathname.startsWith("/analytics/");
   const dailyExportsActive = pathname === "/admin/scheduler" || pathname.startsWith("/admin/scheduler/");
   const [dailyExportsExpanded, setDailyExportsExpanded] = useState(dailyExportsActive);
 
@@ -595,8 +599,12 @@ export default function WorkspaceShell({
         return pathname === "/references"
           || pathname.startsWith("/references/");
 
-      case "unit-economics":
-        return pathname === "/unit-economics" || pathname.startsWith("/unit-economics/");
+      case "analytics":
+        return pathname.startsWith("/analytics/");
+      case "analytics-products":
+        return pathname === "/analytics/new-products";
+      case "analytics-reference":
+        return pathname === "/analytics/reference";
 
       case "ozon":
 
@@ -825,6 +833,9 @@ export default function WorkspaceShell({
 
           className=
             "home-sidebar-toggle"
+
+          aria-expanded={!sidebarCollapsed}
+          aria-controls="workspace-sidebar"
 
           onClick={
             toggleSidebar
@@ -1129,17 +1140,37 @@ export default function WorkspaceShell({
                 </div>
 
 
-                <Link
-                  href="/unit-economics"
-                  onClick={event => handleNavClick(event, "unit-economics")}
-                  className={navClass("unit-economics")}
-                  aria-current={isNavActive("unit-economics") ? "page" : undefined}
-                  aria-label="Юнит-экономика"
-                  title="Юнит-экономика"
-                >
-                  <span className="home-brand-icon"><EmeraldSidebarIcon kind="calculator" /></span>
-                  <span className="home-workspace-label">Юнит-экономика</span>
-                </Link>
+                <div className="home-ved-nav-group">
+                  <div className="home-ved-nav-parent">
+                    <button type="button" data-sidebar-disclosure={analyticsExpanded} className={navClass("analytics")}
+                      aria-label="Аналитика" aria-expanded={analyticsExpanded} aria-controls="workspace-analytics-subnav"
+                      onClick={event => {
+                        if (!event.currentTarget.closest(".home-shell--sidebar-collapsed") ||
+                            window.matchMedia("(max-width: 800px)").matches) setAnalyticsMenu(!analyticsExpanded);
+                      }}>
+                      <span className="home-brand-icon"><EmeraldSidebarIcon kind="calculator" /></span>
+                      <span className="home-workspace-label">Аналитика</span>
+                      <span className="home-ved-nav-toggle home-marketplace-chevron" aria-hidden="true">
+                        <svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg>
+                      </span>
+                    </button>
+                  </div>
+                  <nav id="workspace-analytics-subnav" aria-label="Подразделы аналитики"
+                    className={`home-ved-subnav${analyticsExpanded ? "" : " home-ved-subnav--hidden"}`}>
+                    {([
+                      {key:"analytics-products",href:"/analytics/new-products",label:"Новые товары",icon:"box"},
+                      {key:"analytics-reference",href:"/analytics/reference",label:"Справочник",icon:"references"},
+                    ] as const).map(item => (
+                      <Link key={item.key} href={item.href} title={item.label}
+                        onClick={event => { setAnalyticsMenu(true); handleNavClick(event,item.key); }}
+                        className={`home-ved-subnav-link${isNavActive(item.key) ? " home-ved-subnav-link--active" : ""}`}
+                        aria-current={isNavActive(item.key) ? "page" : undefined}>
+                        <span className="home-ved-subnav-icon home-brand-icon"><EmeraldSidebarIcon kind={item.icon}/></span>
+                        <span className="home-ved-subnav-label">{item.label}</span>
+                      </Link>
+                    ))}
+                  </nav>
+                </div>
 
                 {MARKETPLACES.map(({slug: market, label, icon}) => {
                   const active = isNavActive(market);

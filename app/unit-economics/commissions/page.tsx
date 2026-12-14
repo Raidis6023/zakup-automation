@@ -1,1 +1,5 @@
-import PageHeader from "../../ui/PageHeader";import TariffTablesClient from "../TariffTablesClient";import "../unit-economics.css";export default function CommissionsPage(){return <main className="unit-page workspace-ui"><PageHeader title="Комиссии" description="Ставки по категориям: FBO/FBS, FBW/FBS, FBY/FBS. Источник: общая таблица юниток."/><TariffTablesClient kind="commissions"/></main>}
+import { redirect } from "next/navigation";
+
+export default function LegacyCommissionsPage() {
+  redirect("/analytics/reference");
+}

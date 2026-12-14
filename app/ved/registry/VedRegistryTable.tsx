@@ -83,7 +83,7 @@ export default function VedRegistryTable({rows,limited}:{
      <th>MOQ, ₽/шт.</th>
      <th>Средняя, ₽/шт.</th>
      <th>Состояние</th>
-     <th>Дата / версии</th>
+     <th>Дата расчёта</th>
      <th>Действия</th>
     </tr></thead>
     <tbody>{filtered.map(row=>{
@@ -110,16 +110,7 @@ export default function VedRegistryTable({rows,limited}:{
       </span></td>
       <td className="ved-registry-version-cell">
        <strong>{latest?latest.date:"—"}</strong>
-       {latest&&<details className="ved-registry-history">
-        <summary>История · {row.history.length} верс.</summary>
-        <div className="ved-registry-history-list">
-         {row.history.map(v=><Link href={linkTo(row,v)} key={v.id}>
-          <strong>{v.type==="single"?"Отдельный расчёт":"КП"} · версия {v.number}</strong>
-          <span>{v.date}</span>
-          <span>{v.cost?money(v.cost.average):"Не завершена"}</span>
-         </Link>)}
-        </div>
-       </details>}
+
       </td>
       <td><Link className="ved-registry-open" href={linkTo(row,computed||latest)}>
        {latest?"Открыть расчёт":"Рассчитать"}

@@ -4,7 +4,6 @@ const fs = require("node:fs");
 const path = require("node:path");
 const read = file => fs.readFileSync(path.join(__dirname, "..", file), "utf8");
 const theme = read("app/workspace-unified-champagne.css");
-const unit = read("app/unit-economics/UnitEconomicsClient.tsx");
 const pilot = read("app/unit-economics/UnitEconomicsPilotClient.tsx");
 const tasks = read("app/tasks/TasksBoard.tsx");
 assert.match(theme, /@supports \(appearance: base-select\)/);
@@ -24,7 +23,6 @@ assert.match(theme, /option:hover/);
 assert.equal((theme.match(/background-image:[^\n]+!important/g)||[]).length,4,
   "Two search magnifiers and two select arrows, one per theme each");
 assert.match(pilot, /className="workspace-search-field" aria-label="Поиск товара"/);
-assert.doesNotMatch(unit, /unit-model-caption/);
 assert.match(tasks, /className="tasks-department-picker"/);
 assert.match(tasks, /onChange=\{e => setTarget\(e\.target\.value\)\}/);
 console.log("PASS branded native dropdown picker, pilot search icon and hidden Google Sheets sheet captions");
@@ -97,25 +95,25 @@ assert.doesNotMatch(oneC,/process\.env|x-vercel-protection-bypass/);
 assert.doesNotMatch(oneCDocs,/x-vercel-protection-bypass|zakup-automation\.vercel\.app/);
 console.log("PASS own/external integrations: relocated 1C card, safe server status, shared styling and current deployment address");
 
-const unitVersions = read("app/unit-economics/UnitEconomicsVersions.tsx");
+const newProducts = read("app/analytics/new-products/page.tsx");
+const reference = read("app/analytics/reference/page.tsx");
 const unitPilotCss = read("app/unit-economics/unit-economics-pilot.css");
 const unitControls = read("app/unit-economics/UnitEconomicsControls.tsx");
 const unitTariffs = read("app/unit-economics/TariffTablesClient.tsx");
 const unitCss = read("app/unit-economics/unit-economics.css");
-assert.match(unitVersions,/className="unit-version-row"/);
-assert.ok(unitVersions.indexOf('<UnitEconomicsSections current="overview"/>') < unitVersions.indexOf('className="unit-version-controls"'));
-assert.match(unitControls,/\["commissions", "\/unit-economics\/commissions", "Комиссии"\]/);
-assert.match(unitControls,/\["logistics", "\/unit-economics\/logistics", "Логистика и тарифы"\]/);
+assert.match(newProducts,/<UnitEconomicsPilotClient/);
+assert.match(reference,/<TariffTablesClient/);
+assert.match(read("app/unit-economics/page.tsx"),/redirect\("\/analytics\/new-products"\)/);
+assert.match(unitTariffs,/setKind\("commissions"\)\}>Комиссии/);
+assert.match(unitTariffs,/setKind\("logistics"\)\}>Логистика и тарифы/);
 assert.match(unitControls,/Маркетплейс/);
 assert.match(unitControls,/Модель продаж/);
 assert.match(unitCss,/\.unit-button,\.unit-external,\.unit-market-tabs button,\.unit-model-tabs button\s*\{[^}]*min-height:var\(--ui-control-height-compact\)/);
-for (const view of [unit, pilot, unitTariffs]) {
+for (const view of [pilot, unitTariffs]) {
   assert.match(view,/className="unit-market-row"/);
   assert.match(view,/<UnitEconomicsFilters /);
-  assert.match(view,/Открыть исходные Google Таблицы/);
-  assert.doesNotMatch(view,/сохранённый снимок от|Показан сохранённый фрагмент|className="unit-actions"/);
+  assert.doesNotMatch(view,/Открыть исходные Google Таблицы|сохранённый снимок от|Показан сохранённый фрагмент|className="unit-actions"/);
 }
-assert.match(unitTariffs,/<UnitEconomicsSections current=\{kind\}/);
 assert.match(pilot,/Загрузить из ВЭД/);
 assert.match(pilot,/unit-pilot-view-actions[\s\S]*?Открыть строку в Google Sheets[\s\S]*?Сводка/);
 assert.doesNotMatch(pilot,/Все товары в одной таблице|Источники и правила расчётов|Проверка финальных показателей|unit-pilot-modal-foot/);
@@ -135,4 +133,4 @@ assert.match(bell,/home-notifications-popup\s+home-bell-popup/);
 assert.match(bellCss,/\.home-bell-popup \.home-header-sync-notification\s*\{[^}]*min-height: 49px;/);
 assert.match(bellCss,/\.home-bell-popup \.home-header-sync-notification--exiting\s*\{[^}]*max-height: 0;/);
 assert.match(bell,/handleDismissHeaderSyncNotification\(/);
-console.log("PASS unit toolbar rows, both viewport-fit versions, vector gradient wordmark and compact bell notifications");
+console.log("PASS analytics tools, viewport-fit pilot table, vector gradient wordmark and compact bell notifications");

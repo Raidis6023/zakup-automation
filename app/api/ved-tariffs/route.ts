@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import {getCbrRates,type CbrRates} from "@/lib/cbr/rates";
 import { requireVedAccess, VedAccessError } from "@/lib/ved-calculation/server-access";
-import { isValidTariffDate, resolveTariffs, VED_TARIFF_KEYS, type TariffRow } from "@/lib/ved-calculation/tariffs";
+import { isValidTariffDate, resolveTariffs, VED_TARIFFS, VED_TARIFF_KEYS, type TariffRow } from "@/lib/ved-calculation/tariffs";
 export const dynamic="force-dynamic";
 
 function errorResponse(error: unknown) {
@@ -15,12 +15,15 @@ export async function GET(request: Request) {
     const url=new URL(request.url);
     const asOf=url.searchParams.get("asOf")||new Date().toISOString().slice(0,10);
     if (!isValidTariffDate(asOf)) return NextResponse.json({ok:false,error:"Неверная дата"},{status:400});
-    const {data,error}=await admin.from("ved_tariff_history")
-      .select("id,tariff_key,effective_from,amount,reason,created_at")
-      .lte("effective_from",asOf).order("id",{ascending:false}).limit(1000);
-    if(error)throw error;
-    const rows=(data||[]) as unknown as TariffRow[];
-    const selected=resolveTariffs(rows,asOf);
+    const columns = "id,tariff_key,effective_from,amount,reason,created_at";
+    const currentRows = await Promise.all(VED_TARIFFS.filter(tariff => !tariff.automatic).map(async tariff => {
+      const {data,error} = await admin.from("ved_tariff_history").select(columns)
+        .eq("tariff_key",tariff.key).lte("effective_from",asOf)
+        .order("effective_from",{ascending:false}).order("id",{ascending:false}).limit(1).maybeSingle();
+      if(error) throw error;
+      return data as TariffRow | null;
+    }));
+    const selected = resolveTariffs(currentRows.filter((row): row is TariffRow => row !== null),asOf);
     let cbrRates:CbrRates|null=null,fxError:string|null=null;
     try{
       cbrRates=await getCbrRates(asOf);
@@ -38,11 +41,19 @@ export async function GET(request: Request) {
     // Whole audit history can include future revisions, but only for authorised editors.
     let history: TariffRow[]=[];
     if (url.searchParams.get("history")==="1" && canEdit) {
-      const {data:events,error:histError}=await admin.from("ved_tariff_history")
-       .select("id,tariff_key,effective_from,amount,reason,created_at")
-       .order("id",{ascending:false}).limit(200);
-      if(histError)throw histError;
-      history=(events||[]) as unknown as TariffRow[];
+      const pageSize = 200;
+      let before: number | undefined;
+      for (;;) {
+        let query = admin.from("ved_tariff_history").select(columns)
+          .order("id",{ascending:false}).limit(pageSize);
+        if (before !== undefined) query = query.lt("id",before);
+        const {data:events,error:histError} = await query;
+        if(histError) throw histError;
+        const batch = (events ?? []) as TariffRow[];
+        history.push(...batch);
+        if(batch.length < pageSize) break;
+        before = batch[batch.length - 1].id;
+      }
     }
     return NextResponse.json({ok:true,asOf,selected,history,canEdit,cbrRates,fxError},{headers:{"Cache-Control":"private,no-store"}});
   }catch(e){return errorResponse(e);}

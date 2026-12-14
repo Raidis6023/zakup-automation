@@ -1,1 +1,5 @@
-import PageHeader from "../../ui/PageHeader";import TariffTablesClient from "../TariffTablesClient";import "../unit-economics.css";export default function LogisticsPage(){return <main className="unit-page workspace-ui"><PageHeader title="Логистика и тарифы" description="Логистика, хранение, коэффициенты и условия для трёх маркетплейсов."/><TariffTablesClient kind="logistics"/></main>}
+import { redirect } from "next/navigation";
+
+export default function LegacyLogisticsPage() {
+  redirect("/analytics/reference?tab=logistics");
+}

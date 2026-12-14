@@ -91,7 +91,7 @@ assert.match(summary, /volumeMissing/);
 assert.match(summary, /updatedLoss != null/);
 assert.doesNotMatch(summary, /loadLabel\(|<span>Фура<\/span>|<span>Контейнер<\/span>/);
 assert.doesNotMatch(transport, /Сравнить варианты|Укладка по габаритам не проверена/);
-assert.match(summary, /china-plan-fill-heading[\s\S]*?<strong>\{selected \? volume\(selectedVolume\)[\s\S]*?<ChoiceField[\s\S]*?<progress[\s\S]*?вне отправки \{outsideLines\} ЕНОТ/);
+assert.match(summary, /china-plan-fill[\s\S]*?<strong>\{selected \? volume\(selectedVolume\)[\s\S]*?<ChoiceField[\s\S]*?<progress[\s\S]*?вне отправки \{outsideLines\} ЕНОТ/);
 assert.match(transportCss, /\.china-plan-actions \.zakup-calc-info-panel\s*\{[^}]*inset-inline-start: 0;[^}]*inset-inline-end: auto;/);
 assert.match(sku, /useSkuCatalogPhotos\(\)/);
 assert.match(sku, /productPhoto\(row\)/);

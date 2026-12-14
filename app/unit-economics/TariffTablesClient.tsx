@@ -1,8 +1,8 @@
 "use client";
-import { UnitEconomicsFilters, UnitEconomicsSections } from "./UnitEconomicsControls";
+import { UnitEconomicsFilters } from "./UnitEconomicsControls";
 import {useEffect,useMemo,useState} from "react";
 import type {ChangeEvent} from "react";
-import {MARKET_NAMES,WORKBOOK_URL,type Marketplace} from "@/lib/unit-economics/model-config";
+import {MARKET_NAMES,type Marketplace} from "@/lib/unit-economics/model-config";
 type TariffPayload={data:{name:string;rows:(string|null)[][]};live:boolean;asOf:string;partial:boolean};
 const getKeys=(market:Marketplace,kind:"commissions"|"logistics")=>kind==="logistics"?[market+"-logistics"] :market==="ozon"?["ozon-fbo","ozon-fbs"]:market==="wb"?["wb"]:["ym-fby","ym-fbs"];
 type ViewData={columns:string[];rows:string[][]};
@@ -21,7 +21,8 @@ function merge(market:Marketplace,kind:"commissions"|"logistics",payloads:Tariff
  }
  return {columns:["Категория","FBY, %","FBS, %"],rows:primary.slice(1).filter(r=>r[0]).map((r,i)=>[clean(r[0]),clean(r[9]),clean(secondary[i+1]?.[10]??secondary[i+1]?.[8])])};
 }
-export default function TariffTablesClient({kind}:{kind:"commissions"|"logistics"}){
+export default function TariffTablesClient({initialKind}:{initialKind:"commissions"|"logistics"}){
+ const [kind,setKind]=useState(initialKind);
  const [market,setMarket]=useState<Marketplace>("ozon");
  const [loading,setLoading]=useState(true);
  const [data,setData]=useState<TariffPayload[]>([]);
@@ -57,10 +58,14 @@ export default function TariffTablesClient({kind}:{kind:"commissions"|"logistics
   finally{setBusy(false);e.target.value=""}
  }
  return <section className="unit-body">
-  <div className="unit-version-row"><UnitEconomicsSections current={kind}/></div>
+  <div className="unit-version-row" role="group" aria-label="Раздел справочника">
+   <div className="unit-sections">
+    <button className="unit-button" type="button" aria-pressed={kind==="commissions"} onClick={()=>setKind("commissions")}>Комиссии</button>
+    <button className="unit-button" type="button" aria-pressed={kind==="logistics"} onClick={()=>setKind("logistics")}>Логистика и тарифы</button>
+   </div>
+  </div>
   <div className="unit-market-row">
    <UnitEconomicsFilters market={market} onMarket={setMarket}/>
-   <a href={WORKBOOK_URL} target="_blank" rel="noopener noreferrer" className="unit-external">Открыть исходные Google Таблицы ↗</a>
   </div>
   <div className="unit-table-toolbar"><div className="unit-table-title">{kind==="commissions"?"Комиссии по категориям":"Логистика и хранение"} <span>{rows.length} строк</span></div><div className="unit-toolbar-right"><input className="workspace-search-field" value={search} onChange={e=>setSearch(e.target.value)} aria-label="Поиск по тарифам"/></div></div>
   {loading?<p className="unit-loading">Загружаю справочники...</p>:error?<p className="unit-warning">{error}</p>:<div className="unit-table-scroller"><table className="unit-data-table"><thead><tr>{view.columns.map((c,i)=><th key={i}>{c}</th>)}</tr></thead><tbody>{rows.map((row,i)=><tr key={i}>{row.map((v,j)=><td key={j}>{v}</td>)}</tr>)}{!rows.length&&<tr><td colSpan={view.columns.length}>Нет данных</td></tr>}</tbody></table></div>}

@@ -750,33 +750,8 @@ td {
 .ozon-products-cluster-heading p { margin: 4px 0 0; overflow-wrap: anywhere; }
 .ozon-products-cluster-heading small { color: var(--ws-text-muted); }
 .ozon-products-cluster-heading button { flex-shrink: 0; }
-.ozon-cluster-summary {
-  display:
-    flex;
-
-  gap:
-    16px;
-
-  flex-wrap:
-    wrap;
-
-  justify-content:
-    flex-end;
-
-  color:
-    var(--ws-text-secondary);
-
-  font-size:
-    10px;
-}
-
-
-.ozon-cluster-summary
-strong {
-  color:
-    var(--ws-text);
-}
-
+.ozon-products-cluster-heading small { display: block; }
+.ozon-products-cluster-panel .ozon-cluster-summary { justify-content: flex-end; }
 
 .ozon-cluster-table-shell {
   max-height: min(66dvh, 640px);
@@ -803,7 +778,7 @@ strong {
     100%;
 
   min-width:
-    1120px;
+    680px;
 
   border-collapse:
     collapse;

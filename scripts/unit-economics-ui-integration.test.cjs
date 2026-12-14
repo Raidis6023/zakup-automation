@@ -48,8 +48,9 @@ test("MPStats: ключ читается из защищённого храни�
  assert.ok(parser.includes("purchase_after_return"));
 });
 test("Цена и исходные данные ВЭД редактируются без отдельного второго блока",()=>{
- const v=read("app/unit-economics/UnitEconomicsVersions.tsx");
- assert.ok(!v.includes("<VedUnitEconomicsLive/>"));
+ const page=read("app/analytics/new-products/page.tsx");
+ assert.match(page,/<UnitEconomicsPilotClient/);
+ assert.doesNotMatch(page,/UnitEconomicsVersions|UnitEconomicsClient|VedUnitEconomicsLive/);
  const pilot=read("app/unit-economics/UnitEconomicsPilotClient.tsx");
  assert.ok(pilot.includes("modalProductId={vedSelected}"));
  assert.ok(pilot.includes("visibilityState"));

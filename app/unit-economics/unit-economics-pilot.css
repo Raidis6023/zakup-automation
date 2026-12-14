@@ -347,3 +347,6 @@
   border-color: var(--ws-blue);
   color: var(--button-text);
 }
+
+.unit-pilot-table [hidden] { display: none !important; }
+.unit-pilot .unit-gear { display: inline-grid; place-items: center; flex-shrink: 0; }

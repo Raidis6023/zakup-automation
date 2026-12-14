@@ -508,3 +508,35 @@
 @media (min-width: 801px) and (prefers-reduced-motion: reduce) {
   .home-shell :is(.home-topbar, .home-company-logo) { transition: none; }
 }
+
+/* The logo link keeps its full centered box; the toggle occupies only the right gutter. */
+@media (min-width: 801px) {
+  .home-shell .home-sidebar .home-sidebar-toggle {
+    position: fixed;
+    top: calc((var(--home-topbar-height) - 26px) / 2);
+    left: calc(var(--workspace-sidebar-width, var(--workspace-sidebar-expanded-width)) - 32px);
+    right: auto;
+    z-index: 56;
+    width: 26px;
+    height: 26px;
+    border-color: var(--ws-border);
+    background: var(--ws-sidebar);
+    color: var(--ws-text-secondary);
+    box-shadow: none;
+  }
+
+  .home-shell .home-sidebar .home-sidebar-toggle:hover {
+    background: color-mix(in srgb, var(--ws-text) 7%, var(--ws-sidebar));
+    border-color: var(--ws-text-secondary);
+    color: var(--ws-text);
+  }
+
+  .home-shell.home-shell--sidebar-collapsed .home-sidebar .home-sidebar-toggle {
+    top: calc(var(--home-topbar-height) + 4px);
+    left: calc((var(--workspace-sidebar-collapsed-width) - 26px) / 2);
+  }
+
+  .home-shell.home-shell--sidebar-collapsed .home-sidebar {
+    padding-top: calc(var(--home-topbar-height) + 34px);
+  }
+}

@@ -39,6 +39,18 @@ export async function readChinaPlanProducts(runId: string, items: SnapshotItem[]
     }
     for (const row of rows) packaging.set(row.id, row);
   }
+  const orderIds = [...new Set(Object.values(inputs).flatMap(input =>
+    (input.arrivals ?? []).flatMap(arrival => arrival.orderId ? [arrival.orderId] : [])))];
+  const orderNumbers = new Map<string, string | null>();
+  for (let offset = 0; offset < orderIds.length; offset += 100) {
+    const { data: orders, error: orderError } = await admin.from("ved_orders")
+      .select("id,order_number").in("id", orderIds.slice(offset, offset + 100));
+    if (orderError) {
+      console.error("Could not read VED order numbers for procurement", orderError.message);
+      break;
+    }
+    for (const order of orders ?? []) orderNumbers.set(order.id, order.order_number);
+  }
   return products.map(item => {
     const carton = packaging.get(item.calculation_item_id);
     const input = inputs[item.calculation_item_id];
@@ -49,7 +61,9 @@ export async function readChinaPlanProducts(runId: string, items: SnapshotItem[]
       id: item.calculation_item_id, enot: item.master_code!, article: item.offer_id,
       name: item.name ?? item.offer_id, stock: Number(item.physical_stock),
       cartonUnits: Number(carton?.units_per_carton ?? 0), cartonM3: Number(carton?.transport_carton_volume_m3 ?? 0),
-      weeks: input.weeks.map(Number), arrivals: input.arrivals, canReduceRate: input.canReduceRate,
+      weeks: input.weeks.map(Number), arrivals: input.arrivals.map(arrival => ({ ...arrival,
+        orderNumber: arrival.orderId ? orderNumbers.get(arrival.orderId) : undefined,
+      })), canReduceRate: input.canReduceRate,
     };
   });
 }

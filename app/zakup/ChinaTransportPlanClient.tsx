@@ -77,7 +77,7 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
     <div className="china-plan-actions">
       {calculation}
       <Button type="button" onClick={openDraft} disabled={pending}>
-        {pending ? "Открываем черновик…" : "Оформить заказ"}
+        {pending ? "Открываем черновик…" : "Сформировать заказ"}
       </Button>
     </div>
     {error && <p role="alert" className="china-plan-notice">{error}</p>}
@@ -89,9 +89,8 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
           {!plans.best && plans.future[0] && <small>Добор {dateLabel(today, plans.future[0].orderDay)}</small>}
         </div>
         <div className="china-plan-fill">
-          <div className="china-plan-fill-heading">
-            <span>Заполняемость</span>
-            <strong>{selected ? volume(selectedVolume) + " / " + capacity + " м³" : "—"}</strong>
+          <span>Заполняемость</span>
+          <strong>{selected ? volume(selectedVolume) + " / " + capacity + " м³" : "—"}</strong>
             <div className="china-plan-vehicle-choice">
               {vehicles.map(vehicle => <span key={vehicle.id} aria-hidden="true">{vehicle.label}</span>)}
               <ChoiceField variant="field" label="Транспорт для заказа" value={picked} disabled={pending}
@@ -101,7 +100,6 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
                   if (vehicle) setPicked(vehicle.id);
                 }} />
             </div>
-          </div>
           {selected && <>
             <progress aria-label="Загрузка выбранного транспорта" value={Math.min(selectedVolume, capacity)} max={capacity} />
             <small className="china-plan-load">{selectedCartons} кор. · {selectedLines.length} ЕНОТ · вне отправки {outsideLines} ЕНОТ</small>
@@ -176,9 +174,7 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
                 </td>
                 <td>{number(product.stock)} / {number(product.arrivals.reduce((sum, entry) => sum + entry.units, 0))}
                   {product.arrivals.map((entry, index) => <small key={index}>
-                    ВЭД: {number(entry.units)} шт. · {entry.orderId
-                      ? <Link className="china-plan-arrival-link" href={"/orders/" + entry.orderId}>{entry.day ?? "Без даты прибытия"}</Link>
-                      : (entry.day ?? "Без даты прибытия")}
+                    {number(entry.units)} шт.{entry.orderId && <> (<Link className="china-plan-arrival-link" href={"/orders/" + entry.orderId}>{entry.orderNumber?.trim() || "Заказ"}</Link>)</>}
                   </small>)}
                 </td>
                 <td>{dueDay === null ? "—" : dateLabel(today, dueDay)}

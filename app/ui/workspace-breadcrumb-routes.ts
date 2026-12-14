@@ -28,9 +28,9 @@ const routes: Record<string, RouteSpec> = {
   "/registry/calculator": { label: "Калькулятор ВЭД", parent: "/registry" },
   "/documents": { label: "Документы" },
   "/references": { label: "Справочники ВЭД" },
-  "/unit-economics": { label: "Юнит-экономика" },
-  "/unit-economics/commissions": { label: "Комиссии", parent: "/unit-economics" },
-  "/unit-economics/logistics": { label: "Логистика и тарифы", parent: "/unit-economics" },
+  "/analytics": { label: "Аналитика" },
+  "/analytics/new-products": { label: "Новые товары", parent: "/analytics" },
+  "/analytics/reference": { label: "Справочник", parent: "/analytics" },
   ...Object.fromEntries(MARKETPLACES.flatMap(({ slug, label }) => {
     const parent = "/" + slug;
     return [
@@ -77,7 +77,7 @@ const segmentLabels: Record<string, string> = {
   "documents": "Документы",
   "orders": "Заказы",
   "sku-list": "Список артикулов",
-  "unit-economics": "Юнит-экономика",
+  "analytics": "Аналитика",
   "wildberries": "Wildberries",
   "yandex-market": "Яндекс Маркет",
   "ozon": "Ozon",

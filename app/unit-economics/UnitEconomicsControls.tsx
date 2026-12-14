@@ -1,22 +1,4 @@
-import Link from "next/link";
 import { MARKET_NAMES, MODELS, type Marketplace, type ModelKey } from "@/lib/unit-economics/model-config";
-
-const sections = [
-  ["overview", "/unit-economics", "К юнит-экономике"],
-  ["commissions", "/unit-economics/commissions", "Комиссии"],
-  ["logistics", "/unit-economics/logistics", "Логистика и тарифы"],
-] as const;
-
-export function UnitEconomicsSections({ current }: { current: typeof sections[number][0] }) {
-  return (
-    <nav className="unit-sections" aria-label="Разделы юнит-экономики">
-      {sections.map(([key, href, label]) => (
-        <Link key={key} href={href} className="unit-button"
-          aria-current={key === current ? "page" : undefined}>{label}</Link>
-      ))}
-    </nav>
-  );
-}
 
 const markets = ["ozon", "wb", "ym"] as const;
 export const salesModels: Record<Marketplace, readonly ModelKey[]> = {

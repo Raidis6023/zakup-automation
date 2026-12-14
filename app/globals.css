@@ -1260,3 +1260,49 @@ button {
   .mp-products-header > .ym-products-toggle { flex: 1 0 100%; }
   .mp-products-export-button { margin: 0 12px 12px auto; }
 }
+
+/* Branded native checkboxes preserve label, keyboard and form behavior. */
+:root input[type="checkbox"]:not([role="switch"]) {
+  appearance: none;
+  display: inline-grid;
+  place-content: center;
+  box-sizing: border-box;
+  padding: 0;
+  min-block-size: 0;
+  min-inline-size: 0;
+  inline-size: 16px;
+  block-size: 16px;
+  flex: 0 0 16px;
+  vertical-align: middle;
+  border: 1px solid var(--ws-text-secondary, #777);
+  border-radius: 4px;
+  background: var(--ws-surface, Canvas);
+  cursor: pointer;
+}
+:root input[type="checkbox"]:not([role="switch"]):is(:checked, :indeterminate) {
+  border-color: var(--ws-blue, #98522e);
+  background: var(--button, #98522e);
+  color: var(--button-text, #fff);
+}
+:root input[type="checkbox"]:not([role="switch"]):checked::after {
+  content: "";
+  inline-size: 8px;
+  block-size: 5px;
+  border: solid currentColor;
+  border-width: 0 0 2px 2px;
+  transform: translateY(-1px) rotate(-45deg);
+}
+:root input[type="checkbox"]:not([role="switch"]):indeterminate::after {
+  content: "";
+  inline-size: 8px;
+  border-top: 2px solid currentColor;
+}
+:root input[type="checkbox"]:not([role="switch"]):focus-visible {
+  outline: 2px solid var(--ws-blue, Highlight);
+  outline-offset: 3px;
+}
+:root input[type="checkbox"]:not([role="switch"]):disabled { opacity: .5; cursor: default; }
+@media (forced-colors: active) {
+  :root input[type="checkbox"]:not([role="switch"]) { appearance: auto; }
+  :root input[type="checkbox"]:not([role="switch"])::after { display: none; }
+}
