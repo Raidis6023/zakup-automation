@@ -1,6 +1,8 @@
 "use client";
 import { useMemo, useState } from "react";
 import Button from "../ui/Button";
+import MetricsStrip from "../ui/MetricsStrip";
+import ProductDetailsDialog from "../ui/ProductDetailsDialog";
 
 export type StockEvent = {
   date: string; source: "АВЕДЭКС" | "ОХ"; previous: number; current: number; delta: number;
@@ -31,7 +33,8 @@ export default function StocksClient(props: Props) {
   const { rows, aDate, aPrev, oDate, oPrev, aTotal, oTotal, missing, calculatedFromLatest, aUploadedAt, oUploadedAt } = props;
   const [search, setSearch] = useState("");
   const [changed, setChanged] = useState(false);
-  const [open, setOpen] = useState<string[]>([]);
+  const [activeCode, setActiveCode] = useState<string | null>(null);
+  const active = rows.find(row => row.code === activeCode);
   const [limit, setLimit] = useState(50);
   const filtered = useMemo(() => rows.filter((r) =>
     (r.article + " " + r.name + " " + (r.masterCode || "")).toLowerCase()
@@ -87,11 +90,8 @@ export default function StocksClient(props: Props) {
           <th className="right">ОХ</th><th className="right">Всего</th>
           <th className="right">Δ АВЕДЭКС</th><th className="right">Δ ОХ</th></tr></thead>
         <tbody>
-          {filtered.slice(0, limit).map((r) => {
-            const expanded = open.includes(r.code);
-            return <StockLine key={r.code} row={r} expanded={expanded} onClick={() =>
-              setOpen((s) => s.includes(r.code) ? s.filter((key) => key !== r.code) : [...s, r.code])} />;
-          })}
+          {filtered.slice(0, limit).map(row =>
+            <StockLine key={row.code} row={row} onClick={() => setActiveCode(row.code)} />)}
           {filtered.length === 0 && <tr><td colSpan={6}>Товары не найдены.</td></tr>}
         </tbody>
       </table></div>
@@ -104,27 +104,36 @@ export default function StocksClient(props: Props) {
       реальную недостачу по формуле «прошлый остаток + приход − расход» пока не вычисляем.
       Возвраты с МП автоматически на АВЕДЭКС или ОХ не приходуем.
     </div>
+    {active && <ProductDetailsDialog title={active.name || active.article}
+      subtitle={[active.article, active.masterCode && "ЕНОТ " + active.masterCode].filter(Boolean).join(" · ")}
+      onClose={() => setActiveCode(null)}>
+      <MetricsStrip items={[
+        {label:"АВЕДЭКС",value:num(active.avedex)},
+        {label:"ОХ",value:num(active.oh)},
+        {label:"Всего",value:num(active.avedex + active.oh)},
+      ]}/>
+      <h3 className="stocks-history-title">Изменения по Excel за месяц</h3>
+      {active.history.length ? active.history.map((entry, index) => <div className="stocks-event" key={entry.source + entry.date + index}>
+        <time dateTime={entry.date}>{day(entry.date)}</time><strong>{entry.source}</strong>
+        <span>{num(entry.previous)} → {num(entry.current)}</span>
+        <strong>{diff(entry.delta)}</strong><span className="stocks-tiny">Причина не установлена</span>
+      </div>) : <p className="stocks-tiny">Нет двух сравнимых выгрузок за последний месяц.</p>}
+    </ProductDetailsDialog>}
   </>;
 }
-function StockLine({row:r,expanded,onClick}:{row:StockRow;expanded:boolean;onClick:()=>void}) {
-  return <>
-    <tr>
-      <td><button type="button" className="ws-inline-toggle stocks-expand" aria-expanded={expanded} onClick={onClick}>
-        {expanded ? "▾" : "▸"} <strong>{r.article}</strong></button>
-        <div className="stocks-tiny">{r.name}</div>
-        {r.masterCode && <div className="stocks-tiny">Код: {r.masterCode}</div>}</td>
-      <td className="right">{num(r.avedex)}{r.missingAvedex && <span title="Нет строки в последнем Excel"> *</span>}</td>
-      <td className="right">{num(r.oh)}{r.missingOh && <span title="Нет строки в последнем Excel"> *</span>}</td>
-      <td className="right"><strong>{num(r.avedex + r.oh)}</strong></td>
-      <td className="right">{diff(r.aDelta)}</td><td className="right">{diff(r.oDelta)}</td>
-    </tr>
-    {expanded && <tr className="stocks-detail"><td colSpan={6}>
-      <strong>Изменения по Excel за месяц</strong>
-      {r.history.length ? r.history.map((e, i) => <div className="stocks-event" key={e.source+e.date+i}>
-        <span>{day(e.date)}</span><strong>{e.source}</strong>
-        <span>{num(e.previous)} → {num(e.current)}</span>
-        <strong>{diff(e.delta)}</strong><span className="stocks-tiny">Причина не установлена</span>
-      </div>) : <p className="stocks-tiny">Нет двух сравнимых выгрузок за последний месяц.</p>}
-    </td></tr>}
-  </>;
+
+function StockLine({row:r,onClick}:{row:StockRow;onClick:()=>void}) {
+  return <tr>
+    <td>
+      <button type="button" className="stocks-expand" aria-haspopup="dialog" onClick={onClick}>
+        <strong>{r.article}</strong>
+        {r.name && r.name !== r.article && <span className="stocks-tiny">{r.name}</span>}
+      </button>
+      {r.masterCode && <div className="stocks-tiny">Код: {r.masterCode}</div>}
+    </td>
+    <td className="right">{num(r.avedex)}{r.missingAvedex && <span title="Нет строки в последнем Excel"> *</span>}</td>
+    <td className="right">{num(r.oh)}{r.missingOh && <span title="Нет строки в последнем Excel"> *</span>}</td>
+    <td className="right"><strong>{num(r.avedex + r.oh)}</strong></td>
+    <td className="right">{diff(r.aDelta)}</td><td className="right">{diff(r.oDelta)}</td>
+  </tr>;
 }

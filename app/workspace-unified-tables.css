@@ -338,6 +338,7 @@ html:has(body > .home-shell[data-accent-area]) {
    Sidebar, selectors and calendars are unaffected. The viewport uses the same palette above. */
 .home-shell[data-accent-area] .workspace-content :is(
   .workspace-table-scroll,
+  .workspace-scrollport,
   .table-wrapper,
   .sku-list-table-scroll,
   .sku-new-scroll,
@@ -377,6 +378,7 @@ html:has(body > .home-shell[data-accent-area]) {
 @supports selector(::-webkit-scrollbar) {
 .home-shell[data-accent-area] .workspace-content :is(
   .workspace-table-scroll,
+  .workspace-scrollport,
   .table-wrapper,
   .sku-list-table-scroll,
   .sku-new-scroll,
@@ -408,6 +410,7 @@ html:has(body > .home-shell[data-accent-area]) {
 }
 .home-shell[data-accent-area] .workspace-content :is(
   .workspace-table-scroll,
+  .workspace-scrollport,
   .table-wrapper,
   .sku-list-table-scroll,
   .sku-new-scroll,
@@ -440,6 +443,7 @@ html:has(body > .home-shell[data-accent-area]) {
 }
 .home-shell[data-accent-area] .workspace-content :is(
   .workspace-table-scroll,
+  .workspace-scrollport,
   .table-wrapper,
   .sku-list-table-scroll,
   .sku-new-scroll,
@@ -468,6 +472,7 @@ html:has(body > .home-shell[data-accent-area]) {
 )::-webkit-scrollbar-track,
 .home-shell[data-accent-area] .workspace-content :is(
   .workspace-table-scroll,
+  .workspace-scrollport,
   .table-wrapper,
   .sku-list-table-scroll,
   .sku-new-scroll,
@@ -498,6 +503,7 @@ html:has(body > .home-shell[data-accent-area]) {
 }
 .home-shell[data-accent-area] .workspace-content :is(
   .workspace-table-scroll,
+  .workspace-scrollport,
   .table-wrapper,
   .sku-list-table-scroll,
   .sku-new-scroll,
@@ -531,6 +537,7 @@ html:has(body > .home-shell[data-accent-area]) {
 }
 .home-shell[data-accent-area] .workspace-content :is(
   .workspace-table-scroll,
+  .workspace-scrollport,
   .table-wrapper,
   .sku-list-table-scroll,
   .sku-new-scroll,
@@ -559,6 +566,7 @@ html:has(body > .home-shell[data-accent-area]) {
 )::-webkit-scrollbar-thumb:hover,
 .home-shell[data-accent-area] .workspace-content :is(
   .workspace-table-scroll,
+  .workspace-scrollport,
   .table-wrapper,
   .sku-list-table-scroll,
   .sku-new-scroll,

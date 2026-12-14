@@ -17,3 +17,26 @@
 .ved-tariffs-history-table th, .ved-tariffs-history-table td { padding: 8px 12px; border-bottom: 1px solid var(--ws-border-soft); }
 .ved-tariffs-history-table th { position: sticky; inset-block-start: 0; background: var(--ws-surface); }
 .ved-tariffs-history-table td:nth-child(2), .ved-tariffs-history-table td:nth-child(3) { white-space: nowrap; }
+
+.ved-tariffs-tools > button {
+  min-height: var(--ui-control-height-compact);
+  height: var(--ui-control-height-compact);
+  padding-block: 0;
+}
+.ved-tariffs-history-filter > input.input {
+  box-sizing: border-box;
+  width: min(220px, 100%);
+  min-height: var(--ui-control-height-compact);
+  height: var(--ui-control-height-compact);
+  margin: 0;
+  padding-block: 0;
+}
+.ved-tariffs-history-choice { display: grid; width: max-content; max-width: 100%; }
+.ved-tariffs-history-choice > :is(span, button) { grid-area: 1 / 1; }
+.ved-tariffs-history-choice > span {
+  visibility: hidden;
+  padding-inline: 10px 32px;
+  font-size: var(--ui-font-size-compact);
+  font-weight: var(--ui-font-weight-secondary);
+  white-space: nowrap;
+}

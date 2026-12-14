@@ -28,3 +28,20 @@
 .wallpaper[data-thumbnail="true"][data-logo="true"]::before {
   background-size: 145% auto;
 }
+
+/* Settings show the whole design at a readable contrast, even for sparse art. */
+.wallpaper[data-preview="true"]:not([data-logo="true"]) {
+  background: transparent;
+  filter: drop-shadow(0 0 .65px color-mix(in srgb, var(--ui-theme-text) 50%, transparent));
+}
+
+.wallpaper[data-preview="true"]:not([data-logo="true"])::before {
+  background: color-mix(in srgb, var(--ui-theme-text) 67%, var(--ui-theme-accent));
+  mask-size: 100% 100%;
+  opacity: .8;
+}
+
+.wallpaper[data-preview="true"][data-logo="true"]::before {
+  background-size: 100% auto;
+  opacity: .76;
+}

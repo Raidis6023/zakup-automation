@@ -65,7 +65,7 @@ export default async function VedRegistryPage(){
   issue=error instanceof VedAccessError?error.message:
    "Не удалось получить сохранённые расчёты из базы. Попробуйте открыть раздел повторно.";
  }
- return <VedSectionIntro showFooter={false} title="Реестр товаров и расчётов"
+ return <VedSectionIntro title="Реестр товаров и расчётов"
   description="Поиск товаров, версии расчётов себестоимости и переход к исходным КП.">
   {issue?<article className="ved-module-panel ved-registry-panel" role="alert">
    <h2>Реестр недоступен</h2><p>{issue}</p>
