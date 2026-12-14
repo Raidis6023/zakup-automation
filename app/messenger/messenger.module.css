@@ -1,4 +1,4 @@
-.messenger {
+.messageColors {
   --chat-surface: var(--ws-surface, #fff);
   --chat-quiet: var(--ws-surface-soft, #f8f6f1);
   --chat-line: var(--ws-border, #d9d2c7);
@@ -10,6 +10,9 @@
   --chat-own: var(--ui-theme-selection);
   --chat-own-line: var(--ui-theme-border);
   --chat-selected-line: var(--ui-theme-accent);
+}
+
+.messenger {
   display: grid;
   grid-template-columns: minmax(0, 280px) minmax(0, 1fr);
   width: 100%;
@@ -431,6 +434,8 @@ button.pinChat {
 button.pinChat[aria-pressed="true"], button.pinChat:hover { color: var(--chat-mark); background: var(--chat-selected); }
 
 .timeline { position: relative; display: flex; flex-direction: column; min-height: 0; flex: 1 1 0; }
+.timeline[data-wallpaper="true"] { isolation: isolate; }
+.timeline[data-wallpaper="true"] > .history { background: transparent; }
 .unreadBoundary {
   display: flex;
   align-items: center;
