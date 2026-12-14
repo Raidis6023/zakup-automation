@@ -3,6 +3,7 @@
 import { useMemo, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import Button from "../ui/Button";
+import ProductDetailsDialog from "../ui/ProductDetailsDialog";
 import { ChoiceField } from "../ui/WorkspaceDateFields";
 import Link from "next/link";
 import { createChinaTransportDraft } from "../actions";
@@ -23,7 +24,7 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
   const [only, setOnly] = useState("open");
   const [query, setQuery] = useState("");
   const [quantities, setQuantities] = useState<Record<string, number>>({});
-  const [expanded, setExpanded] = useState<string | null>(null);
+  const [selectedProductId, setSelectedProductId] = useState<string | null>(null);
   const [requestId, setRequestId] = useState<string>();
   const [error, setError] = useState("");
   const [pending, startTransition] = useTransition();
@@ -58,6 +59,8 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
     }
   }).sort((a, b) => (a.dueDay ?? Infinity) - (b.dueDay ?? Infinity) ||
     a.product.enot.localeCompare(b.product.enot)) ?? [];
+
+  const detail = selected?.lines.find(line => line.product.id === selectedProductId);
 
   function openDraft() {
     const id = requestId ?? crypto.randomUUID();
@@ -149,7 +152,7 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
           <colgroup><col />{Array.from({ length: 7 }, (_, index) => <col key={index} />)}</colgroup>
           <thead><tr><th>Товар / ЕНОТ</th><th>Темп, шт./день</th><th>На складах / ВЭД</th>
             <th>Заказать до</th><th>Первый дефицит</th><th>Потребность, шт.</th><th>В отправку, кор.</th><th>Объём, м³</th></tr></thead>
-          {visible.map(line => {
+          <tbody>{visible.map(line => {
             const { product, firstGap, dueDay } = line;
             const key = picked + ":" + product.id;
             const canEdit = product.cartonM3 > 0 && product.cartonUnits > 0 && line.need > 0;
@@ -160,10 +163,9 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
             const missingCarton = product.cartonUnits <= 0
               ? (product.cartonM3 > 0 ? "Нет вложимости" : "Нет вложимости и объёма")
               : "Нет объёма короба";
-            return <tbody key={key}>
-              <tr aria-selected={expanded === key}>
-                <td><button className="china-plan-item" type="button" aria-expanded={expanded === key}
-                  onClick={() => setExpanded(expanded === key ? null : key)}><span aria-hidden="true">{expanded === key ? "▾" : "▸"}</span>{product.name}</button>
+            return <tr key={key}>
+                <td><button className="china-plan-item" type="button" aria-haspopup="dialog"
+                  onClick={() => setSelectedProductId(product.id)}>{product.name}</button>
                   <small>{product.enot} · {product.article}</small></td>
                 <td>{number(line.rate)}
                   {change !== 0 && <small className="china-plan-rate-change" data-direction={change > 0 ? "up" : "down"}
@@ -193,17 +195,19 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
                         aria-label={missingCarton + " для " + product.article + ". Открыть габариты"}>{missingCarton}</Link>
                     : "—")}</td>
                 <td>{canEdit ? volume(cartons * product.cartonM3) : "—"}</td>
-              </tr>
-              {expanded === key && selected && <tr className="china-plan-detail-row"><td colSpan={8}><div className="china-plan-detail">
-                <StockProjection today={today} plan={selected} line={{ ...line, cartons }} />
-                <p>Продажи за 4 недели: {product.weeks.join(" / ")} шт. · в коробе {product.cartonUnits || "—"} шт.</p>
-                {firstGap && <p>Под риском около {number(firstGap.units)} шт. до {dateLabel(today, firstGap.end)} включительно.</p>}
-              </div></td></tr>}
-            </tbody>;
-          })}
+              </tr>;
+          })}</tbody>
         </table>
       </div>}
     </section>
+    {selected && detail && <ProductDetailsDialog title={detail.product.name}
+      subtitle={detail.product.enot + " · " + detail.product.article} onClose={() => setSelectedProductId(null)}>
+      <div className="china-plan-detail">
+        <StockProjection today={today} plan={selected} line={{ ...detail, cartons: getCartons(detail) }} />
+        <p>Продажи за 4 недели: {detail.product.weeks.join(" / ")} шт. · в коробе {detail.product.cartonUnits || "—"} шт.</p>
+        {detail.firstGap && <p>Под риском около {number(detail.firstGap.units)} шт. до {dateLabel(today, detail.firstGap.end)} включительно.</p>}
+      </div>
+    </ProductDetailsDialog>}
   </>;
 }
 

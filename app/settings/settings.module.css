@@ -228,9 +228,12 @@
   .previewSidebar { display: none; }
 }
 
+.settings.wallpaperSettings { width: min(100%, 1080px); }
+
 .wallpaperPreview, .wallpaperSwatch {
   position: relative;
   isolation: isolate;
+  background: var(--ui-theme-page);
   overflow: hidden;
   border: 1px solid var(--ui-theme-border);
 }
@@ -242,6 +245,7 @@
   align-items: flex-start;
   gap: var(--ui-space-3);
   min-height: 220px;
+  aspect-ratio: 2.45;
   padding: var(--ui-space-3) clamp(12px, 4vw, 36px);
   border-radius: var(--ui-surface-radius);
 }

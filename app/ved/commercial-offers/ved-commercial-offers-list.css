@@ -10,3 +10,35 @@
 .ved-quote-table th{font-weight:700;color:var(--ws-text-muted)}.ved-quote-table td small{display:block;color:var(--ws-text-muted);font-size:10px;margin-top:4px}
 .ved-quote-warning{color:#eeb978}.ved-quote-ready{color:#37c98e}.ved-quote-error{color:#eb6b78}
 @media(max-width:640px){.ved-quote-entry-head{align-items:flex-start;flex-direction:column}}
+
+.ved-quote-entries {
+  min-height: 0;
+  align-content: start;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+@media (min-width: 801px) and (min-height: 600px) {
+  .home-shell:has(.ved-commercial-offers-page) > .home-main {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    min-height: 0;
+  }
+  .home-shell:has(.ved-commercial-offers-page) > .home-main > .home-content,
+  .workspace-content--module .page.ved-commercial-offers-page,
+  .ved-commercial-offers-page > .container,
+  .ved-commercial-offers-page .ved-module-content,
+  .ved-commercial-offers-page .ved-quote-list {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  .home-shell:has(.ved-commercial-offers-page) > .home-main > .home-content {
+    padding-bottom: var(--ui-space-4);
+  }
+  .ved-commercial-offers-page .ved-module-content { padding-bottom: 0; }
+  .ved-commercial-offers-page .ved-quote-list-heading { flex-shrink: 0; }
+}

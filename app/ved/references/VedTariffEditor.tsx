@@ -1,7 +1,7 @@
 "use client";
 import Button from "@/app/ui/Button";
 import WorkspaceCollapsiblePanel from "@/app/WorkspaceCollapsiblePanel";
-import { DateField } from "@/app/ui/WorkspaceDateFields";
+import { ChoiceField, DateField } from "@/app/ui/WorkspaceDateFields";
 import { useEffect, useState } from "react";
 import { VED_TARIFFS, type VedTariffKey, type TariffRow } from "@/lib/ved-calculation/tariffs";
 import "@/app/ui/info-disclosure.css";
@@ -17,6 +17,7 @@ type Response = {
 };
 const editableGroups = ["Контейнеры и фуры","Логистика","Разовые расходы","Налоги"] as const;
 const groups = ["Курсы", ...editableGroups] as const;
+const historyGroups = [{value:"",label:"Все разделы"}, ...editableGroups.map(group => ({value:group,label:group}))];
 const groupFor = (section: string) => section === "Контейнер" || section === "Фуры" ? "Контейнеры и фуры" : section;
 const byKey = new Map(VED_TARIFFS.map(item => [item.key,item]));
 const fmt = (n: number, currency = false) => new Intl.NumberFormat("ru-RU", {
@@ -102,7 +103,7 @@ export default function VedTariffEditor() {
           setEditing(!editing); setKey(null); setSaveError("");
         }}>{editing ? "Завершить редактирование" : "Редактировать"}</Button>}
         <label className="ved-tariffs-control"><span>Показать значения на дату</span>
-          <DateField value={date} onChange={event => { setKey(null); setEditing(false); setDate(event.target.value); }} disabled={saving}/>
+          <DateField variant="compact" value={date} onChange={event => { setKey(null); setEditing(false); setDate(event.target.value); }} disabled={saving}/>
         </label>
       </div>
     </div>
@@ -158,13 +159,15 @@ export default function VedTariffEditor() {
     </div>
     {data?.canEdit && <WorkspaceCollapsiblePanel tone="general" icon="vedOrders" title="История изменений" className="ved-tariffs-history-panel">
       <div className="ved-tariffs-history-filter">
-        <label className="ved-tariffs-control"><span>Раздел справочника</span>
-          <select value={groupFilter} onChange={event => setGroupFilter(event.target.value)}>
-            <option value="">Все разделы</option>
-            {editableGroups.map(group => <option key={group}>{group}</option>)}
-          </select>
-        </label>
-        <input type="search" className="workspace-search-field" aria-label="Поиск по истории тарифов"
+        <div className="ved-tariffs-control">
+          <span>Раздел справочника</span>
+          <div className="ved-tariffs-history-choice">
+            {historyGroups.map(group => <span key={group.value} aria-hidden="true">{group.label}</span>)}
+            <ChoiceField variant="field" label="Раздел справочника" value={groupFilter}
+              options={historyGroups} onChange={setGroupFilter}/>
+          </div>
+        </div>
+        <input type="search" className="input workspace-search-field" aria-label="Поиск по истории тарифов"
           value={historySearch} onChange={event => setHistorySearch(event.target.value)}/>
       </div>
       <div className="ved-tariffs-history" tabIndex={0} role="region" aria-label="Таблица истории изменений тарифов">
@@ -180,6 +183,5 @@ export default function VedTariffEditor() {
         </table>
       </div>
     </WorkspaceCollapsiblePanel>}
-    <p className="ved-tariffs-muted">Исторические расчёты хранят применённые значения в отдельных версиях.</p>
   </article>;
 }

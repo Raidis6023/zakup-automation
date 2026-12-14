@@ -351,7 +351,8 @@
   font: var(--ui-font-label);
   color: var(--ws-text-secondary);
 }
-.ved-order-stages li[aria-current="step"] {
+.ved-order-stages li { display: flex; align-items: center; }
+.ved-order-stages li[aria-current="step"] > span {
   padding: 4px 7px;
   background: var(--ws-surface-hover);
   border-radius: var(--ui-control-radius);
@@ -390,45 +391,50 @@
 }
 
 @media (min-width: 1121px) and (min-height: 640px) {
-  .home-shell:has(.ved-order-layout--draft) > .home-main {
+  .home-shell:has(.ved-order-layout) > .home-main {
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
     height: 100dvh;
     min-height: 0;
   }
-  .home-shell:has(.ved-order-layout--draft) > .home-main > .home-content,
-  .workspace-content--module .ved-order-page:has(.ved-order-layout--draft),
-  .ved-order-page:has(.ved-order-layout--draft) > .container,
-  .ved-order-layout--draft {
+  .home-shell:has(.ved-order-layout) > .home-main > .home-content,
+  .workspace-content--module .ved-order-page:has(.ved-order-layout),
+  .ved-order-page:has(.ved-order-layout) > .container,
+  .ved-order-layout {
     display: flex;
     flex-direction: column;
     flex: 1 1 auto;
     min-height: 0;
   }
-  .home-shell:has(.ved-order-layout--draft) > .home-main > .home-content {
+  .home-shell:has(.ved-order-layout) > .home-main > .home-content {
     padding-bottom: var(--ui-space-4);
   }
-  .ved-order-layout--draft > :not(.ved-order-workarea) { flex-shrink: 0; }
-  .ved-order-layout--draft .ved-order-workarea {
+  .ved-order-layout { overflow: auto; }
+  .ved-order-layout > :not(.ved-order-workarea) { flex-shrink: 0; }
+  .ved-order-layout .ved-order-workarea {
     flex: 1 1 0;
-    min-height: 0;
+    min-height: min(230px, 40dvh);
     align-items: stretch;
   }
-  .ved-order-layout--draft .ved-order-items {
+  .ved-order-layout .ved-order-items {
     display: flex;
     flex-direction: column;
     min-height: 0;
   }
-  .ved-order-layout--draft .ved-order-table-scroll {
+  .ved-order-layout .ved-order-table-scroll {
     flex: 1 1 auto;
     min-height: 0;
     overflow: auto;
     overscroll-behavior: contain;
   }
-  .ved-order-layout--draft .ved-order-sidebar {
-    grid-template-rows: minmax(min-content, 3fr) minmax(min-content, 2fr) auto;
+  .ved-order-layout .ved-order-sidebar {
+    grid-template-rows: minmax(0, 3fr) minmax(0, 2fr) auto;
     overflow: auto;
     overscroll-behavior: contain;
+  }
+  .ved-order-layout .ved-order-side-panel {
+    min-height: 0;
+    overflow: auto;
   }
 }

@@ -4,7 +4,11 @@ import styles from "./ChatWallpaper.module.css";
 
 type WallpaperArt = { id: string; strength: number };
 
-export default function ChatWallpaper({ wallpaper, thumbnail = false }: { wallpaper: WallpaperArt; thumbnail?: boolean }) {
+export default function ChatWallpaper({ wallpaper, thumbnail = false, preview = false }: {
+  wallpaper: WallpaperArt;
+  thumbnail?: boolean;
+  preview?: boolean;
+}) {
   const url = `/panda/chat-wallpapers/${wallpaper.id}${thumbnail ? "-thumb" : ""}.webp`;
   return (
     <span
@@ -12,6 +16,7 @@ export default function ChatWallpaper({ wallpaper, thumbnail = false }: { wallpa
       className={styles.wallpaper}
       data-logo={wallpaper.id === defaultWallpaper.id}
       data-thumbnail={thumbnail}
+      data-preview={preview || undefined}
       style={{ "--chat-wallpaper-image": `url("${url}")`, "--chat-wallpaper-strength": wallpaper.strength } as CSSProperties}
     />
   );

@@ -222,13 +222,13 @@ function CalendarPanel({
 
 export function DateField({
   value, onChange, disabled = false, className = "", style, placeholder = "дд.мм.гггг",
-  min, max, title, required, "aria-label": ariaLabel,
-}: FieldProps) {
+  min, max, title, required, variant = "default", "aria-label": ariaLabel,
+}: FieldProps & { variant?: "default" | "compact" | "inline" }) {
   const button = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   return <>
     <button ref={button} type="button"
-      className={[styles.trigger, className].filter(Boolean).join(" ")}
+      className={[styles.trigger, variant === "inline" ? styles.inlineDate : variant === "compact" ? styles.compactDate : "", className].filter(Boolean).join(" ")}
       data-workspace-field="date"
       style={style} title={title}
       aria-label={ariaLabel || "Выберите дату"}
@@ -236,7 +236,7 @@ export function DateField({
       disabled={disabled}
       onClick={() => setOpen(v => !v)}>
       <span className={value ? styles.value : styles.placeholder}>{displayDate(value) || placeholder}</span>
-      <CalendarGlyph />
+      {variant !== "inline" && <CalendarGlyph />}
     </button>
     {open && !disabled && <PickerPopover anchor={button} onClose={() => setOpen(false)}>
       <CalendarPanel value={value} min={min} max={max} choose={next => {

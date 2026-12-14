@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Button from "@/app/ui/Button";
 import CloseButton from "@/app/ui/CloseButton";
+import ProductDetailsDialog from "@/app/ui/ProductDetailsDialog";
 import MetricsStrip from "@/app/ui/MetricsStrip";
 import { DateField } from "@/app/ui/WorkspaceDateFields";
 import SkuProductPhoto, { useSkuCatalogPhotos } from "./SkuProductPhoto";
@@ -47,7 +48,6 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo }: {
   const [saving, setSaving] = useState<string | null>(null);
   const savingRef = useRef(false);
   const [preview, setPreview] = useState<DisplayRow | null>(null);
-  const dialog = useRef<HTMLDialogElement>(null);
   const [statusProduct, setStatusProduct] = useState<DisplayRow | null>(null);
   const statusDialog = useRef<HTMLDialogElement>(null);
   const statusEnot = statusProduct?.enot;
@@ -68,10 +68,6 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo }: {
     return <SkuProductPhoto large={large} urls={urls} pending={keys.some(key => !catalogPhotos.finished.has(key))}
       onExhausted={() => catalogPhotos.requestPhotos(keys)} onFail={catalogPhotos.markFailed} />;
   }
-
-  useEffect(() => {
-    if (preview && !dialog.current?.open) dialog.current?.showModal();
-  }, [preview]);
 
   useEffect(() => {
     if (statusProduct && !statusDialog.current?.open) statusDialog.current?.showModal();
@@ -199,9 +195,9 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo }: {
           })}
         </div>
         <div className="sku-list-period-controls">
-          <div className="sku-list-period-control"><span>С</span><DateField value={from} max={to}
+          <div className="sku-list-period-control"><span>С</span><DateField variant="inline" value={from} max={to}
             aria-label="Начало периода" onChange={event => setFrom(event.target.value)} /></div>
-          <div className="sku-list-period-control"><span>По</span><DateField value={to} min={from} max={today}
+          <div className="sku-list-period-control"><span>По</span><DateField variant="inline" value={to} min={from} max={today}
             aria-label="Конец периода" onChange={event => setTo(event.target.value)} /></div>
         </div>
         <div className="sku-list-filters">
@@ -257,7 +253,7 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo }: {
                     </Button>
                   </td>
                   {activeTab !== "all" && <><td>{row.cards[0].sku ?? "—"}</td><td>{row.article}</td></>}
-                  <td><button type="button" className="sku-product-open" onClick={() => setPreview(row)}>
+                  <td><button type="button" className="sku-product-open" aria-haspopup="dialog" onClick={() => setPreview(row)}>
                     {productPhoto(row)}<span>{row.name ?? row.article}</span>
                   </button></td>
                   <td className="sku-list-number-cell">{moneyText(row.revenue)}</td><td className="sku-list-number-cell">{purchasesText(row.purchases)}</td>
@@ -315,13 +311,8 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo }: {
           {statusError && <p className="sku-list-status-error" role="alert">{statusError}</p>}
         </article>}
       </dialog>
-      <dialog ref={dialog} className="sku-product-preview" aria-label="Сведения о товаре"
-        onClose={() => setPreview(null)}
-        onClick={event => { if (event.target === dialog.current) dialog.current.close(); }}>
-        {preview && <article>
-          <header><h2>{preview.name ?? preview.article}</h2>
-            <button type="button" className="home-icon-button" onClick={() => dialog.current?.close()}
-              aria-label="Закрыть сведения">×</button></header>
+      {preview && <ProductDetailsDialog title={preview.name ?? preview.article} onClose={() => setPreview(null)}>
+        <div className="sku-product-preview">
           {productPhoto(preview, true)}
           <dl>
             <div><dt>ЕНОТ</dt><dd>{preview.enot ?? "—"}</dd></div>
@@ -332,8 +323,8 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo }: {
             <div><dt>Выручка</dt><dd>{moneyText(preview.revenue)}</dd></div>
             <div><dt>Выкупы</dt><dd>{purchasesText(preview.purchases)}</dd></div>
           </dl>
-        </article>}
-      </dialog>
+        </div>
+      </ProductDetailsDialog>}
     </section>
   );
 }

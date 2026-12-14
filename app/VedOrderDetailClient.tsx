@@ -4780,7 +4780,7 @@ export default function VedOrderDetailClient(
 
 
   return (
-    <div className={`ved-order-layout${preparationEditable ? " ved-order-layout--draft" : ""}`}>
+    <div className="ved-order-layout">
       <header className="ved-order-heading">
         <div>
           <div className="ved-order-title">
@@ -5028,7 +5028,7 @@ export default function VedOrderDetailClient(
               {stageIndex >= 0 && (
                 <ol className="ved-order-stages">
                   {orderStages.map((stage, index) => (
-                    <li key={stage.label} aria-current={index === stageIndex ? "step" : undefined}>{stage.label}</li>
+                    <li key={stage.label} aria-current={index === stageIndex ? "step" : undefined}><span>{stage.label}</span></li>
                   ))}
                 </ol>
               )}

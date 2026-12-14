@@ -54,7 +54,7 @@ export default function ThemeSettings() {
           </div>
         </div>
 
-        <div className={styles.palettes} role="group" aria-labelledby="theme-palette">
+        <div className={`${styles.palettes} workspace-scrollport`} role="group" aria-labelledby="theme-palette">
           {themePalettes.map(({ id, name }) => (
             <button type="button" key={id} aria-pressed={id === palette} onClick={() => setThemePalette(id)}>
               <span className={styles.swatch} data-swatch-palette={id} data-swatch-mode={theme} aria-hidden="true">

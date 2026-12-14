@@ -377,9 +377,7 @@ export default function LogisticsImportClient() {
     message,
     setMessage,
   ] =
-    useState(
-      "Выберите Excel с логистическими данными."
-    );
+    useState("");
 
 
   // ==========================================================
@@ -1203,13 +1201,9 @@ export default function LogisticsImportClient() {
       </section>
 
 
-      <section className="section">
-
-        <div className="reason-text">
-          {message}
-        </div>
-
-      </section>
+      {message && <section className="section" role="status">
+        <div className="reason-text">{message}</div>
+      </section>}
 
 
       {/* ======================================================

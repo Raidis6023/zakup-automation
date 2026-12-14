@@ -43,19 +43,7 @@
   line-height: 1.5;
   color: var(--ws-text-muted);
 }
-.ved-module-footer {
-  padding: 12px 24px 24px 48px;
-  margin: 0;
-  font-size: 12px;
-  color: var(--ws-text-muted);
-}
-.ved-module-footer a {
-  color: var(--ws-active, #148b60);
-  text-decoration: none;
-}
-.ved-module-footer a:hover { text-decoration: underline; }
 @media (max-width: 800px) {
   .ved-module-toolbar { padding: 10px 14px 0; }
   .ved-module-content { padding: 8px 14px 4px; }
-  .ved-module-footer { padding: 10px 14px 22px; }
 }

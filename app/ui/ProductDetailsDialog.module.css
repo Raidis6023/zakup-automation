@@ -1,0 +1,36 @@
+:global(html:has(dialog[data-product-details-dialog][open])) { overflow: hidden; }
+
+.dialog {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  width: min(880px, calc(100vw - 24px));
+  max-height: min(850px, calc(100dvh - 24px));
+  margin: auto;
+  padding: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--ws-border);
+  border-radius: var(--ui-surface-radius);
+  background: var(--ws-surface);
+  color: var(--ws-text);
+}
+
+.dialog::backdrop { background: rgb(23 21 19 / 55%); }
+
+.header {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--ui-space-3);
+  padding: var(--ui-space-4);
+  border-block-end: 1px solid var(--ws-border);
+  background: var(--ws-surface);
+}
+
+.header h2 { margin: 0; font: var(--ui-font-section); overflow-wrap: anywhere; }
+.header p { margin: var(--ui-space-1) 0 0; color: var(--ws-text-secondary); font: var(--ui-font-label); }
+.body { padding: var(--ui-space-4); }

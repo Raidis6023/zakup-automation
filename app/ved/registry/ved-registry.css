@@ -34,8 +34,8 @@
 .ved-registry-table tbody tr:hover{background:var(--ws-hover,rgba(55,201,142,.035))}
 .ved-registry-product{min-width:220px;max-width:340px}
 .ved-registry-product strong,.ved-registry-table td>strong{display:block;overflow-wrap:anywhere}
-.ved-registry-product>strong{color:var(--ws-active,#37c98e)}
-.ved-registry-product span{display:block;line-height:1.5;margin-top:4px;overflow-wrap:anywhere}
+.ved-registry-product > strong{color:var(--ws-text)}
+.ved-registry-product > span{display:block;line-height:1.5;margin-top:4px;overflow-wrap:anywhere;color:var(--ws-text);font-weight:600}
 .ved-registry-table small{display:block;color:var(--ws-text-muted);font-size:10px;margin-top:4px}
 .ved-registry-number{white-space:nowrap;font-variant-numeric:tabular-nums}
 .ved-registry-average{font-weight:700;color:var(--ws-active,#37c98e)!important}

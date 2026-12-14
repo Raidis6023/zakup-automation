@@ -9,9 +9,9 @@
 .stocks-page .stocks-controls label{display:flex;align-items:center;gap:8px;font-size:13px}
 .stocks-page .stocks-search{max-width:520px;min-width:200px;flex:1 1 300px;border-radius:9px}
 .stocks-page .stocks-table{min-width:850px}
-.stocks-page .stocks-expand{padding:4px 0;text-align:left}
-.stocks-page .stocks-expand:hover{text-decoration:underline}
-.stocks-page .stocks-detail td{background:var(--surface-soft);padding:14px 18px}
-.stocks-page .stocks-event{display:flex;gap:14px;align-items:baseline;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--border-soft);font-size:13px}
+.stocks-page .stocks-expand{display:grid;justify-items:start;padding:4px 0 0;text-align:left;background:none;border:0;color:var(--ws-text);font:inherit;cursor:pointer}
+.stocks-page .stocks-expand:hover :is(strong,span){color:var(--ui-theme-accent)}
+.stocks-history-title{margin:var(--ui-space-4) 0 var(--ui-space-2);font:var(--ui-font-panel)}
+.stocks-page .stocks-event{display:flex;gap:14px;align-items:baseline;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--ws-border-soft);font-size:13px}
 .stocks-page .stocks-more{margin-top:14px}
 @media(max-width:800px){.stocks-page .stocks-stats{grid-template-columns:1fr}.stocks-page .stocks-buttons{display:grid}}

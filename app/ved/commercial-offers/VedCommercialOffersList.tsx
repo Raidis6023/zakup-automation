@@ -45,13 +45,13 @@ export default function VedCommercialOffersList(){
   </div>
   {data?.error&&<p className="ved-quote-error">{data.error}</p>}
   {!busy&&data?.offers?.length===0&&<p className="ved-quote-muted">КП пока не загружены. Нажмите «Загрузить КП» сверху.</p>}
-  <div className="ved-quote-entries">
+  <div className="ved-quote-entries workspace-scrollport" role="region" aria-label="Список коммерческих предложений" tabIndex={0}>
    {(data?.offers||[]).map(offer=>{
     const rows=(data?.items||[]).filter(x=>x.offer_id===offer.id);
     const expanded=open===offer.id;
     return <section className="ved-quote-entry" key={offer.id}>
      <div className="ved-quote-entry-head">
-      <button type="button" onClick={()=>setOpen(expanded?null:offer.id)} className="ved-quote-entry-toggle">
+      <button type="button" onClick={()=>setOpen(expanded?null:offer.id)} className="ved-quote-entry-toggle" aria-expanded={expanded}>
        <strong>{offer.quote_code}</strong>
        <span>{offer.supplier_code} · {offer.quote_date} · {offer.item_count} товаров</span>
        <small>{offer.original_file_name}</small>

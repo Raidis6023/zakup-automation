@@ -131,3 +131,20 @@
   line-height: 1.25;
 }
 .choiceTrigger.fieldTrigger .chevron { flex-shrink: 0; margin-left: auto; }
+
+.trigger.compactDate {
+  min-height: var(--ui-control-height-compact);
+  height: var(--ui-control-height-compact);
+  padding-block: 0;
+}
+
+.trigger.inlineDate {
+  width: auto;
+  min-height: 30px;
+  padding: 0 3px;
+  border: 0;
+  background: transparent;
+  font-variant-numeric: tabular-nums;
+}
+
+.trigger.inlineDate:hover:not(:disabled) { color: var(--ws-blue); }
