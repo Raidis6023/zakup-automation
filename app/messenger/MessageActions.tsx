@@ -1,9 +1,18 @@
 "use client";
 
 import { useState } from "react";
+import { Emoji } from "./Emoji";
 import styles from "./messenger.module.css";
 
-const emojis = ["👍", "❤️", "🔥", "👏", "😂", "👀"] as const;
+// Keep existing reaction IDs so stored counts stay attached to the same reaction.
+const reactionOptions = {
+  "👍": { symbol: "🫡", label: "Одобряю" },
+  "❤️": { symbol: "🥰", label: "С любовью" },
+  "🔥": { symbol: "🤩", label: "Огонь" },
+  "👏": { symbol: "🥳", label: "Аплодирую" },
+  "😂": { symbol: "😂", label: "Смешно" },
+  "👀": { symbol: "👀", label: "Смотрю" },
+} as const;
 export type Reaction = { emoji: string; count: number; mine: boolean };
 
 export function MessageActions({ reactions, onReply, onReaction, disabled }: {
@@ -27,14 +36,20 @@ export function MessageActions({ reactions, onReply, onReaction, disabled }: {
         </svg>
       </button>
       {picker && <div className={styles.reactionPicker} role="group" aria-label="Выбрать реакцию">
-        {emojis.map(emoji => <button type="button" key={emoji} aria-label={"Реакция " + emoji}
+        {Object.entries(reactionOptions).map(([emoji, { symbol, label }]) => <button type="button" key={emoji} aria-label={label} title={label}
           aria-pressed={reactions.some(item => item.emoji === emoji && item.mine)} disabled={disabled}
-          onClick={() => { onReaction(emoji); setPicker(false); }}>{emoji}</button>)}
+          onClick={() => { onReaction(emoji); setPicker(false); }}><Emoji symbol={symbol} decorative /></button>)}
       </div>}
     </div>
     {reactions.length > 0 && <div className={styles.reactions} aria-label="Реакции">
-      {reactions.map(item => <button type="button" key={item.emoji} aria-pressed={item.mine} disabled={disabled}
-        aria-label={item.emoji + " · " + item.count} onClick={() => onReaction(item.emoji)}>{item.emoji} {item.count}</button>)}
+      {reactions.map(item => {
+        const option = reactionOptions[item.emoji as keyof typeof reactionOptions];
+        const label = option?.label ?? item.emoji;
+        return <button type="button" key={item.emoji} aria-pressed={item.mine} disabled={disabled}
+          aria-label={label + " · " + item.count} title={label} onClick={() => onReaction(item.emoji)}>
+          <Emoji symbol={option?.symbol ?? item.emoji} decorative /> {item.count}
+        </button>;
+      })}
     </div>}
   </>;
 }
