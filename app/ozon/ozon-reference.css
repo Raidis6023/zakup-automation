@@ -694,18 +694,6 @@ td {
 }
 
 
-.ozon-products-listing-count {
-  margin-top:
-    3px;
-
-  color:
-    var(--ws-text-muted);
-
-  font-size:
-    10px;
-}
-
-
 .ozon-products-offers {
   max-width:
     360px;

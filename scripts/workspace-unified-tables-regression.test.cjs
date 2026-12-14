@@ -191,11 +191,12 @@ assert.match(fboPage,/<OzonFboSupplyClient/);
 assert.match(fboPage,/<PageHeader variant="ozon" title="Поставки FBO"/);
 assert.doesNotMatch(fboPage,/ozon-fbo-page-header-space/);
 assert.ok(fbo.indexOf('"ozon-fbo-supply-facts"') < fbo.indexOf('className="ozon-fbo-supply-actions"'));
-assert.match(supplies,/<RefreshSuppliesIcon className=\{refreshing \? styles.refreshSpinning : undefined\}/);
-assert.match(supplies,/M3 12a9 9 0 0 1 15\.36-6\.36L21 8/);
-assert.match(supplies,/M21 12a9 9 0 0 1-15\.36 6\.36L3 16/);
-assert.match(supplies,/M21 3v5h-5/);
-assert.match(supplies,/M3 21v-5h5/);
+assert.match(supplies,/<RefreshIcon className=\{refreshing \? styles.refreshSpinning : undefined\}/);
+const refreshIcon=read("app/ui/RefreshIcon.tsx");
+assert.match(refreshIcon,/M3 12a9 9 0 0 1 15\.36-6\.36L21 8/);
+assert.match(refreshIcon,/M21 12a9 9 0 0 1-15\.36 6\.36L3 16/);
+assert.match(refreshIcon,/M21 3v5h-5/);
+assert.match(refreshIcon,/M3 21v-5h5/);
 console.log("PASS shared table scrollbars, permanent FBO section and symmetrical supply refresh glyph");
 
 const commonFinance = read("app/components/finance/finance-workspace.css");
@@ -529,7 +530,9 @@ assert.match(ozonLayout,/table\.ozf-financial-table > thead > tr > th\s*\{[^}]*p
 assert.match(metricSource,/onClick=\{\(\)=>setFlow\(false\)\}>Показатели/);
 assert.match(metricSource,/type="checkbox" checked=\{metrics.includes\(k\)\}/);
 assert.match(metricSource,/chosen.map\(key=>/);
-assert.match(metricSource,/lineOnly=\{multi\}/);
+assert.match(metricSource,/lineOnly label=/);
+assert.match(metricSource,/metricKeys=\['orders','buyouts','revenue','profit','advertising'\]/);
+assert.match(metricSource,/ozf-structure-legend/);
 assert.match(ozonClient,/ozonSyncIndicators\(from,to,coverage\[statusKey\]/);
 assert.match(ozonClient,/rememberCoverage\(json as FinanceReport\);received=true;/);
 assert.match(ozonClient,/try\{await load\(true\)\}/);

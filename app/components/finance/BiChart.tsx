@@ -18,7 +18,7 @@ export default function BiChart({points,series,unit='₽',stacked=false,zero=fal
  // All selected days fill the available viewport. Long periods scroll when
  // necessary; short ones use the entire monitor instead of a narrow strip.
  const count=Math.max(1,points.length),measured=Math.max(320,width);
- const w=Math.max(measured,140+count*24);
+ const w=Math.max(measured,140+count*(stacked&&insidePercent?44:24));
  const h=compact?270:!stacked&&count<=8?340:476;
  const axes=stacked?[unit]:Array.from(new Set(series.map(item=>item.unit??unit)));
  const axisUnit=axes[0]??unit, rightUnit=axes[1];

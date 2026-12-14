@@ -1,6 +1,6 @@
 import VedSectionIntro from "../VedSectionIntro";
 import VedRegistryTable from "./VedRegistryTable";
-import {buildVedRegistry,type VedRegistryOffer,type VedRegistrySavedVersion,
+import {buildVedRegistry,registryRowKey,type VedRegistryOffer,type VedRegistrySavedVersion,
  type VedRegistrySourceItem,type VedRegistrySingleSnapshot} from "@/lib/ved-calculation/registry";
 import {requireVedAccess,VedAccessError} from "@/lib/ved-calculation/server-access";
 import {withUniqueOfferArticles} from "@/lib/ved-commercial-offers/article-identities";
@@ -9,13 +9,16 @@ import "./ved-registry.css";
 export const dynamic="force-dynamic";
 export const runtime="nodejs";
 
-/** Read existing saved calculation versions. No schema migration or backfill required. */
+/** Read existing saved calculations and apply exclusions from the registry view. */
 export default async function VedRegistryPage(){
  let issue="";
  let rows:ReturnType<typeof buildVedRegistry>=[];
  let limited=false;
+ let canEdit=false;
  try{
-  const {admin}=await requireVedAccess();
+  const access=await requireVedAccess();
+  const {admin}=access;
+  canEdit=access.canEdit;
   const [offerResult,snapshotResult]=await Promise.all([
    admin.from("ved_commercial_offers")
     .select("id,quote_code,supplier_code,quote_date")
@@ -58,7 +61,16 @@ export default async function VedRegistryPage(){
    items=withUniqueOfferArticles(itemsFromDb);
    versions=(versionResult.data||[]) as VedRegistrySavedVersion[];
   }
-  rows=buildVedRegistry(list,items,versions,savedSingles);
+  const registry=buildVedRegistry(list,items,versions,savedSingles);
+  const knownIds=[...new Set(registry.map(row=>row.id))];
+  const hidden=new Set<string>();
+  for(let offset=0;offset<knownIds.length;offset+=200){
+   const result=await admin.from("ved_registry_hidden_rows").select("entity,subject_id")
+    .in("subject_id",knownIds.slice(offset,offset+200));
+   if(result.error)throw result.error;
+   for(const row of result.data??[])hidden.add(row.entity+":"+row.subject_id);
+  }
+  rows=registry.filter(row=>!hidden.has(registryRowKey(row)));
   limited=list.length===100||items.length===5000||versions.length===200||savedSingles.length===200;
  }catch(error){
   console.error("VED registry failed",error);
@@ -69,6 +81,6 @@ export default async function VedRegistryPage(){
   description="Поиск товаров, версии расчётов себестоимости и переход к исходным КП.">
   {issue?<article className="ved-module-panel ved-registry-panel" role="alert">
    <h2>Реестр недоступен</h2><p>{issue}</p>
-  </article>:<VedRegistryTable rows={rows} limited={limited}/>}
+  </article>:<VedRegistryTable rows={rows} limited={limited} canEdit={canEdit}/>}
  </VedSectionIntro>;
 }

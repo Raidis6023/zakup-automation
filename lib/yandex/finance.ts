@@ -19,6 +19,12 @@ export const rules = [
  ['Хранение невыкупов и возвратов','P','Стоимость услуги','','I','','N','common'],
  ['Подписки','L','Стоимость услуги','','','','J','subscription'],
 ] as const;
+const boostPerSale = 'Буст продаж, оплата за продажи';
+export const yandexCommonAdvertisingSheets = ['Буст продаж, оплата за показы','Товарные баннеры','Полки','Реклама на Маркете'] as const;
+export function yandexAdsMayBeMissing(warning?:string|null, includeCommon = true){
+ if(!warning?.includes('ЯМ не включил листы услуг'))return false;
+ return warning.includes(boostPerSale)||(includeCommon&&yandexCommonAdvertisingSheets.some(sheet=>warning.includes(sheet)));
+}
 export function validDate(x:string){return /^\d{4}-\d{2}-\d{2}$/.test(x)&&!Number.isNaN(Date.parse(x))&&new Date(x).toISOString().slice(0,10)===x;}
 export function date(x:unknown):string {
  const s=String(x??'').trim(); if(/^\d{4}-\d{2}-\d{2}/.test(s))return s.slice(0,10);

@@ -207,9 +207,23 @@ export async function GET(request:NextRequest){
   const allGrouped=groupFinancial(financialLines,(rates??[]) as Rate[],sharedByNm);
   const unallocatedFinancial=allGrouped.find(x=>x.nm_id==='unallocated');
   const grouped=allGrouped.filter(x=>x.nm_id!=='unallocated');
-  const daily=Array.from({length:Math.round((Date.parse(to)-Date.parse(from))/86400000)+1},(_,i)=>{
-    const day=new Date(Date.parse(from)+i*86400000).toISOString().slice(0,10);
-    return {day,finance_complete:coveredDays.has(day),orders_total:null as number|null,orders_by_nm:{} as Record<string,number>,rows:groupFinancial(financialLines.filter(line=>String(line.rrDate??line.rrdDt??line.rrdDate??line.saleDt??'').slice(0,10)===day),(rates??[]) as Rate[],sharedByNm).map(r=>({nm_id:r.nm_id,revenue:r.gross_retail,profit:r.preliminary_result,orders:r.sales_units,buyouts:r.buyouts}))};
+  const promotionLine=(l:FinanceLine)=>String(l.sellerOperName??'').toLowerCase()==='удержание'&&/wb\s*продвижение/i.test(String(l.bonusTypeName??''));
+  const financialLinesByDay=new Map<string,FinanceLine[]>();
+  for(const line of financialLines){
+   const date=String(line.rrDate??line.rrdDt??line.rrdDate??line.saleDt??'').slice(0,10);
+   const bucket=financialLinesByDay.get(date);
+   if(bucket)bucket.push(line);else financialLinesByDay.set(date,[line]);
+  }
+  const daily=Array.from({length:countDays},(_,i)=>{
+   const day=new Date(Date.parse(from)+i*86400000).toISOString().slice(0,10);
+   const linesForDay=financialLinesByDay.get(day)??[];
+   return {day,finance_complete:coveredDays.has(day),ad_complete:false,
+    booked_advertising:coveredDays.has(day)?round(linesForDay.filter(promotionLine).reduce((sum,line)=>sum+Math.abs(num(line.deduction)),0)):null,
+    orders_total:null as number|null,orders_by_nm:{} as Record<string,number>,
+    rows:groupFinancial(linesForDay,(rates??[]) as Rate[],sharedByNm).map(row=>({
+     nm_id:row.nm_id,revenue:row.gross_retail,profit:row.preliminary_result,orders:row.sales_units,buyouts:row.buyouts,
+     cogs:row.cogs,mayak:row.mayak_expense,
+    }))};
   });
   const ads=await readPages<{snapshot_day:string;campaign_id:number;nm_id:number;spend:number;views:number;clicks:number;orders:number;sum_price:number;payload:Record<string,unknown>|null}>(async(a,b)=>{const q=await db.from('wb_finance_ad_daily').select('snapshot_day,campaign_id,nm_id,spend,views,clicks,orders,sum_price,payload').gte('snapshot_day',from).lte('snapshot_day',to).order('snapshot_day').range(a,b);return {data:q.data,error:q.error};});
   const storage=await readPages<{snapshot_day:string;nm_id:number|null;amount:number}>(async(a,b)=>{const q=await db.from('wb_finance_storage_daily').select('snapshot_day,nm_id,amount').gte('snapshot_day',from).lte('snapshot_day',to).order('snapshot_day').range(a,b);return {data:q.data,error:q.error};});
@@ -221,7 +235,13 @@ export async function GET(request:NextRequest){
    const d=String(o.order_date??'').slice(0,10),current=ordersByDay.get(d)??{all:0,byNm:{}};
    current.all++;const key=String(o.nm_id);current.byNm[key]=(current.byNm[key]??0)+1;ordersByDay.set(d,current);
   }
-  for(const row of daily){const source=ordersByDay.get(row.day);row.orders_total=source?.all??null;row.orders_by_nm=source?.byNm??{};}
+  const adCoveredDays=new Set((adSnapshots.data??[]).map(row=>row.snapshot_day));
+  for(const row of daily){
+   const source=ordersByDay.get(row.day);
+   row.orders_total=source?.all??null;
+   row.orders_by_nm=source?.byNm??{};
+   row.ad_complete=!scheme&&adCoveredDays.has(row.day);
+  }
   const orderByNm=new Map<string,{orders:number;cancelled:number}>();for(const row of orders.filter(o=>!scheme||(scheme==='fbw'?o.warehouse_type==='Склад WB':o.warehouse_type==='Склад продавца'))){const key=String(row.nm_id),v=orderByNm.get(key)??{orders:0,cancelled:0};v.orders++;if(row.is_cancel)v.cancelled++;orderByNm.set(key,v);}
   const storageByNm=new Map<string,number>();for(const row of storage)if(row.nm_id)storageByNm.set(String(row.nm_id),(storageByNm.get(String(row.nm_id))??0)+num(row.amount));
   const expectedDays=Math.round((Date.parse(to)-Date.parse(from))/86400000)+1;
@@ -240,7 +260,6 @@ export async function GET(request:NextRequest){
 
   // Financial reports book storage and WB Promotion without nmId. Product-level
   // snapshots supply only allocation weights, NOT an additional cash expense.
-  const promotionLine=(l:FinanceLine)=>String(l.sellerOperName??'').toLowerCase()==='удержание'&&/wb\s*продвижение/i.test(String(l.bonusTypeName??''));
   const storageLine=(l:FinanceLine)=>num(l.paidStorage)!==0||/^хранение$/i.test(String(l.sellerOperName??''));
   const bookedPromo=financialLines.filter(promotionLine).reduce((total,l)=>total+Math.abs(num(l.deduction)),0);
   const bookedPromoCommon=financialLines.filter(l=>num(l.nmId)===0&&promotionLine(l)).reduce((total,l)=>total+Math.abs(num(l.deduction)),0);

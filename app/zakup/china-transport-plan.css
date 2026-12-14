@@ -261,3 +261,15 @@ html[data-theme="dark"] .china-plan-table small.china-plan-rate-change[data-dire
   .china-plan-summary > div { border-inline-start: 0; }
 }
 .china-transport-page a.china-plan-arrival-link { text-decoration: none; }
+
+.china-plan-projection p { margin: 0 0 10px; color: var(--ws-text-secondary); }
+.china-plan-forecast-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr));
+  gap: var(--ui-space-3);
+  margin: var(--ui-space-3) 0 0;
+  padding-top: var(--ui-space-3);
+  border-top: 1px solid var(--ws-border);
+}
+.china-plan-forecast-summary dt { color: var(--ws-text-secondary); font: var(--ui-font-label); }
+.china-plan-forecast-summary dd { margin: 3px 0 0; font: var(--ui-font-control); font-weight: 650; }

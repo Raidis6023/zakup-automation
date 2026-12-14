@@ -19,7 +19,7 @@ assert(scheme.includes('match.profit+priorPacking-packingAmount'));
 assert(scheme.includes("storage:null,packing:packingAmount"));
 assert(scheme.includes("match.orders=count.orders;match.cancelled=count.cancelled"));
 const graphSource=fs.readFileSync('app/components/finance/FinanceDynamics.tsx','utf8');
-assert(graphSource.includes("[p.v.revenue,p.v.profit,p.v.advertising]"));
+assert(graphSource.includes("keys.some(k=>p.values[k]!=null)"));
 assert(scheme.includes("packing:kind==='fbs'?v.packing:0"));
 assert(scheme.includes("details"));
 const graph=fs.readFileSync('app/components/finance/FinanceDynamics.tsx','utf8');

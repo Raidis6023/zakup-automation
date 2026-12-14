@@ -1,4 +1,4 @@
-import {calculate,netDeliveredEntries,type ConfirmedReturn,type Line,type Product} from './finance';
+import {calculate,yandexCommonAdvertisingSheets,netDeliveredEntries,type ConfirmedReturn,type Line,type Product} from './finance';
 export type Rate={master_code:string|null;article?:string;valid_from:string;cost_cents:number|null;mayak_cents:number|null;version:number};
 export type Listing={offer_id:string;master_code:string|null;name:string|null};
 export type OrderQuantity={order_id:string;item_id:string;article:string;name:string;order_date:string;quantity:number;status:string;fulfillment?:'fby'|'fbs'|'unknown';in_transit_quantity?:number|null;realization_total_cents?:number|null};
@@ -78,5 +78,5 @@ export function financialReport(lines:Line[],from:string,to:string,rates:Rate[],
  rows.sort((a,b)=>a.result===null?b.result===null?0:1:b.result===null?-1:b.result-a.result);
  const complete=rows.every(r=>r.result!==null),knownResult=rows.reduce((s,r)=>s+(r.result??0),0)-base.totals.common;
  const cogs=rows.reduce((s,r)=>s+(r.cogs??0),0),mayak=rows.reduce((s,r)=>s+(r.mayak??0),0),packing=rows.reduce((s,r)=>s+(r.packing??0),0);
- return {...base,rows,totals:{...base.totals,cogs,mayak,packing,knownResult,result:complete?knownResult:null,expenses:base.totals.expenses+cogs+mayak+packing,marketplaceExpenses:base.totals.expenses,orders:ordersComplete?rows.reduce((s,r)=>s+(r.orders??0),0):null,advertising:rows.reduce((s,r)=>s+r.advertising,0)+['Буст продаж, оплата за показы','Товарные баннеры','Полки','Реклама на Маркете'].reduce((s,name)=>s+(base.common[name]??0),0),storage:rows.reduce((s,r)=>s+r.storage,0),positive:rows.filter(r=>r.result!==null&&r.result>0).length,negative:rows.filter(r=>r.result!==null&&r.result<0).length,profitability:complete&&base.totals.income>0?knownResult/base.totals.income:null},complete,ordersComplete};
+ return {...base,rows,totals:{...base.totals,cogs,mayak,packing,knownResult,result:complete?knownResult:null,expenses:base.totals.expenses+cogs+mayak+packing,marketplaceExpenses:base.totals.expenses,orders:ordersComplete?rows.reduce((s,r)=>s+(r.orders??0),0):null,advertising:rows.reduce((s,r)=>s+r.advertising,0)+yandexCommonAdvertisingSheets.reduce((s,name)=>s+(base.common[name]??0),0),storage:rows.reduce((s,r)=>s+r.storage,0),positive:rows.filter(r=>r.result!==null&&r.result>0).length,negative:rows.filter(r=>r.result!==null&&r.result<0).length,profitability:complete&&base.totals.income>0?knownResult/base.totals.income:null},complete,ordersComplete};
 }

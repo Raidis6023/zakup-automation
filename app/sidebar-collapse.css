@@ -25,16 +25,18 @@
   position: fixed;
   top: 0;
   left: 0;
-  z-index: 51;
+  z-index: 56;
   box-sizing: border-box;
-  width: var(--workspace-sidebar-width, var(--workspace-sidebar-expanded-width));
+  width: var(--workspace-sidebar-expanded-width);
   height: var(--home-topbar-height);
   margin: 0;
   margin-bottom: 0;
   padding: 0 var(--ui-space-2);
   overflow: hidden;
   background: var(--ws-sidebar);
+  border: 0;
   border-right: 1px solid var(--ws-border);
+  cursor: pointer;
   border-bottom: 1px solid var(--ws-border);
   transition: background-color .14s ease, border-color .14s ease;
 }
@@ -109,77 +111,6 @@
 
 
 /* ============================================================
-   КНОПКА СВОРАЧИВАНИЯ
-   ============================================================ */
-
-.home-sidebar-toggle {
-  position: absolute;
-
-  top: 88px;
-  right: -30px;
-
-  z-index: 40;
-
-  display: inline-flex;
-
-  align-items: center;
-  justify-content: center;
-
-  width: 30px;
-  height: 30px;
-
-  padding: 0;
-
-  border:
-    1px solid
-    var(--border);
-
-  border-radius: 7px;
-
-  background: var(--surface);
-
-  color: var(--text-secondary);
-
-  box-shadow:
-    0 2px 8px
-    rgba(0, 0, 0, 0.08);
-
-  cursor: pointer;
-
-  transition:
-    background-color 0.22s ease,
-    color 0.22s ease,
-    border-color 0.22s ease;
-}
-
-
-.home-sidebar-toggle:hover {
-  border-color: var(--home-blue);
-
-  background: var(--surface-soft);
-
-  color: var(--home-blue);
-}
-
-
-.home-sidebar-toggle svg {
-  width: 18px;
-  height: 18px;
-
-  fill: none;
-
-  stroke: currentColor;
-  stroke-width: 2;
-
-  stroke-linecap: round;
-  stroke-linejoin: round;
-
-  transition:
-    transform var(--ui-sidebar-motion-duration) var(--ui-panel-motion-easing);
-}
-
-
-/* ============================================================
    НЕПОДВИЖНАЯ ВЕРХНЯЯ ПАНЕЛЬ
    ============================================================ */
 
@@ -189,7 +120,7 @@
 
   top: 0;
 
-  left: var(--workspace-sidebar-width, var(--workspace-sidebar-expanded-width));
+  left: var(--workspace-sidebar-expanded-width);
 
   right: 0;
 
@@ -258,27 +189,6 @@
 
 
 /* ============================================================
-   КНОПКА СВОРАЧИВАНИЯ
-   ============================================================ */
-
-.home-shell--sidebar-collapsed
-.home-sidebar-toggle {
-  right: -36px;
-}
-
-
-/*
- * При сворачивании стрелка
- * поворачивается вправо.
- */
-.home-shell--sidebar-collapsed
-.home-sidebar-toggle svg {
-  transform:
-    rotate(180deg);
-}
-
-
-/* ============================================================
    ЭКРАНЫ ДО 1100 PX
    ============================================================ */
 
@@ -303,15 +213,6 @@
   }
 
 
-  /*
-   * На мобильных устройствах
-   * сворачивание отключено.
-   */
-  .home-sidebar-toggle {
-    display: none;
-  }
-
-
   .home-shell .home-sidebar {
     border-right: none;
   }
@@ -324,18 +225,9 @@
 
 
   .home-shell .home-company-logo {
-    position: relative;
-    top: auto;
-    left: auto;
-    z-index: auto;
-    width: 204px;
-    margin-left: 0;
-    padding: 0;
-    overflow: visible;
-    border-right: none;
-    border-bottom: none;
+    width: var(--workspace-mobile-logo-width);
+    overflow: hidden;
   }
-
 
   /*
    * На мобильном экране верхняя панель
@@ -388,10 +280,6 @@
   }
 
 
-  .home-sidebar-toggle,
-  .home-sidebar-toggle svg {
-    transition: none;
-  }
 
 }
 
@@ -417,45 +305,30 @@
   }
 }
 
-.workspace-mobile-menu-toggle,
-.workspace-mobile-menu-close,
 .workspace-mobile-menu-backdrop {
   display: none;
 }
 
 @media (max-width: 800px) {
+  .home-shell {
+    --workspace-mobile-logo-width: min(174px, 42vw);
+  }
   .home-shell .home-topbar {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-columns: var(--workspace-mobile-logo-width) minmax(0, 1fr);
     gap: var(--ui-space-2);
-    padding: var(--ui-space-2) var(--ui-space-4);
+    padding: 0 var(--ui-space-4) var(--ui-space-2) 0;
+  }
+  .home-shell .workspace-topbar-path {
+    grid-column: 2;
+    display: flex;
+    align-items: center;
+    min-height: var(--home-topbar-height);
   }
   .home-shell .home-topbar-right {
     grid-column: 1 / -1;
     flex-wrap: wrap;
-  }
-  .workspace-mobile-menu-toggle,
-  .workspace-mobile-menu-close {
-    display: grid;
-    place-items: center;
-    width: var(--ui-control-height);
-    height: var(--ui-control-height);
-    padding: 7px;
-    background: var(--ws-surface);
-    border: 1px solid var(--ws-border);
-    border-radius: var(--ui-control-radius);
-    color: var(--ws-text);
-  }
-  .workspace-mobile-menu-close {
-    position: absolute;
-    top: var(--ui-space-3);
-    right: var(--ui-space-3);
-  }
-  .workspace-mobile-menu-toggle svg,
-  .workspace-mobile-menu-close svg { width: 20px; height: 20px; }
-  .workspace-mobile-menu-toggle:focus-visible {
-    outline: var(--ui-focus-width) solid var(--ui-theme-accent);
-    outline-offset: var(--ui-focus-offset);
+    padding-left: var(--ui-space-4);
   }
 
   .home-shell .home-sidebar {
@@ -495,48 +368,7 @@
   .home-shell .home-sidebar { transition: none; }
 }
 
-@media (min-width: 801px) {
-  .home-shell .home-topbar {
-    transition: left var(--ui-sidebar-motion-duration) var(--ui-panel-motion-easing);
-  }
-  .home-shell .home-company-logo {
-    transition: width var(--ui-sidebar-motion-duration) var(--ui-panel-motion-easing);
-  }
-  .home-shell.home-shell--sidebar-collapsed .workspace-panda-clean-wordmark { display: none; }
-  .home-shell.home-shell--sidebar-collapsed .workspace-panda-horizontal { justify-content: center; }
-}
-@media (min-width: 801px) and (prefers-reduced-motion: reduce) {
-  .home-shell :is(.home-topbar, .home-company-logo) { transition: none; }
-}
-
-/* The logo link keeps its full centered box; the toggle occupies only the right gutter. */
-@media (min-width: 801px) {
-  .home-shell .home-sidebar .home-sidebar-toggle {
-    position: fixed;
-    top: calc((var(--home-topbar-height) - 26px) / 2);
-    left: calc(var(--workspace-sidebar-width, var(--workspace-sidebar-expanded-width)) - 32px);
-    right: auto;
-    z-index: 56;
-    width: 26px;
-    height: 26px;
-    border-color: var(--ws-border);
-    background: var(--ws-sidebar);
-    color: var(--ws-text-secondary);
-    box-shadow: none;
-  }
-
-  .home-shell .home-sidebar .home-sidebar-toggle:hover {
-    background: color-mix(in srgb, var(--ws-text) 7%, var(--ws-sidebar));
-    border-color: var(--ws-text-secondary);
-    color: var(--ws-text);
-  }
-
-  .home-shell.home-shell--sidebar-collapsed .home-sidebar .home-sidebar-toggle {
-    top: calc(var(--home-topbar-height) + 4px);
-    left: calc((var(--workspace-sidebar-collapsed-width) - 26px) / 2);
-  }
-
-  .home-shell.home-shell--sidebar-collapsed .home-sidebar {
-    padding-top: calc(var(--home-topbar-height) + 34px);
-  }
+.home-shell .home-company-logo:focus-visible {
+  outline: var(--ui-focus-width) solid var(--ui-theme-accent);
+  outline-offset: -3px;
 }

@@ -742,30 +742,6 @@ export default function OzonProductsTableClient({
                             "—"
                           }
                         </div>
-
-
-                        {
-                          product.listing_count >
-                          1
-
-                            ? (
-
-                              <div
-                                className=
-                                  "ozon-products-listing-count"
-                              >
-                                {
-                                  product
-                                    .listing_count
-                                }{" "}
-                                размещения
-                              </div>
-
-                            )
-
-                            : null
-                        }
-
                       </TableCell>
 
 

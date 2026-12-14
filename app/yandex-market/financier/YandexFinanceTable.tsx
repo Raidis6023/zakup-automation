@@ -52,12 +52,13 @@ export default function YandexFinanceTable({data,onSave,saving,onToggle,statusSa
  const dailyPoints=useMemo<FinancePoint[]>(()=>data.daily.map(d=>{
   const amounts={
    orders:d.orders,buyouts:d.buyouts,revenue:d.income/100,profit:d.result===null?(d.composition===null?null:d.composition.profit/100):d.result/100,
-   marketplace:d.composition===null?null:d.composition.marketplace/100,
-   advertising:d.composition===null?null:d.composition.advertising/100,
+   marketplace:d.composition?.marketplace==null?null:d.composition.marketplace/100,
+   advertising:d.advertising==null?null:d.advertising/100,
    inbound:d.composition===null?null:d.composition.inbound/100
   };
   return {day:d.day,v:amounts,composition:d.composition?{
-   ...amounts,revenue:d.composition.income/100,profit:d.composition.profit/100
+   ...amounts,revenue:d.composition.income/100,profit:d.composition.profit/100,
+   advertising:d.composition.advertising==null?null:d.composition.advertising/100
   }:undefined,provisional:d.compositionPartial};
  }),[data.daily]);
  return <section className="ozf-panel ozf-financial-summary ymf-results-disclosure" id="ymf-results">

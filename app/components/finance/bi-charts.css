@@ -12,10 +12,10 @@
 .bi-tooltip b{white-space:nowrap;font-variant-numeric:tabular-nums}
 .bi-legend{display:flex;flex-wrap:wrap;gap:16px;margin:12px 0 0;color:var(--ws-text-secondary);font-size:var(--ui-font-size-compact)}
 .bi-legend span{display:flex;align-items:center;gap:7px}
-.bi-title{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
+.bi-title{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
 .bi-title h3{font-size:var(--ui-panel-title-size)!important;margin:0!important;letter-spacing:normal}
 .bi-title small{color:#91a7c6;font-size:10px}
-.bi-note{font-size:11px!important;line-height:1.5;color:#8ea3bf!important;margin:8px 0!important}
+.bi-note{font-size:var(--ui-font-size-compact)!important;line-height:1.5;color:var(--ws-text-secondary)!important;margin:8px 0!important}
 .bi-skeleton{height:476px;display:grid;place-items:center;background:linear-gradient(100deg,#ffffff02,#ffffff07,#ffffff02);border-radius:10px;color:#91a7c6;font-size:13px}
 .bi-switches{display:flex;flex-wrap:wrap;gap:5px;padding:4px;background:var(--ws-surface-soft);border:1px solid var(--ws-border);border-radius:var(--ui-control-radius);margin-bottom:16px;width:fit-content}
 .bi-switches button{border:0;border-radius:6px;background:none;color:var(--ws-text-secondary);font-size:var(--ui-font-size-compact);padding:8px 11px;cursor:pointer}
@@ -76,3 +76,28 @@
 .bi-structure-metric-label i{display:inline-block;width:7px;height:7px;border-radius:2px;flex:none}
 .bi-structure-metric>strong{display:block;font-size:16px;line-height:1.2;font-weight:700;margin-top:5px;color:var(--ws-text);font-variant-numeric:tabular-nums}
 @media(max-width:650px){.bi-structure-backdrop{padding:8px;align-items:flex-start}.bi-structure-modal{width:min(240px,55%);padding:9px}.bi-structure-head strong{font-size:13px}.bi-structure-head span{font-size:9px}.bi-structure-metrics{gap:4px}.bi-structure-metric{padding:5px}.bi-structure-metric-label{font-size:9px}.bi-structure-metric>strong{font-size:13px}}
+
+/* Metric controls for the shared time series. */
+.ozf-metric-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ui-control-gap); margin: 0 0 10px; }
+.ozf-metric-options { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 18px; }
+.ozf-metric-options label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: var(--ws-text); font-size: var(--ui-font-size-compact); }
+.ozf-metric-options input { margin: 0; width: 15px; height: 15px; min-height: 0; accent-color: var(--ws-blue); }
+
+
+
+
+
+.ozf-dynamics .bi-skeleton { height: 200px; }
+
+.ozf-structure-legend.bi-legend {
+  display: grid;
+  gap: 5px;
+  padding: 8px 12px;
+  margin: 0;
+  border: 1px solid var(--ws-border);
+  border-radius: var(--ui-control-radius);
+  background: var(--ws-surface);
+  color: var(--ws-text);
+  font-size: var(--ui-font-size-compact);
+}
+.bi-bar-percent { fill: white; font: 650 11px var(--ui-font-family); pointer-events: none; }
