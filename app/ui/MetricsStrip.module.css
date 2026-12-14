@@ -1,0 +1,11 @@
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-space-2) var(--ui-space-6);
+  padding: var(--ui-space-2) 0;
+  margin: var(--ui-space-2) 0;
+  border-block: 1px solid var(--ws-border);
+}
+.summary > div { display: flex; align-items: baseline; gap: var(--ui-space-3); }
+.summary dt { color: var(--ws-text-secondary); font: var(--ui-font-label); }
+.summary dd { margin: 0; font: var(--ui-font-panel); font-variant-numeric: tabular-nums; }

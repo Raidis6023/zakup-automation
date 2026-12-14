@@ -4780,7 +4780,7 @@ export default function VedOrderDetailClient(
 
 
   return (
-    <div className="ved-order-layout">
+    <div className={`ved-order-layout${preparationEditable ? " ved-order-layout--draft" : ""}`}>
       <header className="ved-order-heading">
         <div>
           <div className="ved-order-title">

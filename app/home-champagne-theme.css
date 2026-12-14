@@ -41,18 +41,6 @@
   border-color: var(--sidebar-icon-ring-color);
 }
 
-/* Preserve the marketplace logos and marketplace-colored financial numbers.
- * The "All" aggregate is the only KPI card using the PANDA brand palette. */
-.home-shell.home-shell--dashboard .home-marketplace-metric-card--all {
-  --home-metric-accent: #101820;
-  --home-metric-soft: rgba(16, 24, 32, .08);
-  --home-metric-border: rgba(16, 24, 32, .30);
-}
-html[data-theme="dark"] .home-shell.home-shell--dashboard .home-marketplace-metric-card--all {
-  --home-metric-accent: #e1b97e;
-  --home-metric-soft: rgba(225, 185, 126, .10);
-  --home-metric-border: rgba(225, 185, 126, .38);
-}
 .home-shell.home-shell--dashboard .home-marketplace-metric-card {
   color: var(--ws-text);
   background: linear-gradient(

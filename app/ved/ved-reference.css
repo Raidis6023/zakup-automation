@@ -646,6 +646,7 @@ form {
   padding: 5px 25px 5px 24px;
   border: 0;
   border-radius: inherit;
+  --workspace-select-arrow: none;
   background: none;
   color: inherit;
   font: inherit;

@@ -13,7 +13,7 @@ assert.doesNotMatch(page, /orderDescription|zakup-v2-order-description/);
 assert.doesNotMatch(page, /decisionDescription|zakup-v2-decision-description/);
 assert.doesNotMatch(page, /className="card-label">Решение по транспорту/);
 assert.match(page, /<ChinaTransportPlanClient/);
-assert.match(read("app/zakup/ChinaTransportPlanClient.tsx"), /Оформить заказ/);
+assert.match(read("app/zakup/ChinaTransportPlanClient.tsx"), /Сформировать заказ/);
 assert.match(page, /<ZakupCalculateButton/);
 assert.match(page, /Последний расчёт:/);
 assert.doesNotMatch(page, /Потребность по товарам и кубатура транспорта рассчитываются вместе/);

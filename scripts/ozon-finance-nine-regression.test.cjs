@@ -27,8 +27,9 @@ assert(read('app/ozon/financier/FinancierClient.tsx').includes("category:String(
 const cost=read('app/components/finance/CostPerUnitComparison.tsx');
 assert(!cost.includes('<th>За период</th>'));
 const table=read('app/ozon/financier/FinancierDetailTable.tsx');
-assert(!table.includes('Скрыть детализацию'),'the article button is the only disclosure control');
-assert(table.includes('setExpanded(expanded===r.offer_id?null:r.offer_id)'),'clicking the same article closes its details');
+assert(table.includes('aria-haspopup="dialog"'),'the article button opens its own dialog');
+assert(table.includes('<CloseButton onClick={closeArticle}/>'),'the dialog uses the shared close control');
+assert(table.includes('onCancel={event=>{event.preventDefault();closeArticle();}}'),'the dialog closes with Escape');
 assert(table.includes('ozf-article-detail'),'expanded article has an isolated layout');
 assert(table.includes('name:profitIsPartial?"Рентабельность (предв.)"'));
 assert(table.includes("name:'Реклама'"));

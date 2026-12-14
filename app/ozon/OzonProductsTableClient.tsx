@@ -1,5 +1,7 @@
 "use client";
 
+import CloseButton from "@/app/ui/CloseButton";
+import MetricsStrip from "@/app/ui/MetricsStrip";
 import { useWorkspaceDisclosure } from "../ui/useWorkspaceDisclosure";
 import type {ProductExportRow} from "@/lib/marketplace-products-excel";
 
@@ -887,10 +889,10 @@ export default function OzonProductsTableClient({
               <div>
                 <h2 id="ozon-cluster-title">Продажи и остатки по кластерам</h2>
                 <p>{selectedProduct.product_name ?? selectedProduct.master_code}</p>
-                {selectedProduct.product_name && <small>ЕНОТ {selectedProduct.master_code}</small>}
+                <small>Артикул {[...new Set(selectedProduct.listings.map(listing => listing.offer_id).filter(Boolean))].join(", ") || "—"}</small>
+                <small>ЕНОТ {selectedProduct.master_code}</small>
               </div>
-              <button type="button" className="home-icon-button" aria-label="Закрыть"
-                onClick={closeClusters}>×</button>
+              <CloseButton onClick={closeClusters}/>
             </header>
             <ClusterBreakdown rows={normalizedClusterRows[selectedProduct.master_code] ?? []}/>
           </section>
@@ -902,135 +904,50 @@ export default function OzonProductsTableClient({
 
 
 function ClusterBreakdown({ rows }: { rows: OzonClusterDetailRow[] }) {
-  return (
-    <>
-      <ClusterSummary rows={rows}/>
-      <div className="ozon-cluster-table-shell" role="region" aria-label="Данные по кластерам" tabIndex={0}>
-        <table className="ozon-cluster-table">
-          <thead>
-            <tr>
-              <ClusterHeader>Offer ID</ClusterHeader>
-              <ClusterHeader>Ozon product ID</ClusterHeader>
-              <ClusterHeader>Кластер</ClusterHeader>
-              <ClusterHeader align="right">Продажи 28 дн.</ClusterHeader>
-              <ClusterHeader align="right">Среднее / день</ClusterHeader>
-              <ClusterHeader align="right">Отмены</ClusterHeader>
-              <ClusterHeader align="right">Остаток</ClusterHeader>
-              <ClusterHeader align="right">Дней запаса</ClusterHeader>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map(row => (
-              <tr key={`${row.product_id}::${row.cluster_id}`}>
-                <ClusterCell><strong>{row.offer_id || "—"}</strong></ClusterCell>
-                <ClusterCell>{row.ozon_product_id ?? "—"}</ClusterCell>
-                <ClusterCell>{row.cluster_name || "—"}</ClusterCell>
-                <ClusterCell align="right"><strong>{formatNumber(row.sales_28_days)}</strong></ClusterCell>
-                <ClusterCell align="right">{formatDecimal(row.average_sales_per_day, 2)}</ClusterCell>
-                <ClusterCell align="right">{formatNumber(row.cancelled_28_days)}</ClusterCell>
-                <ClusterCell align="right"><strong>{formatNumber(row.stock_quantity)}</strong></ClusterCell>
-                <ClusterCell align="right">{formatDecimal(row.stock_days, 1)}</ClusterCell>
-              </tr>
-            ))}
-            {!rows.length && (
-              <tr><td colSpan={8} className="ozon-cluster-empty">Нет строк последнего расчёта FBO для этого товара.</td></tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-    </>
-  );
-}
-
-function ClusterSummary({
-  rows,
-}: {
-  rows:
-    OzonClusterDetailRow[];
-}) {
-
-  const sales =
-    rows.reduce(
-      (
-        sum,
-        row
-      ) =>
-        sum
-        +
-        (
-          row.sales_28_days
-          ??
-          0
-        ),
-      0
-    );
-
-
-  const stock =
-    rows.reduce(
-      (
-        sum,
-        row
-      ) =>
-        sum
-        +
-        (
-          row.stock_quantity
-          ??
-          0
-        ),
-      0
-    );
-
-
-  return (
-
-    <div
-      className=
-        "ozon-cluster-summary"
-    >
-
-      <span>
-        Строк:{" "}
-        <strong>
-          {
-            formatNumber(
-              rows.length
-            )
-          }
-        </strong>
-      </span>
-
-
-      <span>
-        Продажи:{" "}
-        <strong>
-          {
-            formatNumber(
-              sales
-            )
-          }
-        </strong>
-      </span>
-
-
-      <span>
-        Остаток:{" "}
-        <strong>
-          {
-            formatNumber(
-              stock
-            )
-          }
-        </strong>
-      </span>
-
+  const grouped = new Map<string, {
+    name: string | null; sales: number; daily: number; cancelled: number; stock: number;
+  }>();
+  for (const row of rows) {
+    const key = row.cluster_id || row.cluster_name || "unknown";
+    const cluster = grouped.get(key) ?? {name:row.cluster_name,sales:0,daily:0,cancelled:0,stock:0};
+    cluster.sales += row.sales_28_days ?? 0;
+    cluster.daily += row.average_sales_per_day ?? 0;
+    cluster.cancelled += row.cancelled_28_days ?? 0;
+    cluster.stock += row.stock_quantity ?? 0;
+    grouped.set(key,cluster);
+  }
+  const clusters = Array.from(grouped);
+  return <>
+    <MetricsStrip className="ozon-cluster-summary" items={[
+      {label:"Кластеры",value:formatNumber(clusters.length)},
+      {label:"Продажи",value:formatNumber(clusters.reduce((sum,[,cluster]) => sum + cluster.sales,0))},
+      {label:"Остатки",value:formatNumber(clusters.reduce((sum,[,cluster]) => sum + cluster.stock,0))},
+    ]}/>
+    <div className="ozon-cluster-table-shell" role="region" aria-label="Данные по кластерам" tabIndex={0}>
+      <table className="ozon-cluster-table">
+        <thead><tr>
+          <ClusterHeader>Кластер</ClusterHeader>
+          <ClusterHeader align="right">Продажи 28 дн.</ClusterHeader>
+          <ClusterHeader align="right">Среднее / день</ClusterHeader>
+          <ClusterHeader align="right">Отмены</ClusterHeader>
+          <ClusterHeader align="right">Остаток</ClusterHeader>
+          <ClusterHeader align="right">Дней запаса</ClusterHeader>
+        </tr></thead>
+        <tbody>
+          {clusters.map(([key,cluster]) => <tr key={key}>
+            <ClusterCell>{cluster.name || "—"}</ClusterCell>
+            <ClusterCell align="right"><strong>{formatNumber(cluster.sales)}</strong></ClusterCell>
+            <ClusterCell align="right">{formatDecimal(cluster.daily, 2)}</ClusterCell>
+            <ClusterCell align="right">{formatNumber(cluster.cancelled)}</ClusterCell>
+            <ClusterCell align="right"><strong>{formatNumber(cluster.stock)}</strong></ClusterCell>
+            <ClusterCell align="right">{formatDecimal(cluster.daily > 0 ? cluster.stock / cluster.daily : null, 1)}</ClusterCell>
+          </tr>)}
+          {!clusters.length && <tr><td colSpan={6} className="ozon-cluster-empty">Нет данных по кластерам</td></tr>}
+        </tbody>
+      </table>
     </div>
-
-  );
-
+  </>;
 }
-
 
 // ============================================================
 // ОСНОВНАЯ ТАБЛИЦА

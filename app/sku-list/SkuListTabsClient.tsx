@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Button from "@/app/ui/Button";
+import CloseButton from "@/app/ui/CloseButton";
+import MetricsStrip from "@/app/ui/MetricsStrip";
 import { DateField } from "@/app/ui/WorkspaceDateFields";
 import SkuProductPhoto, { useSkuCatalogPhotos } from "./SkuProductPhoto";
 import { photoUrls } from "@/lib/products/catalog-photo-urls";
@@ -53,6 +55,7 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo }: {
     ? statusEnot ? cards.filter(card => card.enot === statusEnot) : statusProduct.cards
     : [];
   const statusFlags = statusCards[0]?.flags ?? [];
+  const statusMarkets = markets.filter(market => activeTab === "all" || market.id === activeTab);
   const catalogPhotos = useSkuCatalogPhotos();
 
   function productPhoto(row: DisplayRow, large = false) {
@@ -215,10 +218,11 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo }: {
           </label>
         </div>
       </div>
-      <dl className="sku-list-summary">
-        <div><dt>Выручка</dt><dd>{moneyText(sum(rows.map(row => row.revenue)))}</dd></div>
-        <div><dt>Выкупы</dt><dd>{purchasesText(sum(rows.map(row => row.purchases)))}</dd></div>
-      </dl>
+      <MetricsStrip className="sku-list-summary" items={[
+        {label:"Выручка",value:moneyText(sum(rows.map(row => row.revenue)))},
+        {label:"Выкупы",value:purchasesText(sum(rows.map(row => row.purchases)))},
+      ]}/>
+
       {catalog && (!valid ? <p role="alert">Выберите период до 366 дней включительно.</p>
         : periodError ? <p role="alert">{periodError}</p>
           : !metrics ? <p role="status">Загружаем выручку и выкупы…</p>
@@ -271,18 +275,21 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo }: {
             <div>
               <h2 id="sku-list-status-title">Статусы и признаки</h2>
               <p>{statusProduct.name ?? statusProduct.article}</p>
-              {statusEnot && <small>ЕНОТ {statusEnot}</small>}
+              {activeTab !== "all" && <small>Артикул {statusProduct.article || "—"}</small>}
+              <small>ЕНОТ {statusEnot || "—"}</small>
             </div>
-            <button type="button" className="home-icon-button" onClick={closeStatuses}
-              aria-label="Закрыть статусы и признаки">×</button>
+            <CloseButton onClick={closeStatuses} aria-label="Закрыть статусы и признаки"/>
           </header>
           <div className="sku-list-status-markets">
-            {markets.map(market => {
+            {statusMarkets.map(market => {
               const card = statusCards.find(item => item.marketplace === market.id);
               return <div key={market.id}>
                 {card ? <label>
                   <span>{market.label}</span>
                   <span className="sku-list-status-control" data-status={card.status}>
+                    <span className="sku-list-status-sizing" aria-hidden="true">
+                      {localStatuses.map(status => <span key={status}>{status}</span>)}
+                    </span>
                     <select className="sku-list-status-select" value={card.status}
                       disabled={!statusEnot || saving !== null}
                       onChange={event => {
@@ -297,14 +304,13 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo }: {
               </div>;
             })}
           </div>
-          <fieldset className="sku-list-flags">
-            <legend>Признаки ЕНОТа</legend>
+          <div className="sku-list-flags" role="group" aria-label="FBS и сезонность">
             {globalFlags.map(flag => <label key={flag}>
               <input type="checkbox" checked={statusFlags.includes(flag)} disabled={!statusEnot || saving !== null}
                 onChange={event => { if (statusEnot) void save(statusEnot, { flag, enabled: event.target.checked }); }} />
               {flag}
             </label>)}
-          </fieldset>
+          </div>
           {!statusEnot && <p className="sku-list-status-note">Чтобы изменить статусы и признаки, привяжите товар к ЕНОТу.</p>}
           {statusError && <p className="sku-list-status-error" role="alert">{statusError}</p>}
         </article>}

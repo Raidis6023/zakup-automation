@@ -1,0 +1,6 @@
+.close.close {
+  flex: 0 0 auto;
+  inline-size: var(--ui-control-height-compact);
+  block-size: var(--ui-control-height-compact);
+}
+.close.close svg { inline-size: 20px; block-size: 20px; }

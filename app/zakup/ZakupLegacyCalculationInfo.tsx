@@ -1,3 +1,5 @@
+import "../ui/info-disclosure.css";
+
 type Rules = {
   sales_window_days?: number;
   order_batch_days?: number;

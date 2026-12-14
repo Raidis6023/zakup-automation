@@ -2,7 +2,8 @@
 import FinanceDynamics,{type FinanceMetric} from '../../components/finance/FinanceDynamics';
 import CostPerUnitComparison from '../../components/finance/CostPerUnitComparison';
 import CopyArticle from '../../components/finance/CopyArticle';
-import { Fragment, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import CloseButton from "@/app/ui/CloseButton";
 import dynamic from 'next/dynamic';
 import {knownSum,ratioTotal,uniqueStock} from '../../../lib/finance-totals';
 import {advertisingDisplay} from '../../../lib/ozon/advertising-presentation';
@@ -151,7 +152,18 @@ export default function FinancierDetailTable({
   const [search,setSearch]=useState("");
   const [sort,setSort]=useState<{key:SortKey;dir:1|-1}>({key:"estimated_result",dir:-1});
  const [graphMetric,setGraphMetric]=useState<FinanceMetric>('orders');
-  const [expanded,setExpanded]=useState<string|null>(null);
+  const [selectedOffer,setSelectedOffer]=useState<string|null>(null);
+  const articleDialog=useRef<HTMLDialogElement>(null);
+  const selectedArticle=rows.find(row=>row.offer_id===selectedOffer);
+  useEffect(()=>{
+    const dialog=articleDialog.current;
+    if(selectedArticle&&!dialog?.open)dialog?.showModal();
+    if(!selectedArticle&&dialog?.open)dialog.close();
+  },[selectedArticle]);
+  function closeArticle(){
+    articleDialog.current?.close();
+    setSelectedOffer(null);
+  }
   const [abcMetric]=useState("revenue");
 
   const abc=useMemo(()=>{
@@ -328,11 +340,11 @@ export default function FinancierDetailTable({
           const stockTotal=stockValues.every(v=>v!=null)?stockValues.reduce<number>((s,v)=>s+Number(v),0):null;
           const margin=r.buyout_units&&r.estimated_result!=null?r.estimated_result/r.buyout_units:null;
           const roasClass=fig.roas==null?"":fig.roas<1?"ozf-bad":"ozf-good";
-          return <Fragment key={r.offer_id}><tr className={[r.discontinued?"ozf-discontinued":"",expanded===r.offer_id?"ozf-row-active":""].filter(Boolean).join(" ")}>
+          return <tr key={r.offer_id} className={[r.discontinued?"ozf-discontinued":"",selectedOffer===r.offer_id?"ozf-row-active":""].filter(Boolean).join(" ")}>
             <td>{r.master_code??"—"}</td><td>{r.manager}</td>
-            <td><button type="button" className="ozf-article-btn" aria-expanded={expanded===r.offer_id}
-              onClick={()=>setExpanded(expanded===r.offer_id?null:r.offer_id)}>
-              <span>{expanded===r.offer_id?"▾":"▸"}</span> {r.offer_id}</button><CopyArticle article={r.offer_id}/></td>
+            <td><button type="button" className="ozf-article-btn" aria-haspopup="dialog"
+              onClick={()=>setSelectedOffer(r.offer_id)}>
+              <span>{selectedOffer===r.offer_id?"▾":"▸"}</span> {r.offer_id}</button><CopyArticle article={r.offer_id}/></td>
             <td className={moneyTone(r.estimated_result)}
               title={r.estimated_result===null
                 ?(r.data_gaps?.length?r.data_gaps.join("; "):"Недостаточно данных для полного расчёта")
@@ -358,37 +370,7 @@ export default function FinancierDetailTable({
                 onChange={e=>void onToggle(r.master_code,r.offer_id,e.target.checked)}/>
               <span className="ozf-checkbox-caption">{r.discontinued?"Да":"Нет"}</span>
             </label></td>
-          </tr>
-          {expanded===r.offer_id&&<tr key={r.offer_id+"-detail"} className="ozf-expanded-row">
-            <td colSpan={25}>
-              <div className="ozf-expanded-content ozf-article-detail">{r.offer_id.startsWith('SKU:')&&<p className="ozf-error">Нет подтверждённой связки SKU {r.offer_id.slice(4)} с артикулом продавца. Скопируй SKU и найди его в кабинете Ozon в списке товаров. Автоматическое сопоставление с чужой карточкой отключено.</p>}
-                <div className="ozf-income-unit-grid"><div className="ozf-article-breakdown"><h3>Доходы и расходы</h3><div className="ozf-article-breakdown-scroll"><table className="ozf-breakdown-table"><thead><tr>
-                  <th>Статья</th><th>Категория</th><th>Операций</th><th>Сумма, ₽</th>
-                </tr></thead><tbody>
-                  {r.estimated_result===null&&<tr className="ozf-missing-explainer">
-                    <td colSpan={4}><strong>Почему не рассчитана прибыль:</strong>{" "}
-                      {(r.data_gaps?.length?r.data_gaps:[
-                        "Нет подтверждённой себестоимости или данных заказов"
-                      ]).join("; ")}. Исправь сведения в настройках финансиста.</td>
-                  </tr>}
-                  {ozonBreakdownLines(r).map(item=>
-                    <tr key={item.id} className={item.reference?'ozf-item-reference':''}>
-                      <td>{item.name}</td><td>{item.category}</td>
-                      <td title={item.count===null?'Число отдельных списаний по SKU не подтверждено':undefined}>{item.count??'—'}</td>
-                      <td className={moneyTone(item.amount)}>{money(item.amount)}</td>
-                    </tr>
-                  )}
-                  <tr className="ozf-breakdown-total"><td>Операционная прибыль</td>
-                    <td>Итог</td><td>—</td><td className={moneyTone(r.estimated_result)}>
-                    {money(r.estimated_result)}</td>
-                  </tr>
-                </tbody></table></div></div><CostPerUnitComparison market="Ozon" units={r.buyout_units} items={ozonPerUnitItems(r)}/></div>
-                <details className="ozf-article-rates"><summary>КМ, себестоимость и ТК Маяк</summary><OzonRowRates master={r.master_code} onSaved={onSaved}/></details><FinanceDynamics compact marketplace="ozon" revision={data?.cache_updated_at??''} from={data?.from??''} to={data?.to??''} offer={r.offer_id}/>
-                <div className="ozf-article-advertising"><CampaignCharts offer={r.offer_id} from={data?.from??''} to={data?.to??''}/></div>
-              </div>
-            </td>
-          </tr>}
-          </Fragment>;
+          </tr>;
         })}
         {!display.length&&<tr><td colSpan={25} className="ozf-empty">Нет артикулов для выбранного фильтра.</td></tr>}
         </tbody>
@@ -415,6 +397,42 @@ export default function FinancierDetailTable({
         </tr></tfoot>
       </table>
     </div>
+    <dialog ref={articleDialog} className="ozf-article-dialog" aria-labelledby="ozf-article-dialog-title"
+      onCancel={event=>{event.preventDefault();closeArticle();}}
+      onClick={event=>{if(event.target===event.currentTarget)closeArticle();}}>
+      {selectedArticle&&<section className="ozf-article-dialog-body">
+        <header className="ozf-article-dialog-heading">
+          <div><h2 id="ozf-article-dialog-title">{selectedArticle.name||selectedArticle.offer_id}</h2><p>{selectedArticle.offer_id}{selectedArticle.master_code&&" · ЕНОТ "+selectedArticle.master_code}</p></div>
+          <CloseButton onClick={closeArticle}/>
+        </header>
+        <div className="ozf-expanded-content ozf-article-detail">{selectedArticle.offer_id.startsWith('SKU:')&&<p className="ozf-error">Нет подтверждённой связки SKU {selectedArticle.offer_id.slice(4)} с артикулом продавца. Скопируй SKU и найди его в кабинете Ozon в списке товаров. Автоматическое сопоставление с чужой карточкой отключено.</p>}
+                <div className="ozf-income-unit-grid"><div className="ozf-article-breakdown"><h3>Доходы и расходы</h3><div className="ozf-article-breakdown-scroll"><table className="ozf-breakdown-table"><thead><tr>
+                  <th>Статья</th><th>Категория</th><th>Операций</th><th>Сумма, ₽</th>
+                </tr></thead><tbody>
+                  {selectedArticle.estimated_result===null&&<tr className="ozf-missing-explainer">
+                    <td colSpan={4}><strong>Почему не рассчитана прибыль:</strong>{" "}
+                      {(selectedArticle.data_gaps?.length?selectedArticle.data_gaps:[
+                        "Нет подтверждённой себестоимости или данных заказов"
+                      ]).join("; ")}. Исправь сведения в настройках финансиста.</td>
+                  </tr>}
+                  {ozonBreakdownLines(selectedArticle).map(item=>
+                    <tr key={item.id} className={item.reference?'ozf-item-reference':''}>
+                      <td>{item.name}</td><td>{item.category}</td>
+                      <td title={item.count===null?'Число отдельных списаний по SKU не подтверждено':undefined}>{item.count??'—'}</td>
+                      <td className={moneyTone(item.amount)}>{money(item.amount)}</td>
+                    </tr>
+                  )}
+                  <tr className="ozf-breakdown-total"><td>Операционная прибыль</td>
+                    <td>Итог</td><td>—</td><td className={moneyTone(selectedArticle.estimated_result)}>
+                    {money(selectedArticle.estimated_result)}</td>
+                  </tr>
+                </tbody></table></div></div><CostPerUnitComparison market="Ozon" units={selectedArticle.buyout_units} items={ozonPerUnitItems(selectedArticle)}/></div>
+                <details className="ozf-article-rates"><summary>КМ, себестоимость и ТК Маяк</summary><OzonRowRates master={selectedArticle.master_code} onSaved={onSaved}/></details><FinanceDynamics compact marketplace="ozon" revision={data?.cache_updated_at??''} from={data?.from??''} to={data?.to??''} offer={selectedArticle.offer_id}/>
+                <div className="ozf-article-advertising"><CampaignCharts offer={selectedArticle.offer_id} from={data?.from??''} to={data?.to??''}/></div>
+              </div>
+
+      </section>}
+    </dialog>
     <div className="ozf-reconcile-line">
       <b>Итого за период:</b> результат по артикулам {money(sumProfit)}
       {includeUnallocated?<>

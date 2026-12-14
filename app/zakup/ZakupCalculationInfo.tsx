@@ -1,3 +1,5 @@
+import "../ui/info-disclosure.css";
+
 export default function ZakupCalculationInfo() {
   return (
     <details className="zakup-calc-info">

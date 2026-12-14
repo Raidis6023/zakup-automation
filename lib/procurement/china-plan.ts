@@ -10,7 +10,7 @@ const evaluationDays = reviewDays + 2 * vehicles[0].days;
 const dayMs = 86_400_000;
 
 export type Vehicle = typeof vehicles[number];
-export type Arrival = { day: string | null; units: number; orderId?: string };
+export type Arrival = { day: string | null; units: number; orderId?: string; orderNumber?: string | null };
 export type PlanProduct = {
   id: string;
   enot: string;

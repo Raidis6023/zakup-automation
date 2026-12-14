@@ -286,7 +286,7 @@ export default async function VedOrderPage({
   return (
 
     <main
-      className="page"
+      className="page ved-order-page"
     >
 
       <div

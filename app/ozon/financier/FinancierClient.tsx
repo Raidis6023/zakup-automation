@@ -62,7 +62,7 @@ function listDays(from: string, to: string) {
 }
 async function post(body: Record<string, unknown>) {
   const r = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body), cache: "no-store", signal: body.action === 'analyze' ? AbortSignal.timeout(75000) : undefined });
+    body: JSON.stringify(body), cache: "no-store" });
   const data = await r.json();
   if (!r.ok || !data.ok) throw new Error(data.error || "Ошибка сервера");
   return data;
@@ -109,9 +109,6 @@ export default function FinancierClient() {
   const [editCost, setEditCost] = useState("");
   const [editMayak, setEditMayak] = useState("");
   const [editValidFrom, setEditValidFrom] = useState(() => isoShift(0));
-  const [advice, setAdvice] = useState("");
-  const [aiBusy, setAiBusy] = useState(false);
-  const [aiError,setAiError]=useState("");
   const load = useCallback(async (quiet=false) => {
     if(!quiet){setError("");setLoading(true);}
     const key=ozonCoverageKey(appliedFrom,appliedTo);
@@ -317,7 +314,7 @@ export default function FinancierClient() {
     const forceRefresh = !missingOverride && data?.missing_days.length === 0;
     if (forceRefresh && !window.confirm("Все дни загружены. Перезапустить финансовую синхронизацию за выбранный период?")) return false;
     const days = missingOverride ?? (forceRefresh ? listDays(from, to) : (data?.missing_days ?? []));
-    setBusy(true); setError(""); setAdvice("");
+    setBusy(true); setError("");
     let completed = 0;
     let totalPages = 0;
     let totalRows = 0;
@@ -434,14 +431,6 @@ export default function FinancierClient() {
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(false); }
   }
-  async function analyze() {
-    setAiBusy(true); setAiError(""); setAdvice("");
-    try {
-      const result = await post({ action: "analyze", from:appliedFrom, to:appliedTo });
-      setAdvice(result.advice);
-    } catch (e) { setAiError(e instanceof Error ? e.message : String(e)); }
-    finally { setAiBusy(false); }
-  }
   function exportCsv() {
     const content = [
       ["Артикул", "master_code", "КМ", "Начисления Ozon, ₽", "Продажи, шт (предварительно)",
@@ -531,14 +520,6 @@ if(daily?.ok||['report_saved','complete','already_cached'].includes(String(j.pha
         </table></div>
         </div>
       </details>
-      <div className="ozf-panel ozf-ai">
-        <div className="ozf-toolbar"><div><h2>ИИ-аудитор</h2></div>
-          <button className="ozf-btn ozf-primary" onClick={() => void analyze()} disabled={aiBusy || !data || data.missing_days.length > 0}>{aiBusy ? "Анализ…" : "Проанализировать начисления"}</button></div>
-        {aiBusy&&<p role="status" className="ozf-progress">Анализируем начисления…</p>}
-        {aiError&&<p role="alert" className="ozf-error">{aiError}</p>}
-        {!aiBusy&&(!data||data.missing_days.length>0)&&<p role="status">{!data?'Сначала сформируйте отчёт.':'Дождитесь загрузки всех дней выбранного периода.'}</p>}
-        {advice&&<div role="status" className="ozf-advice">{advice}</div>}
-      </div>
       <details className="ozf-panel ozf-collapsible-register ozf-unallocated-panel" id="ozf-unallocated">
         <summary><strong>Нераспределённые расходы</strong></summary>
         <div className="ozf-register-content">

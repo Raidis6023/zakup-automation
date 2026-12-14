@@ -22,13 +22,6 @@
 .home-shell[data-accent-area] .ozf-ozon-finance .ozf-missing-scroll > table > thead > tr > th {
   position: sticky; top: 0; z-index: 3; background: var(--panda-table-heading) !important;
 }
-.home-shell[data-accent-area] .ozf-ozon-finance .ozf-ai {
-  padding: var(--ui-control-gap) var(--ui-surface-section-padding) !important;
-}
-.home-shell[data-accent-area] .ozf-ozon-finance .ozf-ai > .ozf-toolbar {
-  display: flex; flex-direction: row; align-items: center; justify-content: space-between;
-  flex-wrap: wrap; margin: 0; min-height: var(--ui-control-height-compact);
-}
 .ozf-ozon-finance .ozf-sync-indicators {
   display: flex; align-items: stretch; gap: var(--ui-control-gap); flex: 0 1 auto;
   flex-wrap: wrap; margin-inline-start: auto; min-width: 0;
@@ -53,21 +46,19 @@
 }
 .ozf-ozon-finance .ozf-sync-indicator:not([data-tone="neutral"]) strong { color: var(--sync-color); }
 
-/* Charts have independent units and axes; multiple selections share a grid. */
+/* Metric controls for the shared time series. */
 .ozf-ozon-finance .ozf-metric-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ui-control-gap); margin: 0 0 10px; }
 .ozf-ozon-finance .ozf-metric-options { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 18px; }
 .ozf-ozon-finance .ozf-metric-options label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: var(--ws-text); font-size: var(--ui-font-size-compact); }
 .ozf-ozon-finance .ozf-metric-options input { margin: 0; width: 15px; height: 15px; min-height: 0; accent-color: var(--ws-blue); }
-.ozf-ozon-finance .ozf-metric-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: var(--ui-surface-grid-gap); }
-.ozf-ozon-finance .ozf-metric-grid[data-metric-count="1"] { grid-template-columns: minmax(0, 1fr); }
-.ozf-ozon-finance .ozf-metric-chart { min-width: 0; }
-.ozf-ozon-finance .ozf-metric-grid:not([data-metric-count="1"]) .ozf-metric-chart { border: 1px solid var(--ws-border); border-radius: var(--ui-control-radius); padding: 10px; }
-.ozf-ozon-finance .ozf-metric-chart h3 { margin: 0; }
+
+
+
+
+
 .ozf-ozon-finance .ozf-dynamics--multi .bi-skeleton { height: 200px; }
 
-/* Only the outer financial grid owns sticky headers, first column and footer.
-   The expansion is a separate stacking context below the outer header/footer.
-   No nested cells may become sticky relative to the parent scroll container. */
+/* Keep the financial table headers and first column sticky while the dialog scrolls independently. */
 .home-shell[data-accent-area] .ozf-ozon-finance table.ozf-financial-table > thead > tr > th {
   position: sticky; top: 0; z-index: 6;
 }
@@ -125,7 +116,6 @@
 @media (max-width: 800px) {
   .ozf-ozon-finance .ozf-sync-indicators { margin-inline-start: 0; flex-basis: 100%; }
   .ozf-ozon-finance .ozf-sync-indicator { flex: 1 1 155px; max-width: none; }
-  .ozf-ozon-finance .ozf-metric-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
 .ozf-ozon-finance .ozf-kpi { min-height: 64px; padding: 8px 10px; align-items: flex-start; }
@@ -137,3 +127,52 @@
 }
 .ozf-ozon-finance .ozf-data-details { margin-block: var(--ui-space-2); color: var(--ws-text-secondary); }
 .ozf-ozon-finance .ozf-data-details > summary { cursor: pointer; font: var(--ui-font-label); }
+
+.workspace-content--module .ozf-ozon-finance > .ozf-heading.workspace-page-header {
+  padding-inline-end: var(--ui-space-4) !important;
+  align-items: center;
+}
+.ozf-ozon-finance > .ozf-heading .header-actions { display: flex; width: auto; margin: 0 0 0 auto; }
+
+.ozf-structure-legend.bi-legend {
+  display: grid;
+  gap: 5px;
+  padding: 8px 12px;
+  margin: 0;
+  border: 1px solid var(--ws-border);
+  border-radius: var(--ui-control-radius);
+  background: var(--ws-surface);
+  color: var(--ws-text);
+  font-size: var(--ui-font-size-compact);
+}
+.bi-bar-percent { fill: white; font: 650 11px var(--ui-font-family); pointer-events: none; }
+
+.ozf-article-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(1200px, calc(100vw - 24px));
+  max-height: min(90dvh, 1000px);
+  padding: 0;
+  overflow: auto;
+  border: 1px solid var(--ws-border);
+  border-radius: var(--ui-surface-radius);
+  background: var(--ws-surface);
+  color: var(--ws-text);
+}
+.ozf-article-dialog::backdrop { background: rgb(23 21 19 / 55%); }
+.ozf-article-dialog-body { padding: 0 var(--ui-space-4) var(--ui-space-4); min-width: 0; }
+.ozf-article-dialog-heading {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 4;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding-block: 12px;
+  background: var(--ws-surface);
+}
+.ozf-article-dialog-heading h2 { font: var(--ui-font-section); }
+.ozf-article-dialog-heading p { margin: 3px 0 0; }
+.home-shell[data-accent-area] .ozf-ozon-finance .ozf-article-dialog .ozf-expanded-content { width: auto; overflow: visible; }
