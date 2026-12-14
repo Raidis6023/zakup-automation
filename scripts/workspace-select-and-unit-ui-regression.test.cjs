@@ -23,7 +23,7 @@ assert.match(theme, /html\[data-theme="dark"\][^\n]*select:not/, "Dark theme use
 assert.match(theme, /option:hover/);
 assert.equal((theme.match(/background-image:[^\n]+!important/g)||[]).length,4,
   "Two search magnifiers and two select arrows, one per theme each");
-assert.match(pilot, /className="workspace-search-field" aria-label="Поиск пилотных товаров"/);
+assert.match(pilot, /className="workspace-search-field" aria-label="Поиск товара"/);
 assert.doesNotMatch(unit, /unit-model-caption/);
 assert.match(tasks, /className="tasks-department-picker"/);
 assert.match(tasks, /onChange=\{e => setTarget\(e\.target\.value\)\}/);
@@ -99,18 +99,26 @@ console.log("PASS own/external integrations: relocated 1C card, safe server stat
 
 const unitVersions = read("app/unit-economics/UnitEconomicsVersions.tsx");
 const unitPilotCss = read("app/unit-economics/unit-economics-pilot.css");
+const unitControls = read("app/unit-economics/UnitEconomicsControls.tsx");
+const unitTariffs = read("app/unit-economics/TariffTablesClient.tsx");
+const unitCss = read("app/unit-economics/unit-economics.css");
 assert.match(unitVersions,/className="unit-version-row"/);
-assert.ok(unitVersions.indexOf('className="unit-actions-main"') < unitVersions.indexOf('className="unit-version-controls"'));
-assert.match(unitVersions,/href="\/unit-economics\/commissions"/);
-assert.match(unitVersions,/href="\/unit-economics\/logistics"/);
-assert.match(unit,/className="unit-market-row"/);
-assert.match(unit,/className="unit-market-models"/);
-assert.match(unit,/Открыть исходные Google Таблицы/);
-assert.doesNotMatch(unit,/className="unit-actions"/);
-assert.match(pilot,/className="unit-market-row unit-pilot-top"/);
-assert.ok(pilot.includes('className="unit-market-models unit-pilot-tabs">{tabs}'));
+assert.ok(unitVersions.indexOf('<UnitEconomicsSections current="overview"/>') < unitVersions.indexOf('className="unit-version-controls"'));
+assert.match(unitControls,/\["commissions", "\/unit-economics\/commissions", "Комиссии"\]/);
+assert.match(unitControls,/\["logistics", "\/unit-economics\/logistics", "Логистика и тарифы"\]/);
+assert.match(unitControls,/Маркетплейс/);
+assert.match(unitControls,/Модель продаж/);
+assert.match(unitCss,/\.unit-button,\.unit-external,\.unit-market-tabs button,\.unit-model-tabs button\s*\{[^}]*min-height:var\(--ui-control-height-compact\)/);
+for (const view of [unit, pilot, unitTariffs]) {
+  assert.match(view,/className="unit-market-row"/);
+  assert.match(view,/<UnitEconomicsFilters /);
+  assert.match(view,/Открыть исходные Google Таблицы/);
+  assert.doesNotMatch(view,/сохранённый снимок от|Показан сохранённый фрагмент|className="unit-actions"/);
+}
+assert.match(unitTariffs,/<UnitEconomicsSections current=\{kind\}/);
 assert.match(pilot,/Загрузить из ВЭД/);
-assert.doesNotMatch(pilot,/Все товары в одной таблице|Источники и правила расчётов/);
+assert.match(pilot,/unit-pilot-view-actions[\s\S]*?Открыть строку в Google Sheets[\s\S]*?Сводка/);
+assert.doesNotMatch(pilot,/Все товары в одной таблице|Источники и правила расчётов|Проверка финальных показателей|unit-pilot-modal-foot/);
 assert.match(unitPilotCss,/height: 100dvh;/);
 assert.match(unitPilotCss,/\.unit-constants\[open\],\.unit-settings-panel/);
 assert.match(unitPilotCss,/flex: 1 1 0;\s*height: auto;\s*min-height: 140px;\s*max-height: none;\s*overflow: auto;/);

@@ -4,9 +4,9 @@ import { useWorkspaceDisclosure } from "../ui/useWorkspaceDisclosure";
 import type {ProductExportRow} from "@/lib/marketplace-products-excel";
 
 import {
-  Fragment,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -220,16 +220,19 @@ export default function OzonProductsTableClient({
   calculationLabel,
 }: Props) {
 
-  const [
-    expandedMasterCodes,
-    setExpandedMasterCodes,
-  ] =
-    useState<
-      Set<string>
-    >(
-      new Set()
-    );
+  const [selectedMasterCode, setSelectedMasterCode] = useState<string | null>(null);
+  const clusterDialog = useRef<HTMLDialogElement>(null);
 
+  useEffect(() => {
+    if (selectedMasterCode && !clusterDialog.current?.open) {
+      clusterDialog.current?.showModal();
+    }
+  }, [selectedMasterCode]);
+
+  function closeClusters() {
+    clusterDialog.current?.close();
+    setSelectedMasterCode(null);
+  }
 
   const { expanded, toggle: toggleTable } = useWorkspaceDisclosure(true);
   const [ready, setReady] = useState(false);
@@ -387,47 +390,6 @@ export default function OzonProductsTableClient({
     );
   }
 
-  function toggleMasterCode(
-    masterCode:
-      string
-  ) {
-
-    setExpandedMasterCodes(
-      previous => {
-
-        const next =
-          new Set(
-            previous
-          );
-
-
-        if (
-          next.has(
-            masterCode
-          )
-        ) {
-
-          next.delete(
-            masterCode
-          );
-
-        } else {
-
-          next.add(
-            masterCode
-          );
-
-        }
-
-
-        return next;
-
-      }
-    );
-
-  }
-
-
   const normalizedClusterRows =
     useMemo(
       () => {
@@ -562,6 +524,10 @@ export default function OzonProductsTableClient({
     }finally{setExcelBusy(false)}
   }
 
+  const selectedProduct = selectedMasterCode
+    ? products.find(product => product.master_code === selectedMasterCode)
+    : undefined;
+
   return (
     <div className="ozon-products-collapsible">
       <div className="mp-products-header">
@@ -575,7 +541,7 @@ export default function OzonProductsTableClient({
         </span>
         <span className="ozon-products-toggle-copy">
           <strong>Данные по товарам</strong>
-          <span>Одна строка соответствует одному ЕНОТ. Раскрытие показывает размещения и кластеры.</span>
+          <span>Нажмите на товар, чтобы посмотреть продажи и остатки по кластерам.</span>
           {calculationLabel && <span className="ozon-products-calculation-label">{calculationLabel}</span>}
         </span>
       </button>
@@ -627,21 +593,6 @@ export default function OzonProductsTableClient({
 
                 const masterCode =
                   product.master_code;
-
-
-                const isExpanded =
-                  expandedMasterCodes
-                    .has(
-                      masterCode
-                    );
-
-
-                const clusterRows =
-                  normalizedClusterRows[
-                    masterCode
-                  ]
-                  ??
-                  [];
 
 
                 const offers =
@@ -703,13 +654,12 @@ export default function OzonProductsTableClient({
 
                 return (
 
-                  <Fragment
-                    key={
-                      masterCode
-                    }
-                  >
-
                     <tr
+                      key={masterCode}
+                      onClick={event => {
+                        event.currentTarget.querySelector("button")?.focus({ preventScroll: true });
+                        setSelectedMasterCode(masterCode);
+                      }}
                       className={
                         [
                           "ozon-products-master-row",
@@ -746,32 +696,13 @@ export default function OzonProductsTableClient({
                         <button
                           type="button"
 
-                          onClick={
-                            () =>
-                              toggleMasterCode(
-                                masterCode
-                              )
-                          }
-
-                          aria-expanded={
-                            isExpanded
-                          }
-
+                          aria-haspopup="dialog"
+                          aria-label={`Продажи и остатки по кластерам · ${masterCode}`}
                           className=
                             "ozon-products-master-button"
                         >
 
-                          <span
-                            className=
-                              "ozon-products-chevron"
-                          >
-                            {
-                              isExpanded
-                                ? "▼"
-                                : "▶"
-                            }
-                          </span>
-
+                          <span className="ozon-products-chevron" aria-hidden="true">›</span>
 
                           <span
                             className=
@@ -933,288 +864,6 @@ export default function OzonProductsTableClient({
                     </tr>
 
 
-                    {
-                      isExpanded
-
-                        ? (
-
-                          <tr>
-
-                            <td
-                              colSpan={
-                                8
-                              }
-
-                              className=
-                                "ozon-products-expanded-cell"
-                            >
-
-                              <div
-                                className=
-                                  "ozon-products-cluster-panel"
-                              >
-
-                                <div
-                                  className=
-                                    "ozon-products-cluster-heading"
-                                >
-
-                                  <div>
-
-                                    <div
-                                      className=
-                                        "ozon-products-cluster-title"
-                                    >
-                                      Продажи и остатки по кластерам
-                                    </div>
-
-
-                                    <div
-                                      className=
-                                        "ozon-products-cluster-subtitle"
-                                    >
-                                      По конкретным Ozon-размещениям,
-                                      без объединения SKU
-                                      по master_code.
-                                    </div>
-
-                                  </div>
-
-
-                                  <ClusterSummary
-                                    rows={
-                                      clusterRows
-                                    }
-                                  />
-
-                                </div>
-
-
-                                <div
-                                  className=
-                                    "ozon-cluster-table-shell"
-                                >
-
-                                  <table
-                                    className=
-                                      "ozon-cluster-table"
-                                  >
-
-                                    <thead>
-
-                                      <tr>
-
-                                        <ClusterHeader>
-                                          Offer ID
-                                        </ClusterHeader>
-
-                                        <ClusterHeader>
-                                          Ozon product ID
-                                        </ClusterHeader>
-
-                                        <ClusterHeader>
-                                          Кластер
-                                        </ClusterHeader>
-
-                                        <ClusterHeader
-                                          align="right"
-                                        >
-                                          Продажи 28 дн.
-                                        </ClusterHeader>
-
-                                        <ClusterHeader
-                                          align="right"
-                                        >
-                                          Среднее / день
-                                        </ClusterHeader>
-
-                                        <ClusterHeader
-                                          align="right"
-                                        >
-                                          Отмены
-                                        </ClusterHeader>
-
-                                        <ClusterHeader
-                                          align="right"
-                                        >
-                                          Остаток
-                                        </ClusterHeader>
-
-                                        <ClusterHeader
-                                          align="right"
-                                        >
-                                          Дней запаса
-                                        </ClusterHeader>
-
-                                      </tr>
-
-                                    </thead>
-
-
-                                    <tbody>
-
-                                      {
-                                        clusterRows.length ===
-                                        0
-
-                                          ? (
-
-                                            <tr>
-
-                                              <td
-                                                colSpan={
-                                                  8
-                                                }
-
-                                                className=
-                                                  "ozon-cluster-empty"
-                                              >
-                                                Нет строк последнего
-                                                расчёта FBO для этого товара.
-                                              </td>
-
-                                            </tr>
-
-                                          )
-
-                                          : (
-
-                                            clusterRows.map(
-                                              row => (
-
-                                                <tr
-                                                  key={
-                                                    [
-                                                      row.product_id,
-                                                      row.cluster_id,
-                                                    ].join(
-                                                      "::"
-                                                    )
-                                                  }
-                                                >
-
-                                                  <ClusterCell>
-
-                                                    <strong>
-                                                      {
-                                                        row.offer_id
-                                                        ||
-                                                        "—"
-                                                      }
-                                                    </strong>
-
-                                                  </ClusterCell>
-
-
-                                                  <ClusterCell>
-                                                    {
-                                                      row.ozon_product_id
-                                                      ??
-                                                      "—"
-                                                    }
-                                                  </ClusterCell>
-
-
-                                                  <ClusterCell>
-                                                    {
-                                                      row.cluster_name
-                                                      ||
-                                                      "—"
-                                                    }
-                                                  </ClusterCell>
-
-
-                                                  <ClusterCell
-                                                    align="right"
-                                                  >
-
-                                                    <strong>
-                                                      {
-                                                        formatNumber(
-                                                          row.sales_28_days
-                                                        )
-                                                      }
-                                                    </strong>
-
-                                                  </ClusterCell>
-
-
-                                                  <ClusterCell
-                                                    align="right"
-                                                  >
-                                                    {
-                                                      formatDecimal(
-                                                        row.average_sales_per_day,
-                                                        2
-                                                      )
-                                                    }
-                                                  </ClusterCell>
-
-
-                                                  <ClusterCell
-                                                    align="right"
-                                                  >
-                                                    {
-                                                      formatNumber(
-                                                        row.cancelled_28_days
-                                                      )
-                                                    }
-                                                  </ClusterCell>
-
-
-                                                  <ClusterCell
-                                                    align="right"
-                                                  >
-
-                                                    <strong>
-                                                      {
-                                                        formatNumber(
-                                                          row.stock_quantity
-                                                        )
-                                                      }
-                                                    </strong>
-
-                                                  </ClusterCell>
-
-
-                                                  <ClusterCell
-                                                    align="right"
-                                                  >
-                                                    {
-                                                      formatDecimal(
-                                                        row.stock_days,
-                                                        1
-                                                      )
-                                                    }
-                                                  </ClusterCell>
-
-                                                </tr>
-
-                                              )
-                                            )
-
-                                          )
-                                      }
-
-                                    </tbody>
-
-                                  </table>
-
-                                </div>
-
-                              </div>
-
-                            </td>
-
-                          </tr>
-
-                        )
-
-                        : null
-                    }
-
-                  </Fragment>
-
                 );
 
               }
@@ -1227,14 +876,71 @@ export default function OzonProductsTableClient({
     </div>
     </div>
     ) : null}
+      <dialog ref={clusterDialog} className="ozon-cluster-dialog" aria-labelledby="ozon-cluster-title"
+        onCancel={event => { event.preventDefault(); closeClusters(); }}
+        onClick={event => {
+          if (event.target === event.currentTarget) closeClusters();
+        }}>
+        {selectedProduct && (
+          <section className="ozon-products-cluster-panel">
+            <header className="ozon-products-cluster-heading">
+              <div>
+                <h2 id="ozon-cluster-title">Продажи и остатки по кластерам</h2>
+                <p>{selectedProduct.product_name ?? selectedProduct.master_code}</p>
+                {selectedProduct.product_name && <small>ЕНОТ {selectedProduct.master_code}</small>}
+              </div>
+              <button type="button" className="home-icon-button" aria-label="Закрыть"
+                onClick={closeClusters}>×</button>
+            </header>
+            <ClusterBreakdown rows={normalizedClusterRows[selectedProduct.master_code] ?? []}/>
+          </section>
+        )}
+      </dialog>
     </div>
   );
 }
 
 
-// ============================================================
-// ИТОГИ РАСКРЫТИЯ
-// ============================================================
+function ClusterBreakdown({ rows }: { rows: OzonClusterDetailRow[] }) {
+  return (
+    <>
+      <ClusterSummary rows={rows}/>
+      <div className="ozon-cluster-table-shell" role="region" aria-label="Данные по кластерам" tabIndex={0}>
+        <table className="ozon-cluster-table">
+          <thead>
+            <tr>
+              <ClusterHeader>Offer ID</ClusterHeader>
+              <ClusterHeader>Ozon product ID</ClusterHeader>
+              <ClusterHeader>Кластер</ClusterHeader>
+              <ClusterHeader align="right">Продажи 28 дн.</ClusterHeader>
+              <ClusterHeader align="right">Среднее / день</ClusterHeader>
+              <ClusterHeader align="right">Отмены</ClusterHeader>
+              <ClusterHeader align="right">Остаток</ClusterHeader>
+              <ClusterHeader align="right">Дней запаса</ClusterHeader>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(row => (
+              <tr key={`${row.product_id}::${row.cluster_id}`}>
+                <ClusterCell><strong>{row.offer_id || "—"}</strong></ClusterCell>
+                <ClusterCell>{row.ozon_product_id ?? "—"}</ClusterCell>
+                <ClusterCell>{row.cluster_name || "—"}</ClusterCell>
+                <ClusterCell align="right"><strong>{formatNumber(row.sales_28_days)}</strong></ClusterCell>
+                <ClusterCell align="right">{formatDecimal(row.average_sales_per_day, 2)}</ClusterCell>
+                <ClusterCell align="right">{formatNumber(row.cancelled_28_days)}</ClusterCell>
+                <ClusterCell align="right"><strong>{formatNumber(row.stock_quantity)}</strong></ClusterCell>
+                <ClusterCell align="right">{formatDecimal(row.stock_days, 1)}</ClusterCell>
+              </tr>
+            ))}
+            {!rows.length && (
+              <tr><td colSpan={8} className="ozon-cluster-empty">Нет строк последнего расчёта FBO для этого товара.</td></tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
 
 function ClusterSummary({
   rows,

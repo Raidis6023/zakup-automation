@@ -27,9 +27,9 @@
 .ved-registry-filters input:focus-visible,.ved-registry-filters select:focus-visible{
  outline:2px solid #37c98e;outline-offset:1px
 }
-.ved-registry-scroll{overflow-x:auto;border:1px solid var(--ws-border);border-radius:11px}
-.ved-registry-table{width:100%;border-collapse:collapse;min-width:950px;font-size:12px}
-.ved-registry-table th{text-align:left;padding:12px 11px;background:rgba(55,201,142,.07);font-size:11px;white-space:nowrap;font-weight:700;color:var(--ws-text)}
+.ved-registry-scroll{max-height:min(65dvh,780px);overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;border:1px solid var(--ws-border);border-radius:11px}
+.ved-registry-table{width:100%;border-collapse:separate;border-spacing:0;min-width:950px;font-size:12px}
+.ved-registry-table th{position:sticky;inset-block-start:0;z-index:1;text-align:left;padding:12px 11px;background:var(--ui-table-header-background,var(--ws-surface-soft));font-size:11px;white-space:nowrap;font-weight:700;color:var(--ws-text)}
 .ved-registry-table td{padding:12px 11px;border-top:1px solid var(--ws-border);vertical-align:middle;color:var(--ws-text)}
 .ved-registry-table tbody tr:hover{background:var(--ws-hover,rgba(55,201,142,.035))}
 .ved-registry-product{min-width:220px;max-width:340px}
@@ -53,7 +53,6 @@
 .ved-registry-empty{padding:28px;text-align:center;color:var(--ws-text-muted);font-size:12px}
 .ved-registry-empty a{color:var(--ws-active,#37c98e)}
 .ved-registry-warning{font-size:11px!important;margin:4px 0 12px!important;color:#eab36e!important}
-.ved-registry-footnote{font-size:11px!important;line-height:1.5!important;margin-top:13px!important;color:var(--ws-text-muted)!important}
 @media(max-width:1020px){.ved-registry-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:700px){
  .ved-registry-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}

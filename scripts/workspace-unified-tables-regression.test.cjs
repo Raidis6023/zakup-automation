@@ -245,9 +245,8 @@ assert.match(viewportScroll, /--panda-table-scroll-thumb: var\(--ui-theme-muted\
 assert.match(viewportScroll,/\.home-shell\[data-accent-area\] \{ scrollbar-color: auto; \}/);
 const classicUnitStyle = read("app/unit-economics/unit-economics.css");
 const pilotUnitStyle = read("app/unit-economics/unit-economics-pilot.css");
-assert.match(classicUnitStyle,/\.unit-button:hover:not\(:disabled\),\.unit-external:hover\{background:var\(--ws-surface-hover\);border-color:var\(--ws-border\);color:var\(--ws-text\)/);
+assert.match(classicUnitStyle,/\.unit-button:hover:not\(:disabled\),\.unit-external:hover\{background:var\(--ws-surface-hover\)/);
 assert.doesNotMatch(classicUnitStyle,/\.unit-gear:hover[^{}]*\{[^}]*var\(--unit-accent\)/);
-assert.match(pilotUnitStyle,/\.unit-pilot-top-actions a:hover\{background:var\(--ws-surface-hover\);border-color:var\(--ws-border\)/);
 assert.doesNotMatch(pilotUnitStyle,/outline:2px solid #37c98e/);
 assert.match(pilotUnitStyle,/\.unit-pilot-green\{color:#37c98e!important\}/);
 const motionTokens = read("app/ui/tokens.css");

@@ -74,7 +74,7 @@ export default function VedRegistryTable({rows,limited}:{
   {!rows.length?<div className="ved-registry-empty">
    Пока нет импортированных товаров. Загрузите КП в разделе <Link href="/commercial-offers">«Коммерческие предложения»</Link>.
   </div>:!filtered.length?<p className="ved-registry-empty">По заданным фильтрам ничего не найдено.</p>:
-  <div className="ved-registry-scroll">
+  <div className="ved-registry-scroll" role="region" aria-label="Реестр товаров и сохранённых расчётов" tabIndex={0}>
    <table className="ved-registry-table">
     <thead><tr>
      <th>Артикул / наименование</th>
@@ -128,6 +128,5 @@ export default function VedRegistryTable({rows,limited}:{
     })}</tbody>
    </table>
   </div>}
-  <p className="ved-registry-footnote">Каждая строка соответствует товару из КП или самостоятельному расчёту. Версии не перезаписываются. При незавершённой последней версии показывается последняя успешно рассчитанная себестоимость с указанием версии.</p>
  </article>;
 }

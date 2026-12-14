@@ -1,8 +1,9 @@
 "use client";
 import Image from "next/image";
-import {useEffect,useRef,useState,type FormEvent} from "react";
+import {useEffect,useRef,useState,type FormEvent,type MouseEvent} from "react";
 
-type Model="ozon-fbo"|"ozon-fbs"|"wb-fbw"|"wb-fbs"|"ym-fby"|"ym-fbs";
+import { MODELS, type ModelKey as Model } from "@/lib/unit-economics/model-config";
+import { UnitEconomicsFilters, salesModels } from "./UnitEconomicsControls";
 type Expense={code:string;label:string;amount:number;formula:string;group:string};
 export type Scheme={
  model:Model;status:"calculated"|"estimated"|"needs_input"|"invalid_ved";missing:string[];assumptions:string[];
@@ -30,12 +31,6 @@ type MpstatsCategory={scope:"category"|"subject";path:string;label:string};
 type OtherCategory={key:string;market:"ozon"|"ym";name:string;category:string;group:string;path:string;
  rates:{fbo?:number[];fbs?:number[];fby?:number;ymFbs?:number};
  insuranceFactors?:{upTo300:number;above300:number};live:boolean;asOf:string;};
-const MODELS:Record<"ozon"|"wb"|"ym",readonly Model[]>={
- ozon:["ozon-fbo","ozon-fbs"],wb:["wb-fbw","wb-fbs"],ym:["ym-fby","ym-fbs"]
-};
-const MARKETS:ReadonlyArray<readonly["ozon"|"wb"|"ym",string]>=
- [["ozon","Ozon"],["wb","Wildberries"],["ym","Яндекс Маркет"]];
-const LABELS:Record<Model,string>={"ozon-fbo":"FBO","ozon-fbs":"FBS","wb-fbw":"FBW","wb-fbs":"FBS","ym-fby":"FBY","ym-fbs":"FBS"};
 const INPUTS=[
  {key:"individualLengthCm",label:"Длина индивидуальной упаковки, см",integer:false},
  {key:"individualWidthCm",label:"Ширина индивидуальной упаковки, см",integer:false},
@@ -63,10 +58,12 @@ const percent=(v:number|null|undefined)=>fmt(v===null||v===undefined?null:v*100,
 const rateValue=(v:unknown)=>typeof v==="number"&&Number.isFinite(v)?v:null;
 const groupName=(m:Model)=>m.startsWith("ozon")?"ozon":m.startsWith("wb")?"wb":"ym";
 
-export default function VedUnitEconomicsLive({modalProductId,activeModel,onClose,onSaved,onPriceUpdated,photoUrl}:{
+export default function VedUnitEconomicsLive({modalProductId,activeModel,onClose,onSaved,onPriceUpdated,photoUrl,onPhotoEnter,onPhotoLeave}:{
  modalProductId:string|null;activeModel?:string;onClose:()=>void;onSaved?:()=>void;
  onPriceUpdated?:(productId:string,model:Model,scheme:Scheme)=>void;
  photoUrl?:string|null;
+ onPhotoEnter?:(event:MouseEvent<HTMLDivElement>,src:string,alt:string)=>void;
+ onPhotoLeave?:()=>void;
 }){
  const [product,setProduct]=useState<Product|null>(null);
  const [model,setModel]=useState<Model>((activeModel as Model)||"ozon-fbo");
@@ -169,7 +166,7 @@ export default function VedUnitEconomicsLive({modalProductId,activeModel,onClose
   if(!product||product.id!==modalProductId)return;
   const type=product.overrides?.productType?.trim();
   if(!type)return;
-  const missing=(["ozon","ym"] as const).filter(m=>!product.schemes[MODELS[m][0]]?.settings?.categoryId);
+  const missing=(["ozon","ym"] as const).filter(m=>!product.schemes[salesModels[m][0]]?.settings?.categoryId);
   if(!missing.length)return;
   const signature=product.id+"|"+type+"|"+missing.join(",");
   if(autoAttempt.current===signature)return;
@@ -369,7 +366,7 @@ export default function VedUnitEconomicsLive({modalProductId,activeModel,onClose
    setDraft(old=>({...old,priceRub:updated.priceRub===null?"":String(updated.priceRub)}));
    setActionMessage(next===null?
     "Автоматическая цена восстановлена, прибыль и ROI пересчитаны.":
-    "Ручная цена для "+LABELS[model]+" сохранена. Комиссия, расходы, прибыль и ROI пересчитаны.");
+    "Ручная цена для "+MODELS[model].label+" сохранена. Комиссия, расходы, прибыль и ROI пересчитаны.");
    // Do not reload or remount the modal after this single-scheme PATCH.
   }catch(error){setPriceError(error instanceof Error?error.message:String(error))}
   finally{setPriceBusy(false)}
@@ -426,7 +423,9 @@ export default function VedUnitEconomicsLive({modalProductId,activeModel,onClose
   <div className="unit-pilot-modal" role="dialog" aria-modal="true" aria-labelledby="unit-ved-modal-title">
    <header className="unit-pilot-modal-head">
     <div className="unit-pilot-heading">
-     <div className="unit-pilot-thumb">
+     <div className="unit-pilot-thumb" onMouseEnter={event=>{
+       if(photoUrl)onPhotoEnter?.(event,photoUrl,product?.name||"Фото товара из КП");
+      }} onMouseLeave={onPhotoLeave}>
        {photoUrl?<Image src={photoUrl} width={54} height={54}
         alt={product?.name||"Фото товара из КП"} unoptimized/>:<span>Нет фото</span>}
       </div>
@@ -438,14 +437,8 @@ export default function VedUnitEconomicsLive({modalProductId,activeModel,onClose
     <button type="button" onClick={onClose} aria-label="Закрыть" disabled={saving}>×</button>
    </header>
    <div className="unit-pilot-modal-tabs">
-    <div className="unit-market-tabs" role="tablist" aria-label="Маркетплейс">
-     {MARKETS.map(([m,label])=><button type="button" role="tab" key={m} aria-selected={market===m}
-      className={market===m?"active":""} onClick={()=>selectModel(MODELS[m][0])}>{label}</button>)}
-    </div>
-    <div className="unit-model-tabs" role="tablist" aria-label="Схема продаж">
-     {MODELS[market].map(m=><button type="button" role="tab" key={m} aria-selected={m===model}
-      className={m===model?"active":""} onClick={()=>selectModel(m)}>{LABELS[m]}</button>)}
-    </div>
+    <UnitEconomicsFilters market={market} onMarket={key=>selectModel(salesModels[key][0])}
+     models={{current:model,onChange:selectModel}}/>
     <div className="unit-pilot-views">
      {viewEntries.map(([v,label])=><button type="button" key={v}
       className={view===v?"active":""} onClick={()=>setView(v)}>{label}</button>)}
@@ -549,7 +542,7 @@ export default function VedUnitEconomicsLive({modalProductId,activeModel,onClose
       </details>
      </>}
      {view==="details"&&<>
-      <section className="unit-pilot-panel"><h3>Все расчёты · {LABELS[model]}</h3>
+      <section className="unit-pilot-panel"><h3>Все расчёты · {MODELS[model].label}</h3>
        <p className="unit-pilot-note">Каждый расход сохраняется отдельно. Нерассчитанные показатели не заменяются нулями.</p>
        <div className="unit-ved-facts">
         <div><span>Себестоимость с НДС</span><strong>{money(calc?.costGrossRub)}</strong></div>
@@ -608,7 +601,7 @@ export default function VedUnitEconomicsLive({modalProductId,activeModel,onClose
          min={f.integer?"1":"0.000001"} step={f.integer?"1":"any"} inputMode={f.integer?"numeric":"decimal"}
          value={draft[f.key]||""} onChange={e=>changeValue(f.key,e.target.value)}/>
        </label>)}
-       <label>Цена продажи, ₽ · {LABELS[model]}
+       <label>Цена продажи, ₽ · {MODELS[model].label}
         <input className="unit-pilot-price-input" type="number" min="0.01" step="any"
          value={draft.priceRub||""} onChange={e=>changeValue("priceRub",e.target.value)}/>
        </label>
@@ -734,10 +727,7 @@ export default function VedUnitEconomicsLive({modalProductId,activeModel,onClose
      </form>}
     </>}
    </div>
-   <footer className="unit-pilot-modal-foot">
-    <span>Источник: расчёт ВЭД от {product?new Date(product.ved_created_at).toLocaleDateString("ru-RU"):"…"} · оригинал не изменяется</span>
-    <button type="button" onClick={onClose}>Закрыть</button>
-   </footer>
+
   </div>
  </div>;
 }

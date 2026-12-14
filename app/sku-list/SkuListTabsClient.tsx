@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import Button from "@/app/ui/Button";
 import { DateField } from "@/app/ui/WorkspaceDateFields";
 import SkuProductPhoto, { useSkuCatalogPhotos } from "./SkuProductPhoto";
 import { photoUrls } from "@/lib/products/catalog-photo-urls";
@@ -45,6 +46,13 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo }: {
   const savingRef = useRef(false);
   const [preview, setPreview] = useState<DisplayRow | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
+  const [statusProduct, setStatusProduct] = useState<DisplayRow | null>(null);
+  const statusDialog = useRef<HTMLDialogElement>(null);
+  const statusEnot = statusProduct?.enot;
+  const statusCards = statusProduct
+    ? statusEnot ? cards.filter(card => card.enot === statusEnot) : statusProduct.cards
+    : [];
+  const statusFlags = statusCards[0]?.flags ?? [];
   const catalogPhotos = useSkuCatalogPhotos();
 
   function productPhoto(row: DisplayRow, large = false) {
@@ -61,6 +69,15 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo }: {
   useEffect(() => {
     if (preview && !dialog.current?.open) dialog.current?.showModal();
   }, [preview]);
+
+  useEffect(() => {
+    if (statusProduct && !statusDialog.current?.open) statusDialog.current?.showModal();
+  }, [statusProduct]);
+
+  function closeStatuses() {
+    statusDialog.current?.close();
+    setStatusProduct(null);
+  }
 
   const today = krasnoyarskToday();
   const valid = isSkuDate(from) && isSkuDate(to) && from <= to && to <= today && periodDays(from, to) <= 366;
@@ -206,11 +223,12 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo }: {
         : periodError ? <p role="alert">{periodError}</p>
           : !metrics ? <p role="status">Загружаем выручку и выкупы…</p>
             : gaps.length > 0 && <p className="sku-list-data-gaps" role="status">Покрытие периода · {gaps.join("; ")}</p>)}
-      {statusError && <p role="alert">{statusError}</p>}
+      {statusError && !statusProduct && <p className="sku-list-status-error" role="alert">{statusError}</p>}
+
       <div className="sku-list-table-card">
         <div className="sku-list-table-scroll">
           <div className="sku-list-table-inner">
-            <table className="sku-list-table" data-all-markets={activeTab === "all"}>
+            <table className="sku-list-table">
               <colgroup>
                 <col className="sku-list-col-enot" /><col className="sku-list-col-status" />
                 {activeTab !== "all" && <><col className="sku-list-col-sku" /><col className="sku-list-col-seller" /></>}
@@ -229,34 +247,10 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo }: {
                 {rows.map(row => <tr key={row.key}>
                   <td>{row.enot ?? "—"}</td>
                   <td className="sku-list-status-cell">
-                    <div className="sku-list-status-layout">
-                    <div className="sku-list-scoped-statuses">
-                      {row.cards.filter((card, index, list) => card.marketplace !== "warehouse" &&
-                        list.findIndex(item => item.marketplace === card.marketplace) === index).map(card =>
-                        <label key={card.marketplace}>
-                          {activeTab === "all" && <small title={markets.find(market => market.id === card.marketplace)?.label}>{card.marketplace === "wildberries" ? "WB" : card.marketplace === "yandex_market" ? "ЯМ" : "Ozon"}</small>}
-                          <span className="sku-list-status-control" data-status={card.status}>
-                            <select className="sku-list-status-select" value={card.status}
-                              aria-label={"Статус " + card.marketplace + " для " + (row.enot ?? row.article)}
-                              disabled={!row.enot || saving !== null}
-                              onChange={event => {
-                                if (row.enot && card.marketplace !== "warehouse") {
-                                  void save(row.enot, { marketplace: card.marketplace, status: event.target.value as LocalStatus });
-                                }
-                              }}>
-                              {localStatuses.map(status => <option key={status}>{status}</option>)}
-                            </select>
-                          </span>
-                        </label>)}
-                    </div>
-                      {row.enot && <div className="sku-list-flags" aria-label="Признаки ЕНОТа для всех площадок">
-                        {globalFlags.map(flag => <label key={flag}>
-                          <input type="checkbox" checked={row.cards[0].flags.includes(flag)} disabled={saving !== null}
-                            onChange={event => { if (row.enot) void save(row.enot, { flag, enabled: event.target.checked }); }} />
-                          {flag}
-                        </label>)}
-                      </div>}
-                    </div>
+                    <Button variant="secondary" className="sku-list-status-button" aria-haspopup="dialog"
+                      onClick={() => { setStatusError(""); setStatusProduct(row); }}>
+                      Статусы и признаки
+                    </Button>
                   </td>
                   {activeTab !== "all" && <><td>{row.cards[0].sku ?? "—"}</td><td>{row.article}</td></>}
                   <td><button type="button" className="sku-product-open" onClick={() => setPreview(row)}>
@@ -269,6 +263,52 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo }: {
           </div>
         </div>
       </div>
+      <dialog ref={statusDialog} className="sku-list-status-dialog" aria-labelledby="sku-list-status-title"
+        onCancel={event => { event.preventDefault(); closeStatuses(); }}
+        onClick={event => { if (event.target === event.currentTarget) closeStatuses(); }}>
+        {statusProduct && <article>
+          <header>
+            <div>
+              <h2 id="sku-list-status-title">Статусы и признаки</h2>
+              <p>{statusProduct.name ?? statusProduct.article}</p>
+              {statusEnot && <small>ЕНОТ {statusEnot}</small>}
+            </div>
+            <button type="button" className="home-icon-button" onClick={closeStatuses}
+              aria-label="Закрыть статусы и признаки">×</button>
+          </header>
+          <div className="sku-list-status-markets">
+            {markets.map(market => {
+              const card = statusCards.find(item => item.marketplace === market.id);
+              return <div key={market.id}>
+                {card ? <label>
+                  <span>{market.label}</span>
+                  <span className="sku-list-status-control" data-status={card.status}>
+                    <select className="sku-list-status-select" value={card.status}
+                      disabled={!statusEnot || saving !== null}
+                      onChange={event => {
+                        if (statusEnot) void save(statusEnot, {
+                          marketplace: market.id, status: event.target.value as LocalStatus,
+                        });
+                      }}>
+                      {localStatuses.map(status => <option key={status}>{status}</option>)}
+                    </select>
+                  </span>
+                </label> : <div><span>{market.label}</span><small>Нет позиции</small></div>}
+              </div>;
+            })}
+          </div>
+          <fieldset className="sku-list-flags">
+            <legend>Признаки ЕНОТа</legend>
+            {globalFlags.map(flag => <label key={flag}>
+              <input type="checkbox" checked={statusFlags.includes(flag)} disabled={!statusEnot || saving !== null}
+                onChange={event => { if (statusEnot) void save(statusEnot, { flag, enabled: event.target.checked }); }} />
+              {flag}
+            </label>)}
+          </fieldset>
+          {!statusEnot && <p className="sku-list-status-note">Чтобы изменить статусы и признаки, привяжите товар к ЕНОТу.</p>}
+          {statusError && <p className="sku-list-status-error" role="alert">{statusError}</p>}
+        </article>}
+      </dialog>
       <dialog ref={dialog} className="sku-product-preview" aria-label="Сведения о товаре"
         onClose={() => setPreview(null)}
         onClick={event => { if (event.target === dialog.current) dialog.current.close(); }}>

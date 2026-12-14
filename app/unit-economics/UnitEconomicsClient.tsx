@@ -1,12 +1,11 @@
 "use client";
 import {useEffect,useMemo,useState} from "react";
 import type {DragEvent} from "react";
-import {MODELS,MARKET_NAMES,WORKBOOK_URL,type ModelKey,type Marketplace,type SheetData} from "@/lib/unit-economics/model-config";
+import { UnitEconomicsFilters } from "./UnitEconomicsControls";
+import {MODELS,WORKBOOK_URL,type ModelKey,type Marketplace,type SheetData} from "@/lib/unit-economics/model-config";
 
 type Payload={data:SheetData;live:boolean;asOf:string;partial:boolean;warning?:string};
 type StoredView={order:number[];hidden:number[]};
-const marketplaces:Marketplace[]=["ozon","wb","ym"];
-const choices:Record<Marketplace,ModelKey[]>={ozon:["ozon-fbo","ozon-fbs"],wb:["wb-fbw","wb-fbs"],ym:["ym-fby","ym-fbs"]};
 const importantNames=["Наименование товара","Артикул","Код товара","Предмет","Категория","Себестоимость","Цена продажи","Цена Акции","Комиссия","Ст-ть логистики","Логистика","ТК Маяк","Эквайринг","ДРР","НДС","Чистая прибыль","Маржинальность","Рентабельность"];
 const fmt=(value:string)=>value.replace(/\n/g," ").trim();
 const colName=(index:number)=>{let n=index+1,s="";while(n){n--;s=String.fromCharCode(65+n%26)+s;n=Math.floor(n/26)}return s};
@@ -65,13 +64,10 @@ export default function UnitEconomicsClient(){
  const constants=(data?.constants??[]).map((value,i)=>({value,cell:colName(i)+"2",title:data?.headers[i]??""})).filter(item=>item.value&&/(\d|%|₽)/.test(item.value)&&!item.value.includes("////"));
  return <section className="unit-body">
   <div className="unit-market-row">
-   <div className="unit-market-models">
-    <div className="unit-market-tabs" role="tablist" aria-label="Маркетплейс">{marketplaces.map(m=><button role="tab" aria-selected={m===market} className={m===market?"active":""} onClick={()=>setMarket(m)} key={m}>{MARKET_NAMES[m]}</button>)}</div>
-    <div className="unit-model-bar"><span>Модель продаж</span><div className="unit-model-tabs" role="tablist">{choices[market].map(k=><button role="tab" aria-selected={k===model} key={k} onClick={()=>setSelected(x=>({...x,[market]:k}))} className={k===model?"active":""}>{MODELS[k].label}</button>)}</div></div>
-   </div>
+   <UnitEconomicsFilters market={market} onMarket={setMarket}
+    models={{current:model,onChange:key=>setSelected(current=>({...current,[market]:key}))}}/>
    <a href={WORKBOOK_URL} target="_blank" rel="noopener noreferrer" className="unit-external">Открыть исходные Google Таблицы ↗</a>
   </div>
-  {payload&&!payload.live&&<div className="unit-notice">Данные: сохранённый снимок от {payload.asOf.slice(0,10)}. {payload.partial?"Он не содержит все строки исходной книги. ":""}Для постоянной синхронизации требуется подключение сервисного аккаунта Google в настройках сервера.</div>}
   {payload?.warning&&<div className="unit-warning">{payload.warning}</div>}
   <div className="unit-table-toolbar">
    <div className="unit-table-title">Расчётная таблица <span>{filtered.length} строк</span></div>
