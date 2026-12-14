@@ -1,0 +1,41 @@
+.banner {
+  --holiday-accent: #d97726;
+  --holiday-surface: var(--ws-surface, var(--surface));
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-inline-size: 100%;
+  padding: 8px 14px 8px 9px;
+  border: 1px solid color-mix(in srgb, var(--holiday-accent) 35%, var(--ws-border, var(--border)));
+  border-radius: 12px;
+  background: linear-gradient(105deg, color-mix(in srgb, var(--holiday-accent) 16%, var(--holiday-surface)), var(--holiday-surface));
+  color: var(--ws-text, var(--text));
+}
+
+.symbol {
+  display: grid;
+  flex: 0 0 34px;
+  place-items: center;
+  block-size: 34px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--holiday-accent) 22%, var(--holiday-surface));
+  font-size: 18px;
+  line-height: 1;
+}
+
+.title,
+.caption {
+  display: block;
+}
+
+.title {
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 20px;
+}
+
+.caption {
+  color: var(--ws-text-secondary, var(--text-muted));
+  font-size: 12px;
+  line-height: 16px;
+}
