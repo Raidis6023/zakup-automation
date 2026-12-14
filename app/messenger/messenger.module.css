@@ -175,6 +175,37 @@
 .thread article strong { font-size: 12px; }
 .thread article p { margin: 2px 0; white-space: pre-wrap; }
 .thread time { display: block; text-align: end; }
+.emojiArt {
+  display: inline-block;
+  width: 1.4em;
+  height: 1.4em;
+  vertical-align: middle;
+  object-fit: contain;
+}
+.thread article[data-emoji-only] {
+  background: transparent;
+  border-color: transparent;
+  padding: 3px 4px;
+}
+.largeEmoji {
+  --emoji-size: 80px;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  font-size: var(--emoji-size);
+  line-height: 1;
+}
+.largeEmoji[data-count="2"] { --emoji-size: clamp(42px, 15vw, 64px); }
+.largeEmoji[data-count="3"] { --emoji-size: clamp(35px, 12vw, 52px); }
+.largeEmoji .emojiArt { width: 1em; height: 1em; flex: none; }
+.thread article[data-emoji-only] > :is(strong, .messageStatus) {
+  width: fit-content;
+  padding: 2px 6px;
+  border-radius: 8px;
+  background: var(--chat-surface);
+}
+[data-emoji-only] .messageStatus { margin-inline-start: auto; }
+.thread article[data-emoji-only] > strong { display: block; margin-bottom: 3px; }
 .date { display: flex; align-items: center; gap: var(--ui-space-4); width: min(100%, 560px); margin: 8px auto 13px; color: var(--chat-mark); }
 .date::before, .date::after { content: ""; height: 1px; flex: 1; background: var(--chat-line); }
 .thread .date time { font: var(--ui-font-chat-date); color: inherit; white-space: nowrap; text-align: center; }
@@ -379,7 +410,7 @@ button.removeAttachment { flex: none; min-width: 30px; min-height: 30px; border-
 .emojis, .stickers { display: grid; gap: 4px; padding-top: 8px; max-height: 260px; overflow: auto; }
 .emojis { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .stickers { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; padding: 8px 3px 3px; max-height: min(320px, 42dvh); }
-.emojis button { min-height: 34px; font-size: 20px; border-radius: 6px; }
+.emojis button { display: grid; place-items: center; min-height: 34px; font-size: 20px; border-radius: 6px; }
 .stickers button { display: grid; place-items: center; min-width: 0; min-height: 64px; border-radius: 8px; }
 .emojis button:hover, .stickers button:hover { background: var(--chat-selected); }
 .stickerArt { display: block; width: min(100%, 64px); height: auto; }
@@ -521,6 +552,7 @@ button.quoteCard {
 .ownMessage .reactionPicker { inset-inline: auto 0; }
 .reactions { display: flex; flex-wrap: wrap; gap: 4px; padding-top: 4px; }
 .reactions button { padding: 2px 6px; border: 1px solid var(--chat-line); font-size: 12px; }
+:where([data-emoji-only]) .reactions button { background: var(--chat-surface); }
 :is(.reactions, .reactionPicker) button[aria-pressed="true"] { color: var(--chat-mark); background: var(--chat-selected); }
 
 @media (hover: hover) and (min-width: 801px) {

@@ -6,6 +6,8 @@ import { createClient } from "@/lib/supabase/client";
 import { Avatar, Expressions, Sticker, type StickerId } from "./appearance";
 import { attachmentKind, attachmentLimit, bucket, createMessageRequestId, uploadAttachment, type DraftAttachment } from "./attachment";
 import { ChatAttachment, LocalAttachment } from "./AttachmentPreview";
+import { EmojiText, MessageText } from "./Emoji";
+import { largeMessageEmoji } from "./emojiText";
 import GroupSettings from "./GroupSettings";
 import NewChat from "./NewChat";
 import { MessageActions, type Reaction } from "./MessageActions";
@@ -93,7 +95,7 @@ function quoteFor(message: Message): Quote {
 
 function QuoteCard({ quote, showName, onJump }: { quote: Quote; showName: boolean; onJump: (id: number) => void }) {
   return <button type="button" className={styles.quoteCard} onClick={() => onJump(quote.id)}>
-    {showName && <strong>{quote.name}</strong>}<span>{quote.text}</span>
+    {showName && <strong>{quote.name}</strong>}<span><EmojiText text={quote.text} /></span>
   </button>;
 }
 
@@ -514,6 +516,8 @@ function Conversation({ chat, userId, client, savedFile, savedDraft, onDraftChan
     }
   }
 
+  const outgoingEmoji = outgoing && !outgoing.sticker && !outgoing.attachment ? largeMessageEmoji(outgoing.body) : null;
+
   return (
     <section className={styles.conversation} data-custom-file-drop={files ? undefined : ""}
       onDragEnter={dragFiles} onDragOver={dragFiles} onDrop={dropFiles}
@@ -561,16 +565,17 @@ function Conversation({ chat, userId, client, savedFile, savedDraft, onDraftChan
             const stamp = date.format(written);
             const dayLabel = written.getFullYear() === new Date().getFullYear() ? shortDate.format(written) : stamp;
             const previous = messages[index - 1];
+            const largeEmoji = !files && !message.sticker && !message.file_path ? largeMessageEmoji(message.body) : null;
             return (
               <div key={message.id} data-message={message.id} data-highlighted={focusedId === message.id} tabIndex={-1}>
                 {(!previous || stamp !== date.format(new Date(previous.created_at))) && <div className={styles.date}><time dateTime={message.created_at}>{dayLabel}</time></div>}
                 {!files && unreadBoundary === message.id && <div className={styles.unreadBoundary}>Новые сообщения</div>}
                 <div className={own ? styles.ownRow : styles.incomingRow}>
                 {!own && chat.is_group && <Avatar name={message.sender_name} path={message.avatar_path} client={client} />}
-                <article className={own ? styles.ownMessage : styles.message}>
+                <article className={own ? styles.ownMessage : styles.message} data-emoji-only={largeEmoji ? "" : undefined}>
                   {!own && chat.is_group && <strong>{message.sender_name}</strong>}
                   {!files && message.quote && <QuoteCard quote={message.quote} showName={chat.is_group} onJump={jumpTo} />}
-                  {!files && (message.sticker ? <Sticker id={message.sticker} /> : message.body && <p>{message.body}</p>)}
+                  {!files && (message.sticker ? <Sticker id={message.sticker} /> : message.body && <MessageText text={message.body} large={largeEmoji} />)}
                   {message.file_name && message.file_path && <ChatAttachment key={message.file_path} fileName={message.file_name}
                     path={message.file_path} client={client} inline={!files} asDocument={message.file_as_document} icon={<Icon name="file" />}
                     downloading={downloading === message.id} disabled={downloading !== null} onDownload={() => void download(message)} />}
@@ -587,9 +592,9 @@ function Conversation({ chat, userId, client, savedFile, savedDraft, onDraftChan
             );
           })}
           {!files && outgoing && !messages.some(message => message.request_id === outgoing.request) && (
-            <article className={styles.ownMessage} data-pending>
+            <article className={styles.ownMessage} data-pending data-emoji-only={outgoingEmoji ? "" : undefined}>
               {outgoing.quote && <QuoteCard quote={outgoing.quote} showName={chat.is_group} onJump={jumpTo} />}
-              {outgoing.sticker ? <Sticker id={outgoing.sticker} /> : outgoing.body && <p>{outgoing.body}</p>}
+              {outgoing.sticker ? <Sticker id={outgoing.sticker} /> : outgoing.body && <MessageText text={outgoing.body} large={outgoingEmoji} />}
               {outgoing.attachment && <LocalAttachment file={outgoing.attachment.file} asDocument={outgoing.attachment.asDocument} icon={<Icon name="file" />} />}
               <footer className={styles.messageStatus}>
                 {sending ? <span role="status">{progress === null ? "Отправляем…" : progress < 100 ? "Загрузка " + progress + "%" : "Отправляем…"}</span> : <>
@@ -761,7 +766,7 @@ export default function Messenger() {
             <div className={styles.chatRow} key={chat.id} data-pinned={!!chat.pinned_at}>
             <button type="button" className={styles.chat} aria-current={selected === chat.id ? "true" : undefined} onClick={() => setSelected(chat.id)}>
               <Avatar name={chat.title} path={chat.avatar_path} client={client ?? undefined} symbol={chat.group_avatar} />
-              <span className={styles.chatPreview}><strong>{chat.title}</strong><span>{chat.preview || "Нет сообщений"}</span></span>
+              <span className={styles.chatPreview}><strong>{chat.title}</strong><span><EmojiText text={chat.preview || "Нет сообщений"} /></span></span>
               <span className={styles.chatStatus}>
                 {chat.last_at && <time dateTime={chat.last_at}>{time.format(new Date(chat.last_at))}</time>}
                 {chat.unread > 0 && <span className={styles.unread} aria-label={"Непрочитанных · " + chat.unread}>{chat.unread > 99 ? "99+" : chat.unread}</span>}

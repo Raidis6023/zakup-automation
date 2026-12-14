@@ -3,6 +3,8 @@
 import Image from "next/image";
 import { useEffect, useState } from "react";
 import type { createClient } from "@/lib/supabase/client";
+import { Emoji } from "./Emoji";
+import { pandaEmoji } from "./pandaEmoji";
 import styles from "./messenger.module.css";
 
 type Client = ReturnType<typeof createClient>;
@@ -63,8 +65,6 @@ export function Sticker({ id, decorative = false }: { id: StickerId; decorative?
     alt={decorative ? "" : stickers[id]} width={512} height={512} />;
 }
 
-const emoji = ["🙂", "😀", "😂", "😉", "😍", "🤔", "😅", "😮", "🙈", "😎", "😬", "🙃", "🙌", "👍", "👎", "👌", "👏", "🙏", "🤝", "💪", "🧡", "❤️", "🔥", "✨", "🎉", "✅", "👀", "📝", "📌", "📦", "📊", "💡", "🚀", "⚡", "⏳", "🫡"];
-
 export function Expressions({ onEmoji, onSticker, close, canSend }: {
   onEmoji: (emoji: string) => void; onSticker: (sticker: StickerId) => void; close: () => void; canSend: boolean;
 }) {
@@ -78,7 +78,11 @@ export function Expressions({ onEmoji, onSticker, close, canSend }: {
       <button type="button" className={styles.closeExpressions} aria-label="Закрыть эмодзи и стикеры" onClick={close}>×</button>
     </div>
     {tab === "emoji"
-      ? <div className={styles.emojis}>{emoji.map(item => <button key={item} type="button" onClick={() => onEmoji(item)}>{item}</button>)}</div>
+      ? <div className={styles.emojis}>{pandaEmoji.map(({ symbol, label }) => (
+        <button key={symbol} type="button" title={label} aria-label={label} onClick={() => onEmoji(symbol)}>
+          <Emoji symbol={symbol} decorative />
+        </button>
+      ))}</div>
       : <div className={styles.stickers}>{(Object.keys(stickers) as StickerId[]).map(id => (
         <button key={id} type="button" aria-label={stickers[id]} title={stickers[id]} onClick={() => onSticker(id)} disabled={!canSend}><Sticker id={id} decorative /></button>
       ))}</div>}
