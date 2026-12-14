@@ -3,7 +3,7 @@
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { Avatar, Expressions, Sticker, type StickerId } from "./appearance";
+import { Avatar, Expressions, MessageText, Sticker, type StickerId } from "./appearance";
 import { attachmentKind, attachmentLimit, bucket, createMessageRequestId, uploadAttachment, type DraftAttachment } from "./attachment";
 import { ChatAttachment, LocalAttachment } from "./AttachmentPreview";
 import GroupSettings from "./GroupSettings";
@@ -93,7 +93,7 @@ function quoteFor(message: Message): Quote {
 
 function QuoteCard({ quote, showName, onJump }: { quote: Quote; showName: boolean; onJump: (id: number) => void }) {
   return <button type="button" className={styles.quoteCard} onClick={() => onJump(quote.id)}>
-    {showName && <strong>{quote.name}</strong>}<span>{quote.text}</span>
+    {showName && <strong>{quote.name}</strong>}<span><MessageText text={quote.text} /></span>
   </button>;
 }
 
@@ -570,7 +570,7 @@ function Conversation({ chat, userId, client, savedFile, savedDraft, onDraftChan
                 <article className={own ? styles.ownMessage : styles.message}>
                   {!own && chat.is_group && <strong>{message.sender_name}</strong>}
                   {!files && message.quote && <QuoteCard quote={message.quote} showName={chat.is_group} onJump={jumpTo} />}
-                  {!files && (message.sticker ? <Sticker id={message.sticker} /> : message.body && <p>{message.body}</p>)}
+                  {!files && (message.sticker ? <Sticker id={message.sticker} /> : message.body && <p><MessageText text={message.body} /></p>)}
                   {message.file_name && message.file_path && <ChatAttachment key={message.file_path} fileName={message.file_name}
                     path={message.file_path} client={client} inline={!files} asDocument={message.file_as_document} icon={<Icon name="file" />}
                     downloading={downloading === message.id} disabled={downloading !== null} onDownload={() => void download(message)} />}
@@ -589,7 +589,7 @@ function Conversation({ chat, userId, client, savedFile, savedDraft, onDraftChan
           {!files && outgoing && !messages.some(message => message.request_id === outgoing.request) && (
             <article className={styles.ownMessage} data-pending>
               {outgoing.quote && <QuoteCard quote={outgoing.quote} showName={chat.is_group} onJump={jumpTo} />}
-              {outgoing.sticker ? <Sticker id={outgoing.sticker} /> : outgoing.body && <p>{outgoing.body}</p>}
+              {outgoing.sticker ? <Sticker id={outgoing.sticker} /> : outgoing.body && <p><MessageText text={outgoing.body} /></p>}
               {outgoing.attachment && <LocalAttachment file={outgoing.attachment.file} asDocument={outgoing.attachment.asDocument} icon={<Icon name="file" />} />}
               <footer className={styles.messageStatus}>
                 {sending ? <span role="status">{progress === null ? "Отправляем…" : progress < 100 ? "Загрузка " + progress + "%" : "Отправляем…"}</span> : <>
@@ -761,7 +761,7 @@ export default function Messenger() {
             <div className={styles.chatRow} key={chat.id} data-pinned={!!chat.pinned_at}>
             <button type="button" className={styles.chat} aria-current={selected === chat.id ? "true" : undefined} onClick={() => setSelected(chat.id)}>
               <Avatar name={chat.title} path={chat.avatar_path} client={client ?? undefined} symbol={chat.group_avatar} />
-              <span className={styles.chatPreview}><strong>{chat.title}</strong><span>{chat.preview || "Нет сообщений"}</span></span>
+              <span className={styles.chatPreview}><strong>{chat.title}</strong><span><MessageText text={chat.preview || "Нет сообщений"} /></span></span>
               <span className={styles.chatStatus}>
                 {chat.last_at && <time dateTime={chat.last_at}>{time.format(new Date(chat.last_at))}</time>}
                 {chat.unread > 0 && <span className={styles.unread} aria-label={"Непрочитанных · " + chat.unread}>{chat.unread > 99 ? "99+" : chat.unread}</span>}
