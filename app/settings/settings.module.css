@@ -12,8 +12,16 @@
   list-style: none;
 }
 
-.sections li {
+.sections a {
+  display: block;
   padding: var(--ui-space-2) var(--ui-space-3);
+  color: inherit;
+  text-decoration: none;
+}
+
+.sections a:focus-visible {
+  outline: 2px solid var(--ui-theme-accent);
+  outline-offset: -2px;
 }
 
 .sections [aria-current] {
@@ -167,7 +175,7 @@
   color: var(--ui-theme-accent);
 }
 
-.palettes button[aria-pressed="true"] .swatch::after {
+.palettes button[aria-pressed="true"] :is(.swatch, .wallpaperSwatch)::after {
   content: "✓";
   position: absolute;
   inset: 3px 4px auto auto;
@@ -219,3 +227,31 @@
   .preview { grid-template-columns: minmax(0, 1fr); }
   .previewSidebar { display: none; }
 }
+
+.wallpaperPreview, .wallpaperSwatch {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border: 1px solid var(--ui-theme-border);
+}
+
+.wallpaperPreview {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--ui-space-3);
+  min-height: 220px;
+  padding: var(--ui-space-3) clamp(12px, 4vw, 36px);
+  border-radius: var(--ui-surface-radius);
+}
+
+.wallpaperSwatch {
+  display: block;
+  height: 66px;
+  margin-bottom: var(--ui-space-1);
+  border-radius: var(--ui-control-radius);
+}
+
+.previewDate { align-self: center; }
+.previewDate time { font: var(--ui-font-chat-date); }

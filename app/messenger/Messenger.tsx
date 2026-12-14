@@ -11,6 +11,8 @@ import NewChat from "./NewChat";
 import { MessageActions, type Reaction } from "./MessageActions";
 import { clipboardPhoto, readDraft, saveDraft, type Draft, type Quote } from "./composeDraft";
 import { MessengerDesktopToggle, messengerChanged, messengerViewed } from "./notifications";
+import ChatWallpaper from "./ChatWallpaper";
+import { useChatWallpaper } from "./chat-wallpaper-preferences";
 import styles from "./messenger.module.css";
 
 type Chat = {
@@ -100,6 +102,7 @@ function Conversation({ chat, userId, client, savedFile, savedDraft, onDraftChan
   onDraftChange: (draft: Draft) => void; onFileChange: (file: DraftAttachment | null) => void;
   onBack: () => void; onChanged: () => void;
 }) {
+  const wallpaper = useChatWallpaper(userId);
   const [messages, setMessages] = useState<Message[]>([]);
   const [readers, setReaders] = useState<Reader[]>([]);
   const [outgoing, setOutgoing] = useState<Outgoing | null>(null);
@@ -535,7 +538,8 @@ function Conversation({ chat, userId, client, savedFile, savedDraft, onDraftChan
           {chat.is_group && <button type="button" title="Настройки группы" aria-label="Настройки группы" onClick={() => setGroupSettings(true)}>⚙</button>}
         </div>
       </header>
-      <div className={styles.timeline} ref={timeline}>
+      <div className={styles.timeline} ref={timeline} data-wallpaper={!files}>
+        {!files && <ChatWallpaper wallpaper={wallpaper} />}
         {dropZone && <div className={styles.dropOverlay} aria-hidden="true">
           <div data-current={dropZone === "document"}><Icon name="file" /><strong>Как файл</strong><span>Скачать оригинал отдельным файлом</span></div>
           <div data-current={dropZone === "photo"}><Icon name="photo" /><strong>Как фото</strong><span>Показать изображение прямо в переписке</span></div>
@@ -730,7 +734,7 @@ export default function Messenger() {
   const chats = snapshot?.chats.filter(chat => (!unread || chat.unread > 0) && chat.title.toLowerCase().includes(search.trim().toLowerCase()));
 
   return (
-    <main className={styles.messenger} data-open={Boolean(activeChat)} aria-label="Мессенджер">
+    <main className={`${styles.messenger} ${styles.messageColors}`} data-open={Boolean(activeChat)} aria-label="Мессенджер">
       <aside className={styles.sidebar} aria-label="Чаты">
         <header className={styles.inboxHeader}>
           <div className={styles.inboxTitle}>

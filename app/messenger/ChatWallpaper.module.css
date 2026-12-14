@@ -1,0 +1,30 @@
+.wallpaper {
+  position: absolute;
+  inset: 0;
+  display: block;
+  z-index: -1;
+  background: var(--ui-theme-page);
+  pointer-events: none;
+}
+
+.wallpaper::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--ui-theme-accent);
+  opacity: calc(var(--chat-wallpaper-strength) * 0.82);
+  mask: var(--chat-wallpaper-image) center / cover no-repeat;
+}
+
+:global(html[data-theme="dark"]) .wallpaper::before {
+  opacity: var(--chat-wallpaper-strength);
+}
+
+.wallpaper[data-logo="true"]::before {
+  background: var(--chat-wallpaper-image) center / max(100%, 560px) auto no-repeat;
+  mask: none;
+}
+
+.wallpaper[data-thumbnail="true"][data-logo="true"]::before {
+  background-size: 145% auto;
+}
