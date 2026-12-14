@@ -87,9 +87,11 @@ test("MPStats: explicit category mapping is controlled, shared and never exposes
 
 test("Карточка сохраняет все шесть схем продаж и порядок выбора",()=>{
  const ui=read("app/unit-economics/VedUnitEconomicsLive.tsx");
- assert.match(ui,/ozon:\["ozon-fbo","ozon-fbs"\]/);
- assert.match(ui,/wb:\["wb-fbw","wb-fbs"\]/);
- assert.match(ui,/ym:\["ym-fby","ym-fbs"\]/);
+ const controls=read("app/unit-economics/UnitEconomicsControls.tsx");
+ assert.match(ui,/<UnitEconomicsFilters /);
+ assert.match(controls,/ozon: \["ozon-fbo", "ozon-fbs"\]/);
+ assert.match(controls,/wb: \["wb-fbw", "wb-fbs"\]/);
+ assert.match(controls,/ym: \["ym-fby", "ym-fbs"\]/);
  assert.ok(!ui.includes('activeModel==="ym-fbs"?"ym-fby"'));
 });
 

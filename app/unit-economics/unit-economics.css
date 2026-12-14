@@ -4,28 +4,45 @@
    sticky geometry. Do not add a second top offset or z-index here. */
 .unit-page>.header{background:var(--ws-page);}
 .unit-page .unit-body{width:100%;min-width:0;}
-.unit-page .unit-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:12px 0 14px;}
-.unit-actions-main{display:flex;gap:8px;flex-wrap:wrap;}
-.unit-button,.unit-external{font-size:12px;font-weight:650;color:var(--ws-text);text-decoration:none;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--ws-border);background:var(--ws-surface);padding:9px 13px;border-radius:8px;cursor:pointer;}
-.unit-external{color:var(--ws-text-secondary);}
-.unit-button:hover:not(:disabled),.unit-external:hover{background:var(--ws-surface-hover);border-color:var(--ws-border);color:var(--ws-text);text-decoration:none;}
-.unit-market-tabs{display:flex;align-items:center;gap:7px;padding-bottom:5px;flex-wrap:wrap;}
-.unit-market-tabs button,.unit-model-tabs button {
-  min-height: 35px;
-  border: 1px solid var(--ws-border);
-  background: var(--ws-surface);
-  color: var(--ws-text-secondary);
-  padding: 7px 17px;
-  font: inherit;
-  font-weight: 700;
+/* Keep the section and marketplace controls in the same grid positions on all pages. */
+.unit-version-row,.unit-market-row,.unit-sections,.unit-market-models,.unit-filter-group,
+.unit-market-tabs,.unit-model-tabs {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:var(--ui-control-gap);
 }
+.unit-version-row,.unit-market-row{justify-content:space-between;margin:0 0 var(--ui-control-gap);min-width:0;}
+.unit-market-models{gap:12px;}
+.unit-filter-group>span,.unit-version-controls>span{font-size:var(--ui-font-size-compact);color:var(--ws-text-secondary);white-space:nowrap;}
+.unit-market-row > :is(.unit-external,.unit-pilot-top-actions){margin-inline-start:auto;}
+.unit-button,.unit-external,.unit-market-tabs button,.unit-model-tabs button {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  box-sizing:border-box;
+  min-height:var(--ui-control-height-compact);
+  padding:0 13px;
+  border:1px solid var(--ws-border);
+  border-radius:var(--ui-control-radius);
+  background:var(--ws-surface);
+  color:var(--ws-text);
+  font:inherit;
+  font-size:var(--ui-font-size-compact);
+  font-weight:650;
+  line-height:1.25;
+  white-space:nowrap;
+  text-decoration:none;
+  cursor:pointer;
+}
+.unit-button:disabled{cursor:default;opacity:.65;}
+.unit-button:hover:not(:disabled),.unit-external:hover{background:var(--ws-surface-hover);text-decoration:none;}
 .unit-market-tabs button.active,.unit-model-tabs button.active{color:var(--button-text);background:var(--button);border-color:var(--ws-blue);}
-.unit-model-bar{display:flex;align-items:center;gap:14px;padding:8px 0 14px;color:var(--ws-text-secondary);font-size:12px;}
-.unit-model-tabs{display:flex;gap:6px;}
-.unit-model-caption{margin-left:auto;color:var(--ws-text-muted);font-size:11px;}
+.unit-sections .unit-button[aria-current="page"]{background:var(--ws-blue-soft);border-color:var(--ws-blue);}
+.unit-model-tabs button{min-width:4em;}
 .unit-notice,.unit-warning{margin:7px 0 12px;padding:9px 12px;border:1px solid var(--ws-border);border-radius:8px;background:var(--ws-surface-soft);font-size:11px;color:var(--ws-text-secondary);line-height:1.5;}
 .unit-warning{border-color:#dc955d;color:#bd6a31;}
-.unit-table-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px;min-height:42px;padding:0 0 10px;}
+.unit-table-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:8px 0;min-height:var(--ui-control-height-compact);padding:0;}
 .unit-table-title{font-size:14px;font-weight:750;color:var(--ws-text);}
 .unit-table-title span{font-size:10px;font-weight:500;color:var(--ws-text-muted);margin-left:10px;}
 .unit-toolbar-right{display:flex;gap:8px;align-items:center;}
@@ -86,13 +103,12 @@
 .unit-upload small{font-weight:400;color:var(--ws-text-muted);}
 .unit-upload input{position:absolute;inset:0;opacity:0;cursor:pointer;}
 .unit-preview{margin-top:12px;}
-@media(max-width:900px){.unit-page{padding:0 12px 28px;}.unit-table-toolbar{flex-wrap:wrap;}.unit-toolbar-right{width:100%;}.unit-toolbar-right input{min-width:0;flex:1;}.unit-model-caption{display:none;}}
+@media(max-width:900px){.unit-page{padding:0 12px 28px;}.unit-table-toolbar{flex-wrap:wrap;}.unit-toolbar-right{width:100%;}.unit-toolbar-right input{min-width:0;flex:1;}}
 @media(max-width:800px){.unit-table-scroller{max-height:65vh;}}
 
 /* Wrap settings and uploads without changing the scrolling table layout. */
 @media (max-width: 650px) {
   .unit-page { min-width: 0; }
-  .unit-model-bar { flex-wrap: wrap; gap: 8px; }
   .unit-model-tabs { flex-wrap: wrap; }
   .unit-toolbar-right { min-width: 0; flex-wrap: wrap; }
   .unit-toolbar-right input { width: 100%; min-width: 0; }

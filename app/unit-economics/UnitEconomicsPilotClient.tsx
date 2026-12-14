@@ -10,6 +10,7 @@ import {formatUnitNumber,formatUnitPercent} from "@/lib/unit-economics/financial
 import {recalculateFinancialReference,recalculateOzonReferenceInputs,recalculateMarketplaceVolume,LAYOUT} from "@/lib/unit-economics/financial-reference";
 import {compareLogisticsReference} from "@/lib/unit-economics/logistics/reference";
 import VedUnitEconomicsLive from "./VedUnitEconomicsLive";
+import { UnitEconomicsFilters } from "./UnitEconomicsControls";
 import type {UnitFinalModel} from "@/lib/unit-economics/financial-results";
 
 type Entry={tab:string;row:number;values:(string|number|null)[];display:string[];formulas:Record<string,string>;calculated?:boolean;notes?:string[];auditStatus?:string;
@@ -46,9 +47,6 @@ const PHOTOS:Record<string,string>={
 };
 type PhotoPreview={src:string;alt:string;left:number;top:number;anchorLeft:number;anchorRight:number;anchorTop:number};
 const HEADERS=pilot.headers as Record<string,string[]>;
-const MARKET_NAMES:Record<Marketplace,string>={ozon:"Ozon",wb:"Wildberries",ym:"Яндекс Маркет"};
-const TABS:Record<Marketplace,ModelKey[]>={ozon:["ozon-fbo","ozon-fbs"],wb:["wb-fbw","wb-fbs"],ym:["ym-fby","ym-fbs"]};
-const LABEL:Record<ModelKey,string>={"ozon-fbo":"FBO","ozon-fbs":"FBS","wb-fbw":"FBW","wb-fbs":"FBS","ym-fby":"FBY","ym-fbs":"FBS"};
 const COLS:Record<string,Cols>={
  "ozon-fbo":{roi:50,margin:49,profit:48,cost:11,volume:9,price:13,buyer:15,category:5,vat:38,output:39,input:40},
  "wb-fbw":{roi:44,margin:43,profit:42,cost:11,volume:9,price:13,buyer:15,category:5,vat:31,output:32,input:33},
@@ -232,6 +230,13 @@ function entryFor(p:Product,m:ModelKey,price?:number):Entry|undefined{
 }
 const fmt=(r:Entry|undefined,i:number|null)=>r&&i!==null&&r.display[i]?r.display[i]:"—";
 const numeric=(r:Entry|undefined,i:number)=>typeof r?.values[i]==="number"?r.values[i] as number:Number(String(r?.values[i]??"0").replace(",",".").replace(/[^0-9.-]/g,""));
+function formatVat(row: Entry, column: number | null) {
+ if (column === null) return "—";
+ const value = row.values[column];
+ if (typeof value === "number") return rub(value);
+ const display = fmt(row,column);
+ return /\d/.test(display) && !display.includes("₽") ? display + " ₽" : display;
+}
 function columnName(i:number){let s="";for(let n=i+1;n>0;){n--;s=String.fromCharCode(65+n%26)+s;n=Math.floor(n/26)}return s;}
 function Field({row,model,index}:{row:Entry;model:string;index:number}){
  const value=fmt(row,index),formula=row.formulas[String(index)],engineFormula=row.engineFormulas?.[String(index)],header=HEADERS[model]?.[index]||"Исходное поле";
@@ -431,18 +436,23 @@ export default function UnitEconomicsPilotClient(){
  }
  function changeModel(k:ModelKey){setSelected(x=>({...x,[market]:k}));setView("summary");}
  function changeMarket(k:Marketplace){setMarket(k);setView("summary");}
- useEffect(()=>{if(!sku)return;const handler=(e:KeyboardEvent)=>{if(e.key==="Escape")setSku(null)};document.addEventListener("keydown",handler);return()=>document.removeEventListener("keydown",handler)},[sku]);
+ function selectProduct(nextSku: string | null) {
+  setPhotoPreview(null);
+  setView("summary");
+  setSku(nextSku);
+ }
+ useEffect(()=>{if(!sku)return;const handler=(e:KeyboardEvent)=>{if(e.key==="Escape")selectProduct(null)};document.addEventListener("keydown",handler);return()=>document.removeEventListener("keydown",handler)},[sku]);
  useEffect(()=>{if(!sku)return;const previous=document.body.style.overflow;document.body.style.overflow="hidden";return()=>{document.body.style.overflow=previous}},[sku]);
- const tabs=<><div className="unit-market-tabs" role="tablist">{(["ozon","wb","ym"] as const).map(k=><button key={k} role="tab" aria-selected={k===market} className={k===market?"active":""} onClick={()=>changeMarket(k)}>{MARKET_NAMES[k]}</button>)}</div><div className="unit-model-tabs" role="tablist">{TABS[market].map(k=><button key={k} role="tab" aria-selected={k===model} className={k===model?"active":""} onClick={()=>changeModel(k)}>{LABEL[k]}</button>)}</div></>;
+ const filters=<UnitEconomicsFilters market={market} onMarket={changeMarket} models={{current:model,onChange:changeModel}}/>;
  return <section className="unit-pilot">
-  <div className="unit-market-row unit-pilot-top">
-   <div className="unit-market-models unit-pilot-tabs">{tabs}</div>
+  <div className="unit-market-row">
+   {filters}
    <div className="unit-pilot-top-actions">
-    <button type="button" disabled={vedLoading||vedBusy} onClick={()=>{setVedLoading(true);setVedRevision(x=>x+1)}}>Обновить</button>
-    <button type="button" disabled={vedBusy} onClick={()=>void reloadPendingVed()}>
+    <button className="unit-button" type="button" disabled={vedLoading||vedBusy} onClick={()=>{setVedLoading(true);setVedRevision(x=>x+1)}}>Обновить</button>
+    <button className="unit-button" type="button" disabled={vedBusy} onClick={()=>void reloadPendingVed()}>
      {vedBusy?"Синхронизация…":"Загрузить из ВЭД"}
     </button>
-    <Link href={WORKBOOK_URL} target="_blank">Контрольная книга ↗</Link>
+    <Link href={WORKBOOK_URL} className="unit-external" target="_blank" rel="noreferrer">Открыть исходные Google Таблицы ↗</Link>
    </div>
   </div>
 
@@ -450,8 +460,8 @@ export default function UnitEconomicsPilotClient(){
   {costUpdating&&<p className="unit-pilot-notice" role="status">Пересчитываем себестоимость и подбор цен по тарифным ступеням…</p>}
   {costUpdateError&&<p className="unit-pilot-error" role="alert"><strong>Пересчёт себестоимости:</strong> {costUpdateError}</p>}
   {vedPhotoError&&<p className="unit-pilot-error" role="status"><strong>Фото КП:</strong> {vedPhotoError}</p>}
-  <div className="unit-table-toolbar"><div className="unit-table-title">Товары <span>{list.length+vedList.length}{vedLoading?" · обновление…":""}</span></div><div className="unit-toolbar-right"><input className="workspace-search-field" aria-label="Поиск пилотных товаров" value={search} onChange={e=>setSearch(e.target.value)}/></div></div>
-  <div className="unit-pilot-scroller"><table className="unit-pilot-table"><thead><tr>{["Фото","Наименование","Рентабельность","Маржинальность","Чистая прибыль","Себестоимость","Литраж","Цена продажи","Цена с СПП",...(model==="ozon-fbo"?["Зона размещения"]:[])].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{list.map(p=>{const r=entryFor(p,model);return <tr key={p.sku} className={r?"clickable":""} tabIndex={r?0:-1} onClick={()=>r&&setSku(p.sku)} onKeyDown={e=>{if(r&&e.key==="Enter")setSku(p.sku)}}>
+  <div className="unit-table-toolbar"><div className="unit-table-title">Расчётная таблица <span>{list.length+vedList.length} строк{vedLoading?" · обновление…":""}</span></div><div className="unit-toolbar-right"><input className="workspace-search-field" aria-label="Поиск товара" value={search} onChange={e=>setSearch(e.target.value)}/></div></div>
+  <div className="unit-pilot-scroller"><table className="unit-pilot-table"><thead><tr>{["Фото","Наименование","Рентабельность","Маржинальность","Чистая прибыль","Себестоимость","Литраж","Цена продажи","Цена с СПП",...(model==="ozon-fbo"?["Зона размещения"]:[])].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{list.map(p=>{const r=entryFor(p,model);return <tr key={p.sku} className={r?"clickable":""} tabIndex={r?0:-1} onClick={()=>r&&selectProduct(p.sku)} onKeyDown={e=>{if(r&&e.key==="Enter")selectProduct(p.sku)}}>
    <td><div className="unit-pilot-thumb" onMouseEnter={e=>openPhoto(e,p)} onMouseLeave={()=>setPhotoPreview(null)}>{PHOTOS[p.sku]?<Image src={PHOTOS[p.sku]} width={46} height={46} alt={displayNewProductName(p.name,p.sku)} unoptimized/>:<span>Нет фото</span>}</div></td><td className="unit-pilot-name">{displayNewProductName(p.name,p.sku)}<small>{p.sku}</small></td><td className={r&&numeric(r,c.roi)<0?"unit-pilot-red":"unit-pilot-green"}>{fmt(r,c.roi)}</td><td>{fmt(r,c.margin)}</td><td className={r&&numeric(r,c.profit)<0?"unit-pilot-red":""}>{fmt(r,c.profit)}</td><td>{fmt(r,c.cost)}</td><td>{fmt(r,c.volume)}</td><td>{fmt(r,c.price)}</td><td>{fmt(r,c.buyer)}</td>{model==="ozon-fbo"&&<td>Не определена</td>}
   </tr>})}
   {vedList.map(p=>{
@@ -464,7 +474,7 @@ export default function UnitEconomicsPilotClient(){
     calc?.status==="invalid_ved"?"Ошибка ВЭД":"Нужны исходные данные";
    return <tr key={"ved:"+p.id} className="clickable" tabIndex={0}
      title={calc?.missing?.join("; ")||"Открыть карточку товара из ВЭД"}
-     onClick={()=>{setSku(null);setVedSelected(p.id);}}
+     onClick={()=>{selectProduct(null);setVedSelected(p.id);}}
      onKeyDown={e=>{if(e.key==="Enter")setVedSelected(p.id)}}>
      <td><div className="unit-pilot-thumb"
       onMouseEnter={e=>{if(photoSrc)openImagePreview(e,photoSrc,displayNewProductName(p.name,p.article))}}
@@ -489,7 +499,8 @@ export default function UnitEconomicsPilotClient(){
   {list.length===0&&vedList.length===0&&!vedLoading&&<p className="unit-pilot-no-data">Товаров пока нет. Проверьте сохранённые версии ВЭД или измените поисковый запрос.</p>}
 
   {vedSelected&&<VedUnitEconomicsLive key={vedSelected} modalProductId={vedSelected} activeModel={model} photoUrl={activeVedPhoto}
-    onClose={()=>setVedSelected(null)}
+    onClose={()=>{setPhotoPreview(null);setVedSelected(null)}}
+    onPhotoEnter={openImagePreview} onPhotoLeave={()=>setPhotoPreview(null)}
     onPriceUpdated={(productId,changedModel,updatedScheme)=>{
      // PATCH already returned all financials: update only the affected row.
      setVedProducts(current=>current.map(p=>p.id===productId?{
@@ -498,12 +509,13 @@ export default function UnitEconomicsPilotClient(){
     }}
     onSaved={()=>setVedRevision(x=>x+1)}/>}
   {photoPreview&&<div className="unit-pilot-photo-popover" style={{left:photoPreview.left,top:photoPreview.top}} role="presentation"><Image src={photoPreview.src} alt={photoPreview.alt} width={360} height={360} unoptimized onLoad={e=>fitImagePreview(e.currentTarget)}/></div>}
-  {item&&<div className="unit-pilot-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setSku(null)}}><div className="unit-pilot-modal" role="dialog" aria-modal="true" aria-labelledby="unit-pilot-modal-title">
-   <header className="unit-pilot-modal-head"><div className="unit-pilot-heading"><div className="unit-pilot-thumb">{PHOTOS[item.sku]?<Image src={PHOTOS[item.sku]} width={59} height={59} alt={displayNewProductName(item.name,item.sku)} unoptimized/>:<span>Нет фото</span>}</div><div><h2 id="unit-pilot-modal-title">{displayNewProductName(item.name,item.sku)}</h2><p>Артикул: {item.sku}</p></div></div><button onClick={()=>setSku(null)} aria-label="Закрыть модалку">×</button></header>
-   <div className="unit-pilot-modal-tabs">{tabs}<div className="unit-pilot-views"><button className={view==="summary"?"active":""} onClick={()=>setView("summary")}>Сводка</button><button className={view==="details"?"active":""} onClick={()=>setView("details")}>Все расчёты</button></div></div>
+  {item&&<div className="unit-pilot-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)selectProduct(null)}}><div className="unit-pilot-modal" role="dialog" aria-modal="true" aria-labelledby="unit-pilot-modal-title">
+   <header className="unit-pilot-modal-head"><div className="unit-pilot-heading"><div className="unit-pilot-thumb" onMouseEnter={e=>openPhoto(e,item)} onMouseLeave={()=>setPhotoPreview(null)}>{PHOTOS[item.sku]?<Image src={PHOTOS[item.sku]} width={59} height={59} alt={displayNewProductName(item.name,item.sku)} unoptimized/>:<span>Нет фото</span>}</div><div><h2 id="unit-pilot-modal-title">{displayNewProductName(item.name,item.sku)}</h2><p>Артикул: {item.sku}</p></div></div><button onClick={()=>selectProduct(null)} aria-label="Закрыть карточку">×</button></header>
+   <div className="unit-pilot-modal-tabs">{filters}<div className="unit-pilot-view-actions">
+    <Link href={sourceUrl} className="unit-external" target="_blank" rel="noreferrer">Открыть строку в Google Sheets ↗</Link>
+    <div className="unit-pilot-views" role="group" aria-label="Вид расчёта"><button className={view==="summary"?"active":""} aria-pressed={view==="summary"} onClick={()=>setView("summary")}>Сводка</button><button className={view==="details"?"active":""} aria-pressed={view==="details"} onClick={()=>setView("details")}>Все расчёты</button></div></div></div>
    {row?<div className="unit-pilot-modal-body" key={sku+model+view}>{row.calculated&&<div className="unit-pilot-notice"><strong>Пробный расчёт FBS.</strong> {row.notes?.join(". ")}.</div>}
-    {row.auditStatus&&<div className="unit-pilot-notice"><strong>Проверка финальных показателей:</strong> {row.auditStatus}</div>}
-    {row.logisticsAudit&&<details className="unit-pilot-group"><summary><strong>Логистика: самостоятельный расчёт и сверка</strong><span>Раскрыть</span></summary><div style={{padding:"12px",fontSize:"12px"}}>
+    {view==="details"&&row.logisticsAudit&&<details className="unit-pilot-group"><summary><strong>Логистика: самостоятельный расчёт и сверка</strong><span>Раскрыть</span></summary><div style={{padding:"12px",fontSize:"12px"}}>
    <div>Состояние: {row.logisticsAudit.status}. Общая сумма рассчитанных статей: {row.logisticsAudit.total===null?"Недостаточно данных":formatUnitNumber(row.logisticsAudit.total,"₽")}</div>
    {row.logisticsAudit.changes.map((line,i)=><div key={i} style={{marginTop:"8px"}}>
      <strong>{line.name}: {formatUnitNumber(line.now,"₽")}</strong>
@@ -512,7 +524,7 @@ export default function UnitEconomicsPilotClient(){
    </div>)}
    {row.logisticsAudit.warnings.map((msg,i)=><div key={i} style={{marginTop:"8px"}}>Требуется уточнение: {msg}</div>)}
   </div></details>}
-  {row.vatAudit&&<details className="unit-pilot-group"><summary><strong>Унифицированный НДС: сверка и детализация</strong><span>Раскрыть</span></summary>
+  {view==="details"&&row.vatAudit&&<details className="unit-pilot-group"><summary><strong>Унифицированный НДС: сверка и детализация</strong><span>Раскрыть</span></summary>
       <div style={{padding:"12px",fontSize:"12px"}}>
       <div>Исходящий НДС: {formatUnitNumber(row.vatAudit.outputVat,"₽")}</div>
       <div>Входящий НДС: {formatUnitNumber(row.vatAudit.inputVat,"₽")}</div>
@@ -521,7 +533,7 @@ export default function UnitEconomicsPilotClient(){
       <div>Отрицательная разница не обнуляется автоматически и не означает немедленного поступления возмещения.</div>
       </div>
      </details>}
-    {row.volumeAudit&&<details className="unit-pilot-group"><summary><strong>Литраж индивидуальной упаковки: формула и источники</strong><span>Раскрыть</span></summary><div style={{padding:"12px",fontSize:"12px"}}>
+    {view==="details"&&row.volumeAudit&&<details className="unit-pilot-group"><summary><strong>Литраж индивидуальной упаковки: формула и источники</strong><span>Раскрыть</span></summary><div style={{padding:"12px",fontSize:"12px"}}>
       <div>Приоритет: габариты ИУ → готовый литраж ИУ → транспортировочная коробка / вложимость</div>
       <div style={{marginTop:"8px"}}>Сработал источник: <strong>{row.volumeAudit.volumeSource}</strong></div>
       <div>Формула: {row.volumeAudit.volumeFormula}</div>
@@ -539,10 +551,13 @@ export default function UnitEconomicsPilotClient(){
     Вес товара, кг (расчётный, только чтение)
     <output aria-label="Расчётный вес товара из ВЭД">{selectedWeight?formatUnitNumber(selectedWeight.kilograms):"Нет данных ВЭД"}</output>
    </label>{model==="ozon-fbo"&&<label>Зона размещения<output>Не указана в строке</output></label>}</section>
-    <section className="unit-pilot-panel"><h3>Финансовый результат</h3><div>Цена продажи <b>{fmt(row,c.price)}</b></div><div>Себестоимость <b>{fmt(row,c.cost)}</b></div><div>Комиссия маркетплейса <b>{fmt(row,fees.commission)}</b></div><div>Логистика <b>{rub(logistics)}</b></div><div>Реклама <b>{fmt(row,fees.ads)}</b></div><div>Прочие расходы и налоги <b>{rub(other)}</b></div><details className="unit-pilot-vat-mini"><summary>НДС к уплате: {fmt(row,c.vat)}</summary><p>Исходящий НДС: {fmt(row,c.output)} · Входящий НДС: {fmt(row,c.input)}</p></details><div className="unit-pilot-total">Чистая прибыль <b>{fmt(row,c.profit)}</b></div></section></div>
+    <section className="unit-pilot-panel"><h3>Финансовый результат</h3><div>Цена продажи <b>{fmt(row,c.price)}</b></div><div>Себестоимость <b>{fmt(row,c.cost)}</b></div><div>Комиссия маркетплейса <b>{fmt(row,fees.commission)}</b></div><div>Логистика <b>{rub(logistics)}</b></div><div>Реклама <b>{fmt(row,fees.ads)}</b></div><div>Прочие расходы и налоги <b>{rub(other)}</b></div><details className="unit-pilot-vat-mini">
+     <summary><span>НДС по расчёту</span><b>{formatVat(row,c.vat)}</b></summary>
+     <dl><div><dt>Исходящий НДС</dt><dd>{formatVat(row,c.output)}</dd></div>
+      <div><dt>Входящий НДС</dt><dd>{formatVat(row,c.input)}</dd></div></dl>
+    </details><div className="unit-pilot-total">Чистая прибыль <b>{fmt(row,c.profit)}</b></div></section></div>
     <section className="unit-pilot-panel"><h3>Подбор цены по ROI <small>Цель 15,001%</small></h3><div className="unit-pilot-price"><span>Текущая цена <b>{fmt(row,c.price)}</b></span><span>Рекомендуемая цена <b>{recommended===null?"Ожидает независимого расчёта":rub(recommended)}</b></span></div></section>
    </>:<><p className="unit-pilot-note">Разделы содержат исходные значения и полные формулы каждой ячейки Google Sheets.</p>{(GROUPS[model]||[]).map(g=><details key={g.name} className="unit-pilot-group"><summary><strong>{g.name}</strong><span>Раскрыть</span></summary><div>{g.cells.map(i=><Field key={i} row={row} model={model} index={i}/>)}</div></details>)}<details className="unit-pilot-group"><summary><strong>Все остальные поля исходного расчёта</strong><span>Раскрыть</span></summary><div>{row.values.map((_,i)=><Field key={i} row={row} model={model} index={i}/>)}</div></details></>}</div>:<div className="unit-pilot-no-data">Для этого товара нет расчёта по выбранной схеме продаж в исходной книге.</div>}
-   <footer className="unit-pilot-modal-foot"><span>Пилот: 02.11.2026 · исходная книга не изменяется</span><div><Link href={sourceUrl} target="_blank" rel="noreferrer">Открыть строку в Google Sheets ↗</Link><button onClick={()=>setSku(null)}>Закрыть</button></div></footer>
   </div></div>}
  </section>;
 }

@@ -91,7 +91,9 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
         <div className="china-plan-fill">
           <div className="china-plan-fill-heading">
             <span>Заполняемость</span>
+            <strong>{selected ? volume(selectedVolume) + " / " + capacity + " м³" : "—"}</strong>
             <div className="china-plan-vehicle-choice">
+              {vehicles.map(vehicle => <span key={vehicle.id} aria-hidden="true">{vehicle.label}</span>)}
               <ChoiceField variant="field" label="Транспорт для заказа" value={picked} disabled={pending}
                 options={vehicles.map(vehicle => ({ value: vehicle.id, label: vehicle.label }))}
                 onChange={id => {
@@ -99,7 +101,6 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
                   if (vehicle) setPicked(vehicle.id);
                 }} />
             </div>
-            <strong>{selected ? volume(selectedVolume) + " / " + capacity + " м³" : "—"}</strong>
           </div>
           {selected && <>
             <progress aria-label="Загрузка выбранного транспорта" value={Math.min(selectedVolume, capacity)} max={capacity} />

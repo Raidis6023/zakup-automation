@@ -6,11 +6,13 @@ import "./ved-sections.css";
 export default function VedSectionIntro({
   title,
   description,
+  showFooter = true,
   actions,
   children,
 }: {
   title: string;
   description: string;
+  showFooter?: boolean;
   actions?: ReactNode;
   children: ReactNode;
 }) {
@@ -27,10 +29,10 @@ export default function VedSectionIntro({
         <section className="ved-module-content">
           {children}
         </section>
-        <p className="ved-module-footer">
+        {showFooter && <p className="ved-module-footer">
           Документы, исходные предложения и сохранённые расчёты ВЭД доступны в соответствующих разделах.{" "}
           <Link href="/orders">Перейти к заказам</Link>
-        </p>
+        </p>}
       </div>
     </main>
   );

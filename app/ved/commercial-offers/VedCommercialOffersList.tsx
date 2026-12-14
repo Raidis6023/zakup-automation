@@ -1,5 +1,6 @@
 "use client";
-import Link from "next/link";
+import Button from "@/app/ui/Button";
+import ButtonLink from "@/app/ui/ButtonLink";
 import {useCallback,useEffect,useState} from "react";
 import "./ved-commercial-offers-list.css";
 type Offer={id:string;quote_code:string;supplier_code:string;quote_date:string;original_file_name:string;
@@ -40,7 +41,7 @@ export default function VedCommercialOffersList(){
   <div className="ved-quote-list-heading">
    <div><h2>Архив коммерческих предложений</h2>
     <p>Оригиналы Excel, распознанные товары и переход к первому расчёту. Даты и версии сохраняются.</p></div>
-   <button type="button" onClick={()=>void load()} disabled={busy}>{busy?"Загрузка…":"Обновить"}</button>
+   <Button variant="secondary" onClick={()=>void load()} disabled={busy}>{busy?"Загрузка…":"Обновить"}</Button>
   </div>
   {data?.error&&<p className="ved-quote-error">{data.error}</p>}
   {!busy&&data?.offers?.length===0&&<p className="ved-quote-muted">КП пока не загружены. Нажмите «Загрузить КП» сверху.</p>}
@@ -55,8 +56,8 @@ export default function VedCommercialOffersList(){
        <span>{offer.supplier_code} · {offer.quote_date} · {offer.item_count} товаров</span>
        <small>{offer.original_file_name}</small>
       </button>
-      <Link className="ved-quote-action" href={"/registry/calculator?offerId="+encodeURIComponent(offer.id)}>Рассчитать всё КП</Link>
-      <button type="button" className="ved-quote-original" onClick={()=>void openSource(offer.id)}>Исходный Excel</button>
+      <ButtonLink href={"/registry/calculator?offerId="+encodeURIComponent(offer.id)}>Рассчитать всё КП</ButtonLink>
+      <Button variant="secondary" onClick={()=>void openSource(offer.id)}>Исходный Excel</Button>
      </div>
      <span className="ved-quote-status">{offer.status==="imported"?"Распознано":offer.status==="needs_review"?"Нужна проверка формата":offer.status==="uploading"?"Загрузка":"Ошибка"}</span>
      {offer.import_notes&&<p className="ved-quote-muted">{offer.import_notes}</p>}

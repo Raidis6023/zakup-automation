@@ -6,6 +6,7 @@ import { getSupabaseServerSecretKey, getSupabaseServerUrl } from "@/lib/supabase
 import Button from "../ui/Button";
 import ButtonLink from "../ui/ButtonLink";
 import ExternalVedStatus from "./ExternalVedStatus";
+import { workflowStatusClass } from "./workflow-status-style";
 import Link
 from "next/link";
 
@@ -738,49 +739,6 @@ function workflowStatusName(
 
     default:
       return status ?? "—";
-
-  }
-
-}
-
-
-function workflowStatusClass(
-  status:
-    string
-    |
-    null
-    |
-    undefined
-) {
-
-  switch (
-    status
-  ) {
-
-    case "sent_to_ved":
-      return "ved-status--waiting";
-
-    case "ved_in_work":
-      return "ved-status--work";
-
-    case "returned_for_edit":
-      return "ved-status--returned";
-
-    case "production_confirmed":
-      return "ved-status--production";
-
-    case "in_transit":
-      return "ved-status--transit";
-
-    case "arrived":
-      return "ved-status--arrived";
-
-    case "rejected":
-    case "cancelled":
-      return "ved-status--rejected";
-
-    default:
-      return "ved-status--default";
 
   }
 
@@ -1739,50 +1697,6 @@ export default async function VedPage() {
         </WorkspaceCollapsiblePanel>
 
 
-        {/* ===================================
-            ЛОГИКА РАБОТЫ
-            =================================== */}
-
-        <section
-          className="section ved-logic-section"
-        >
-
-          <div
-            className="reason-box ved-logic-box"
-          >
-
-            <span
-              className="ved-logic-icon"
-            >
-              <VedReferenceIcon
-                name="info"
-              />
-            </span>
-
-
-            <div
-              className="ved-logic-copy"
-            >
-
-              <strong>
-                Логика работы ВЭД
-              </strong>
-
-
-              <div
-                className="reason-text"
-              >
-                Заказ сначала появляется со статусом{" "}
-                «Передан в ВЭД». После нажатия{" "}
-                «Взять в работу» сотрудник становится
-                ответственным за этот заказ.
-              </div>
-
-            </div>
-
-          </div>
-
-        </section>
 
       </div>
 

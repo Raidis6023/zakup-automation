@@ -1,11 +1,10 @@
 "use client";
-import Link from "next/link";
+import { UnitEconomicsFilters, UnitEconomicsSections } from "./UnitEconomicsControls";
 import {useEffect,useMemo,useState} from "react";
 import type {ChangeEvent} from "react";
 import {MARKET_NAMES,WORKBOOK_URL,type Marketplace} from "@/lib/unit-economics/model-config";
 type TariffPayload={data:{name:string;rows:(string|null)[][]};live:boolean;asOf:string;partial:boolean};
 const getKeys=(market:Marketplace,kind:"commissions"|"logistics")=>kind==="logistics"?[market+"-logistics"] :market==="ozon"?["ozon-fbo","ozon-fbs"]:market==="wb"?["wb"]:["ym-fby","ym-fbs"];
-const models:Marketplace[]=["ozon","wb","ym"];
 type ViewData={columns:string[];rows:string[][]};
 function clean(v:string|null|undefined){return String(v??"").trim().replace(/\s+/g," ")}
 function merge(market:Marketplace,kind:"commissions"|"logistics",payloads:TariffPayload[]):ViewData{
@@ -58,10 +57,12 @@ export default function TariffTablesClient({kind}:{kind:"commissions"|"logistics
   finally{setBusy(false);e.target.value=""}
  }
  return <section className="unit-body">
-  <div className="unit-actions"><Link href="/unit-economics" className="unit-button">← К юнит-экономике</Link><Link href={kind==="commissions"?"/unit-economics/logistics":"/unit-economics/commissions"} className="unit-button">{kind==="commissions"?"Логистика и тарифы":"Комиссии"}</Link><a href={WORKBOOK_URL} target="_blank" rel="noopener noreferrer" className="unit-external">Полные справочники Google Sheets ↗</a></div>
-  <div className="unit-market-tabs" role="tablist">{models.map(m=><button key={m} role="tab" aria-selected={m===market} className={m===market?"active":""} onClick={()=>setMarket(m)}>{MARKET_NAMES[m]}</button>)}</div>
+  <div className="unit-version-row"><UnitEconomicsSections current={kind}/></div>
+  <div className="unit-market-row">
+   <UnitEconomicsFilters market={market} onMarket={setMarket}/>
+   <a href={WORKBOOK_URL} target="_blank" rel="noopener noreferrer" className="unit-external">Открыть исходные Google Таблицы ↗</a>
+  </div>
   <div className="unit-table-toolbar"><div className="unit-table-title">{kind==="commissions"?"Комиссии по категориям":"Логистика и хранение"} <span>{rows.length} строк</span></div><div className="unit-toolbar-right"><input className="workspace-search-field" value={search} onChange={e=>setSearch(e.target.value)} aria-label="Поиск по тарифам"/></div></div>
-  {!loading&&data.some(x=>!x.live)&&<div className="unit-notice">Показан сохранённый фрагмент справочников на 28.10.2026. Полные действующие тарифы находятся в Google Sheets; автоматическая синхронизация станет доступна после настройки подключения Google.</div>}
   {loading?<p className="unit-loading">Загружаю справочники...</p>:error?<p className="unit-warning">{error}</p>:<div className="unit-table-scroller"><table className="unit-data-table"><thead><tr>{view.columns.map((c,i)=><th key={i}>{c}</th>)}</tr></thead><tbody>{rows.map((row,i)=><tr key={i}>{row.map((v,j)=><td key={j}>{v}</td>)}</tr>)}{!rows.length&&<tr><td colSpan={view.columns.length}>Нет данных</td></tr>}</tbody></table></div>}
   <div className="unit-import-section"><h2>Загрузка файлов тарифов {MARKET_NAMES[market]}</h2><p>Форматы исходных выгрузок площадок. Сначала проверяется структура файла; существующие тарифы при выборе файла не изменяются.</p>
   <div className="unit-upload-buttons"><label className="unit-upload"><span>Загрузить файл {MARKET_NAMES[market]}</span><small>{market==="wb"?"XLSX / CSV; PDF проверяется отдельно":"XLSX / CSV"}</small><input type="file" accept={market==="wb"?".xlsx,.xls,.csv,.pdf":".xlsx,.xls,.csv"} onChange={handleFile} disabled={busy}/></label></div>
