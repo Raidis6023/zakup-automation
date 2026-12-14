@@ -3,7 +3,8 @@
 import {useMemo,useState} from "react";
 import Link from "next/link";
 import {useRouter} from "next/navigation";
-import type {VedRegistryHistory,VedRegistryRow} from "@/lib/ved-calculation/registry";
+import TrashIcon from "@/app/ui/TrashIcon";
+import {registryEntity,registryRowKey,type VedRegistryHistory,type VedRegistryRow} from "@/lib/ved-calculation/registry";
 
 type Status="all"|"calculated"|"review"|"new";
 const money=(n:number|null|undefined)=>typeof n==="number"&&Number.isFinite(n)?
@@ -19,10 +20,29 @@ const linkTo=(row:VedRegistryRow,version?:VedRegistryHistory)=>{
  if(version)params.set("versionId",version.id);
  return "/registry/calculator?"+params.toString();
 };
-export default function VedRegistryTable({rows,limited}:{
- rows:VedRegistryRow[];limited:boolean;
+export default function VedRegistryTable({rows:initialRows,limited,canEdit}:{
+ rows:VedRegistryRow[];limited:boolean;canEdit:boolean;
 }){
  const router=useRouter();
+ const [hidden,setHidden]=useState<ReadonlySet<string>>(new Set());
+ const [removing,setRemoving]=useState<string|null>(null);
+ const [actionError,setActionError]=useState("");
+ const rows=useMemo(()=>initialRows.filter(row=>!hidden.has(registryRowKey(row))),[initialRows,hidden]);
+ async function hideRow(row:VedRegistryRow){
+  if(removing || !window.confirm(`Убрать «${row.article||row.title}» из реестра? Исходное КП и версии расчётов сохранятся.`))return;
+  const key=registryRowKey(row);
+  setRemoving(key);
+  setActionError("");
+  try{
+   const response=await fetch("/api/ved-registry",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({entity:registryEntity(row),id:row.id})});
+   const result=await response.json();
+   if(!response.ok||!result.ok)throw Error(result.error||"Не удалось убрать запись из реестра");
+   setHidden(current=>new Set([...current,key]));
+   router.refresh();
+  }catch(error){setActionError(error instanceof Error?error.message:"Не удалось убрать запись из реестра");}
+  finally{setRemoving(null);}
+ }
  const [search,setSearch]=useState("");
  const [status,setStatus]=useState<Status>("all");
  const [supplier,setSupplier]=useState("all");
@@ -70,6 +90,7 @@ export default function VedRegistryTable({rows,limited}:{
     {suppliers.map(s=><option value={s} key={s}>{s}</option>)}
    </select></label>
   </div>
+  {actionError&&<p className="ved-registry-warning" role="alert">{actionError}</p>}
   {limited&&<p className="ved-registry-warning">Отображена ограниченная выборка последних КП и версий. Старые расчёты не удалены.</p>}
   {!rows.length?<div className="ved-registry-empty">
    Пока нет импортированных товаров. Загрузите КП в разделе <Link href="/commercial-offers">«Коммерческие предложения»</Link>.
@@ -112,9 +133,13 @@ export default function VedRegistryTable({rows,limited}:{
        <strong>{latest?latest.date:"—"}</strong>
 
       </td>
-      <td><Link className="ved-registry-open" href={linkTo(row,computed||latest)}>
+      <td><div className="ved-registry-row-actions"><Link className="ved-registry-open" href={linkTo(row,computed||latest)}>
        {latest?"Открыть расчёт":"Рассчитать"}
-      </Link></td>
+      </Link>
+      {canEdit&&<button className="ved-registry-trash" type="button" disabled={removing!==null}
+       title="Убрать из реестра" aria-label={"Убрать из реестра: "+(row.article||row.title)}
+       onClick={()=>void hideRow(row)}><TrashIcon/></button>}
+      </div></td>
      </tr>;
     })}</tbody>
    </table>

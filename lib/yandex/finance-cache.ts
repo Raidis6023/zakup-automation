@@ -1,5 +1,5 @@
 import {createAdminClient} from '../supabase/admin';
-import {rules,type Line,type ConfirmedReturn} from './finance';
+import {rules,yandexAdsMayBeMissing,type Line,type ConfirmedReturn} from './finance';
 import {financialReport,type Rate,type Listing,type OrderQuantity} from './finance-profit';
 export async function readFinance(from:string,to:string,scheme?:'fbo'|'fbs'){
  const db=createAdminClient();
@@ -118,6 +118,7 @@ export async function readFinance(from:string,to:string,scheme?:'fbo'|'fbs'){
   if(o.fulfillment==='fbs'&&orderStatus.get(o.order_id))o.status=orderStatus.get(o.order_id)!;
  }
  const result=financialReport(lines,from,to,rates,listings,orders,report.order_units_complete,verifiedReturns);
+ const advertisingPartial={total:yandexAdsMayBeMissing(report.error,!scheme),article:yandexAdsMayBeMissing(report.error,false)};
  const daily=Array.from({length:Math.round((Date.parse(to)-Date.parse(from))/86400000)+1},(_,index)=>{
   const day=new Date(Date.parse(from)+index*86400000).toISOString().slice(0,10);
   // Daily totals must use the same selected source rows as the whole-period calculation.
@@ -141,14 +142,16 @@ export async function readFinance(from:string,to:string,scheme?:'fbo'|'fbs'){
   const structureProfit=complete?Number(item.totals.result):totals('result');
   const structureInbound=complete?item.totals.cogs+item.totals.mayak+item.totals.packing:totals('cogs')+totals('mayak')+totals('packing');
   const structureAd=complete?item.totals.advertising:totals('advertising');
+  const advertising=advertisingPartial.total&&item.totals.advertising===0?null:item.totals.advertising;
   const hasKnownStructure=complete||included.length>0;
   const structure=hasKnownStructure?{
    income:structureIncome,profit:structureProfit,inbound:structureInbound,
-   advertising:structureAd,marketplace:structureIncome-structureProfit-structureInbound-structureAd
+   advertising:advertising===null&&structureAd===0?null:structureAd,
+   marketplace:advertising===null?null:structureIncome-structureProfit-structureInbound-structureAd
   }:null;
   return {day,orders:item.totals.orders,buyouts:item.totals.buyouts,
-   income:item.totals.income,result:item.totals.result,
-   composition:structure,compositionPartial:!complete};
+   income:item.totals.income,result:item.totals.result,advertising,
+   composition:structure,compositionPartial:!complete||advertisingPartial.total};
  });
  const dailyResult=daily.every(x=>x.result!==null)?daily.reduce((sum,x)=>sum+Number(x.result),0):null;
  const dailyReconciled=result.totals.result!==null&&dailyResult!==null&&dailyResult===result.totals.result;
@@ -194,6 +197,6 @@ export async function readFinance(from:string,to:string,scheme?:'fbo'|'fbs'){
   excludedAmount:audit.get(name)?.excludedRows?audit.get(name)!.excludedAmount:null,
   status:!audit.has(name)?'not_provided':audit.get(name)?.preserved?'preserved':'present'
  }));
- return {...result,rows,report,daily,dailyReconciled,sourceAudit,
+ return {...result,rows,report,daily,dailyReconciled,sourceAudit,advertisingPartial,
   scheme:scheme??null,stockDate:stockAvailable?stockRun.data?.snapshot_date??null:null};
 }

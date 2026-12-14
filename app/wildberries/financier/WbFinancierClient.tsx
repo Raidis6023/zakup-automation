@@ -2,6 +2,7 @@
 import { DateField } from "@/app/ui/WorkspaceDateFields";
 import { FINANCE_TARIFF_EFFECTIVE_FROM } from "@/lib/finance-tariff-date";
 import FinanceDynamics from "../../components/finance/FinanceDynamics";
+import { wbDailyPoints } from "../../components/finance/finance-series";
 import CostPerUnitComparison from '../../components/finance/CostPerUnitComparison';
 import WbAdvertisingCharts from "../../components/finance/WbAdvertisingCharts";
 import CopyArticle from "../../components/finance/CopyArticle";
@@ -11,7 +12,7 @@ import {downloadFinanceWorkbook} from "../../components/finance/export-xlsx";
 import { Fragment, useEffect, useMemo, useState } from "react";
 type Row={nm_id:string;article:string;name:string;master_code:string|null;manager:string;realization:number;gross_retail:number;to_transfer:number;delivery:number;storage_in_report:number|null;acceptance:number;penalty:number;deduction:number;rows:number;sales_units:number;return_units:number;buyouts:number;cogs:number|null;mayak_expense:number|null;preliminary_result:number|null;allocated_ad:number|null;allocated_storage:number|null;missing_rates:string[];cost_rub:number|null;mayak_rub:number|null;order_count:number;cancel_count:number;external_storage:number|null;operations:Record<string,{amount:number;count:number;realization:number;delivery:number;storage:number;penalty:number;deduction:number}>};
 type Ad={nm_id:number;date:string;campaign_id:number;spend:number;views:number;clicks:number;orders:number;sum_price:number;atbs:number};
-type Data={finance_identity_audit?:{rows:number;duplicates:number;unidentified:number};finance_missing_days?:string[];finance_covered_days?:number;daily:Array<{day:string;finance_complete?:boolean;orders_total?:number|null;orders_by_nm?:Record<string,number>;rows:Array<{nm_id:string;revenue:number;profit:number|null;orders:number;buyouts:number}>}>;ok:boolean;from:string;to:string;financial_rows:number;rows:Row[];cache?:{status:string;rowsSaved:number};ads:{items:Ad[];campaigns:number;coverage:string;warning:string|null};orders?:{rows:number;coverage:string};storage?:{rows:number;coverage:string};coverage:Record<string,string>;notice:string;promotion_actual:number;other_deductions:number;unallocated_financial:number;pending_allocation?:{advertising:number;storage:number};attributed?:{advertising:number;storage:number;storage_method:string};ad_sync?:{stage:string;last_error:string|null;processed:number;total:number;updated_at:string|null};unallocated?:Array<{name:string;amount:number;daily:Array<{date:string;amount:number;count:number}>}>};
+type Data={finance_identity_audit?:{rows:number;duplicates:number;unidentified:number};finance_missing_days?:string[];finance_covered_days?:number;daily:Array<{day:string;finance_complete?:boolean;ad_complete?:boolean;booked_advertising?:number|null;orders_total?:number|null;orders_by_nm?:Record<string,number>;rows:Array<{nm_id:string;revenue:number;profit:number|null;orders:number;buyouts:number;cogs?:number|null;mayak?:number|null}>}>;ok:boolean;from:string;to:string;financial_rows:number;rows:Row[];cache?:{status:string;rowsSaved:number};ads:{items:Ad[];campaigns:number;coverage:string;warning:string|null};orders?:{rows:number;coverage:string};storage?:{rows:number;coverage:string};coverage:Record<string,string>;notice:string;promotion_actual:number;other_deductions:number;unallocated_financial:number;pending_allocation?:{advertising:number;storage:number};attributed?:{advertising:number;storage:number;storage_method:string};ad_sync?:{stage:string;last_error:string|null;processed:number;total:number;updated_at:string|null};unallocated?:Array<{name:string;amount:number;daily:Array<{date:string;amount:number;count:number}>}>};
 const qty=(v:number)=>new Intl.NumberFormat("ru-RU",{maximumFractionDigits:0}).format(v);
 function WbBreakdown({row}:{row:Row}){
  const items=[
@@ -91,7 +92,7 @@ const value=(r:Row,k:Key):number|string|null=>{
 const sortedRows=[...rows].sort((a,b)=>{const x=value(a,sort.key as Key),y=value(b,sort.key as Key);
  if(x===null&&y!==null)return 1;if(y===null&&x!==null)return -1;
  return (typeof x==='number'&&typeof y==='number'?x-y:String(x??'').localeCompare(String(y??''),'ru',{numeric:true}))*sort.dir;});
-const wholeSeries=useMemo(()=>(data?.daily??[]).map(d=>({day:d.day,v:{orders:d.orders_total??null,buyouts:d.finance_complete?d.rows.reduce((s,r)=>s+r.buyouts,0):null,revenue:d.finance_complete?d.rows.reduce((s,r)=>s+r.revenue,0):null,profit:!d.finance_complete||d.rows.some(r=>r.profit===null)?null:d.rows.reduce((s,r)=>s+Number(r.profit),0),marketplace:null,advertising:null,inbound:null}})),[data]);
+const wholeSeries=useMemo(()=>wbDailyPoints(data?.daily??[],data?.ads.items??[]),[data]);
 
 const display=(r:Row,k:Key)=>{
  const v=value(r,k);
@@ -116,7 +117,7 @@ const totalFor=(k:Key):number|null=>{
  if(k==='cogs'||k==='mayak')return allRatesFilled?sum(r=>Number(value(r,k)??0)):null;
  return sum(r=>Number(value(r,k)??0));
 };
-const itemSeries=useMemo(()=>(data?.daily??[]).map(d=>({day:d.day,v:{orders:d.orders_total===null?null:d.orders_by_nm?.[selected]??0,buyouts:d.finance_complete?d.rows.filter(r=>r.nm_id===selected).reduce((s,r)=>s+r.buyouts,0):null,revenue:d.finance_complete?d.rows.filter(r=>r.nm_id===selected).reduce((s,r)=>s+r.revenue,0):null,profit:!d.finance_complete||d.rows.filter(r=>r.nm_id===selected).some(r=>r.profit===null)?null:d.rows.filter(r=>r.nm_id===selected).reduce((s,r)=>s+Number(r.profit),0),marketplace:null,advertising:null,inbound:null}})),[data,selected]);
+const itemSeries=useMemo(()=>selected?wbDailyPoints(data?.daily??[],data?.ads.items??[],selected):[],[data,selected]);
 const active=rows.find(r=>r.nm_id===selected);
 function selectRow(r:Row){if(selected===r.nm_id){setSelected('');return;}setSelected(r.nm_id);setCostInput(r.cost_rub==null?'':String(r.cost_rub));setMayakInput(r.mayak_rub==null?'':String(r.mayak_rub));setManagerInput(r.manager==='Не назначен'?'':r.manager);}
 async function saveRates(){if(!active)return;setSavingRates(true);setError('');try{

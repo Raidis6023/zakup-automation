@@ -2,12 +2,8 @@
 .ved-tariffs-value{display:inline-flex;align-items:center;justify-content:flex-end;gap:8px;min-width:0}
 
 .ved-tariffs-tools, .ved-tariffs-group-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--ui-space-3); flex-wrap: wrap; }
-.ved-tariffs-group:has(.ved-currency-info) { position: relative; }
 .ved-tariffs-group-heading { align-items: center; min-height: var(--ui-control-height-compact); }
 .ved-tariffs .ved-tariffs-group-heading h3 { margin: 0; }
-.ved-currency-info .zakup-calc-info-trigger { width: var(--ui-control-height-compact); height: var(--ui-control-height-compact); }
-.ved-currency-info.zakup-calc-info { position: static; }
-.ved-currency-info .zakup-calc-info-panel { inset-inline: 12px; top: 50px; width: auto; }
 .ved-tariffs-value input { width: min(9ch,100%); background: var(--ws-surface); border: 1px solid var(--ws-border); border-radius: var(--ui-control-radius); color: var(--ws-text); font: inherit; padding: 5px 7px; }
 .ved-tariffs-form { grid-column: 1 / -1; grid-template-columns: minmax(0,1fr); margin: var(--ui-space-2) 0; }
 .ved-tariffs-history-panel { margin-block: var(--ui-space-3); }

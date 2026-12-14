@@ -4,7 +4,6 @@ import WorkspaceCollapsiblePanel from "@/app/WorkspaceCollapsiblePanel";
 import { ChoiceField, DateField } from "@/app/ui/WorkspaceDateFields";
 import { useEffect, useState } from "react";
 import { VED_TARIFFS, type VedTariffKey, type TariffRow } from "@/lib/ved-calculation/tariffs";
-import "@/app/ui/info-disclosure.css";
 import "./ved-tariffs.css";
 
 type Response = {
@@ -112,20 +111,7 @@ export default function VedTariffEditor() {
     {loading && <p role="status" className="ved-tariffs-muted">Загрузка…</p>}
     <div className="ved-tariffs-groups">
       {groups.map(group => <section key={group} className="ved-tariffs-group">
-        <header className="ved-tariffs-group-heading">
-          <h3>{group}</h3>
-          {group === "Курсы" && <details className="zakup-calc-info ved-currency-info">
-            <summary className="zakup-calc-info-trigger" aria-label="Как рассчитываются курсы валют">i</summary>
-            <div className="zakup-calc-info-panel">
-              <strong className="zakup-calc-info-heading">Курсы валют</strong>
-              <dl>
-                <div><dt>USD и EUR</dt><dd>Официальный курс ЦБ</dd></div>
-                <div><dt>CNY для ВЭД</dt><dd>Официальный курс ЦБ + 1 ₽</dd></div>
-                <div><dt>Верхняя панель</dt><dd>CNY по официальному курсу ЦБ без надбавки</dd></div>
-              </dl>
-            </div>
-          </details>}
-        </header>
+        <header className="ved-tariffs-group-heading"><h3>{group}</h3></header>
         <div className="ved-tariffs-rows">
           {VED_TARIFFS.filter(item => groupFor(item.section) === group).map(item => {
             const row = data?.selected?.[item.key];

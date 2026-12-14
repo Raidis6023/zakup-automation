@@ -32,6 +32,9 @@ export type VedRegistryRow={
  quoteCode:string;supplier:string;quoteDate:string;
  history:VedRegistryHistory[];
 };
+export const registryEntity = (row: VedRegistryRow) => row.offerId ? "offer_item" : "calculation";
+export const registryRowKey = (row: VedRegistryRow) => registryEntity(row) + ":" + row.id;
+
 function valid(x:unknown):number|null{
  return typeof x==="number"&&Number.isFinite(x)?x:null;
 }

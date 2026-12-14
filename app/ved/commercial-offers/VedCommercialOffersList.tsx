@@ -1,6 +1,7 @@
 "use client";
 import Button from "@/app/ui/Button";
 import ButtonLink from "@/app/ui/ButtonLink";
+import RefreshIcon from "@/app/ui/RefreshIcon";
 import {useCallback,useEffect,useState} from "react";
 import "./ved-commercial-offers-list.css";
 type Offer={id:string;quote_code:string;supplier_code:string;quote_date:string;original_file_name:string;
@@ -41,7 +42,10 @@ export default function VedCommercialOffersList(){
   <div className="ved-quote-list-heading">
    <div><h2>Архив коммерческих предложений</h2>
     <p>Оригиналы Excel, распознанные товары и переход к первому расчёту. Даты и версии сохраняются.</p></div>
-   <Button variant="secondary" onClick={()=>void load()} disabled={busy}>{busy?"Загрузка…":"Обновить"}</Button>
+   <Button variant="secondary" className="ved-quote-refresh" disabled={busy} aria-busy={busy}
+     aria-label={busy?"Обновление коммерческих предложений":"Обновить"} title="Обновить" onClick={()=>void load()}>
+    <RefreshIcon/>
+   </Button>
   </div>
   {data?.error&&<p className="ved-quote-error">{data.error}</p>}
   {!busy&&data?.offers?.length===0&&<p className="ved-quote-muted">КП пока не загружены. Нажмите «Загрузить КП» сверху.</p>}
@@ -50,17 +54,19 @@ export default function VedCommercialOffersList(){
     const rows=(data?.items||[]).filter(x=>x.offer_id===offer.id);
     const expanded=open===offer.id;
     return <section className="ved-quote-entry" key={offer.id}>
-     <div className="ved-quote-entry-head">
-      <button type="button" onClick={()=>setOpen(expanded?null:offer.id)} className="ved-quote-entry-toggle" aria-expanded={expanded}>
-       <strong>{offer.quote_code}</strong>
-       <span>{offer.supplier_code} · {offer.quote_date} · {offer.item_count} товаров</span>
-       <small>{offer.original_file_name}</small>
-      </button>
-      <ButtonLink href={"/registry/calculator?offerId="+encodeURIComponent(offer.id)}>Рассчитать всё КП</ButtonLink>
-      <Button variant="secondary" onClick={()=>void openSource(offer.id)}>Исходный Excel</Button>
+     <div className="ved-quote-entry-summary">
+      <div className="ved-quote-entry-head">
+       <button type="button" onClick={()=>setOpen(expanded?null:offer.id)} className="ved-quote-entry-toggle" aria-expanded={expanded}>
+        <strong>{offer.quote_code}</strong>
+        <span>{offer.supplier_code} · {offer.quote_date} · {offer.item_count} товаров</span>
+        <small>{offer.original_file_name}</small>
+       </button>
+       <ButtonLink href={"/registry/calculator?offerId="+encodeURIComponent(offer.id)}>Рассчитать всё КП</ButtonLink>
+       <Button variant="secondary" onClick={()=>void openSource(offer.id)}>Исходный Excel</Button>
+      </div>
+      <span className="ved-quote-status">{offer.status==="imported"?"Распознано":offer.status==="needs_review"?"Нужна проверка формата":offer.status==="uploading"?"Загрузка":"Ошибка"}</span>
+      {offer.import_notes&&<p className="ved-quote-muted">{offer.import_notes}</p>}
      </div>
-     <span className="ved-quote-status">{offer.status==="imported"?"Распознано":offer.status==="needs_review"?"Нужна проверка формата":offer.status==="uploading"?"Загрузка":"Ошибка"}</span>
-     {offer.import_notes&&<p className="ved-quote-muted">{offer.import_notes}</p>}
      {expanded&&<div className="ved-quote-table-scroll">
       <table className="ved-quote-table"><thead><tr><th>Артикул</th><th>Наименование</th><th>Цена CNY</th><th>MOQ</th><th>Упаковка</th><th>Проверка</th></tr></thead>
        <tbody>{rows.map(item=>{

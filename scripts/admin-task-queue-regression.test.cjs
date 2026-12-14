@@ -97,7 +97,7 @@ console.log("PASS Admin task refinements: centered action/header, compact single
 const notesStart = board.indexOf('function NotesRow');
 const notesEnd = board.indexOf('export default function TasksBoard');
 const noteRow = board.slice(notesStart, notesEnd);
-assert.ok(noteRow.includes('<TaskTrashIcon />'), "notes must reuse the existing task trash icon");
+assert.ok(noteRow.includes('<TrashIcon />') && board.includes('import TrashIcon from "@/app/ui/TrashIcon"'), "notes must reuse the existing task trash icon");
 assert.ok(noteRow.includes('className="tasks-delete-task"'), "notes must reuse the task delete style");
 assert.ok(!noteRow.includes('window.confirm'), "delete personal notes immediately without browser confirmation");
 assert.ok(!noteRow.includes('className="tasks-delete"'), "remove the inline × next to note text");

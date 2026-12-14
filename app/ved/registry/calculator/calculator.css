@@ -19,7 +19,7 @@
 .ved-calc-reset { border: 1px solid var(--ws-border); border-radius: 8px; color: var(--ws-text); padding: 9px 13px; background: var(--ws-surface); cursor: pointer; font-size: 12px; }
 .ved-calc-average { border: 1px solid rgba(55,201,142,.36); border-radius: 11px; background: rgba(55,201,142,.07); padding: 17px; display: flex; flex-direction: column; gap: 6px; }
 .ved-calc-average span { font-size: 12px; color: var(--ws-text-muted); }
-.ved-calc-average strong { color: var(--ws-active, #37c98e); font-size: clamp(22px, 3vw, 32px); font-variant-numeric: tabular-nums; }
+.ved-calc-average strong { color: var(--ws-text); font-size: clamp(22px, 3vw, 32px); font-variant-numeric: tabular-nums; }
 .ved-calc-average small { font-size: 11px; color: var(--ws-text-muted); }
 .ved-calc-results { display: grid; gap: 10px; margin-top: 12px; }
 .ved-calc-result { border: 1px solid var(--ws-border); border-radius: 11px; padding: 14px; }

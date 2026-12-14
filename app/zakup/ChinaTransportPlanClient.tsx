@@ -204,8 +204,6 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
       subtitle={detail.product.enot + " · " + detail.product.article} onClose={() => setSelectedProductId(null)}>
       <div className="china-plan-detail">
         <StockProjection today={today} plan={selected} line={{ ...detail, cartons: getCartons(detail) }} />
-        <p>Продажи за 4 недели: {detail.product.weeks.join(" / ")} шт. · в коробе {detail.product.cartonUnits || "—"} шт.</p>
-        {detail.firstGap && <p>Под риском около {number(detail.firstGap.units)} шт. до {dateLabel(today, detail.firstGap.end)} включительно.</p>}
       </div>
     </ProductDetailsDialog>}
   </>;
@@ -214,24 +212,28 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
 function StockProjection({ today, plan, line }: { today: string; plan: Dispatch; line: PlanLine }) {
   const projection = projectDispatchLine(today, line, plan.arrivalDay);
   const step = 7;
-  const points = projection.startStocks.filter((_, day) => day % step === 0);
-  const maximum = Math.max(1, ...points);
+  const lastDay = projection.startStocks.length - 1;
+  const points = projection.startStocks.flatMap((units, day) => day % step === 0 || day === lastDay ? [{ units, day }] : []);
+  const maximum = Math.max(1, ...points.map(point => point.units));
   const width = 720;
   const height = 152;
   const chartTop = 12;
   const chartBottom = 122;
   const left = 64;
   const right = 18;
-  const xy = points.map((units, index) => ({
-    x: left + (width - left - right) * index / Math.max(1, points.length - 1),
+  const xy = points.map(({units, day}) => ({
+    x: left + (width - left - right) * day / Math.max(1, lastDay),
     y: chartBottom - (chartBottom - chartTop) * units / maximum,
   }));
   const trace = xy.map(({ x, y }) => x + "," + y).join(" ");
   const ticks = [...new Set([0, ...points.flatMap((_, i) => i > 0 && i < points.length - 3 && i % 6 === 0 ? [i] : []), points.length - 1])];
   return <figure className="china-plan-projection">
-    <figcaption><strong>Прогноз запаса по неделям</strong>
-      <span>{line.cartons > 0 ? "Расчётный приход " + dateLabel(today, plan.arrivalDay) : "Без новой партии"}</span>
+    <figcaption><strong>Прогноз остатков по неделям</strong>
+      <span>{line.cartons > 0
+        ? number(line.cartons * line.product.cartonUnits) + " шт. из новой партии · " + dateLabel(today, plan.arrivalDay)
+        : "Новая партия в прогнозе не учтена"}</span>
     </figcaption>
+    <p>По горизонтали — даты, по вертикали — остаток в штуках на начало дня. Запас уменьшается по расчётному темпу продаж и пополняется в даты поставок. Поставки без даты и просроченные поставки в расчёт не входят.</p>
     <div className="china-plan-chart-scroll">
       <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Линейный прогноз запаса в штуках">
         {[0, 0.5, 1].map(fraction => {
@@ -242,14 +244,19 @@ function StockProjection({ today, plan, line }: { today: string; plan: Dispatch;
         <polygon className="china-plan-chart-fill" points={`${left},${chartBottom} ${trace} ${xy.at(-1)?.x ?? left},${chartBottom}`} />
         <polyline className="china-plan-chart-line" points={trace} />
         {xy.map(({ x, y }, i) => <circle key={i} cx={x} cy={y} r={2.6}>
-          <title>{dateLabel(today, i * step)} · {number(points[i])} шт.</title>
+          <title>{dateLabel(today, points[i].day)} · {number(points[i].units)} шт.</title>
         </circle>)}
         {ticks.map(i => <text key={i} textAnchor={i === 0 ? "start" : i === points.length - 1 ? "end" : "middle"}
-          x={xy[i].x} y={height - 7}>{dateLabel(today, i * step).slice(0, 5)}</text>)}
+          x={xy[i].x} y={height - 7}>{dateLabel(today, points[i].day).slice(0, 5)}</text>)}
       </svg>
     </div>
-    <p>{projection.firstGap
-      ? "Первый дефицит " + dateLabel(today, projection.firstGap.start) + " · всего под риском " + number(projection.loss) + " шт."
-      : "В пределах прогноза дефицита нет."}</p>
+    <dl className="china-plan-forecast-summary">
+      <div><dt>Остаток на складах</dt><dd>{number(line.product.stock)} шт.</dd></div>
+      <div><dt>Расчётный темп продаж</dt><dd>{number(line.rate)} шт. в день</dd></div>
+      <div><dt>Продажи за 4 недели, от старой к новой</dt><dd>{line.product.weeks.map(number).join(" / ")} шт.</dd></div>
+      <div><dt>В транспортном коробе</dt><dd>{line.product.cartonUnits ? number(line.product.cartonUnits) + " шт." : "Нет данных"}</dd></div>
+      <div><dt>Первый день нехватки</dt><dd>{projection.firstGap ? dateLabel(today, projection.firstGap.start) : "Нет в пределах прогноза"}</dd></div>
+      <div><dt>Ожидаемая нехватка до {dateLabel(today, lastDay)}</dt><dd>{number(projection.loss)} шт.</dd></div>
+    </dl>
   </figure>;
 }

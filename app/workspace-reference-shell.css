@@ -521,64 +521,6 @@ html[data-theme="dark"]
 
 
 /* ============================================================
-   КНОПКА СВОРАЧИВАНИЯ
-   ============================================================ */
-
-.home-sidebar-toggle {
-  top:
-    80px;
-
-  border:
-    1px solid
-    var(--ws-border);
-
-  background:
-    var(--ws-surface);
-
-  color:
-    var(--ws-text-secondary);
-
-  box-shadow:
-    0 3px 10px
-    rgba(
-      0,
-      0,
-      0,
-      0.16
-    );
-
-  transition:
-    right
-      0.18s
-      ease,
-    background-color
-      0.13s
-      ease,
-    color
-      0.13s
-      ease,
-    border-color
-      0.13s
-      ease,
-    box-shadow
-      0.13s
-      ease;
-}
-
-
-.home-sidebar-toggle:hover {
-  background:
-    var(--ws-blue-soft);
-
-  border-color:
-    var(--ws-blue);
-
-  color:
-    var(--ws-blue);
-}
-
-
-/* ============================================================
    TOPBAR
    ============================================================ */
 
@@ -1183,7 +1125,6 @@ html[data-theme="dark"]
 .home-theme-toggle button,
 .home-profile,
 .home-popup,
-.home-sidebar-toggle,
 .home-workspace-link,
 .home-workspace-label {
   transition-duration:
@@ -1213,7 +1154,6 @@ html[data-theme="dark"]
   .home-theme-toggle button,
   .home-profile,
   .home-popup,
-  .home-sidebar-toggle,
   .home-workspace-link,
   .home-workspace-label {
     transition:

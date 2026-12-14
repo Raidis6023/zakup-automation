@@ -83,26 +83,6 @@ function AdminEmployeesIcon() {
 }
 
 
-function SidebarToggleIcon() {
-
-  return (
-
-    <svg
-      viewBox="0 0 24 24"
-      aria-hidden="true"
-    >
-
-      <path
-        d="m14 6-6 6 6 6"
-      />
-
-    </svg>
-
-  );
-
-}
-
-
 function HistoryLogIcon() {
 
   return (
@@ -222,11 +202,24 @@ export default function WorkspaceShell({
 
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const mobileMenuToggle = useRef<HTMLButtonElement>(null);
+  const [mobileViewport, setMobileViewport] = useState(false);
+  const logoButton = useRef<HTMLButtonElement>(null);
+  const menuExpanded = mobileViewport ? mobileMenuOpen : !sidebarCollapsed;
+
+  useEffect(() => {
+    const viewport = window.matchMedia("(max-width: 800px)");
+    const syncViewport = () => {
+      setMobileViewport(viewport.matches);
+      if (!viewport.matches) setMobileMenuOpen(false);
+    };
+    syncViewport();
+    viewport.addEventListener("change", syncViewport);
+    return () => viewport.removeEventListener("change", syncViewport);
+  }, []);
 
   function closeMobileMenu() {
     setMobileMenuOpen(false);
-    requestAnimationFrame(() => mobileMenuToggle.current?.focus());
+    requestAnimationFrame(() => logoButton.current?.focus());
   }
 
   const [marketplaceMenus, setMarketplaceMenus] = useState<Partial<Record<"ozon" | "wildberries" | "yandex-market", boolean>>>({});
@@ -268,10 +261,7 @@ export default function WorkspaceShell({
     if (!mobileMenuOpen) return;
 
     const viewport = window.matchMedia("(max-width: 800px)");
-    const toggle = mobileMenuToggle.current;
-    const dismissOnResize = () => {
-      if (!viewport.matches) setMobileMenuOpen(false);
-    };
+    const toggle = logoButton.current;
     const dismissOnEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape" && viewport.matches && !event.defaultPrevented) {
         setMobileMenuOpen(false);
@@ -279,10 +269,8 @@ export default function WorkspaceShell({
       }
     };
     sidebarRef.current?.querySelector<HTMLAnchorElement>("a")?.focus();
-    viewport.addEventListener("change", dismissOnResize);
     document.addEventListener("keydown", dismissOnEscape);
     return () => {
-      viewport.removeEventListener("change", dismissOnResize);
       document.removeEventListener("keydown", dismissOnEscape);
     };
   }, [mobileMenuOpen]);
@@ -300,12 +288,6 @@ export default function WorkspaceShell({
     ||
     pathname ===
       "/admin";
-
-
-  const homeHref =
-    adminMode
-      ? "/admin"
-      : "/";
 
 
   const isVedOrderDetail =
@@ -783,6 +765,19 @@ export default function WorkspaceShell({
       }
     >
 
+      <button ref={logoButton} type="button" className="home-company-logo"
+        aria-controls="workspace-sidebar"
+        aria-expanded={menuExpanded}
+        aria-label={menuExpanded ? "ПАНДА — свернуть левое меню" : "ПАНДА — развернуть левое меню"}
+        title={menuExpanded ? "Свернуть левое меню" : "Развернуть левое меню"}
+        onClick={() => {
+          if (!mobileViewport) toggleSidebar();
+          else if (mobileMenuOpen) closeMobileMenu();
+          else setMobileMenuOpen(true);
+        }}>
+        <WorkspaceCompanyLogo />
+      </button>
+
       {/* ==========================================
           ЛЕВОЕ МЕНЮ
           ========================================== */}
@@ -797,71 +792,6 @@ export default function WorkspaceShell({
         className=
           "home-sidebar"
       >
-
-        <Link
-          href={
-            homeHref
-          }
-
-          className=
-            "home-company-logo"
-
-          aria-label={
-            adminMode
-
-              ? "Перейти на главную страницу администрирования"
-
-              : "Перейти на главную страницу"
-          }
-        >
-
-          <WorkspaceCompanyLogo />
-
-        </Link>
-
-        <button type="button" className="workspace-mobile-menu-close"
-          aria-label="Закрыть меню" onClick={closeMobileMenu}>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-            strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
-            <path d="m6 6 12 12M18 6 6 18" />
-          </svg>
-        </button>
-
-
-        <button
-          type="button"
-
-          className=
-            "home-sidebar-toggle"
-
-          aria-expanded={!sidebarCollapsed}
-          aria-controls="workspace-sidebar"
-
-          onClick={
-            toggleSidebar
-          }
-
-          aria-label={
-            sidebarCollapsed
-
-              ? "Развернуть левое меню"
-
-              : "Свернуть левое меню"
-          }
-
-          title={
-            sidebarCollapsed
-
-              ? "Развернуть меню"
-
-              : "Свернуть меню"
-          }
-        >
-
-          <SidebarToggleIcon />
-
-        </button>
-
 
         {
           adminMode
@@ -1148,7 +1078,7 @@ export default function WorkspaceShell({
                         if (!event.currentTarget.closest(".home-shell--sidebar-collapsed") ||
                             window.matchMedia("(max-width: 800px)").matches) setAnalyticsMenu(!analyticsExpanded);
                       }}>
-                      <span className="home-brand-icon"><EmeraldSidebarIcon kind="calculator" /></span>
+                      <span className="home-brand-icon"><EmeraldSidebarIcon kind="list" /></span>
                       <span className="home-workspace-label">Аналитика</span>
                       <span className="home-ved-nav-toggle home-marketplace-chevron" aria-hidden="true">
                         <svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg>
@@ -1158,7 +1088,7 @@ export default function WorkspaceShell({
                   <nav id="workspace-analytics-subnav" aria-label="Подразделы аналитики"
                     className={`home-ved-subnav${analyticsExpanded ? "" : " home-ved-subnav--hidden"}`}>
                     {([
-                      {key:"analytics-products",href:"/analytics/new-products",label:"Новые товары",icon:"box"},
+                      {key:"analytics-products",href:"/analytics/new-products",label:"Новые товары",icon:"calculator"},
                       {key:"analytics-reference",href:"/analytics/reference",label:"Справочник",icon:"references"},
                     ] as const).map(item => (
                       <Link key={item.key} href={item.href} title={item.label}
@@ -1351,21 +1281,6 @@ export default function WorkspaceShell({
           className=
             "home-topbar"
         >
-          <button
-            ref={mobileMenuToggle}
-            type="button"
-            className="workspace-mobile-menu-toggle"
-            aria-label={mobileMenuOpen ? "Закрыть меню" : "Открыть меню"}
-            aria-controls="workspace-sidebar"
-            aria-expanded={mobileMenuOpen}
-            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-              strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
-              <path d="M4 6h16M4 12h16M4 18h16" />
-            </svg>
-          </button>
-
           <div className="workspace-topbar-path">
             {pathname !== "/" && pathname !== "/admin" && (
               <Breadcrumbs items={workspaceBreadcrumbs(pathname, vedOrderSource)} />

@@ -5,7 +5,7 @@ require.extensions['.ts']=(module,file)=>module._compile(ts.transpileModule(
  target:ts.ScriptTarget.ES2022,esModuleInterop:true}}
 ).outputText,file);
 const {financialReport}=require('../lib/yandex/finance-profit.ts');
-const {compositionAmounts,amounts,percentageComposition}=require('../app/components/finance/finance-series.ts');
+const {compositionAmounts,amounts,percentageComposition,dailyChanges,wbDailyPoints}=require('../app/components/finance/finance-series.ts');
 const article='Люстра 6 рожков L25092401-B',from='2026-11-01',to='2026-11-04';
 const rates=[{master_code:null,article,valid_from:'2026-10-01',cost_cents:38000,mayak_cents:1500,version:3}];
 const lines=[{source:'income',sheet:'Транзакции по заказам и товарам',row:1,
@@ -39,3 +39,36 @@ assert.equal(view.v.profit,500);
 assert.equal(view.v.marketplace,270);
 assert.equal(Math.round(Object.values(percentageComposition(view.v)).reduce((x,y)=>x+(y??0),0)),100);
 console.log('PASS finance structure: booked Seller zero vs missing campaign reports, partial SKUs excluded; Yandex inference only when scheme homogeneous');
+
+const missingFinance={...report,missing_days:[from],advertising:{finance_total:-50,partial_performance_total:0}};
+assert.equal(amounts(missingFinance,'ozon').advertising,50,'Use booked expense when there is no Performance coverage');
+assert.equal(dailyChanges([{day:from,report:missingFinance}],'ozon')[0].v.advertising,null);
+const campaignDay={...missingFinance,advertising:{finance_total:0,partial_performance_total:80}};
+const campaign= dailyChanges([{day:from,report:campaignDay}],'ozon')[0];
+assert.equal(campaign.v.advertising,80,'Campaign expenses can be available before financial accruals');
+assert.equal(campaign.v.revenue,null);
+
+const wbBase={finance_complete:true,ad_complete:true,booked_advertising:120,orders_total:7,orders_by_nm:{101:3},
+ rows:[{nm_id:'101',revenue:1000,profit:300,buyouts:3,cogs:250,mayak:30}]};
+const wbDays=[{...wbBase,day:from},{...wbBase,day:'2026-11-02'},{...wbBase,day:'2026-11-03',ad_complete:false}];
+const wbAds=[{date:from,nm_id:101,spend:70},{date:from,nm_id:102,spend:10}];
+const wb=wbDailyPoints(wbDays,wbAds);
+assert.deepEqual(wb.map(p=>p.v.advertising),[80,0,null]);
+assert.equal(wb[0].composition.advertising,120);
+assert.equal(wb[0].composition.marketplace,300);
+const wbArticle=wbDailyPoints(wbDays,wbAds,'101')[0];
+assert.equal(wbArticle.v.advertising,70);
+assert.equal(wbArticle.v.orders,3);
+assert.equal(wbArticle.composition.advertising,null,'Common booked promotion must not be assigned to an article');
+
+const yandex={rows:[{article,advertising:2400}],totals:{advertising:10500}};
+assert.equal(amounts(yandex,'yandex').advertising,105);
+assert.equal(amounts(yandex,'yandex',article).advertising,24);
+const noYandexAds={rows:[{article,advertising:0}],totals:{advertising:0}};
+assert.equal(amounts(noYandexAds,'yandex').advertising,0);
+assert.equal(amounts({...noYandexAds,advertisingPartial:{total:true,article:false}},'yandex').advertising,null);
+const {yandexAdsMayBeMissing}=require('../lib/yandex/finance.ts');
+assert(yandexAdsMayBeMissing('ЯМ не включил листы услуг: Доставка покупателю; Реклама на Маркете'));
+assert(!yandexAdsMayBeMissing('ЯМ не включил листы услуг: Доставка покупателю; Реклама на Маркете',false));
+assert(!yandexAdsMayBeMissing('ЯМ не включил листы услуг: Подписки'));
+console.log('PASS advertising uses observed marketplace amounts and distinguishes confirmed zero from missing data');

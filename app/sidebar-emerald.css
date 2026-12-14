@@ -34,10 +34,7 @@ html[data-theme="dark"] .home-shell[data-accent-area] {
   --ws-sidebar: var(--ws-page);
 }
 
-/* Clip only the navigation viewport, not the sidebar itself: the
-   collapse handle must stay outside the sidebar's right edge.
-   The viewport grows with the 240ms grid-column animation, so text can
-   never paint over the adjacent page before the sidebar reaches it. */
+/* Clip labels to the navigation viewport during the grid-column animation. */
 .home-shell .home-workspaces {
   gap: 5px;
   min-width: 0;
@@ -171,7 +168,6 @@ html[data-theme="dark"] .home-shell[data-accent-area] {
 .home-shell .home-sidebar .home-workspaces-secondary {
   border-color: var(--ws-border-soft);
 }
-.home-shell .home-sidebar-toggle { color: var(--ws-utility-icon); }
 
 
 /* The topbar draws the same ring on a 34px inner icon slot as the sidebar,
@@ -251,8 +247,6 @@ html[data-theme="dark"] .home-shell[data-accent-area] {
 @media (max-width: 800px) {
   .home-shell .home-sidebar {
     background: var(--ws-sidebar);
-    /* On mobile the logo returns to normal flow. */
-    padding-top: 12px;
   }
   .home-shell .home-workspaces {
     gap: 7px;

@@ -48,7 +48,7 @@
 .ved-offer-calculation-highlights small{color:var(--ws-text-muted);font-size:10px}
 .ved-offer-calculation-highlights strong{font-size:18px;font-weight:750;font-variant-numeric:tabular-nums}
 .ved-offer-calculation-highlights .ved-offer-calculation-average{border-color:rgba(55,201,142,.6);background:rgba(55,201,142,.07)}
-.ved-offer-calculation-average strong{color:#37c98e}
+.ved-offer-calculation-average strong{color:var(--ws-text)}
 .ved-offer-calculation-scroll{width:100%;overflow-x:auto;border:1px solid var(--ws-border);border-radius:9px}
 .ved-offer-calculation-table{width:100%;border-collapse:collapse;min-width:660px;font-size:12px}
 .ved-offer-calculation-table th,.ved-offer-calculation-table td{border-bottom:1px solid var(--ws-border);padding:9px 11px;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}

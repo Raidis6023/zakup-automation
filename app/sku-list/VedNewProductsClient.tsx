@@ -63,9 +63,9 @@ export default function VedNewProductsClient(){
  >
   <div className="sku-new-content">
   <div className="sku-new-tabs">
-   <button className={filter==="all"?"active":""} type="button" onClick={()=>setFilter("all")}>Все ({rows.length})</button>
-   <button className={filter==="new"?"active":""} type="button" onClick={()=>setFilter("new")}>Новые ({newCount})</button>
-   <button className={filter==="review"?"active":""} type="button" onClick={()=>setFilter("review")}>Требуют проверки ({reviewCount})</button>
+   <button aria-pressed={filter==="all"} type="button" onClick={()=>setFilter("all")}>Все ({rows.length})</button>
+   <button aria-pressed={filter==="new"} type="button" onClick={()=>setFilter("new")}>Новые ({newCount})</button>
+   <button aria-pressed={filter==="review"} type="button" onClick={()=>setFilter("review")}>Требуют проверки ({reviewCount})</button>
   </div>
   {error&&<p role="alert" className="sku-new-message">{error}</p>}
   {loading?<div className="sku-new-empty">Загружаем…</div>:visible.length===0?<div className="sku-new-empty">Товаров нет</div>:

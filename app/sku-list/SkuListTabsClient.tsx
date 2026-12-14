@@ -276,7 +276,7 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo }: {
             </div>
             <CloseButton onClick={closeStatuses} aria-label="Закрыть статусы и признаки"/>
           </header>
-          <div className="sku-list-status-markets">
+          <div className="sku-list-status-markets" role="group" aria-label="Статусы на маркетплейсах">
             {statusMarkets.map(market => {
               const card = statusCards.find(item => item.marketplace === market.id);
               return <div key={market.id}>

@@ -1,5 +1,6 @@
 "use client";
 
+import TrashIcon from "@/app/ui/TrashIcon";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "../../lib/supabase/client";
 import { isTaskIssuedToAnotherDepartment } from "../HomeTasksData";
@@ -105,12 +106,6 @@ function StatusCell({ value, editable, onChange }: {
 }
 
 
-function TaskTrashIcon() {
-  return <svg viewBox="0 0 24 24" aria-hidden="true">
-    <path d="M5 7h14" /><path d="M9 7V5h6v2" />
-    <path d="M7 7l1 13h8l1-13" /><path d="M10 11v5" /><path d="M14 11v5" />
-  </svg>;
-}
 function TaskRow({ task, tab, snapshot, busy, adminMode, onAction }: {
   task: WorkTask; tab: "my" | "other"; snapshot: Snapshot;
   busy: boolean; adminMode: boolean; onAction: Action;
@@ -167,7 +162,7 @@ function TaskRow({ task, tab, snapshot, busy, adminMode, onAction }: {
           title="Удалить задачу" aria-label="Удалить задачу"
           disabled={busy}
           onClick={() => void onAction("delete", { id: task.id })}>
-          <TaskTrashIcon />
+          <TrashIcon />
         </button>
       )}
     </td>
@@ -206,7 +201,7 @@ function NotesRow({ note, busy, onAction }: {
       <button className="tasks-delete-task" type="button"
         title="Удалить заметку" aria-label="Удалить заметку" disabled={busy}
         onClick={() => void onAction("note_delete", { id: note.id })}>
-        <TaskTrashIcon />
+        <TrashIcon />
       </button>
     </td>
   </tr>;
