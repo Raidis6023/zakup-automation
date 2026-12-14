@@ -5,6 +5,7 @@ type Kind =
   | "box"
   | "globe"
   | "calculator"
+  | "analytics"
   | "ozon"
   | "wb"
   | "ym"
@@ -48,6 +49,15 @@ export default function EmeraldSidebarIcon({ kind }: { kind: Kind }) {
         <circle fill="currentColor" stroke="none" cx="6" cy="9" r="1.4" />
         <circle fill="currentColor" stroke="none" cx="6" cy="16" r="1.4" />
         <circle fill="currentColor" stroke="none" cx="6" cy="23" r="1.4" />
+      </svg>
+    );
+  }
+
+  if (kind === "analytics") {
+    return (
+      <svg className="emerald-sidebar-glyph" viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M5 27h22" />
+        <path d="M6.5 26.5V17h4.5v9.5m2.8 0V12h4.5v14.5m2.8 0V6.5h4.5v20" />
       </svg>
     );
   }
