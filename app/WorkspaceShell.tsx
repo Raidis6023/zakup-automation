@@ -1078,7 +1078,7 @@ export default function WorkspaceShell({
                         if (!event.currentTarget.closest(".home-shell--sidebar-collapsed") ||
                             window.matchMedia("(max-width: 800px)").matches) setAnalyticsMenu(!analyticsExpanded);
                       }}>
-                      <span className="home-brand-icon"><EmeraldSidebarIcon kind="list" /></span>
+                      <span className="home-brand-icon"><EmeraldSidebarIcon kind="analytics" /></span>
                       <span className="home-workspace-label">Аналитика</span>
                       <span className="home-ved-nav-toggle home-marketplace-chevron" aria-hidden="true">
                         <svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg>
