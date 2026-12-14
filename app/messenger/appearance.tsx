@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useState } from "react";
 import type { createClient } from "@/lib/supabase/client";
 import styles from "./messenger.module.css";
@@ -30,20 +31,36 @@ export function Avatar({ name, path, client, symbol }: { name: string; path?: st
   </span>;
 }
 
-export const stickers = {
-  ok: { icon: "👌", label: "Договорились" },
-  thanks: { icon: "🧡", label: "Спасибо!" },
-  fire: { icon: "🔥", label: "Огонь" },
-  looking: { icon: "🔎", label: "Смотрю" },
-  done: { icon: "✨", label: "Готово" },
-  hello: { icon: "👋", label: "Привет!" },
-};
+const stickers = {
+  "hello": "Привет!",
+  "thanks": "Спасибо!",
+  "ok": "Договорились",
+  "looking": "Смотрю",
+  "done": "Готово",
+  "fire": "Огонь!",
+  "v-rabote": "В работе",
+  "minutku": "Минутку",
+  "est-vopros": "Есть вопрос",
+  "otpravil": "Отправил",
+  "ne-shoditsya": "Не сходится",
+  "popravlyu": "Поправлю",
+  "hahaha": "Хахахаха",
+  "poceluy": "Поцелуй",
+  "ustal": "Устал",
+  "zloy": "Злой",
+  "umilenie": "Умиление",
+  "ne-soglasovano": "Не согласовано",
+  "oy": "Ой",
+  "fuh": "Фух",
+  "obnimayu": "Обнимаю",
+  "ura": "Ура!",
+} as const;
 
 export type StickerId = keyof typeof stickers;
 
-export function Sticker({ id }: { id: StickerId }) {
-  const sticker = stickers[id];
-  return <span className={styles.stickerArt} role="img" aria-label={sticker.label}><i aria-hidden="true">{sticker.icon}</i></span>;
+export function Sticker({ id, decorative = false }: { id: StickerId; decorative?: boolean }) {
+  return <Image unoptimized className={styles.stickerArt} src={`/panda/messenger/stickers-v2/${id}.webp`}
+    alt={decorative ? "" : stickers[id]} width={512} height={512} />;
 }
 
 const emoji = ["🙂", "😀", "😂", "😉", "😍", "🤔", "😅", "😮", "🙈", "😎", "😬", "🙃", "🙌", "👍", "👎", "👌", "👏", "🙏", "🤝", "💪", "🧡", "❤️", "🔥", "✨", "🎉", "✅", "👀", "📝", "📌", "📦", "📊", "💡", "🚀", "⚡", "⏳", "🫡"];
@@ -63,7 +80,7 @@ export function Expressions({ onEmoji, onSticker, close, canSend }: {
     {tab === "emoji"
       ? <div className={styles.emojis}>{emoji.map(item => <button key={item} type="button" onClick={() => onEmoji(item)}>{item}</button>)}</div>
       : <div className={styles.stickers}>{(Object.keys(stickers) as StickerId[]).map(id => (
-        <button key={id} type="button" aria-label={stickers[id].label} title={stickers[id].label} onClick={() => onSticker(id)} disabled={!canSend}><Sticker id={id} /></button>
+        <button key={id} type="button" aria-label={stickers[id]} title={stickers[id]} onClick={() => onSticker(id)} disabled={!canSend}><Sticker id={id} decorative /></button>
       ))}</div>}
   </div>;
 }
