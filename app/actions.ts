@@ -18,6 +18,7 @@ import {
   syncVedOrderPhotos,
 } from "@/lib/ved-order-photo-sync";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { readProcurementAccess } from "@/lib/procurement/access";
 
 
 // ============================================
@@ -60,28 +61,11 @@ async function requireAuthenticatedUser() {
 
 // Изменять расчёты Китая может только отдел Закуп или администратор.
 async function requireChinaEditor() {
-  const supabase = await createSupabaseAuthClient();
-  const { data: { user }, error: authError } = await supabase.auth.getUser();
-  if (authError || !user) throw new Error("Для работы с закупом необходимо войти в WorkSpace");
-
-  const { data, error } = await supabase.rpc("app_get_my_profile");
-  if (error) throw new Error("Не удалось проверить права на закуп");
-  const profile = (Array.isArray(data) ? data[0] : data) as {
-    user_id?: string; role_name?: string; has_admin_access?: boolean;
-    first_name?: string; last_name?: string;
-  } | null;
-
-  if (!profile || profile.user_id !== user.id ||
-      (!profile.has_admin_access && profile.role_name !== "Закуп")) {
-    throw new Error("Недостаточно прав для изменения закупа");
-  }
-
-  const displayName = [profile.first_name, profile.last_name]
-    .map(value => String(value ?? "").trim()).filter(Boolean).join(" ");
-  if (!displayName) {
-    throw new Error("Для создания заказа заполните имя и фамилию в профиле");
-  }
-  return { user, displayName };
+  const access = await readProcurementAccess();
+  if (!access) throw new Error("Для работы с закупом необходимо войти в WorkSpace");
+  if (!access.canEdit) throw new Error("Недостаточно прав для изменения закупа");
+  if (!access.displayName) throw new Error("Для создания заказа заполните имя и фамилию в профиле");
+  return access;
 }
 
 // ============================================
@@ -551,7 +535,7 @@ export async function createVedOrderDraft(
   // ==========================================
 
   redirect(
-    `/orders/${result.order_id}?from=zakup`
+    `/zakup/order/${result.order_id}`
   );
 
 }

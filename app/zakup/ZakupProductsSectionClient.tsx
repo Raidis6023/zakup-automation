@@ -121,8 +121,8 @@ export default function ZakupProductsSectionClient({
           <ButtonLink href="/stocks" variant="secondary" className="navigation-button">
             Остатки
           </ButtonLink>
-          <ButtonLink href="/logistics-import" variant="secondary" className="navigation-button">
-            Габариты
+          <ButtonLink href="/zakup/reference" variant="secondary" className="navigation-button">
+            Товары и упаковка
           </ButtonLink>
         </nav>
         )}

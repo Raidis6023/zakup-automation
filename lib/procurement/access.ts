@@ -1,0 +1,21 @@
+import { createClient } from "@/lib/supabase/server";
+
+export async function readProcurementAccess() {
+  const session = await createClient();
+  const { data: { user }, error: authError } = await session.auth.getUser();
+  if (authError || !user) return null;
+  const { data, error } = await session.rpc("app_get_my_profile");
+  const profile = (Array.isArray(data) ? data[0] : data) as {
+    user_id?: string;
+    role_name?: string;
+    has_admin_access?: boolean;
+    first_name?: string;
+    last_name?: string;
+  } | null;
+  if (error || !profile || profile.user_id !== user.id) {
+    return { user, canEdit: false, displayName: "" };
+  }
+  const displayName = [profile.first_name, profile.last_name]
+    .map(value => String(value ?? "").trim()).filter(Boolean).join(" ");
+  return { user, canEdit: Boolean(profile.has_admin_access || profile.role_name === "Закуп"), displayName };
+}

@@ -1,4 +1,5 @@
 import PageHeader from "../ui/PageHeader";
+import ButtonLink from "../ui/ButtonLink";
 
 
 import LogisticsImportClient
@@ -22,6 +23,7 @@ export default function LogisticsImportPage() {
           title="Импорт логистики"
           eyebrow="СИСТЕМА ЗАКУПА"
           description="Вложимость и объём транспортных коробок."
+          actions={<ButtonLink href="/zakup/reference">Товары и упаковка</ButtonLink>}
           showThemeToggle
         />
 

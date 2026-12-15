@@ -14,13 +14,15 @@ type RouteSpec = {
 const routes: Record<string, RouteSpec> = {
   "/sku-list": { label: "Список артикулов" },
   "/zakup": { label: "Закуп" },
-  "/stocks": { label: "Остатки", parent: "/zakup" },
+  "/zakup/order": { label: "Сформировать заказ", parent: "/zakup" },
+  "/zakup/reference": { label: "Справочник", parent: "/zakup" },
+  "/stocks": { label: "Остатки", parent: "/zakup/reference" },
   "/stock-import": { label: "Загрузка АВЕДЭКС", parent: "/stocks" },
   "/responsible-storage-import": {
     label: "Ответственное хранение", shortLabel: "ОХ", parent: "/stocks",
   },
   "/logistics-import": {
-    label: "Импорт логистики", shortLabel: "Габариты", parent: "/zakup",
+    label: "Импорт логистики", shortLabel: "Габариты", parent: "/zakup/reference",
   },
   "/orders": { label: "Заказы" },
   "/commercial-offers": { label: "Коммерческие предложения" },
@@ -133,6 +135,15 @@ export function canonicalWorkspacePath(pathname: string): string {
   return canonicalMarketplacePath(path);
 }
 
+export function procurementSection(path: string, orderSource: "zakup" | "ved" | null) {
+  if (path === "/zakup") return "procurement-demand";
+  if (path === "/zakup/order" || path.startsWith("/zakup/order/") ||
+      (path.startsWith("/orders/") && orderSource === "zakup")) return "procurement-order";
+  if (["/zakup/reference", "/stocks", "/stock-import", "/responsible-storage-import", "/logistics-import"]
+    .some(section => path === section || path.startsWith(section + "/"))) return "procurement-reference";
+  return null;
+}
+
 export function workspaceBreadcrumbs(
   pathname: string,
   vedOrderSource: "zakup" | "ved" | null = null,
@@ -164,13 +175,20 @@ export function workspaceBreadcrumbs(
     return [...chain, ...parents];
   }
 
-  // A VED order detail belongs to Orders, except when opened from Procurement.
-  // Never display the VED group as a separate breadcrumb level.
-  if (path.startsWith("/orders/")) {
-    const parent = vedOrderSource === "zakup" ? "/zakup" : "/orders";
+  if (path === "/zakup") {
     return [
       { label: "Главная", href: "/" },
-      { label: routes[parent].label, href: parent },
+      { label: "Закуп", href: "/zakup" },
+      { label: "Расчёт потребности", href: path },
+    ];
+  }
+  if (path.startsWith("/zakup/order/") || (path.startsWith("/orders/") && vedOrderSource === "zakup")) {
+    return [...workspaceBreadcrumbs("/zakup/order"), { label: "Заказ в Китай", href: path }];
+  }
+  if (path.startsWith("/orders/")) {
+    return [
+      { label: "Главная", href: "/" },
+      { label: "Заказы", href: "/orders" },
       { label: "Заказ в Китай", href: path },
     ];
   }
