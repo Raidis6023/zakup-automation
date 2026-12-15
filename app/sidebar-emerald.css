@@ -263,8 +263,9 @@ html[data-theme="dark"] .home-shell[data-accent-area] {
 }
 @media (min-width: 801px) {
   .home-shell .home-sidebar {
-    /* Keep the same icon centre at both widths, including the sidebar border. */
-    --sidebar-icon-inset: calc((var(--workspace-sidebar-collapsed-width) - 2 * var(--sidebar-menu-inset) - 37px) / 2);
+    --sidebar-rail-center: calc(var(--workspace-sidebar-collapsed-width) / 2 - var(--sidebar-menu-inset));
+    --sidebar-icon-inset: calc(var(--sidebar-rail-center) - 18px);
+    --sidebar-compact-size: 42px;
     --sidebar-label-start: calc(var(--sidebar-icon-inset) + 44px);
   }
   .home-shell .home-sidebar :is(.home-workspaces-primary, .home-workspaces-secondary) .home-workspace-link {
@@ -273,14 +274,15 @@ html[data-theme="dark"] .home-shell[data-accent-area] {
     justify-content: flex-start;
     padding-inline: var(--sidebar-icon-inset);
   }
-  /* The active fill and stroke share a square with clearance inside the rail. */
-  .home-shell:is(.home-shell--sidebar-collapsed, :where(html[data-workspace-sidebar-collapsed] .home-shell:not([data-sidebar-ready]))) .home-sidebar
+  /* Fit the rail buttons once the animated viewport reaches its narrow width. */
+  .home-shell:is(.home-shell--sidebar-collapsed:where(:not([data-sidebar-moving="true"])), :where(html[data-workspace-sidebar-collapsed] .home-shell:not([data-sidebar-ready]))) .home-sidebar
   :is(.home-workspaces-primary, .home-workspaces-secondary) .home-workspace-link {
-    inline-size: 42px;
-    block-size: 42px;
-    min-block-size: 42px;
+    inline-size: var(--sidebar-compact-size);
+    block-size: var(--sidebar-compact-size);
+    min-block-size: var(--sidebar-compact-size);
     justify-content: center;
-    margin: 2px auto;
+    margin-block: 2px;
+    margin-inline-start: calc(var(--sidebar-rail-center) - var(--sidebar-compact-size) / 2);
     padding: 0;
     border-radius: 50%;
   }
@@ -295,15 +297,10 @@ html[data-theme="dark"] .home-shell[data-accent-area] {
     max-inline-size: calc(var(--workspace-sidebar-expanded-width) - 2 * var(--sidebar-menu-inset) - var(--sidebar-label-start) - 10px);
     overflow: hidden;
     text-overflow: ellipsis;
-    clip-path: inset(0);
-    transition: clip-path var(--ui-sidebar-motion-duration) var(--ui-panel-motion-easing), color .13s ease;
+    transition: color .13s ease;
   }
   .home-shell .home-sidebar .home-ved-nav-parent .home-workspace-label {
     max-inline-size: calc(var(--workspace-sidebar-expanded-width) - 2 * var(--sidebar-menu-inset) - var(--sidebar-label-start) - 40px);
-  }
-  .home-shell.home-shell--sidebar-collapsed .home-sidebar .home-workspace-link .home-workspace-label {
-    clip-path: inset(0 100% 0 0);
-    pointer-events: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {

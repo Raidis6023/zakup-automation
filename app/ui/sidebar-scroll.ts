@@ -9,7 +9,8 @@ export function bindSidebarScroll(sidebar: HTMLElement): () => void {
   if (!nav) return () => {};
   const desktop = window.matchMedia("(min-width: 801px)");
   const shell = sidebar.closest<HTMLElement>(".home-shell");
-  const collapsed = () => desktop.matches && Boolean(shell?.classList.contains("home-shell--sidebar-collapsed"));
+  const collapsed = () => desktop.matches && shell?.dataset.sidebarMoving !== "true" &&
+    Boolean(shell?.classList.contains("home-shell--sidebar-collapsed"));
   let activeGroup: HTMLElement | null = null;
   let suppressFocus = false;
   let pointerOwned = false;
@@ -57,7 +58,7 @@ export function bindSidebarScroll(sidebar: HTMLElement): () => void {
     }
   }
   function positionFlyouts() {
-    if (!collapsed() || !nav || !activeGroup || shell?.dataset.sidebarMoving === "true") return;
+    if (!collapsed() || !nav || !activeGroup) return;
     const group = activeGroup;
     const bounds = nav.getBoundingClientRect();
     const flyout = group.querySelector<HTMLElement>(".home-ved-subnav");
@@ -164,7 +165,7 @@ export function bindSidebarScroll(sidebar: HTMLElement): () => void {
   sidebar.addEventListener("keydown", onEscape);
   desktop.addEventListener("change", syncMode);
   const modeObserver = new MutationObserver(syncMode);
-  if (shell) modeObserver.observe(shell, { attributes: true, attributeFilter: ["class"] });
+  if (shell) modeObserver.observe(shell, { attributes: true, attributeFilter: ["class", "data-sidebar-moving"] });
   // React can update the wide disclosure state on deep links or selections.
   const disclosureObserver=new MutationObserver(()=>{
     for(const group of nav.querySelectorAll<HTMLElement>(".home-ved-nav-group")){
