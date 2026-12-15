@@ -1,78 +1,29 @@
 .notice {
-  margin:
-    0
-    0
-    18px;
-
-  padding:
-    13px
-    14px;
-
-  border:
-    1px solid
-    rgba(
-      217,
-      92,
-      92,
-      0.35
-    );
-
-  border-radius:
-    10px;
-
-  background:
-    rgba(
-      217,
-      92,
-      92,
-      0.08
-    );
-
-  color:
-    var(--text-secondary);
-
-  font-size:
-    12px;
-
-  line-height:
-    1.5;
+  margin-bottom: 16px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--ui-feedback-error) 30%, var(--ui-theme-border));
+  border-radius: var(--ui-control-radius);
+  background: color-mix(in srgb, var(--ui-feedback-error) 8%, var(--ui-theme-surface));
+  color: var(--ui-theme-muted);
+  font: var(--ui-font-table);
 }
-
 
 .noticeTitle {
-  display:
-    block;
-
-  margin-bottom:
-    4px;
-
-  color:
-    #d95c5c;
-
-  font-size:
-    13px;
-
-  font-weight:
-    800;
+  display: block;
+  margin-bottom: 4px;
+  color: var(--ui-feedback-error);
+  font: var(--ui-font-control);
 }
-
 
 .noticeText {
-  margin:
-    0;
+  margin: 0;
 }
-
 
 .noticeNeutral {
-  border-color:
-    var(--border);
-
-  background:
-    var(--surface-soft);
+  border-color: var(--ui-theme-border);
+  background: var(--ui-theme-page);
 }
 
-
 .noticeNeutral .noticeTitle {
-  color:
-    var(--text);
+  color: var(--ui-theme-text);
 }

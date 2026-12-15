@@ -8,7 +8,7 @@ import {
 
 import LoginExperience from "./LoginExperience";
 import styles from "./LoginNotice.module.css";
-import "./login.css";
+import AuthLayout from "./AuthLayout";
 
 // ============================================================
 // TYPES
@@ -84,7 +84,7 @@ export default async function LoginPage({
 
 
   return (
-    <main className="login-page">
+    <AuthLayout>
       <LoginExperience blocked={isBlocked}>
         {
           isBlocked
@@ -114,7 +114,7 @@ export default async function LoginPage({
                   styles.noticeText
                 }
               >
-                Доступ к WorkSpace
+                Доступ к ПАНДЕ
                 приостановлен администратором.
                 Для восстановления доступа
                 обратитесь к администратору.
@@ -157,7 +157,7 @@ export default async function LoginPage({
                   styles.noticeText
                 }
               >
-                WorkSpace временно не смог
+                Система временно не смогла
                 проверить состояние вашей
                 учётной записи. Попробуйте
                 войти ещё раз немного позже.
@@ -171,6 +171,6 @@ export default async function LoginPage({
 
 
       </LoginExperience>
-    </main>
+    </AuthLayout>
   );
 }

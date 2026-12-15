@@ -3,7 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { readRegistrationSession } from "@/lib/registration/session";
 import SetPasswordForm from "./SetPasswordForm";
 import PasswordPanda from "./PasswordPanda";
-import "./set-password.css";
+import AuthLayout from "../login/AuthLayout";
 
 export default async function SetPasswordPage() {
   const onboarding = await readRegistrationSession();
@@ -20,20 +20,17 @@ export default async function SetPasswordPage() {
   }
 
   return (
-    <main className="set-password-page">
-      <div className={registration ? "set-password-layout" : "set-password-layout set-password-layout-single"}>
-        <section className="set-password-card">
-        <div className="set-password-logo">
-          <img src="/logos/babushkina-marketplace.png" alt="ИП Бабушкина Маркетплейсы" />
-        </div>
-        <div className="set-password-heading">
-          <h1>Создайте свой пароль</h1>
-          <p>Придумайте постоянный пароль для входа в вашу учётную запись WorkSpace.</p>
-        </div>
-        <SetPasswordForm mode={registration ? "registration" : "change"} />
+    <AuthLayout>
+      <div className="login-layout" data-single={registration ? undefined : ""}>
+        <section className="login-card">
+          <div className="login-heading">
+            <h1>Создайте свой пароль</h1>
+            <p>Придумайте постоянный пароль для входа в ПАНДУ.</p>
+          </div>
+          <SetPasswordForm mode={registration ? "registration" : "change"} />
         </section>
         {registration && <PasswordPanda />}
       </div>
-    </main>
+    </AuthLayout>
   );
 }
