@@ -32,7 +32,7 @@ import HomeRightPanel
   from "./HomeRightPanel";
 
 import Breadcrumbs from "./ui/Breadcrumbs";
-import { canonicalWorkspacePath, workspaceBreadcrumbs } from "./ui/workspace-breadcrumb-routes";
+import { canonicalWorkspacePath, procurementSection, workspaceBreadcrumbs } from "./ui/workspace-breadcrumb-routes";
 
 import WorkspaceCompanyLogo
   from "./WorkspaceCompanyLogo";
@@ -147,6 +147,9 @@ type WorkspaceNavKey =
   | "tasks"
   | "sku-list"
   | "procurement"
+  | "procurement-demand"
+  | "procurement-order"
+  | "procurement-reference"
   | "ved"
   | "ved-orders"
   | "ved-offers"
@@ -224,6 +227,7 @@ export default function WorkspaceShell({
 
   const [marketplaceMenus, setMarketplaceMenus] = useState<Partial<Record<"ozon" | "wildberries" | "yandex-market", boolean>>>({});
   const [vedMenuExpanded, setVedMenuExpanded] = useState(false);
+  const [procurementMenu, setProcurementMenu] = useState<boolean | null>(null);
   const [analyticsMenu, setAnalyticsMenu] = useState<boolean | null>(null);
   const analyticsExpanded = analyticsMenu ?? pathname.startsWith("/analytics/");
   const dailyExportsActive = pathname === "/admin/scheduler" || pathname.startsWith("/admin/scheduler/");
@@ -293,6 +297,13 @@ export default function WorkspaceShell({
   const isVedOrderDetail =
     pathname.startsWith("/orders/");
 
+
+  const procurementPage = procurementSection(pathname, vedOrderSource);
+  const procurementExpanded = procurementMenu ?? procurementPage !== null;
+
+  useEffect(() => {
+    if (procurementPage) setProcurementMenu(true);
+  }, [pathname, procurementPage]);
 
   // A deep link or browser history navigation should reveal its marketplace menu.
   useEffect(() => {
@@ -441,6 +452,7 @@ export default function WorkspaceShell({
     if (pendingNavKey !== null) {
       // The parent VED section must stay selected while a nested link is loading.
       if (key === "ved" && pendingNavKey.startsWith("ved-")) return true;
+      if (key === "procurement" && pendingNavKey.startsWith("procurement-")) return true;
       if (key === "admin-daily-exports" && (pendingNavKey === "admin-scheduler" || pendingNavKey === "admin-sales-history")) return true;
       if (MARKETPLACES.some(({slug}) => key === slug && pendingNavKey.startsWith(slug + ":"))) return true;
       return key === pendingNavKey;
@@ -526,33 +538,11 @@ export default function WorkspaceShell({
 
 
       case "procurement":
-
-        return (
-          pathname ===
-            "/zakup"
-          ||
-          pathname.startsWith(
-            "/zakup/"
-          )
-          ||
-          pathname ===
-            "/stocks"
-          ||
-          pathname ===
-            "/stock-import"
-          ||
-          pathname.startsWith(
-            "/stock-import/"
-          )
-          ||
-          (
-            isVedOrderDetail
-            &&
-            vedOrderSource ===
-              "zakup"
-          )
-        );
-
+        return procurementPage !== null;
+      case "procurement-demand":
+      case "procurement-order":
+      case "procurement-reference":
+        return procurementPage === key;
 
       case "ved":
         return pathname === "/orders"
@@ -970,49 +960,39 @@ export default function WorkspaceShell({
                 </Link>
 
 
-                <Link
-                  href="/zakup"
-
-                  onClick={
-                    event =>
-                      handleNavClick(
-                        event,
-                        "procurement"
-                      )
-                  }
-
-                  className={
-                    navClass(
-                      "procurement"
-                    )
-                  }
-
-                  aria-current={
-                    isNavActive(
-                      "procurement"
-                    )
-
-                      ? "page"
-
-                      : undefined
-                  }
-
-                  aria-label="Закуп"
-                  title="Закуп"
-                >
-
-                  <span className="home-brand-icon"><EmeraldSidebarIcon kind="box" /></span>
-
-
-                  <span
-                    className=
-                      "home-workspace-label"
-                  >
-                    Закуп
-                  </span>
-
-                </Link>
-
+                <div className="home-ved-nav-group">
+                  <div className="home-ved-nav-parent">
+                    <button type="button" className={navClass("procurement")}
+                      aria-label="Закуп" aria-expanded={procurementExpanded} aria-controls="workspace-procurement-subnav"
+                      data-sidebar-disclosure={procurementExpanded}
+                      onClick={event => {
+                        if (!event.currentTarget.closest(".home-shell--sidebar-collapsed") ||
+                            window.matchMedia("(max-width: 800px)").matches) setProcurementMenu(!procurementExpanded);
+                      }}>
+                      <span className="home-brand-icon"><EmeraldSidebarIcon kind="box" /></span>
+                      <span className="home-workspace-label">Закуп</span>
+                      <span className="home-ved-nav-toggle home-marketplace-chevron" aria-hidden="true">
+                        <svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg>
+                      </span>
+                    </button>
+                  </div>
+                  <nav id="workspace-procurement-subnav" aria-label="Подразделы закупа"
+                    className={`home-ved-subnav${procurementExpanded ? "" : " home-ved-subnav--hidden"}`}>
+                    {([
+                      { key: "procurement-demand", label: "Расчёт потребности", href: "/zakup", icon: "calculator" },
+                      { key: "procurement-order", label: "Сформировать заказ", href: "/zakup/order", icon: "orders" },
+                      { key: "procurement-reference", label: "Справочник", href: "/zakup/reference", icon: "references" },
+                    ] as const).map(item => (
+                      <Link key={item.key} href={item.href} title={item.label}
+                        onClick={event => { setProcurementMenu(true); handleNavClick(event, item.key); }}
+                        className={`home-ved-subnav-link${isNavActive(item.key) ? " home-ved-subnav-link--active" : ""}`}
+                        aria-current={isNavActive(item.key) ? "page" : undefined}>
+                        <span className="home-ved-subnav-icon home-brand-icon"><EmeraldSidebarIcon kind={item.icon} /></span>
+                        <span className="home-ved-subnav-label">{item.label}</span>
+                      </Link>
+                    ))}
+                  </nav>
+                </div>
 
                 <div className="home-ved-nav-group">
                   <div className="home-ved-nav-parent">

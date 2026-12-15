@@ -6,6 +6,7 @@ CREATE TABLE china_calculation_runs (id uuid PRIMARY KEY, sales_date_from date, 
 CREATE TABLE china_calculation_items (id uuid PRIMARY KEY, calculation_run_id uuid, product_id uuid);
 CREATE TABLE products (id uuid PRIMARY KEY, master_code text, offer_id text, is_active boolean, name text,
   chinese_article text, transport_carton_volume_m3 numeric, carton_volume_m3 numeric, carton_weight_kg numeric,
+  carton_length_mm integer, carton_width_mm integer, carton_height_mm integer,
   main_photo_url text, units_per_carton integer, last_unit_price_cny numeric, last_moq integer);
 CREATE TABLE marketplace_listings (is_active boolean, china_procurement_enabled boolean, account_key text,
   marketplace text, external_id text, master_code text, seller_article text);

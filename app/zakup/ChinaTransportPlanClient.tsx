@@ -71,7 +71,7 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
         runId, vehicleId: picked, requestId: id,
         items: selectedLines.map(line => ({ calculationItemId: line.product.id, cartons: getCartons(line) })),
       });
-      if (result.orderId) router.push("/orders/" + result.orderId + "?from=zakup");
+      if (result.orderId) router.push("/zakup/order/" + result.orderId);
       else setError(result.error ?? "Не удалось открыть заказ");
     });
   }
@@ -123,7 +123,7 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
       </div>
       {missingPackaging > 0 && <p className="china-plan-notice">
         Без данных короба: {missingPackaging} ЕНОТ. Эти товары не входят в расчёт загрузки.{" "}
-        <Link href="/logistics-import">Открыть «Габариты»</Link>
+        <Link href="/zakup/reference?filter=missing">Открыть «Товары и упаковка»</Link>
       </p>}
     </section>
     <section className="china-plan-panel china-plan-demand-panel">
@@ -191,8 +191,9 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
                     if (Number.isInteger(value) && value >= 0 && value <= Math.ceil(line.need / product.cartonUnits))
                       setQuantities(current => ({ ...current, [key]: value }));
                   }} /> : (line.need
-                    ? <Link className="china-plan-carton-link" href="/logistics-import"
-                        aria-label={missingCarton + " для " + product.article + ". Открыть габариты"}>{missingCarton}</Link>
+                    ? <Link className="china-plan-carton-link"
+                        href={"/zakup/reference?edit=" + encodeURIComponent(product.enot)}
+                        aria-label={missingCarton + " для " + product.article + ". Открыть карточку упаковки"}>{missingCarton}</Link>
                     : "—")}</td>
                 <td>{canEdit ? volume(cartons * product.cartonM3) : "—"}</td>
               </tr>;
