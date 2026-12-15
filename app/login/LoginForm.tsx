@@ -1,5 +1,7 @@
 "use client";
 
+import Button from "../ui/Button";
+
 import {
   useState,
 } from "react";
@@ -398,9 +400,9 @@ export default function LoginForm({ onRequestAccess }: { onRequestAccess: (email
         )}
 
 
-        <button
+        <Button
           type="submit"
-          className="login-submit"
+          fullWidth
           disabled={loading}
         >
 
@@ -409,16 +411,7 @@ export default function LoginForm({ onRequestAccess }: { onRequestAccess: (email
             : "Войти"
           }
 
-        </button>
-
-
-        <button
-          type="button"
-          className="login-forgot-password"
-          disabled
-        >
-          Забыли пароль?
-        </button>
+        </Button>
 
 
         <div
@@ -428,20 +421,20 @@ export default function LoginForm({ onRequestAccess }: { onRequestAccess: (email
           <span
             className="login-access-caption"
           >
-            Ещё нет доступа к WorkSpace?
+            Ещё нет доступа к ПАНДЕ?
           </span>
 
 
-          <button
-            type="button"
-            className="login-access-button"
+          <Button
+            variant="secondary"
+            fullWidth
             onClick={
               () => onRequestAccess(email)
             }
             disabled={loading}
           >
             Запросить доступ
-          </button>
+          </Button>
 
         </div>
 

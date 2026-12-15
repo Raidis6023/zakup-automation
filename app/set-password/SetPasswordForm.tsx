@@ -1,5 +1,7 @@
 "use client";
 
+import Button from "../ui/Button";
+
 import {
   useState,
 } from "react";
@@ -318,12 +320,12 @@ export default function SetPasswordForm({ mode = "change" }: { mode?: "change" |
   return (
 
     <form
-      className="set-password-form"
+      className="login-form"
       onSubmit={handleSubmit}
     >
 
       <label
-        className="set-password-field"
+        className="login-field"
       >
 
         <span>
@@ -333,7 +335,7 @@ export default function SetPasswordForm({ mode = "change" }: { mode?: "change" |
 
         <div
           className=
-            "set-password-input-wrapper"
+            "login-password-field"
         >
 
           <input
@@ -370,7 +372,7 @@ export default function SetPasswordForm({ mode = "change" }: { mode?: "change" |
             type="button"
 
             className=
-              "set-password-toggle"
+              "login-password-toggle"
 
             onClick={
               () =>
@@ -405,7 +407,7 @@ export default function SetPasswordForm({ mode = "change" }: { mode?: "change" |
 
 
       <label
-        className="set-password-field"
+        className="login-field"
       >
 
         <span>
@@ -415,7 +417,7 @@ export default function SetPasswordForm({ mode = "change" }: { mode?: "change" |
 
         <div
           className=
-            "set-password-input-wrapper"
+            "login-password-field"
         >
 
           <input
@@ -452,7 +454,7 @@ export default function SetPasswordForm({ mode = "change" }: { mode?: "change" |
             type="button"
 
             className=
-              "set-password-toggle"
+              "login-password-toggle"
 
             onClick={
               () =>
@@ -487,7 +489,7 @@ export default function SetPasswordForm({ mode = "change" }: { mode?: "change" |
 
 
       <p
-        className="set-password-hint"
+        className="login-hint"
       >
         Используйте не менее 10 символов.
         Используйте надёжную комбинацию, которую сможете запомнить.
@@ -497,7 +499,7 @@ export default function SetPasswordForm({ mode = "change" }: { mode?: "change" |
       {error && (
 
         <div
-          className="set-password-error"
+          className="login-error"
           role="alert"
         >
           {error}
@@ -506,11 +508,9 @@ export default function SetPasswordForm({ mode = "change" }: { mode?: "change" |
       )}
 
 
-      <button
+      <Button
         type="submit"
-
-        className=
-          "set-password-submit"
+        fullWidth
 
         disabled={
           loading
@@ -523,7 +523,7 @@ export default function SetPasswordForm({ mode = "change" }: { mode?: "change" |
             : "Сохранить новый пароль"
         }
 
-      </button>
+      </Button>
 
     </form>
 

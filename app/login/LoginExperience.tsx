@@ -38,23 +38,20 @@ export default function LoginExperience({ children, blocked = false }: { childre
     <div className="login-layout">
       {screen === "login" ? (
         <section className="login-card">
-          <div className="login-logo">
-            <img src="/logos/babushkina-marketplace.png" alt="ИП Бабушкина Маркетплейсы" />
-          </div>
           <div className="login-heading">
-            <h1>Вход в WorkSpace</h1>
+            <h1>Вход в ПАНДУ</h1>
             <p>Введите данные вашей учётной записи</p>
           </div>
           {children}
           <LoginForm onRequestAccess={openAccess} />
         </section>
       ) : screen === "access" ? (
-        <section className="login-card login-access-card">
+        <section className="login-card">
           <AccessRequestForm key={accessKey} initialEmail={initialEmail}
             onBack={backToLogin} onSubmitted={() => setScreen("waiting")} />
         </section>
       ) : (
-        <section className="login-card login-access-card">
+        <section className="login-card">
           <RegistrationWaiting onBack={backToLogin} />
         </section>
       )}

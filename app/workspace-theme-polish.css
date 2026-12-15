@@ -241,7 +241,8 @@ html.dark
    Исходную картинку с пандой не масштабируем.
    ============================================================ */
 
-.home-shell .workspace-panda-horizontal {
+.home-shell .workspace-panda-horizontal,
+.auth-page .workspace-panda-horizontal {
   box-sizing: border-box;
   display: flex;
   flex: 0 1 auto;
@@ -254,7 +255,8 @@ html.dark
   overflow: hidden;
 }
 
-.home-shell .workspace-panda-illustration-window {
+.home-shell .workspace-panda-illustration-window,
+.auth-page .workspace-panda-illustration-window {
   display: block;
   width: 50px;
   height: 44px;
@@ -262,7 +264,8 @@ html.dark
   overflow: hidden;
 }
 
-.home-shell .workspace-panda-illustration-original {
+.home-shell .workspace-panda-illustration-original,
+.auth-page .workspace-panda-illustration-original {
   display: block;
   width: 131px;
   max-width: none;
@@ -271,7 +274,8 @@ html.dark
   object-fit: fill;
 }
 
-.home-shell .workspace-panda-clean-wordmark {
+.home-shell .workspace-panda-clean-wordmark,
+.auth-page .workspace-panda-clean-wordmark {
   display: block;
   width: 108px;
   height: 26px;
