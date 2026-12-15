@@ -299,40 +299,29 @@
 }
 
 
-.yandex-reference-page
-.ym-product-details
-> summary {
-  list-style:
-    none;
-
-  cursor:
-    pointer;
-
-  user-select:
-    none;
-
-  transition:
-    background-color
-      0.1s
-      ease;
+.yandex-reference-page .ym-product-summary {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition: background-color .1s ease;
 }
 
-
-.yandex-reference-page
-.ym-product-details
-> summary::-webkit-details-marker {
-  display:
-    none;
+.yandex-reference-page .ym-product-summary:hover {
+  background: var(--ym-products-hover);
 }
 
-
-.yandex-reference-page
-.ym-product-details
-> summary:hover {
-  background:
-    var(--ym-products-hover);
+.yandex-reference-page .ym-product-summary:focus-visible {
+  outline: var(--ui-focus-width) solid var(--ui-theme-accent);
+  outline-offset: -2px;
 }
 
+.ym-warehouse-title { margin: 0; font: var(--ui-font-panel); }
+.ym-warehouse-scroll { overflow-x: auto; }
 
 /* ============================================================
    CELLS
@@ -462,16 +451,6 @@
 
 
 .yandex-reference-page
-.ym-product-details[open]
-.ym-product-chevron {
-  transform:
-    rotate(
-      90deg
-    );
-}
-
-
-.yandex-reference-page
 .ym-enot-code {
   color:
     var(--ym-products-orange-readable);
@@ -538,7 +517,7 @@ html[data-theme="dark"]
 
 .yandex-reference-page
 .ym-product-details--notification-focus
-> summary {
+> .ym-product-summary {
   background: var(--ym-products-hover);
 }
 

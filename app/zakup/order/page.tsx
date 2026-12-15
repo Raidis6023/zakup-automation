@@ -22,9 +22,8 @@ export default async function ProcurementOrderPage() {
     .eq("preparation_department", "procurement").eq("workflow_status", "draft")
     .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(100);
 
-  return <main className="page procurement-workspace"><div className="container">
-    <PageHeader title="Сформировать заказ" />
-    {access.canEdit && <ProcurementDraftStart />}
+  return <main className="page procurement-workspace procurement-order-page"><div className="container">
+    <PageHeader title="Сформировать заказ" actions={access.canEdit ? <ProcurementDraftStart /> : undefined} />
     <section className="section procurement-panel">
       <div className="procurement-toolbar">
         <h2>Мои черновики</h2>

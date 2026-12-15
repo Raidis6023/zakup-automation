@@ -128,7 +128,7 @@
   box-shadow: none;
   text-decoration: none;
 }
-.home-shell .unit-page :is(.unit-market-tabs button.active,.unit-model-tabs button.active,.unit-editor button):hover:not(:disabled) {
+.home-shell .unit-page :is(.unit-market-tabs button.active,.unit-model-tabs button.active,.unit-sections .unit-button[aria-pressed="true"],.unit-editor button):hover:not(:disabled) {
   background: var(--button-hover);
   border-color: var(--ws-blue);
   color: var(--button-text);
@@ -140,5 +140,4 @@
   .home-shell .unit-page :is(.unit-button,.unit-external,.unit-gear,.unit-market-tabs button,.unit-model-tabs button,.unit-editor button,.unit-settings-title button,.unit-columns-list li button) { transition: none; }
 }
 
-.unit-sections .unit-button[aria-pressed="true"] { border-color: var(--ws-blue); background: var(--ws-blue-soft); }
 .unit-model-tabs button { inline-size: calc(3ch + 2 * var(--ui-control-padding-x-compact) + 10px); }

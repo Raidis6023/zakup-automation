@@ -2,6 +2,7 @@
  * Grid width still changes continuously; charts/cards/totals measure the
  * final size once, rather than triggering React renders on every frame.
  */
+export const SIDEBAR_COLLAPSED_KEY = "workspace-sidebar-collapsed";
 export const SIDEBAR_MOTION_END = "workspace-sidebar-motion-end";
 
 export function beginSidebarMotion(shell: HTMLElement): () => void {

@@ -4,6 +4,7 @@ import type {
 } from "next";
 
 import WorkspaceRouteFrame from "./WorkspaceRouteFrame";
+import { SIDEBAR_COLLAPSED_KEY } from "./ui/sidebar-motion";
 import { defaultPalette, systemDarkQuery, themeModeKey, themePaletteCss, themePaletteKey, themePalettes } from "./ui/theme-palettes";
 
 import "./globals.css";
@@ -49,6 +50,8 @@ const themeScript = `
   try {
     savedMode = localStorage.getItem(modeKey);
     savedPalette = localStorage.getItem(paletteKey);
+    root.toggleAttribute("data-workspace-sidebar-collapsed",
+      localStorage.getItem(${JSON.stringify(SIDEBAR_COLLAPSED_KEY)}) === "1");
   } catch {}
   applyMode(savedMode);
   applyPalette(savedPalette);

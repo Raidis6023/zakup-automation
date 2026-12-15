@@ -3,6 +3,8 @@
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent } from "react";
 import { createClient } from "@/lib/supabase/client";
+import CloseButton from "../ui/CloseButton";
+import SettingsIcon from "../ui/SettingsIcon";
 import { Avatar, Expressions, Sticker, type StickerId } from "./appearance";
 import { attachmentKind, attachmentLimit, bucket, chatAttachmentKind, createMessageRequestId, uploadAttachment, type DraftAttachment } from "./attachment";
 import { ChatAttachment, LocalAttachment } from "./AttachmentPreview";
@@ -69,7 +71,9 @@ const glyphs = {
   photo: "M3 6h18v13H3zm3 10 4-4 3 3 2-2 3 3M7.5 9.5h.01",
   panel: "M3 5h18v14H3zM15 5v14",
   file: "M6 3h8l4 4v14H6zm8 0v5h4M9 13h6m-6 4h6",
-  pin: "m14 4 6 6-3 1-3 3v3l-2 2-3-3-5 5m5-5-3-3 2-2h3l3-3z",
+  bell: "M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12a2 2 0 0 0 4 0",
+  bellOff: "M10 20a2 2 0 0 0 4 0M6.3 6.3C6 7 6 7.5 6 8c0 7-3 7-3 9h14m2.6-1.4C18.6 14.7 18 12.8 18 8a6 6 0 0 0-8.3-5.5M3 3l18 18",
+  pin: "M9 3h6m-5 0v6l-3 3v2h10v-2l-3-3V3m-2 11v7",
 };
 
 function Icon({ name }: { name: keyof typeof glyphs }) {
@@ -93,7 +97,7 @@ function mergeMessages(current: Message[], page: Message[]) {
 }
 
 function quoteFor(message: Message): Quote {
-  return { id: message.id, name: message.sender_name, text: (message.body || message.file_name || "Сообщение").slice(0, 180) };
+  return { id: message.id, name: message.sender_name, text: (message.sticker ? "Стикер" : message.body || message.file_name || "Сообщение").slice(0, 180) };
 }
 
 function QuoteCard({ quote, showName, onJump }: { quote: Quote; showName: boolean; onJump: (id: number) => void }) {
@@ -556,14 +560,14 @@ function Conversation({ chat, userId, client, savedFile, savedDraft, onDraftChan
           <h2>{chat.title}</h2>
           <span>{chat.is_group ? "Участников · " + chat.member_count : "Личный чат"}</span>
         </div>
-        <div className={styles.filters} aria-label="Разделы чата">
+        <div className={`${styles.filters} ${styles.chatActions}`} aria-label="Разделы чата">
           <button type="button" aria-pressed={!files} onClick={() => selectPanel(false)} disabled={loadingOlder || sending}>Чат</button>
           <button type="button" className={styles.iconButton} aria-label="Сведения о чате"
             title="Сведения о чате" aria-expanded={detailsOpen}
             onClick={() => { if (!detailsOpen) setSharedStatus("loading"); setDetailsOpen(!detailsOpen); }}><Icon name="panel" /></button>
-          <button type="button" title={chat.muted ? "Включить оповещения" : "Выключить оповещения"}
-            aria-label={chat.muted ? "Включить оповещения" : "Выключить оповещения"} aria-pressed={!!chat.muted} disabled={changingMute} onClick={() => void mute()}>{chat.muted ? "🔕" : "🔔"}</button>
-          {chat.is_group && <button type="button" title="Настройки группы" aria-label="Настройки группы" onClick={() => setGroupSettings(true)}>⚙</button>}
+          <button type="button" className={styles.iconButton} title={chat.muted ? "Включить оповещения" : "Выключить оповещения"}
+            aria-label={chat.muted ? "Включить оповещения" : "Выключить оповещения"} aria-pressed={!!chat.muted} disabled={changingMute} onClick={() => void mute()}><Icon name={chat.muted ? "bellOff" : "bell"} /></button>
+          {chat.is_group && <button type="button" className={styles.iconButton} title="Настройки группы" aria-label="Настройки группы" onClick={() => setGroupSettings(true)}><SettingsIcon /></button>}
         </div>
       </header>
       <div className={styles.timeline} ref={timeline} data-wallpaper={!files}>
@@ -679,8 +683,9 @@ function Conversation({ chat, userId, client, savedFile, savedDraft, onDraftChan
       {!files && <form className={styles.composer} onSubmit={event => { event.preventDefault(); send(); }}>
         {expressions && <Expressions onEmoji={insertEmoji} onSticker={send} close={() => setExpressions(false)} canSend={!outgoing} />}
         {quote && <div className={styles.draftQuote}>
-          <QuoteCard quote={quote} showName={chat.is_group} onJump={jumpTo} />
-          <button type="button" aria-label="Убрать цитату" onClick={() => changeDraft({ body, quote: null })}>×</button>
+          <QuoteCard quote={quote} showName onJump={jumpTo} />
+          <CloseButton className={styles.removeQuote} aria-label="Убрать цитату"
+            onClick={() => { changeDraft({ body, quote: null }); textarea.current?.focus(); }} />
         </div>}
         {file && <LocalAttachment file={file.file} asDocument={file.asDocument} icon={<Icon name="file" />} compact onRemove={() => changeFile(null)} />}
         <div className={styles.composerRow}>

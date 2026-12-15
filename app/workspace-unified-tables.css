@@ -280,15 +280,15 @@ html:has(body > .home-shell[data-accent-area]) {
   background: var(--panda-table-hover) !important;
   color: var(--panda-table-fg) !important;
 }
-.home-shell[data-accent-area] .yandex-reference-page .ym-product-details > summary {
+.home-shell[data-accent-area] .yandex-reference-page .ym-product-details > .ym-product-summary {
   min-height: 39px;
   background: var(--panda-table-background) !important;
   border-bottom: 1px solid var(--panda-table-border);
 }
-.home-shell[data-accent-area] .yandex-reference-page .ym-product-details:nth-of-type(even) > summary {
+.home-shell[data-accent-area] .yandex-reference-page .ym-product-details:nth-of-type(even) > .ym-product-summary {
   background: var(--panda-table-background-alt) !important;
 }
-.home-shell[data-accent-area] .yandex-reference-page .ym-product-details > summary:hover {
+.home-shell[data-accent-area] .yandex-reference-page .ym-product-details > .ym-product-summary:hover {
   background: var(--panda-table-hover) !important;
 }
 .home-shell[data-accent-area] .yandex-reference-page .ym-products-main-cell {
@@ -301,7 +301,7 @@ html:has(body > .home-shell[data-accent-area]) {
 .home-shell[data-accent-area] .yandex-reference-page .ym-product-details {
   border-bottom-color: var(--panda-table-border);
 }
-.home-shell[data-accent-area] .yandex-reference-page .ym-product-details--notification-focus > summary {
+.home-shell[data-accent-area] .yandex-reference-page .ym-product-details--notification-focus > .ym-product-summary {
   outline: 2px solid var(--panda-table-code);
   outline-offset: -2px;
 }

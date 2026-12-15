@@ -1,5 +1,8 @@
 "use client";
 
+import ProductDetailsDialog from "../ui/ProductDetailsDialog";
+import MetricsStrip from "../ui/MetricsStrip";
+
 import {
   useEffect,
   useMemo,
@@ -498,6 +501,9 @@ export default function YandexProductsTableClient({
   periodDays:
     number;
 }) {
+
+  const [selectedProductId, setSelectedProductId] = useState<number | null>(null);
+  const selectedProduct = items.find(item => item.id === selectedProductId);
 
   const [
     sortKey,
@@ -1011,7 +1017,7 @@ export default function YandexProductsTableClient({
 
 
               return (
-                <details
+                <div
                   key={
                     item.id
                   }
@@ -1030,10 +1036,9 @@ export default function YandexProductsTableClient({
                   }
                 >
 
-                  <summary
-                    className=
-                      "ym-products-grid ym-product-summary"
-                  >
+                  <button type="button" className="ym-products-grid ym-product-summary"
+                    aria-haspopup="dialog" aria-label={`Склады товара «${item.name || item.offer_id}»`}
+                    onClick={() => setSelectedProductId(item.id)}>
 
                     <MainCell
                       strong
@@ -1165,165 +1170,8 @@ export default function YandexProductsTableClient({
                       }
                     </MainCell>
 
-                  </summary>
-
-
-                  {/* =================================
-                      WAREHOUSE EXPANSION
-                      ПОКА НЕ ПЕРЕОФОРМЛЯЕМ
-                      ================================= */}
-
-                  <div
-                    style={{
-                      padding:
-                        "16px 18px 18px 38px",
-
-                      borderTop:
-                        "1px solid var(--table-divider, #282e38)",
-                    }}
-                  >
-
-                    <div
-                      style={{
-                        display:
-                          "flex",
-
-                        justifyContent:
-                          "space-between",
-
-                        gap:
-                          "16px",
-
-                        marginBottom:
-                          "14px",
-                      }}
-                    >
-
-                      <div>
-
-                        <div
-                          style={{
-                            fontSize:
-                              "14px",
-
-                            fontWeight:
-                              700,
-                          }}
-                        >
-                          Продажи и остатки по складам
-                        </div>
-
-
-                        <div
-                          className="muted"
-
-                          style={{
-                            marginTop:
-                              "4px",
-
-                            fontSize:
-                              "11px",
-                          }}
-                        >
-                          По конкретным складам
-                          Яндекс Маркета.
-                        </div>
-
-                      </div>
-
-
-                      <div
-                        style={{
-                          display:
-                            "flex",
-
-                          gap:
-                            "18px",
-
-                          fontSize:
-                            "12px",
-
-                          fontWeight:
-                            700,
-                        }}
-                      >
-
-                        <span>
-                          Строк:{" "}
-                          {
-                            formatInteger(
-                              item
-                                .warehouses
-                                .length
-                            )
-                          }
-                        </span>
-
-
-                        <span>
-                          Продажи:{" "}
-                          {
-                            formatInteger(
-                              item.sales
-                            )
-                          }
-                        </span>
-
-
-                        <span>
-                          Отмены:{" "}
-                          {
-                            formatInteger(
-                              item.cancellations
-                            )
-                          }
-                        </span>
-
-
-                        <span>
-                          Остаток:{" "}
-                          {
-                            formatInteger(
-                              item.stock
-                            )
-                          }
-                        </span>
-
-                      </div>
-
-                    </div>
-
-
-                    {
-                      item.warehouses.length >
-                      0
-
-                        ? (
-                          <WarehouseTable
-                            offerId={
-                              item.offer_id
-                            }
-
-                            rows={
-                              item.warehouses
-                            }
-
-                            periodDays={
-                              periodDays
-                            }
-                          />
-                        )
-
-                        : (
-                          <div className="reason-text">
-                            Нет данных по складам.
-                          </div>
-                        )
-                    }
-
-                  </div>
-
-                </details>
+                  </button>
+                </div>
               );
 
             }
@@ -1332,6 +1180,21 @@ export default function YandexProductsTableClient({
 
       </div>
 
+      {selectedProduct && (
+        <ProductDetailsDialog title={selectedProduct.name || selectedProduct.offer_id}
+          subtitle={selectedProduct.offer_id} onClose={() => setSelectedProductId(null)}>
+          <h3 className="ym-warehouse-title">Продажи и остатки по складам</h3>
+          <MetricsStrip items={[
+            { label: "Строк", value: formatInteger(selectedProduct.warehouses.length) },
+            { label: "Продажи", value: formatInteger(selectedProduct.sales) },
+            { label: "Отмены", value: formatInteger(selectedProduct.cancellations) },
+            { label: "Остаток", value: formatInteger(selectedProduct.stock) },
+          ]} />
+          {selectedProduct.warehouses.length
+            ? <WarehouseTable offerId={selectedProduct.offer_id} rows={selectedProduct.warehouses} periodDays={periodDays} />
+            : <p className="muted">Данных по складам нет.</p>}
+        </ProductDetailsDialog>
+      )}
     </div>
   );
 
@@ -1508,7 +1371,7 @@ function MainCell({
 }) {
 
   return (
-    <div
+    <span
       className={
         [
           "ym-products-main-cell",
@@ -1538,7 +1401,7 @@ function MainCell({
       }
     >
       {children}
-    </div>
+    </span>
   );
 
 }
@@ -1565,20 +1428,14 @@ function WarehouseTable({
 }) {
 
   return (
-    <div
-      style={{
-        overflowX:
-          "auto",
-      }}
-    >
-
+    <div className="ym-warehouse-scroll workspace-scrollport" role="region" aria-label="Данные по складам" tabIndex={0}>
       <table
         style={{
           width:
             "100%",
 
           minWidth:
-            "1000px",
+            "680px",
 
           borderCollapse:
             "separate",
