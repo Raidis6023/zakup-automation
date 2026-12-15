@@ -561,6 +561,21 @@ html[data-theme="dark"]
 .workspace-search-dialog li a:hover { background: var(--ws-surface-hover); }
 .workspace-search-dialog small { color: var(--ws-text-secondary); font: var(--ui-font-label); }
 
+html:has(body > .home-shell[data-messenger]) { overflow: hidden; }
+body:has(> .home-shell[data-messenger]) { min-height: 100dvh; overflow: hidden; }
+.home-shell[data-accent-area][data-messenger],
+.home-shell[data-messenger] > .home-main { height: 100dvh; min-height: 0; }
+.home-shell[data-messenger] > .home-main { display: flex; flex-direction: column; }
+.home-shell[data-messenger] > .home-main > .home-topbar { flex: none; }
+.home-shell[data-messenger] > .home-main > .home-content {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
+  padding-block: var(--ui-space-3) var(--ui-space-4);
+  overflow: hidden;
+}
+
 @media (max-width: 520px) {
   .home-shell[data-messenger] .home-topbar-right {
     flex-wrap: wrap;
