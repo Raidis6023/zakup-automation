@@ -578,38 +578,6 @@ td {
 }
 
 
-.wb-reference-page
-.wb-products-master-code {
-  display:
-    inline-block;
-
-  color:
-    var(--wb-products-purple);
-
-  font-family:
-    ui-monospace,
-    SFMono-Regular,
-    Menlo,
-    Monaco,
-    Consolas,
-    "Liberation Mono",
-    "Courier New",
-    monospace;
-
-  font-size:
-    13px;
-
-  font-weight:
-    700;
-
-  text-align:
-    center;
-
-  white-space:
-    nowrap;
-}
-
-
 /* ============================================================
    WB ARTICLE
    ============================================================ */

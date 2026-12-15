@@ -191,16 +191,6 @@
   overflow:
     hidden;
 
-  border-right:
-    1px solid
-    var(--ym-products-border);
-}
-
-
-.yandex-reference-page
-.ym-products-header-cell:last-child {
-  border-right:
-    none;
 }
 
 
@@ -320,9 +310,6 @@
   outline-offset: -2px;
 }
 
-.ym-warehouse-title { margin: 0; font: var(--ui-font-panel); }
-.ym-warehouse-scroll { overflow-x: auto; }
-
 /* ============================================================
    CELLS
    ============================================================ */
@@ -358,13 +345,6 @@
 
 
 .yandex-reference-page
-.ym-products-main-cell:last-child {
-  border-right:
-    none;
-}
-
-
-.yandex-reference-page
 .ym-products-main-cell--numeric {
   justify-content:
     center;
@@ -391,85 +371,6 @@
 
   overflow-wrap:
     anywhere;
-}
-
-
-/* ============================================================
-   ЕНОТ
-   ============================================================ */
-
-.yandex-reference-page
-.ym-enot-wrap {
-  display:
-    inline-flex;
-
-  align-items:
-    center;
-
-  min-width:
-    0;
-}
-
-
-.yandex-reference-page
-.ym-product-chevron {
-  display:
-    inline-flex;
-
-  width:
-    15px;
-
-  height:
-    15px;
-
-  flex:
-    0 0 15px;
-
-  align-items:
-    center;
-
-  justify-content:
-    center;
-
-  margin-right:
-    7px;
-
-  color:
-    var(--ym-products-orange);
-
-  font-size:
-    9px;
-
-  transform-origin:
-    center;
-
-  transition:
-    transform
-      0.15s
-      ease;
-}
-
-
-.yandex-reference-page
-.ym-enot-code {
-  color:
-    var(--ym-products-orange-readable);
-
-  font-family:
-    ui-monospace,
-    SFMono-Regular,
-    Menlo,
-    Monaco,
-    Consolas,
-    "Liberation Mono",
-    "Courier New",
-    monospace;
-
-  font-weight:
-    700;
-
-  white-space:
-    nowrap;
 }
 
 

@@ -195,14 +195,20 @@ html:has(body > .home-shell[data-accent-area]) {
 .home-shell[data-accent-area] :is(
   .sku-list-enot,
   .sku-new-enot,
-  .ozon-products-master-code,
-  .wb-products-enot,
-  .ym-products-enot,
+  .marketplace-sales-enot,
   .ved-registry-average,
   .sku-list-sort-button--active,
   .zakup-sort-button--active
 ) {
   color: var(--panda-table-code) !important;
+}
+
+.marketplace-sales-enot {
+  font: 650 12px/18px var(--ui-font-mono);
+  white-space: nowrap;
+}
+.home-shell[data-accent-area] .marketplace-sales-article {
+  color: var(--panda-table-muted);
 }
 
 /* Шапки групп маркетплейсов в Закупе больше не раскрашены
@@ -258,8 +264,7 @@ html:has(body > .home-shell[data-accent-area]) {
   border-color: var(--panda-table-border);
 }
 
-/* «Данные по товарам» ЯМ построены на CSS grid, а не на <table>.
-   Та же геометрия/палитра, не затрагивая summary/details и прокрутку. */
+/* «Данные по товарам» ЯМ используют те же размеры и цвета в CSS grid. */
 .home-shell[data-accent-area] .yandex-reference-page .ym-products-table-header {
   background: var(--panda-table-heading) !important;
   color: var(--panda-table-muted);
@@ -267,12 +272,11 @@ html:has(body > .home-shell[data-accent-area]) {
   box-shadow: none !important;
 }
 .home-shell[data-accent-area] .yandex-reference-page .ym-products-header-cell {
-  min-height: 42px;
-  border-right-color: var(--panda-table-border) !important;
+  min-height: var(--ui-table-header-height);
   color: var(--panda-table-muted);
 }
 .home-shell[data-accent-area] .yandex-reference-page .ym-products-sort-button {
-  min-height: 42px;
+  min-height: var(--ui-table-header-height);
   color: var(--panda-table-muted);
   font-size: 11px;
 }
@@ -281,9 +285,8 @@ html:has(body > .home-shell[data-accent-area]) {
   color: var(--panda-table-fg) !important;
 }
 .home-shell[data-accent-area] .yandex-reference-page .ym-product-details > .ym-product-summary {
-  min-height: 39px;
+  min-height: var(--ui-table-row-height);
   background: var(--panda-table-background) !important;
-  border-bottom: 1px solid var(--panda-table-border);
 }
 .home-shell[data-accent-area] .yandex-reference-page .ym-product-details:nth-of-type(even) > .ym-product-summary {
   background: var(--panda-table-background-alt) !important;
@@ -292,11 +295,11 @@ html:has(body > .home-shell[data-accent-area]) {
   background: var(--panda-table-hover) !important;
 }
 .home-shell[data-accent-area] .yandex-reference-page .ym-products-main-cell {
-  min-height: 39px;
+  min-height: var(--ui-table-row-height);
   padding: 7px 10px !important;
-  border-right-color: var(--panda-table-border) !important;
   color: var(--panda-table-fg);
-  font-size: 12px;
+  font-size: var(--ui-table-body-font-size);
+  line-height: 18px;
 }
 .home-shell[data-accent-area] .yandex-reference-page .ym-product-details {
   border-bottom-color: var(--panda-table-border);
@@ -347,7 +350,6 @@ html:has(body > .home-shell[data-accent-area]) {
   .wb-products-scroll,
   .wb-products-table-shell,
   .ym-products-table-shell,
-  .ozon-cluster-table-shell,
   .ozon-unlinked-table-shell,
   .wb-unmapped-table-shell,
   .yandex-unlinked-table-shell,
@@ -387,7 +389,6 @@ html:has(body > .home-shell[data-accent-area]) {
   .wb-products-scroll,
   .wb-products-table-shell,
   .ym-products-table-shell,
-  .ozon-cluster-table-shell,
   .ozon-unlinked-table-shell,
   .wb-unmapped-table-shell,
   .yandex-unlinked-table-shell,
@@ -419,7 +420,6 @@ html:has(body > .home-shell[data-accent-area]) {
   .wb-products-scroll,
   .wb-products-table-shell,
   .ym-products-table-shell,
-  .ozon-cluster-table-shell,
   .ozon-unlinked-table-shell,
   .wb-unmapped-table-shell,
   .yandex-unlinked-table-shell,
@@ -452,7 +452,6 @@ html:has(body > .home-shell[data-accent-area]) {
   .wb-products-scroll,
   .wb-products-table-shell,
   .ym-products-table-shell,
-  .ozon-cluster-table-shell,
   .ozon-unlinked-table-shell,
   .wb-unmapped-table-shell,
   .yandex-unlinked-table-shell,
@@ -481,7 +480,6 @@ html:has(body > .home-shell[data-accent-area]) {
   .wb-products-scroll,
   .wb-products-table-shell,
   .ym-products-table-shell,
-  .ozon-cluster-table-shell,
   .ozon-unlinked-table-shell,
   .wb-unmapped-table-shell,
   .yandex-unlinked-table-shell,
@@ -512,7 +510,6 @@ html:has(body > .home-shell[data-accent-area]) {
   .wb-products-scroll,
   .wb-products-table-shell,
   .ym-products-table-shell,
-  .ozon-cluster-table-shell,
   .ozon-unlinked-table-shell,
   .wb-unmapped-table-shell,
   .yandex-unlinked-table-shell,
@@ -546,7 +543,6 @@ html:has(body > .home-shell[data-accent-area]) {
   .wb-products-scroll,
   .wb-products-table-shell,
   .ym-products-table-shell,
-  .ozon-cluster-table-shell,
   .ozon-unlinked-table-shell,
   .wb-unmapped-table-shell,
   .yandex-unlinked-table-shell,
@@ -575,7 +571,6 @@ html:has(body > .home-shell[data-accent-area]) {
   .wb-products-scroll,
   .wb-products-table-shell,
   .ym-products-table-shell,
-  .ozon-cluster-table-shell,
   .ozon-unlinked-table-shell,
   .wb-unmapped-table-shell,
   .yandex-unlinked-table-shell,

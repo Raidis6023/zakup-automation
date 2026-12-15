@@ -1,6 +1,4 @@
 /* Ozon-specific presentation. WB and Yandex keep their current controls. */
-.home-shell[data-accent-area] .ozf-ozon-finance .ozf-scheme-panels--stacked { display: flex; flex-direction: column; }
-.home-shell[data-accent-area] .ozf-ozon-finance .ozf-scheme-panel { grid-column: auto; }
 .home-shell[data-accent-area] .ozf-ozon-finance .ozf-scheme-summary { min-height: var(--ui-panel-header-height); }
 .home-shell[data-accent-area] .ozf-ozon-finance .ozf-collapsible-register > summary::before { content: none; }
 .home-shell[data-accent-area] .ozf-ozon-finance .ozf-missing-report .ozf-register-content > .ozf-toolbar {
