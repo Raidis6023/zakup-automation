@@ -649,42 +649,6 @@ td {
 }
 
 
-.ozon-products-chevron {
-  display:
-    inline-flex;
-
-  align-items:
-    center;
-
-  justify-content:
-    center;
-
-  width:
-    16px;
-
-  height:
-    16px;
-
-  color:
-    var(--ws-blue);
-
-  font-size:
-    9px;
-}
-
-
-.ozon-products-master-code {
-  color:
-    var(--ws-blue);
-
-  font-family:
-    monospace;
-
-  font-weight:
-    700;
-}
-
-
 .ozon-products-product-name {
   color:
     var(--ws-text);
@@ -706,145 +670,7 @@ td {
 }
 
 
-/* ============================================================
-   EXPANDED CLUSTERS
-   ============================================================ */
-
 .ozon-products-master-row { cursor: pointer; }
-.ozon-cluster-dialog {
-  position: fixed;
-  inset: 0;
-  margin: auto;
-  box-sizing: border-box;
-  width: min(1220px, calc(100% - 24px));
-  max-height: calc(100dvh - 24px);
-  padding: 0;
-  border: 1px solid var(--ws-border);
-  border-radius: var(--ui-surface-radius);
-  background: var(--ws-page);
-  color: var(--ws-text);
-  box-shadow: 0 16px 70px rgb(0 0 0 / 28%);
-}
-.ozon-cluster-dialog::backdrop { background: rgb(0 0 0 / 60%); }
-.ozon-products-cluster-panel { padding: clamp(12px, 2vw, 24px); }
-.ozon-products-cluster-heading {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 10px;
-}
-.ozon-products-cluster-heading h2 { margin: 0; font: var(--ui-font-section); }
-.ozon-products-cluster-heading p { margin: 4px 0 0; overflow-wrap: anywhere; }
-.ozon-products-cluster-heading small { color: var(--ws-text-muted); }
-.ozon-products-cluster-heading button { flex-shrink: 0; }
-.ozon-products-cluster-heading small { display: block; }
-.ozon-products-cluster-panel .ozon-cluster-summary { justify-content: flex-end; }
-
-.ozon-cluster-table-shell {
-  max-height: min(66dvh, 640px);
-  overflow: auto;
-  overscroll-behavior: contain;
-
-  margin-top:
-    12px;
-
-  border:
-    1px solid
-    var(--ws-border);
-
-  border-radius:
-    8px;
-
-  background:
-    var(--ws-surface);
-}
-
-
-.ozon-cluster-table {
-  width:
-    100%;
-
-  min-width:
-    680px;
-
-  border-collapse:
-    collapse;
-}
-
-
-.ozon-cluster-table
-th {
-  position: sticky;
-  inset-block-start: 0;
-  z-index: 1;
-  padding:
-    9px
-    10px;
-
-  background:
-    var(--ws-surface-soft);
-
-  color:
-    var(--ws-text-muted);
-
-  border-bottom:
-    1px solid
-    var(--ws-border);
-
-  font-size:
-    9px;
-
-  font-weight:
-    650;
-
-  white-space:
-    nowrap;
-}
-
-
-.ozon-cluster-table
-td {
-  padding:
-    9px
-    10px;
-
-  color:
-    var(--ws-text-secondary);
-
-  border-bottom:
-    1px solid
-    var(--ws-border-soft);
-
-  font-size:
-    10px;
-
-  white-space:
-    nowrap;
-}
-
-
-.ozon-cluster-table
-tbody
-tr:last-child
-td {
-  border-bottom:
-    none;
-}
-
-
-.ozon-cluster-empty {
-  padding:
-    16px !important;
-
-  text-align:
-    center;
-
-  color:
-    var(--ws-text-muted) !important;
-}
-
-
 
 .ozon-reference-page
 .ozon-safe-icon {
@@ -1281,9 +1107,6 @@ html[data-theme="dark"]
 }
 .ozon-reference-page .ozon-products-sort-table > tbody > tr > td.ozon-table-right {
   text-align: center;
-}
-.ozon-reference-page .ozon-products-sort-table .ozon-products-master-code {
-  color: var(--ws-icon);
 }
 @media (max-width: 1050px) {
   .ozon-reference-page .ozon-sync-hero { grid-template-columns: repeat(2, minmax(0, 1fr)); }

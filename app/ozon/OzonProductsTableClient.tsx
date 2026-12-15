@@ -1,14 +1,13 @@
 "use client";
 
-import CloseButton from "@/app/ui/CloseButton";
-import MetricsStrip from "@/app/ui/MetricsStrip";
+import MarketplaceSalesBreakdown, { type SalesBreakdownRow } from "@/app/ui/MarketplaceSalesBreakdown";
+import { formatSalesNumber } from "@/app/ui/marketplace-sales-format";
 import { useWorkspaceDisclosure } from "../ui/useWorkspaceDisclosure";
 import type {ProductExportRow} from "@/lib/marketplace-products-excel";
 
 import {
   useEffect,
   useMemo,
-  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -144,75 +143,6 @@ function compareOzon(a: OzonProductRow, b: OzonProductRow, column: OzonSortKey, 
 }
 
 // ============================================================
-// ФОРМАТИРОВАНИЕ
-// ============================================================
-
-function formatNumber(
-  value:
-    | number
-    | null
-    | undefined
-) {
-
-  if (
-    value === null
-    ||
-    value === undefined
-  ) {
-
-    return "—";
-
-  }
-
-
-  return new Intl.NumberFormat(
-    "ru-RU"
-  ).format(
-    value
-  );
-
-}
-
-
-function formatDecimal(
-  value:
-    | number
-    | null
-    | undefined,
-
-  digits:
-    number =
-      1
-) {
-
-  if (
-    value === null
-    ||
-    value === undefined
-  ) {
-
-    return "—";
-
-  }
-
-
-  return new Intl.NumberFormat(
-    "ru-RU",
-    {
-      minimumFractionDigits:
-        0,
-
-      maximumFractionDigits:
-        digits,
-    }
-  ).format(
-    value
-  );
-
-}
-
-
-// ============================================================
 // КОМПОНЕНТ
 // ============================================================
 
@@ -223,19 +153,6 @@ export default function OzonProductsTableClient({
 }: Props) {
 
   const [selectedMasterCode, setSelectedMasterCode] = useState<string | null>(null);
-  const clusterDialog = useRef<HTMLDialogElement>(null);
-
-  useEffect(() => {
-    if (selectedMasterCode && !clusterDialog.current?.open) {
-      clusterDialog.current?.showModal();
-    }
-  }, [selectedMasterCode]);
-
-  function closeClusters() {
-    clusterDialog.current?.close();
-    setSelectedMasterCode(null);
-  }
-
   const { expanded, toggle: toggleTable } = useWorkspaceDisclosure(true);
   const [ready, setReady] = useState(false);
 
@@ -704,11 +621,9 @@ export default function OzonProductsTableClient({
                             "ozon-products-master-button"
                         >
 
-                          <span className="ozon-products-chevron" aria-hidden="true">›</span>
-
                           <span
                             className=
-                              "ozon-products-master-code"
+                              "marketplace-sales-enot"
                           >
                             {
                               masterCode
@@ -749,7 +664,7 @@ export default function OzonProductsTableClient({
 
                         <div
                           className=
-                            "ozon-products-offers"
+                            "ozon-products-offers marketplace-sales-article"
                         >
                           {
                             offers
@@ -767,7 +682,7 @@ export default function OzonProductsTableClient({
 
                         <strong>
                           {
-                            formatNumber(
+                            formatSalesNumber(
                               product
                                 .sales_28_days
                             )
@@ -781,7 +696,7 @@ export default function OzonProductsTableClient({
                         align="right"
                       >
                         {
-                          formatDecimal(
+                          formatSalesNumber(
                             product
                               .average_sales_per_day,
                             2
@@ -794,7 +709,7 @@ export default function OzonProductsTableClient({
                         align="right"
                       >
                         {
-                          formatNumber(
+                          formatSalesNumber(
                             product
                               .cancelled_28_days
                           )
@@ -808,7 +723,7 @@ export default function OzonProductsTableClient({
 
                         <strong>
                           {
-                            formatNumber(
+                            formatSalesNumber(
                               product
                                 .stock_quantity
                             )
@@ -831,7 +746,7 @@ export default function OzonProductsTableClient({
                         }
                       >
                         {
-                          formatDecimal(
+                          formatSalesNumber(
                             product
                               .stock_days,
                             1
@@ -854,75 +769,30 @@ export default function OzonProductsTableClient({
     </div>
     </div>
     ) : null}
-      <dialog ref={clusterDialog} className="ozon-cluster-dialog" aria-labelledby="ozon-cluster-title"
-        onCancel={event => { event.preventDefault(); closeClusters(); }}
-        onClick={event => {
-          if (event.target === event.currentTarget) closeClusters();
-        }}>
-        {selectedProduct && (
-          <section className="ozon-products-cluster-panel">
-            <header className="ozon-products-cluster-heading">
-              <div>
-                <h2 id="ozon-cluster-title">Продажи и остатки по кластерам</h2>
-                <p>{selectedProduct.product_name ?? selectedProduct.master_code}</p>
-                <small>Артикул {[...new Set(selectedProduct.listings.map(listing => listing.offer_id).filter(Boolean))].join(", ") || "—"}</small>
-                <small>ЕНОТ {selectedProduct.master_code}</small>
-              </div>
-              <CloseButton onClick={closeClusters}/>
-            </header>
-            <ClusterBreakdown rows={normalizedClusterRows[selectedProduct.master_code] ?? []}/>
-          </section>
-        )}
-      </dialog>
+      {selectedProduct && (
+        <MarketplaceSalesBreakdown by="cluster" productName={selectedProduct.product_name ?? selectedProduct.master_code}
+          article={[...new Set(selectedProduct.listings.map(listing => listing.offer_id).filter(Boolean))].join(", ")}
+          enot={selectedProduct.master_code} periodDays={28}
+          rows={clusterBreakdown(normalizedClusterRows[selectedProduct.master_code] ?? [])}
+          onClose={() => setSelectedMasterCode(null)} />
+      )}
     </div>
   );
 }
 
 
-function ClusterBreakdown({ rows }: { rows: OzonClusterDetailRow[] }) {
-  const grouped = new Map<string, {
-    name: string | null; sales: number; daily: number; cancelled: number; stock: number;
-  }>();
+function clusterBreakdown(rows: OzonClusterDetailRow[]): SalesBreakdownRow[] {
+  const grouped = new Map<string, SalesBreakdownRow>();
   for (const row of rows) {
     const key = row.cluster_id || row.cluster_name || "unknown";
-    const cluster = grouped.get(key) ?? {name:row.cluster_name,sales:0,daily:0,cancelled:0,stock:0};
+    const cluster = grouped.get(key) ?? { key, name: row.cluster_name, sales: 0, daily: 0, cancelled: 0, stock: 0 };
     cluster.sales += row.sales_28_days ?? 0;
     cluster.daily += row.average_sales_per_day ?? 0;
     cluster.cancelled += row.cancelled_28_days ?? 0;
     cluster.stock += row.stock_quantity ?? 0;
-    grouped.set(key,cluster);
+    grouped.set(key, cluster);
   }
-  const clusters = Array.from(grouped);
-  return <>
-    <MetricsStrip className="ozon-cluster-summary" items={[
-      {label:"Кластеры",value:formatNumber(clusters.length)},
-      {label:"Продажи",value:formatNumber(clusters.reduce((sum,[,cluster]) => sum + cluster.sales,0))},
-      {label:"Остатки",value:formatNumber(clusters.reduce((sum,[,cluster]) => sum + cluster.stock,0))},
-    ]}/>
-    <div className="ozon-cluster-table-shell" role="region" aria-label="Данные по кластерам" tabIndex={0}>
-      <table className="ozon-cluster-table">
-        <thead><tr>
-          <ClusterHeader>Кластер</ClusterHeader>
-          <ClusterHeader align="right">Продажи 28 дн.</ClusterHeader>
-          <ClusterHeader align="right">Среднее / день</ClusterHeader>
-          <ClusterHeader align="right">Отмены</ClusterHeader>
-          <ClusterHeader align="right">Остаток</ClusterHeader>
-          <ClusterHeader align="right">Дней запаса</ClusterHeader>
-        </tr></thead>
-        <tbody>
-          {clusters.map(([key,cluster]) => <tr key={key}>
-            <ClusterCell>{cluster.name || "—"}</ClusterCell>
-            <ClusterCell align="right"><strong>{formatNumber(cluster.sales)}</strong></ClusterCell>
-            <ClusterCell align="right">{formatDecimal(cluster.daily, 2)}</ClusterCell>
-            <ClusterCell align="right">{formatNumber(cluster.cancelled)}</ClusterCell>
-            <ClusterCell align="right"><strong>{formatNumber(cluster.stock)}</strong></ClusterCell>
-            <ClusterCell align="right">{formatDecimal(cluster.daily > 0 ? cluster.stock / cluster.daily : null, 1)}</ClusterCell>
-          </tr>)}
-          {!clusters.length && <tr><td colSpan={6} className="ozon-cluster-empty">Нет данных по кластерам</td></tr>}
-        </tbody>
-      </table>
-    </div>
-  </>;
+  return [...grouped.values()];
 }
 
 // ============================================================
@@ -1002,74 +872,6 @@ function TableCell({
           )
         ||
         undefined
-      }
-    >
-      {
-        children
-      }
-    </td>
-
-  );
-
-}
-
-
-// ============================================================
-// ВНУТРЕННЯЯ ТАБЛИЦА КЛАСТЕРОВ
-// ============================================================
-
-function ClusterHeader({
-  children,
-  align = "left",
-}: {
-  children:
-    ReactNode;
-
-  align?:
-    "left"
-    |
-    "right";
-}) {
-
-  return (
-
-    <th
-      className={
-        align === "right"
-          ? "ozon-table-right"
-          : undefined
-      }
-    >
-      {
-        children
-      }
-    </th>
-
-  );
-
-}
-
-
-function ClusterCell({
-  children,
-  align = "left",
-}: {
-  children:
-    ReactNode;
-
-  align?:
-    "left"
-    |
-    "right";
-}) {
-
-  return (
-
-    <td
-      className={
-        align === "right"
-          ? "ozon-table-right"
-          : undefined
       }
     >
       {

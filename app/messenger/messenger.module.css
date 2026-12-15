@@ -509,9 +509,15 @@ button.pinChat {
 .pinChat svg { width: 18px; height: 18px; transform: rotate(36deg); }
 button.pinChat[aria-pressed="true"], button.pinChat:hover { color: var(--chat-mark); background: var(--chat-selected); }
 
-.timeline { position: relative; display: flex; flex-direction: column; min-height: 0; flex: 1 1 0; }
-.timeline[data-wallpaper="true"] { isolation: isolate; }
-.timeline[data-wallpaper="true"] > .history { background: transparent; }
+.chatBody, .timeline {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1 1 0;
+}
+.chatBody[data-wallpaper="true"] { isolation: isolate; }
+.chatBody[data-wallpaper="true"] .history { background: transparent; }
 .unreadBoundary {
   display: flex;
   align-items: center;
@@ -526,7 +532,7 @@ button.jumpLatest {
   position: absolute;
   z-index: 3;
   bottom: 10px;
-  inset-inline-end: 13px;
+  inset-inline-end: 30px;
   padding: 8px 11px;
   border: 1px solid var(--chat-line);
   border-radius: 8px;

@@ -273,6 +273,17 @@ html[data-theme="dark"] .home-shell[data-accent-area] {
     justify-content: flex-start;
     padding-inline: var(--sidebar-icon-inset);
   }
+  /* The active fill and stroke share a square with clearance inside the rail. */
+  .home-shell:is(.home-shell--sidebar-collapsed, :where(html[data-workspace-sidebar-collapsed] .home-shell:not([data-sidebar-ready]))) .home-sidebar
+  :is(.home-workspaces-primary, .home-workspaces-secondary) .home-workspace-link {
+    inline-size: 42px;
+    block-size: 42px;
+    min-block-size: 42px;
+    justify-content: center;
+    margin: 2px auto;
+    padding: 0;
+    border-radius: 50%;
+  }
   .home-shell .home-sidebar .home-workspace-link :is(.home-brand-icon, .home-workspace-icon) {
     margin: 0;
     flex-shrink: 0;

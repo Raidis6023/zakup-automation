@@ -33,8 +33,15 @@
 .ozf-scheme-finance-table .ozf-breakdown-table td:last-child{text-align:right;font-variant-numeric:tabular-nums}
 .ozf-scheme-finance-table td:first-child{min-width:180px}
 
-/* Ozon disclosures never change grid placement when opened. */
-.ozf-scheme-panels--stacked { display: flex; flex-direction: column; gap: var(--ui-surface-grid-gap); }
-.ozf-scheme-panels--stacked .ozf-scheme-panel { grid-column: auto; }
-.ozf-scheme-panels--stacked .ozf-scheme-icon svg { width: var(--ui-panel-icon-svg-size); height: var(--ui-panel-icon-svg-size); }
-.ozf-scheme-panels--stacked .ozf-scheme-stats { flex: 2 1 360px; }
+/* Ozon reports stay under their own summary and leave the adjacent card in place. */
+.ozf-scheme-panels--independent {
+  align-items: start;
+}
+.ozf-scheme-panels--independent .ozf-scheme-panel[open] { grid-column: auto; }
+.ozf-scheme-panels--independent .ozf-scheme-icon svg { width: var(--ui-panel-icon-svg-size); height: var(--ui-panel-icon-svg-size); }
+.ozf-scheme-panels--independent .ozf-scheme-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.ozf-scheme-panels--independent .ozf-scheme-stats :is(strong, small) { white-space: normal; overflow-wrap: anywhere; }
+
+@media (min-width: 801px) {
+  .ozf-scheme-panels--independent { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

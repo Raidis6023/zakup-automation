@@ -1,5 +1,7 @@
 "use client";
 
+import { formatSalesNumber } from "../ui/marketplace-sales-format";
+
 import { useWorkspaceDisclosure } from "../ui/useWorkspaceDisclosure";
 import type {ProductExportRow} from "@/lib/marketplace-products-excel";
 
@@ -931,11 +933,11 @@ export default function WbProductsTableClient({
                     />
 
                     <col
-                      className="wb-products-col-seller"
+                      className="wb-products-col-product"
                     />
 
                     <col
-                      className="wb-products-col-product"
+                      className="wb-products-col-seller"
                     />
 
                     <col
@@ -1012,23 +1014,6 @@ export default function WbProductsTableClient({
                       <th
                         aria-sort={
                           ariaSort(
-                            "sellerArticle"
-                          )
-                        }
-                      >
-
-                        <SortButton
-                          column="sellerArticle"
-                        >
-                          Артикул продавца
-                        </SortButton>
-
-                      </th>
-
-
-                      <th
-                        aria-sort={
-                          ariaSort(
                             "productName"
                           )
                         }
@@ -1038,6 +1023,23 @@ export default function WbProductsTableClient({
                           column="productName"
                         >
                           Товар
+                        </SortButton>
+
+                      </th>
+
+
+                      <th
+                        aria-sort={
+                          ariaSort(
+                            "sellerArticle"
+                          )
+                        }
+                      >
+
+                        <SortButton
+                          column="sellerArticle"
+                        >
+                          Артикул продавца
                         </SortButton>
 
                       </th>
@@ -1183,7 +1185,7 @@ export default function WbProductsTableClient({
                                   ? (
 
                                     <span
-                                      className="wb-products-master-code"
+                                      className="marketplace-sales-enot"
                                     >
                                       {
                                         row.masterCode
@@ -1209,26 +1211,6 @@ export default function WbProductsTableClient({
                                   row.nmId
                                 }
                               </strong>
-
-                            </td>
-
-
-                            {/* Артикул продавца */}
-
-                            <td
-                              className="wb-products-seller-cell"
-                              title={
-                                row.sellerArticle
-                                ??
-                                undefined
-                              }
-                            >
-
-                              {
-                                row.sellerArticle
-                                ||
-                                "—"
-                              }
 
                             </td>
 
@@ -1275,6 +1257,26 @@ export default function WbProductsTableClient({
                             </td>
 
 
+                            {/* Артикул продавца */}
+
+                            <td
+                              className="wb-products-seller-cell marketplace-sales-article"
+                              title={
+                                row.sellerArticle
+                                ??
+                                undefined
+                              }
+                            >
+
+                              {
+                                row.sellerArticle
+                                ||
+                                "—"
+                              }
+
+                            </td>
+
+
                             {/* Продажи */}
 
                             <td
@@ -1299,9 +1301,7 @@ export default function WbProductsTableClient({
                             >
 
                               {
-                                formatInteger(
-                                  row.avgSalesPerDay
-                                )
+                                formatSalesNumber(row.avgSalesPerDay, 2)
                               }
 
                             </td>
@@ -1355,14 +1355,7 @@ export default function WbProductsTableClient({
                             >
 
                               {
-                                row.daysOfStock ===
-                                null
-
-                                  ? "—"
-
-                                  : formatInteger(
-                                      row.daysOfStock
-                                    )
+                                formatSalesNumber(row.daysOfStock, 1)
                               }
 
                             </td>

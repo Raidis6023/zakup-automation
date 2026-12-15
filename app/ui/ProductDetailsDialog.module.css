@@ -34,3 +34,21 @@
 .header h2 { margin: 0; font: var(--ui-font-section); overflow-wrap: anywhere; }
 .header p { margin: var(--ui-space-1) 0 0; color: var(--ws-text-secondary); font: var(--ui-font-label); }
 .body { padding: var(--ui-space-4); }
+
+
+.sales {
+  --sales-breakdown-inset: clamp(12px, 2vw, 24px);
+  width: min(1220px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  background: var(--ws-page);
+  box-shadow: 0 16px 70px rgb(0 0 0 / 28%);
+}
+.sales::backdrop { background: rgb(0 0 0 / 60%); }
+.sales .header {
+  padding: var(--sales-breakdown-inset) var(--sales-breakdown-inset) 0;
+  background: var(--ws-page);
+  border: 0;
+}
+.sales .header p { margin-top: 4px; color: var(--ws-text); font: var(--ui-font-body); overflow-wrap: anywhere; }
+.sales .header small { display: block; color: var(--ws-text-muted); overflow-wrap: anywhere; }
+.sales .body { padding: 0 var(--sales-breakdown-inset) var(--sales-breakdown-inset); }

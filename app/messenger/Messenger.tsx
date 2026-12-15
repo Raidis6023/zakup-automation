@@ -570,97 +570,132 @@ function Conversation({ chat, userId, client, savedFile, savedDraft, onDraftChan
           {chat.is_group && <button type="button" className={styles.iconButton} title="Настройки группы" aria-label="Настройки группы" onClick={() => setGroupSettings(true)}><SettingsIcon /></button>}
         </div>
       </header>
-      <div className={styles.timeline} ref={timeline} data-wallpaper={!files}>
+      <div className={styles.chatBody} data-wallpaper={!files}>
         {!files && <ChatWallpaper wallpaper={wallpaper} />}
-        {dropZone && <div className={styles.dropOverlay} aria-hidden="true">
-          <div data-current={dropZone === "document"}><Icon name="file" /><strong>Как файл</strong><span>Скачать оригинал отдельным файлом</span></div>
-          <div data-current={dropZone === "photo"}><Icon name="photo" /><strong>Как фото</strong><span>Показать изображение прямо в переписке</span></div>
-        </div>}
-      <div className={styles.history} ref={list} onScroll={event => {
-        const element = event.currentTarget;
-        const bottom = !historic.current && element.scrollHeight - element.scrollTop - element.clientHeight < 48;
-        if (files) return;
-        if (bottom !== scrolledToEnd.current) setPosition(bottom);
-        if (bottom) markLatest();
-      }}>
-        <div className={styles.thread} ref={threadContent}>
-          {hasOlder && <button className={styles.older} onClick={() => void navigateHistory("older")} disabled={loadingOlder}>{loadingOlder ? "Загрузка…" : files ? "Предыдущие файлы" : "Предыдущие сообщения"}</button>}
-          {historyError && <p className={styles.notice} role="status">{historyError}</p>}
-          {!historyError && !messages.length && <p className={styles.notice}>{!loaded ? "Загрузка…" : files ? "В этом чате пока нет файлов." : "Начните переписку."}</p>}
-          {messages.map((message, index) => {
-            const own = message.sender_id === userId;
-            const written = new Date(message.created_at);
-            const stamp = date.format(written);
-            const dayLabel = written.getFullYear() === new Date().getFullYear() ? shortDate.format(written) : stamp;
-            const previous = messages[index - 1];
-            const next = messages[index + 1];
-            const continues = Boolean(!own && chat.is_group && message.sender_id && next?.sender_id === message.sender_id &&
-              stamp === date.format(new Date(next.created_at)) && (files || unreadBoundary !== next.id));
-            const photo = !files && !!message.file_name && !!message.file_path &&
-              chatAttachmentKind(message.file_name, message.file_path, message.file_as_document) === "photo";
-            const largeEmoji = !files && !message.sticker && !message.file_path ? largeMessageEmoji(message.body) : null;
-            const contents = !files && <>
-              {message.quote && <QuoteCard quote={message.quote} showName={chat.is_group} onJump={jumpTo} />}
-              {message.sticker ? <Sticker id={message.sticker} /> : message.body && <MessageText text={message.body} large={largeEmoji} />}
-            </>;
-            const status = <footer className={styles.messageStatus}>
-              <time dateTime={message.created_at}>{time.format(written)}</time>
-              {own && <Delivery read={readers.filter(reader => reader.last_read >= message.id && reader.joined_after < message.id).length} />}
-            </footer>;
+        <div className={styles.timeline} ref={timeline}>
+          {dropZone && <div className={styles.dropOverlay} aria-hidden="true">
+            <div data-current={dropZone === "document"}><Icon name="file" /><strong>Как файл</strong><span>Скачать оригинал отдельным файлом</span></div>
+            <div data-current={dropZone === "photo"}><Icon name="photo" /><strong>Как фото</strong><span>Показать изображение прямо в переписке</span></div>
+          </div>}
+        <div className={styles.history} ref={list} onScroll={event => {
+          const element = event.currentTarget;
+          const bottom = !historic.current && element.scrollHeight - element.scrollTop - element.clientHeight < 48;
+          if (files) return;
+          if (bottom !== scrolledToEnd.current) setPosition(bottom);
+          if (bottom) markLatest();
+        }}>
+          <div className={styles.thread} ref={threadContent}>
+            {hasOlder && <button className={styles.older} onClick={() => void navigateHistory("older")} disabled={loadingOlder}>{loadingOlder ? "Загрузка…" : files ? "Предыдущие файлы" : "Предыдущие сообщения"}</button>}
+            {historyError && <p className={styles.notice} role="status">{historyError}</p>}
+            {!historyError && !messages.length && <p className={styles.notice}>{!loaded ? "Загрузка…" : files ? "В этом чате пока нет файлов." : "Начните переписку."}</p>}
+            {messages.map((message, index) => {
+              const own = message.sender_id === userId;
+              const written = new Date(message.created_at);
+              const stamp = date.format(written);
+              const dayLabel = written.getFullYear() === new Date().getFullYear() ? shortDate.format(written) : stamp;
+              const previous = messages[index - 1];
+              const next = messages[index + 1];
+              const continues = Boolean(!own && chat.is_group && message.sender_id && next?.sender_id === message.sender_id &&
+                stamp === date.format(new Date(next.created_at)) && (files || unreadBoundary !== next.id));
+              const photo = !files && !!message.file_name && !!message.file_path &&
+                chatAttachmentKind(message.file_name, message.file_path, message.file_as_document) === "photo";
+              const largeEmoji = !files && !message.sticker && !message.file_path ? largeMessageEmoji(message.body) : null;
+              const contents = !files && <>
+                {message.quote && <QuoteCard quote={message.quote} showName={chat.is_group} onJump={jumpTo} />}
+                {message.sticker ? <Sticker id={message.sticker} /> : message.body && <MessageText text={message.body} large={largeEmoji} />}
+              </>;
+              const status = <footer className={styles.messageStatus}>
+                <time dateTime={message.created_at}>{time.format(written)}</time>
+                {own && <Delivery read={readers.filter(reader => reader.last_read >= message.id && reader.joined_after < message.id).length} />}
+              </footer>;
 
-            return (
-              <div key={message.id} data-message={message.id} data-highlighted={focusedId === message.id}
-                data-continues={continues || undefined} tabIndex={-1}>
-                {(!previous || stamp !== date.format(new Date(previous.created_at))) && <div className={styles.date}><time dateTime={message.created_at}>{dayLabel}</time></div>}
-                {!files && unreadBoundary === message.id && <div className={styles.unreadBoundary}>Новые сообщения</div>}
-                <div className={own ? styles.ownRow : styles.incomingRow}>
-                  {!own && chat.is_group && <span className={styles.avatarSlot} title={continues ? undefined : message.sender_name}>
-                    {!continues && <Avatar name={message.sender_name} path={message.avatar_path} client={client} />}
-                  </span>}
-                  <article className={own ? styles.ownMessage : styles.message}
-                    aria-label={!own && chat.is_group ? "Сообщение от " + message.sender_name : undefined}
-                    data-emoji-only={!files && (largeEmoji || message.sticker) ? "" : undefined}
-                    data-photo={photo ? "" : undefined}>
-                    {photo ? (message.quote || message.body) && <div className={styles.photoCaption}>{contents}</div> : contents}
-                    {message.file_name && message.file_path && <ChatAttachment key={message.file_path} fileName={message.file_name}
-                      path={message.file_path} client={client} inline={!files} asDocument={message.file_as_document} icon={<Icon name="file" />}
-                      fileSize={message.file_size} photoMeta={photo ? status : undefined}
-                      downloading={downloading === message.id} disabled={downloading !== null} onDownload={() => void download(message)} />}
-                    {!files && <MessageActions reactions={message.reactions ?? []} disabled={reactingTo !== null}
-                      onReply={() => { changeDraft({ body, quote: quoteFor(message) }); textarea.current?.focus(); }}
-                      onReaction={emoji => { void react(message, emoji); }}
-                      download={photo ? {
-                        onClick: () => void download(message), pending: downloading === message.id, disabled: downloading !== null,
-                      } : undefined} />}
-                    {!photo && status}
-                  </article>
+              return (
+                <div key={message.id} data-message={message.id} data-highlighted={focusedId === message.id}
+                  data-continues={continues || undefined} tabIndex={-1}>
+                  {(!previous || stamp !== date.format(new Date(previous.created_at))) && <div className={styles.date}><time dateTime={message.created_at}>{dayLabel}</time></div>}
+                  {!files && unreadBoundary === message.id && <div className={styles.unreadBoundary}>Новые сообщения</div>}
+                  <div className={own ? styles.ownRow : styles.incomingRow}>
+                    {!own && chat.is_group && <span className={styles.avatarSlot} title={continues ? undefined : message.sender_name}>
+                      {!continues && <Avatar name={message.sender_name} path={message.avatar_path} client={client} />}
+                    </span>}
+                    <article className={own ? styles.ownMessage : styles.message}
+                      aria-label={!own && chat.is_group ? "Сообщение от " + message.sender_name : undefined}
+                      data-emoji-only={!files && (largeEmoji || message.sticker) ? "" : undefined}
+                      data-photo={photo ? "" : undefined}>
+                      {photo ? (message.quote || message.body) && <div className={styles.photoCaption}>{contents}</div> : contents}
+                      {message.file_name && message.file_path && <ChatAttachment key={message.file_path} fileName={message.file_name}
+                        path={message.file_path} client={client} inline={!files} asDocument={message.file_as_document} icon={<Icon name="file" />}
+                        fileSize={message.file_size} photoMeta={photo ? status : undefined}
+                        downloading={downloading === message.id} disabled={downloading !== null} onDownload={() => void download(message)} />}
+                      {!files && <MessageActions reactions={message.reactions ?? []} disabled={reactingTo !== null}
+                        onReply={() => { changeDraft({ body, quote: quoteFor(message) }); textarea.current?.focus(); }}
+                        onReaction={emoji => { void react(message, emoji); }}
+                        download={photo ? {
+                          onClick: () => void download(message), pending: downloading === message.id, disabled: downloading !== null,
+                        } : undefined} />}
+                      {!photo && status}
+                    </article>
+                  </div>
                 </div>
-              </div>
-            );
-          })}
-          {!files && outgoing && !messages.some(message => message.request_id === outgoing.request) && (
-            <article className={styles.ownMessage} data-pending data-emoji-only={outgoingEmoji || outgoing.sticker ? "" : undefined}
-              data-photo={outgoingPhoto ? "" : undefined}>
-              {outgoing.quote && <QuoteCard quote={outgoing.quote} showName={chat.is_group} onJump={jumpTo} />}
-              {outgoing.sticker ? <Sticker id={outgoing.sticker} /> : outgoing.body && <MessageText text={outgoing.body} large={outgoingEmoji} />}
-              {outgoing.attachment && <LocalAttachment file={outgoing.attachment.file} asDocument={outgoing.attachment.asDocument} icon={<Icon name="file" />} />}
-              <footer className={styles.messageStatus}>
-                {sending ? <span role="status">{progress === null ? "Отправляем…" : progress < 100 ? "Загрузка " + progress + "%" : "Отправляем…"}</span> : <>
-                  <span>Не отправлено</span>
-                  <button type="button" onClick={() => void deliver(outgoing)}>Повторить</button>
-                  <button type="button" onClick={() => { setOutgoing(null); setActionError(""); }}>Убрать</button>
-                </>}
-              </footer>
-            </article>
-          )}
-          {hasNewer && <button type="button" className={styles.older} disabled={loadingOlder}
-            onClick={() => void navigateHistory("newer")}>Более новые сообщения</button>}
+              );
+            })}
+            {!files && outgoing && !messages.some(message => message.request_id === outgoing.request) && (
+              <article className={styles.ownMessage} data-pending data-emoji-only={outgoingEmoji || outgoing.sticker ? "" : undefined}
+                data-photo={outgoingPhoto ? "" : undefined}>
+                {outgoing.quote && <QuoteCard quote={outgoing.quote} showName={chat.is_group} onJump={jumpTo} />}
+                {outgoing.sticker ? <Sticker id={outgoing.sticker} /> : outgoing.body && <MessageText text={outgoing.body} large={outgoingEmoji} />}
+                {outgoing.attachment && <LocalAttachment file={outgoing.attachment.file} asDocument={outgoing.attachment.asDocument} icon={<Icon name="file" />} />}
+                <footer className={styles.messageStatus}>
+                  {sending ? <span role="status">{progress === null ? "Отправляем…" : progress < 100 ? "Загрузка " + progress + "%" : "Отправляем…"}</span> : <>
+                    <span>Не отправлено</span>
+                    <button type="button" onClick={() => void deliver(outgoing)}>Повторить</button>
+                    <button type="button" onClick={() => { setOutgoing(null); setActionError(""); }}>Убрать</button>
+                  </>}
+                </footer>
+              </article>
+            )}
+            {hasNewer && <button type="button" className={styles.older} disabled={loadingOlder}
+              onClick={() => void navigateHistory("newer")}>Более новые сообщения</button>}
+          </div>
         </div>
+        {!files && (!atEnd || hasNewer) && <button type="button" className={styles.jumpLatest}
+          disabled={loadingOlder} onClick={() => void navigateHistory("latest")}>↓ К последним</button>}
+        </div>
+        {actionError && <p className={styles.error} role="alert">{actionError}</p>}
+        {!files && <form className={styles.composer} onSubmit={event => { event.preventDefault(); send(); }}>
+          {expressions && <Expressions onEmoji={insertEmoji} onSticker={send} close={() => setExpressions(false)} canSend={!outgoing} />}
+          {quote && <div className={styles.draftQuote}>
+            <QuoteCard quote={quote} showName onJump={jumpTo} />
+            <CloseButton className={styles.removeQuote} aria-label="Убрать цитату"
+              onClick={() => { changeDraft({ body, quote: null }); textarea.current?.focus(); }} />
+          </div>}
+          {file && <LocalAttachment file={file.file} asDocument={file.asDocument} icon={<Icon name="file" />} compact onRemove={() => changeFile(null)} />}
+          <div className={styles.composerRow}>
+            <input type="file" ref={input} hidden disabled={sending} onChange={event => {
+              const value = event.target.files?.[0];
+              event.target.value = "";
+              if (value) attach(value, true);
+            }} />
+            <button type="button" className={styles.iconButton} aria-label="Прикрепить файл" onClick={() => input.current?.click()} disabled={sending}><Icon name="attach" /></button>
+            <div className={styles.editor} data-text={body}><textarea ref={textarea} aria-label="Сообщение" placeholder="Сообщение" enterKeyHint="send" rows={1} maxLength={4000} value={body}
+              onChange={event => changeDraft({ body: event.target.value, quote })}
+              onPaste={event => {
+                const image = clipboardPhoto(event.clipboardData);
+                if (!image) return;
+                event.preventDefault();
+                if (file) { setActionError("Уберите текущее вложение, чтобы вставить фото."); return; }
+                attach(image);
+              }}
+              onKeyDown={event => {
+                if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  if (!event.repeat) send();
+                }
+              }} /></div>
+            <button type="button" className={styles.iconButton} aria-label="Эмодзи и стикеры" aria-expanded={expressions} onClick={() => setExpressions(open => !open)}><Icon name="expressions" /></button>
+          </div>
+        </form>}
       </div>
-      {!files && (!atEnd || hasNewer) && <button type="button" className={styles.jumpLatest}
-        disabled={loadingOlder} onClick={() => void navigateHistory("latest")}>↓ К последним</button>}
-      </div>
-      {actionError && <p className={styles.error} role="alert">{actionError}</p>}
       {detailsOpen && <aside className={styles.chatDetails} aria-label="Сведения о чате">
         <header><h2>Сведения</h2><button type="button" className={styles.iconButton}
           aria-label="Закрыть сведения" onClick={() => setDetailsOpen(false)}>×</button></header>
@@ -680,39 +715,6 @@ function Conversation({ chat, userId, client, savedFile, savedDraft, onDraftChan
           onClick={() => { selectPanel(true); setDetailsOpen(false); }}>Все файлы →</button>
       </aside>}
       {groupSettings && <GroupSettings client={client} chatId={chat.id} initialTitle={chat.title} onClose={() => setGroupSettings(false)} onSaved={onChanged} />}
-      {!files && <form className={styles.composer} onSubmit={event => { event.preventDefault(); send(); }}>
-        {expressions && <Expressions onEmoji={insertEmoji} onSticker={send} close={() => setExpressions(false)} canSend={!outgoing} />}
-        {quote && <div className={styles.draftQuote}>
-          <QuoteCard quote={quote} showName onJump={jumpTo} />
-          <CloseButton className={styles.removeQuote} aria-label="Убрать цитату"
-            onClick={() => { changeDraft({ body, quote: null }); textarea.current?.focus(); }} />
-        </div>}
-        {file && <LocalAttachment file={file.file} asDocument={file.asDocument} icon={<Icon name="file" />} compact onRemove={() => changeFile(null)} />}
-        <div className={styles.composerRow}>
-          <input type="file" ref={input} hidden disabled={sending} onChange={event => {
-            const value = event.target.files?.[0];
-            event.target.value = "";
-            if (value) attach(value, true);
-          }} />
-          <button type="button" className={styles.iconButton} aria-label="Прикрепить файл" onClick={() => input.current?.click()} disabled={sending}><Icon name="attach" /></button>
-          <div className={styles.editor} data-text={body}><textarea ref={textarea} aria-label="Сообщение" placeholder="Сообщение" enterKeyHint="send" rows={1} maxLength={4000} value={body}
-            onChange={event => changeDraft({ body: event.target.value, quote })}
-            onPaste={event => {
-              const image = clipboardPhoto(event.clipboardData);
-              if (!image) return;
-              event.preventDefault();
-              if (file) { setActionError("Уберите текущее вложение, чтобы вставить фото."); return; }
-              attach(image);
-            }}
-            onKeyDown={event => {
-              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-                event.preventDefault();
-                if (!event.repeat) send();
-              }
-            }} /></div>
-          <button type="button" className={styles.iconButton} aria-label="Эмодзи и стикеры" aria-expanded={expressions} onClick={() => setExpressions(open => !open)}><Icon name="expressions" /></button>
-        </div>
-      </form>}
     </section>
   );
 }

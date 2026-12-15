@@ -1,7 +1,7 @@
 "use client";
 
-import ProductDetailsDialog from "../ui/ProductDetailsDialog";
-import MetricsStrip from "../ui/MetricsStrip";
+import MarketplaceSalesBreakdown from "../ui/MarketplaceSalesBreakdown";
+import { formatSalesNumber } from "../ui/marketplace-sales-format";
 
 import {
   useEffect,
@@ -101,115 +101,6 @@ const DEFAULT_SORT_KEY:
 const DEFAULT_SORT_DIRECTION:
   SortDirection =
     "desc";
-
-
-// ============================================================
-// FORMAT
-// ============================================================
-
-function formatWholeNumber(
-  value:
-    number
-    | null
-    | undefined
-) {
-
-  if (
-    value === null
-    ||
-    value === undefined
-    ||
-    Number.isNaN(
-      value
-    )
-  ) {
-
-    return "—";
-
-  }
-
-
-  return new Intl.NumberFormat(
-    "ru-RU",
-    {
-      maximumFractionDigits:
-        0,
-
-      minimumFractionDigits:
-        0,
-    }
-  ).format(
-    Math.round(
-      value
-    )
-  );
-
-}
-
-
-// ============================================================
-// ФОРМАТЫ ДЛЯ РАСКРЫТИЯ ПО СКЛАДАМ
-// ПОКА ОСТАВЛЯЕМ КАК БЫЛО
-// ============================================================
-
-function formatInteger(
-  value:
-    number
-) {
-
-  return new Intl.NumberFormat(
-    "ru-RU",
-    {
-      maximumFractionDigits:
-        0,
-    }
-  ).format(
-    value
-  );
-
-}
-
-
-function formatAverage(
-  value:
-    number
-) {
-
-  return new Intl.NumberFormat(
-    "ru-RU",
-    {
-      minimumFractionDigits:
-        2,
-
-      maximumFractionDigits:
-        2,
-    }
-  ).format(
-    value
-  );
-
-}
-
-
-function formatStockDays(
-  value:
-    number
-) {
-
-  return new Intl.NumberFormat(
-    "ru-RU",
-    {
-      minimumFractionDigits:
-        1,
-
-      maximumFractionDigits:
-        1,
-    }
-  ).format(
-    value
-  );
-
-}
 
 
 // ============================================================
@@ -1044,33 +935,7 @@ export default function YandexProductsTableClient({
                       strong
                     >
 
-                      <span
-                        className=
-                          "ym-enot-wrap"
-                      >
-
-                        <span
-                          className=
-                            "ym-product-chevron"
-
-                          aria-hidden="true"
-                        >
-                          ▶
-                        </span>
-
-
-                        <span
-                          className=
-                            "ym-enot-code"
-                        >
-                          {
-                            item.master_code
-                            ??
-                            "—"
-                          }
-                        </span>
-
-                      </span>
+                      <span className="marketplace-sales-enot">{item.master_code || "—"}</span>
 
                     </MainCell>
 
@@ -1095,10 +960,7 @@ export default function YandexProductsTableClient({
                     </MainCell>
 
 
-                    <MainCell
-                      strong
-                      text
-                    >
+                    <MainCell text className="marketplace-sales-article">
                       {item.offer_id}
                     </MainCell>
 
@@ -1108,7 +970,7 @@ export default function YandexProductsTableClient({
                       strong
                     >
                       {
-                        formatWholeNumber(
+                        formatSalesNumber(
                           item.sales
                         )
                       }
@@ -1117,16 +979,14 @@ export default function YandexProductsTableClient({
 
                     <MainCell numeric>
                       {
-                        formatWholeNumber(
-                          average
-                        )
+                        formatSalesNumber(average, 2)
                       }
                     </MainCell>
 
 
                     <MainCell numeric>
                       {
-                        formatWholeNumber(
+                        formatSalesNumber(
                           item.cancellations
                         )
                       }
@@ -1138,7 +998,7 @@ export default function YandexProductsTableClient({
                       strong
                     >
                       {
-                        formatWholeNumber(
+                        formatSalesNumber(
                           item.stock
                         )
                       }
@@ -1159,14 +1019,7 @@ export default function YandexProductsTableClient({
                       }
                     >
                       {
-                        stockDays ===
-                        null
-
-                          ? "—"
-
-                          : formatWholeNumber(
-                              stockDays
-                            )
+                        formatSalesNumber(stockDays, 1)
                       }
                     </MainCell>
 
@@ -1181,19 +1034,14 @@ export default function YandexProductsTableClient({
       </div>
 
       {selectedProduct && (
-        <ProductDetailsDialog title={selectedProduct.name || selectedProduct.offer_id}
-          subtitle={selectedProduct.offer_id} onClose={() => setSelectedProductId(null)}>
-          <h3 className="ym-warehouse-title">Продажи и остатки по складам</h3>
-          <MetricsStrip items={[
-            { label: "Строк", value: formatInteger(selectedProduct.warehouses.length) },
-            { label: "Продажи", value: formatInteger(selectedProduct.sales) },
-            { label: "Отмены", value: formatInteger(selectedProduct.cancellations) },
-            { label: "Остаток", value: formatInteger(selectedProduct.stock) },
-          ]} />
-          {selectedProduct.warehouses.length
-            ? <WarehouseTable offerId={selectedProduct.offer_id} rows={selectedProduct.warehouses} periodDays={periodDays} />
-            : <p className="muted">Данных по складам нет.</p>}
-        </ProductDetailsDialog>
+        <MarketplaceSalesBreakdown by="warehouse" productName={selectedProduct.name || selectedProduct.offer_id}
+          article={selectedProduct.offer_id} enot={selectedProduct.master_code} periodDays={periodDays}
+          rows={selectedProduct.warehouses.map(warehouse => ({
+            key: warehouse.warehouseId === null ? `name:${warehouse.warehouseName}` : `id:${warehouse.warehouseId}`,
+            name: warehouse.warehouseName, sales: warehouse.sales, daily: periodDays > 0 ? warehouse.sales / periodDays : 0,
+            cancelled: warehouse.cancellations, stock: warehouse.stock,
+          }))}
+          onClose={() => setSelectedProductId(null)} />
       )}
     </div>
   );
@@ -1402,377 +1250,6 @@ function MainCell({
     >
       {children}
     </span>
-  );
-
-}
-
-
-// ============================================================
-// WAREHOUSE TABLE
-// ОСТАВЛЯЕМ В ПРЕЖНЕМ ВИДЕ
-// ============================================================
-
-function WarehouseTable({
-  offerId,
-  rows,
-  periodDays,
-}: {
-  offerId:
-    string;
-
-  rows:
-    YandexWarehouseMetric[];
-
-  periodDays:
-    number;
-}) {
-
-  return (
-    <div className="ym-warehouse-scroll workspace-scrollport" role="region" aria-label="Данные по складам" tabIndex={0}>
-      <table
-        style={{
-          width:
-            "100%",
-
-          minWidth:
-            "680px",
-
-          borderCollapse:
-            "separate",
-
-          borderSpacing:
-            0,
-
-          border:
-            "none",
-        }}
-      >
-
-        <thead>
-
-          <tr>
-
-            <WarehouseHeader>
-              Артикул
-            </WarehouseHeader>
-
-
-            <WarehouseHeader>
-              Склад
-            </WarehouseHeader>
-
-
-            <WarehouseHeader numeric>
-              Продажи {periodDays} дн.
-            </WarehouseHeader>
-
-
-            <WarehouseHeader numeric>
-              Среднее / день
-            </WarehouseHeader>
-
-
-            <WarehouseHeader numeric>
-              Отмены
-            </WarehouseHeader>
-
-
-            <WarehouseHeader numeric>
-              Остаток
-            </WarehouseHeader>
-
-
-            <WarehouseHeader numeric>
-              Дней запаса
-            </WarehouseHeader>
-
-          </tr>
-
-        </thead>
-
-
-        <tbody>
-
-          {
-            rows.map(
-              (
-                row,
-                index
-              ) => {
-
-                const average =
-                  periodDays > 0
-
-                    ? row.sales
-                      /
-                      periodDays
-
-                    : 0;
-
-
-                const stockDays =
-                  average > 0
-
-                    ? row.stock
-                      /
-                      average
-
-                    : null;
-
-
-                const divider =
-                  index ===
-                  rows.length - 1
-
-                    ? "none"
-
-                    : "1px solid var(--table-divider, #282e38)";
-
-
-                return (
-                  <tr
-                    key={
-                      [
-                        offerId,
-                        row.warehouseId
-                        ??
-                        "null",
-                        row.warehouseName,
-                      ].join("|")
-                    }
-                  >
-
-                    <WarehouseCell
-                      divider={
-                        divider
-                      }
-
-                      strong
-                    >
-                      {offerId}
-                    </WarehouseCell>
-
-
-                    <WarehouseCell
-                      divider={
-                        divider
-                      }
-                    >
-                      {row.warehouseName}
-                    </WarehouseCell>
-
-
-                    <WarehouseCell
-                      divider={
-                        divider
-                      }
-
-                      numeric
-
-                      strong
-                    >
-                      {
-                        formatInteger(
-                          row.sales
-                        )
-                      }
-                    </WarehouseCell>
-
-
-                    <WarehouseCell
-                      divider={
-                        divider
-                      }
-
-                      numeric
-                    >
-                      {
-                        formatAverage(
-                          average
-                        )
-                      }
-                    </WarehouseCell>
-
-
-                    <WarehouseCell
-                      divider={
-                        divider
-                      }
-
-                      numeric
-                    >
-                      {
-                        formatInteger(
-                          row.cancellations
-                        )
-                      }
-                    </WarehouseCell>
-
-
-                    <WarehouseCell
-                      divider={
-                        divider
-                      }
-
-                      numeric
-
-                      strong
-                    >
-                      {
-                        formatInteger(
-                          row.stock
-                        )
-                      }
-                    </WarehouseCell>
-
-
-                    <WarehouseCell
-                      divider={
-                        divider
-                      }
-
-                      numeric
-
-                      strong
-                    >
-                      {
-                        stockDays ===
-                        null
-
-                          ? "—"
-
-                          : formatStockDays(
-                              stockDays
-                            )
-                      }
-                    </WarehouseCell>
-
-                  </tr>
-                );
-
-              }
-            )
-          }
-
-        </tbody>
-
-      </table>
-
-    </div>
-  );
-
-}
-
-
-// ============================================================
-// WAREHOUSE HEADER
-// ============================================================
-
-function WarehouseHeader({
-  children,
-  numeric = false,
-}: {
-  children:
-    ReactNode;
-
-  numeric?:
-    boolean;
-}) {
-
-  return (
-    <th
-      style={{
-        padding:
-          "12px 14px",
-
-        textAlign:
-          numeric
-            ? "right"
-            : "left",
-
-        fontSize:
-          "12px",
-
-        fontWeight:
-          700,
-
-        color:
-          "var(--text-secondary, #b8c0cc)",
-
-        border:
-          "none",
-
-        borderBottom:
-          "1px solid var(--table-divider, #282e38)",
-
-        whiteSpace:
-          "nowrap",
-      }}
-    >
-      {children}
-    </th>
-  );
-
-}
-
-
-// ============================================================
-// WAREHOUSE CELL
-// ============================================================
-
-function WarehouseCell({
-  children,
-  divider,
-  numeric = false,
-  strong = false,
-}: {
-  children:
-    ReactNode;
-
-  divider:
-    string;
-
-  numeric?:
-    boolean;
-
-  strong?:
-    boolean;
-}) {
-
-  return (
-    <td
-      style={{
-        padding:
-          "12px 14px",
-
-        textAlign:
-          numeric
-            ? "right"
-            : "left",
-
-        fontSize:
-          "13px",
-
-        lineHeight:
-          1.35,
-
-        fontWeight:
-          strong
-            ? 700
-            : 500,
-
-        border:
-          "none",
-
-        borderBottom:
-          divider,
-
-        whiteSpace:
-          "nowrap",
-      }}
-    >
-      {children}
-    </td>
   );
 
 }
