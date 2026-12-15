@@ -109,6 +109,15 @@
   box-shadow: 0 12px 32px rgba(0,0,0,.28);
 }
 @media (min-width: 801px) {
+  .home-shell .home-sidebar .home-ved-nav-parent > .home-workspace-link {
+    overflow: clip;
+  }
+
+  .home-shell .home-sidebar .home-ved-nav-toggle {
+    inset-inline-start: calc(var(--workspace-sidebar-expanded-width) - 2 * var(--sidebar-menu-inset) - 38px);
+    inset-inline-end: auto;
+  }
+
   /* Pointer hover and keyboard focus are inputs to one controller, never
      independent CSS switches. A retained focus cannot reopen an old flyout. */
   .home-shell--sidebar-collapsed .home-sidebar .home-ved-nav-group[data-sidebar-flyout-open="true"] > .home-ved-subnav {

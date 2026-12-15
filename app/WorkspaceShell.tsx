@@ -9,6 +9,7 @@ import {
 
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -64,7 +65,7 @@ import "./workspace-unified-tables.css";
 import "./ui/marketplace-sales.css";
 import "./ui/sidebar-scroll.css";
 import { bindSidebarScroll } from "./ui/sidebar-scroll";
-import { beginSidebarMotion } from "./ui/sidebar-motion";
+import { beginSidebarMotion, SIDEBAR_COLLAPSED_KEY } from "./ui/sidebar-motion";
 
 
 // ============================================================
@@ -195,14 +196,10 @@ export default function WorkspaceShell({
           : "general";
 
 
-  const [
-    sidebarCollapsed,
-    setSidebarCollapsed,
-  ] =
-    useState(
-      false
-    );
-
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean | null>(null);
+  useLayoutEffect(() => {
+    setSidebarCollapsed(document.documentElement.hasAttribute("data-workspace-sidebar-collapsed"));
+  }, []);
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [mobileViewport, setMobileViewport] = useState(false);
@@ -641,41 +638,6 @@ export default function WorkspaceShell({
 
 
   // ==========================================================
-  // ВОССТАНАВЛИВАЕМ СОСТОЯНИЕ САЙДБАРА
-  // ==========================================================
-
-  useEffect(
-    () => {
-
-      try {
-
-        const savedState =
-          window
-            .localStorage
-            .getItem(
-              "workspace-sidebar-collapsed"
-            );
-
-
-        setSidebarCollapsed(
-          savedState === "1"
-        );
-
-      } catch {
-
-        /*
-         * Если localStorage недоступен,
-         * меню просто останется раскрытым.
-         */
-
-      }
-
-    },
-    []
-  );
-
-
-  // ==========================================================
   // СВОРАЧИВАНИЕ
   // ==========================================================
 
@@ -706,38 +668,15 @@ export default function WorkspaceShell({
     const shell = sidebarRef.current?.closest<HTMLElement>(".home-shell");
     if (shell) cancelSidebarMotion.current = beginSidebarMotion(shell);
 
-    setSidebarCollapsed(
-      current => {
+    const collapsed = !document.documentElement.hasAttribute("data-workspace-sidebar-collapsed");
+    document.documentElement.toggleAttribute("data-workspace-sidebar-collapsed", collapsed);
+    setSidebarCollapsed(collapsed);
 
-        const next =
-          !current;
-
-
-        try {
-
-          window
-            .localStorage
-            .setItem(
-              "workspace-sidebar-collapsed",
-              next
-                ? "1"
-                : "0"
-            );
-
-        } catch {
-
-          /*
-           * На работу меню это не влияет.
-           */
-
-        }
-
-
-        return next;
-
-      }
-    );
-
+    try {
+      window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, collapsed ? "1" : "0");
+    } catch {
+      // The open document still uses the selected sidebar state.
+    }
   }
 
 
@@ -747,6 +686,7 @@ export default function WorkspaceShell({
       data-accent-area={accentArea}
       data-workspace-mode={adminMode ? "admin" : "work"}
       data-mobile-menu-open={mobileMenuOpen || undefined}
+      data-sidebar-ready={sidebarCollapsed === null ? undefined : ""}
       data-messenger={pathname === "/messenger" ? "true" : undefined}
       className={
         "home-shell"

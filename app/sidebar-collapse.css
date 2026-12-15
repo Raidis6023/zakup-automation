@@ -167,6 +167,19 @@
     minmax(0, 1fr);
 }
 
+@media (min-width: 801px) {
+  .home-shell:not([data-sidebar-ready]) { transition: none; }
+  html[data-workspace-sidebar-collapsed] .home-shell:not([data-sidebar-ready]) {
+    --workspace-sidebar-width: var(--workspace-sidebar-collapsed-width);
+    grid-template-columns: var(--workspace-sidebar-collapsed-width) minmax(0, 1fr);
+  }
+
+  html[data-workspace-sidebar-collapsed] .home-shell:not([data-sidebar-ready]) .home-sidebar
+  :is(.home-workspace-label, .home-ved-nav-toggle, .home-ved-subnav, .home-market-theme) {
+    display: none;
+  }
+}
+
 
 /* ============================================================
    ИКОНКИ В СВЁРНУТОМ СОСТОЯНИИ

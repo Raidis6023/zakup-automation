@@ -181,9 +181,7 @@ export default function YandexProductsSectionClient({
             className=
               "muted ym-products-toggle-subtitle"
           >
-            Основная строка показывает общие показатели
-            артикула. При раскрытии — показатели
-            по конкретным складам.
+            Нажмите на товар, чтобы посмотреть продажи и остатки по складам.
           </span>
 
         </span>

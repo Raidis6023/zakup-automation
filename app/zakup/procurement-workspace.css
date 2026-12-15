@@ -106,19 +106,43 @@
   .procurement-reference-tabs a { padding-inline: var(--ui-space-2); }
 }
 
+.workspace-content--module .procurement-order-page .workspace-page-header {
+  padding-inline-end: 0;
+}
+
 .procurement-draft-start {
   display: grid;
   justify-items: end;
   gap: var(--ui-space-2);
-  margin-bottom: var(--ui-space-3);
 }
 
 .procurement-draft-controls {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: var(--ui-space-2);
+}
+
+.procurement-draft-controls > [data-workspace-field="choice"] {
+  width: auto;
+  min-width: 176px;
+}
+
+@media (max-width: 700px) {
+  .workspace-content--module .procurement-order-page .workspace-page-header {
+    height: auto;
+    flex-wrap: wrap;
+    gap: var(--ui-space-3);
+    padding-block: var(--ui-space-4);
+  }
+
+  .procurement-order-page .workspace-page-header > :first-child {
+    flex-basis: 100%;
+  }
+
+  .procurement-draft-controls {
+    flex-wrap: wrap;
+  }
 }
 
 .procurement-draft-start > p {
