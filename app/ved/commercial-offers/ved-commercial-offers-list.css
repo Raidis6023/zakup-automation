@@ -11,6 +11,20 @@
 .ved-quote-warning{color:#eeb978}.ved-quote-ready{color:#37c98e}.ved-quote-error{color:#eb6b78}
 @media(max-width:640px){.ved-quote-entry-head{align-items:flex-start;flex-direction:column}}
 
+.workspace-content--module .page.ved-commercial-offers-page > .container > .header {
+  padding-inline-end: 24px;
+}
+
+.ved-commercial-offers-page .ved-module-content {
+  padding-block-start: 4px;
+}
+
+@media (max-width: 800px) {
+  .workspace-content--module .page.ved-commercial-offers-page > .container > .header {
+    padding-inline-end: 14px;
+  }
+}
+
 .ved-quote-entries {
   min-height: 0;
   align-content: start;

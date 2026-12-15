@@ -112,7 +112,7 @@ export default async function ProcurementReferencePage({ searchParams }: {
   const tab = tabs.find(([key]) => key === params.tab)?.[0] ?? "packaging";
   const edit = typeof params.edit === "string" ? params.edit.slice(0, 64) : "";
   return <main className="page procurement-workspace"><div className="container">
-    <PageHeader title="Справочник закупа" variant="zakup" />
+    <PageHeader title="Справочник закупа" />
     <nav className="procurement-reference-tabs" aria-label="Вкладки справочника закупа">
       {tabs.map(([key, label]) => <Link key={key} href={key === "packaging" ? "/zakup/reference" : "/zakup/reference?tab=" + key}
         aria-current={tab === key ? "page" : undefined}>{label}</Link>)}

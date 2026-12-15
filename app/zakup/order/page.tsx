@@ -3,6 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { readProcurementAccess } from "@/lib/procurement/access";
 import ButtonLink from "@/app/ui/ButtonLink";
 import PageHeader from "@/app/ui/PageHeader";
+import ProcurementDraftStart from "./ProcurementDraftStart";
 import "../procurement-workspace.css";
 
 export const dynamic = "force-dynamic";
@@ -22,7 +23,8 @@ export default async function ProcurementOrderPage() {
     .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(100);
 
   return <main className="page procurement-workspace"><div className="container">
-    <PageHeader title="Сформировать заказ" variant="zakup" />
+    <PageHeader title="Сформировать заказ" />
+    {access.canEdit && <ProcurementDraftStart />}
     <section className="section procurement-panel">
       <div className="procurement-toolbar">
         <h2>Мои черновики</h2>
@@ -38,7 +40,7 @@ export default async function ProcurementOrderPage() {
               <td><ButtonLink href={"/zakup/order/" + draft.id} variant="secondary">Открыть</ButtonLink></td>
             </tr>)}</tbody>
           </table>
-        </div> : <p>Черновиков пока нет. Выберите товары в «Расчёте потребности» и нажмите «Сформировать заказ».</p>}
+        </div> : <p>Черновиков пока нет.</p>}
     </section>
   </div></main>;
 }

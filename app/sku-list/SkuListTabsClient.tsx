@@ -195,9 +195,9 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo }: {
           })}
         </div>
         <div className="sku-list-period-controls">
-          <div className="sku-list-period-control"><span>С</span><DateField variant="inline" value={from} max={to}
+          <div className="sku-list-period-control"><span>с</span><DateField variant="inline" value={from} max={to}
             aria-label="Начало периода" onChange={event => setFrom(event.target.value)} /></div>
-          <div className="sku-list-period-control"><span>По</span><DateField variant="inline" value={to} min={from} max={today}
+          <div className="sku-list-period-control"><span>по</span><DateField variant="inline" value={to} min={from} max={today}
             aria-label="Конец периода" onChange={event => setTo(event.target.value)} /></div>
         </div>
         <div className="sku-list-filters">
@@ -214,15 +214,15 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo }: {
           </label>
         </div>
       </div>
-      <MetricsStrip className="sku-list-summary" items={[
-        {label:"Выручка",value:moneyText(sum(rows.map(row => row.revenue)))},
-        {label:"Выкупы",value:purchasesText(sum(rows.map(row => row.purchases)))},
-      ]}/>
-
+      {catalog && valid && !periodError && !metrics
+        ? <p className="sku-list-summary-loading" role="status">Загружаем выручку и выкупы…</p>
+        : <MetricsStrip className="sku-list-summary" items={[
+          {label:"Выручка",value:moneyText(sum(rows.map(row => row.revenue)))},
+          {label:"Выкупы",value:purchasesText(sum(rows.map(row => row.purchases)))},
+        ]}/>}
       {catalog && (!valid ? <p role="alert">Выберите период до 366 дней включительно.</p>
         : periodError ? <p role="alert">{periodError}</p>
-          : !metrics ? <p role="status">Загружаем выручку и выкупы…</p>
-            : gaps.length > 0 && <p className="sku-list-data-gaps" role="status">Покрытие периода · {gaps.join("; ")}</p>)}
+          : gaps.length > 0 && <p className="sku-list-data-gaps" role="status">Покрытие периода · {gaps.join("; ")}</p>)}
       {statusError && !statusProduct && <p className="sku-list-status-error" role="alert">{statusError}</p>}
 
       <div className="sku-list-table-card">

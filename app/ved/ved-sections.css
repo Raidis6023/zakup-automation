@@ -15,11 +15,6 @@
   margin: 0 !important;
   gap: 18px;
 }
-.ved-module-toolbar {
-  display: flex;
-  justify-content: flex-end;
-  padding: 12px 24px 0 48px;
-}
 .ved-module-content {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
@@ -44,6 +39,5 @@
   color: var(--ws-text-muted);
 }
 @media (max-width: 800px) {
-  .ved-module-toolbar { padding: 10px 14px 0; }
   .ved-module-content { padding: 8px 14px 4px; }
 }

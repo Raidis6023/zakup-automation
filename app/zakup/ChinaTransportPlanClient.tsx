@@ -1,12 +1,11 @@
 "use client";
 
-import { useMemo, useState, useTransition, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
+import { useMemo, useState, type ReactNode } from "react";
 import Button from "../ui/Button";
 import ProductDetailsDialog from "../ui/ProductDetailsDialog";
 import { ChoiceField } from "../ui/WorkspaceDateFields";
 import Link from "next/link";
-import { createChinaTransportDraft } from "../actions";
+import { useChinaDraft } from "./useChinaDraft";
 import { dateAt, evaluateDispatch, projectDispatchLine, reviewDays, vehicles, type Dispatch, type PlanLine } from "@/lib/procurement/china-plan";
 
 const volume = (value: number) => value.toLocaleString("ru-RU", { maximumFractionDigits: 3 });
@@ -19,15 +18,12 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
   runId: string | null;
   plans: { best: Dispatch | null; current: Dispatch[]; future: Dispatch[]; split: Dispatch | null };
 }) {
-  const router = useRouter();
   const [picked, setPicked] = useState(plans.best?.vehicle.id ?? vehicles[0].id);
   const [only, setOnly] = useState("open");
   const [query, setQuery] = useState("");
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   const [selectedProductId, setSelectedProductId] = useState<string | null>(null);
-  const [requestId, setRequestId] = useState<string>();
-  const [error, setError] = useState("");
-  const [pending, startTransition] = useTransition();
+  const { openDraft, pending, error } = useChinaDraft();
   const selected = plans.current.find(plan => plan.vehicle.id === picked);
   const capacity = selected?.vehicle.capacity ?? vehicles.find(vehicle => vehicle.id === picked)!.capacity;
   const getCartons = (line: PlanLine) => quantities[picked + ":" + line.product.id] ?? line.cartons;
@@ -62,25 +58,14 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
 
   const detail = selected?.lines.find(line => line.product.id === selectedProductId);
 
-  function openDraft() {
-    const id = requestId ?? crypto.randomUUID();
-    setRequestId(id);
-    setError("");
-    startTransition(async () => {
-      const result = await createChinaTransportDraft({
-        runId, vehicleId: picked, requestId: id,
-        items: selectedLines.map(line => ({ calculationItemId: line.product.id, cartons: getCartons(line) })),
-      });
-      if (result.orderId) router.push("/zakup/order/" + result.orderId);
-      else setError(result.error ?? "Не удалось открыть заказ");
-    });
-  }
-
   return <>
     <div className="china-plan-actions">
       {calculation}
-      <Button type="button" onClick={openDraft} disabled={pending}>
-        {pending ? "Открываем черновик…" : "Сформировать заказ"}
+      <Button type="button" disabled={pending} onClick={() => openDraft({
+        runId, vehicleId: picked,
+        items: selectedLines.map(line => ({ calculationItemId: line.product.id, cartons: getCartons(line) })),
+      })}>
+        {pending ? "Открываем черновик…" : "Сформировать заказ по расчёту"}
       </Button>
     </div>
     {error && <p role="alert" className="china-plan-notice">{error}</p>}
