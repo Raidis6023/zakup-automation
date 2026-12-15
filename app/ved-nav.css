@@ -94,20 +94,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.home-shell--sidebar-collapsed .home-sidebar .home-ved-nav-toggle { display: none; }
-.home-shell--sidebar-collapsed .home-sidebar .home-ved-subnav {
-  display: none;
-  position: absolute;
-  z-index: 80;
-  top: 0;
-  left: calc(100% - 4px);
-  width: 258px;
-  padding: 9px;
-  border: 1px solid var(--ws-border);
-  border-radius: 15px;
-  background: var(--ws-sidebar);
-  box-shadow: 0 12px 32px rgba(0,0,0,.28);
-}
 @media (min-width: 801px) {
   .home-shell .home-sidebar .home-ved-nav-parent > .home-workspace-link {
     overflow: clip;
@@ -118,21 +104,33 @@
     inset-inline-end: auto;
   }
 
+  /* Let the scrollport clip fully laid-out labels and chevrons as it narrows. */
+  .home-shell .home-sidebar .home-ved-subnav {
+    box-sizing: border-box;
+    inline-size: calc(var(--workspace-sidebar-expanded-width) - 2 * var(--sidebar-menu-inset));
+  }
+  .home-shell--sidebar-collapsed:where(:not([data-sidebar-moving="true"])) .home-sidebar .home-ved-nav-toggle {
+    display: none;
+  }
+  .home-shell--sidebar-collapsed:where(:not([data-sidebar-moving="true"])) .home-sidebar .home-ved-subnav {
+    display: none;
+    z-index: 80;
+    inline-size: 258px;
+    padding: 9px;
+    border: 1px solid var(--ws-border);
+    border-radius: 15px;
+    background: var(--ws-sidebar);
+    box-shadow: 0 12px 32px rgba(0,0,0,.28);
+  }
+
   /* Pointer hover and keyboard focus are inputs to one controller, never
      independent CSS switches. A retained focus cannot reopen an old flyout. */
-  .home-shell--sidebar-collapsed .home-sidebar .home-ved-nav-group[data-sidebar-flyout-open="true"] > .home-ved-subnav {
+  .home-shell--sidebar-collapsed:where(:not([data-sidebar-moving="true"])) .home-sidebar .home-ved-nav-group[data-sidebar-flyout-open="true"] > .home-ved-subnav {
     display: flex;
   }
 }
 @media (max-width: 800px) {
   .home-shell .home-sidebar .home-ved-subnav-link { min-height: 40px; }
-  .home-shell--sidebar-collapsed .home-sidebar .home-ved-nav-toggle { display: grid; }
-  .home-shell--sidebar-collapsed .home-sidebar .home-ved-subnav {
-    position: static; width: auto; padding: 4px 0 5px 8px;
-    border: 0; box-shadow: none; background: transparent;
-  }
-  .home-shell--sidebar-collapsed .home-sidebar .home-ved-subnav--hidden { display: none; }
-  .home-shell--sidebar-collapsed .home-sidebar .home-ved-subnav:not(.home-ved-subnav--hidden) { display: flex; }
 }
 @media (prefers-reduced-motion: reduce) {
   .home-shell .home-sidebar .home-ved-nav-toggle,

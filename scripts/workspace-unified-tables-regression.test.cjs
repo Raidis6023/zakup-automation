@@ -159,7 +159,7 @@ assert.match(sidebarScrollCss,/\.home-workspaces-primary > \*\s*\{\s*flex-shrink
 assert.match(sidebarScrollCss,/\.home-workspaces-secondary\s*\{[^}]*flex: 0 0 auto;/);
 assert.match(sidebarScrollCss,/scrollbar-width: none/);
 assert.match(sidebarScrollCss,/::-webkit-scrollbar[\s\S]*?display: none/);
-assert.match(sidebarScrollCss,/\.home-shell--sidebar-collapsed .home-sidebar .home-ved-subnav\s*\{[^}]*position: fixed;/);
+assert.match(sidebarScrollCss,/\.home-shell--sidebar-collapsed:where\(:not\(\[data-sidebar-moving="true"\]\)\) .home-sidebar .home-ved-subnav\s*\{[^}]*position: fixed;/);
 assert.match(sidebarScrollSource,/addEventListener\("wheel", wheel, \{ passive: false \}\)/);
 assert.match(sidebarScrollSource,/nav\.scrollTop \+=/);
 assert.match(sidebarScrollSource,/removeEventListener\("wheel", wheel\)/);
@@ -392,7 +392,10 @@ console.log("PASS finance settings theme and viewport, scrollable ENOT tables, e
  emit(doc,"pointerover",wb.link);emit(sidebar,"click",wb.item);assert.deepEqual(opened(),[]);
  emit(doc,"pointerover",ozon.link);narrow=false;modeChanged();assert.deepEqual(opened(),[]);assert.equal(ozon.link.getAttribute("aria-expanded"),null);
  emit(doc,"pointerover",ym.link);assert.deepEqual(opened(),[]);
- narrow=true;modeChanged();emit(doc,"pointerover",ym.link);assert.deepEqual(opened(),[3]);
+ shellNode.dataset.sidebarMoving="true";narrow=true;modeChanged();
+ emit(doc,"pointerover",ym.link);assert.deepEqual(opened(),[],"No flyout while the menu is narrowing");
+ delete shellNode.dataset.sidebarMoving;modeChanged();
+ emit(doc,"pointerover",ym.link);assert.deepEqual(opened(),[3]);
  // Every grouped parent opens on hover or keyboard focus in the narrow rail.
  emit(doc,"pointerover",outside);
  for(const g of [ved,ozon,wb,ym]) g.link.dataset.sidebarDisclosure="true";

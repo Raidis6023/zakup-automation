@@ -38,9 +38,8 @@
   }
   /* A fixed descendant escapes the primary scrollport's clipping. Its anchor
      is measured on hover, focus, resize and scroll by sidebar-scroll.ts. */
-  .home-shell--sidebar-collapsed .home-sidebar .home-ved-subnav {
+  .home-shell--sidebar-collapsed:where(:not([data-sidebar-moving="true"])) .home-sidebar .home-ved-subnav {
     position: fixed;
-    box-sizing: border-box;
     top: var(--sidebar-flyout-top, calc(var(--home-topbar-height) + 12px));
     left: var(--sidebar-flyout-left, var(--workspace-sidebar-collapsed-width));
     max-height: max(48px, calc(100dvh - var(--home-topbar-height) - 24px));
@@ -48,7 +47,7 @@
     overscroll-behavior: contain;
     visibility: var(--sidebar-flyout-visibility, visible);
   }
-  .home-shell--sidebar-collapsed .home-sidebar .home-ved-subnav > * {
+  .home-shell--sidebar-collapsed:where(:not([data-sidebar-moving="true"])) .home-sidebar .home-ved-subnav > * {
     flex-shrink: 0;
   }
 }
@@ -61,12 +60,4 @@
     overscroll-behavior: contain;
   }
   .home-shell .home-sidebar > .home-workspaces-primary > * { flex-shrink: 0; }
-}
-
-@media (min-width: 801px) {
-  /* Do not measure/show an anchored flyout against an in-flight sidebar edge. */
-  .home-shell--sidebar-collapsed[data-sidebar-moving="true"] .home-sidebar .home-ved-subnav {
-    visibility: hidden;
-    pointer-events: none;
-  }
 }
