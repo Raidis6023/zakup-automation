@@ -806,9 +806,12 @@ export async function createChinaTransportDraft(input: {
     });
     if (error || typeof data !== "string" || !isUuid(data)) {
       console.error("[ZAKUP_DRAFT]", error?.message);
-      return { error: "Не удалось создать черновик. Проверьте актуальность расчёта" };
+      return { error: input.items.length
+        ? "Не удалось создать черновик. Проверьте актуальность расчёта"
+        : "Не удалось создать черновик. Повторите попытку." };
     }
     revalidatePath("/zakup");
+    revalidatePath("/zakup/order");
     revalidatePath("/ved");
     return { orderId: data };
   } catch (error) {

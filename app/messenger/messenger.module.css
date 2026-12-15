@@ -449,7 +449,8 @@ button.removeAttachment { flex: none; min-width: 30px; min-height: 30px; border-
 .stickers button { display: grid; place-items: center; min-width: 0; min-height: 64px; border-radius: 8px; }
 .emojis button:hover, .stickers button:hover { background: var(--chat-selected); }
 .stickerArt { display: block; width: min(100%, 64px); height: auto; }
-.thread .stickerArt { width: min(100%, 144px); }
+.thread .stickerArt { width: 144px; max-width: 100%; }
+.ownMessage > .stickerArt { margin-inline-start: auto; }
 
 .settingsFields { display: grid; gap: 10px; }
 .settingsFields > label { display: grid; gap: 4px; font-size: 13px; font-weight: 650; }

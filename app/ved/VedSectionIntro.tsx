@@ -23,8 +23,8 @@ export default function VedSectionIntro({
           title={title}
           description={description}
           showThemeToggle={false}
+          actions={actions}
         />
-        {actions && <div className="ved-module-toolbar">{actions}</div>}
         <section className="ved-module-content">
           {children}
         </section>

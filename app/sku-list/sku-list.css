@@ -150,8 +150,9 @@
   border-radius: 9px;
   background: var(--ws-surface);
   color: var(--ws-text-muted);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
+  line-height: 1.25;
   white-space: nowrap;
 }
 
@@ -1087,6 +1088,16 @@ html[data-theme="dark"]
 .sku-product-photo--large svg { width: 44px; height: 44px; }
 .sku-list-status-cell .sku-list-status-button { min-height: var(--ui-control-height-compact); padding-block: 0; }
 .sku-list-data-gaps { color: var(--ws-text-muted); }
+.sku-list-summary-loading {
+  display: flex;
+  align-items: center;
+  margin: var(--ui-space-2) 0;
+  padding: var(--ui-space-2) 0;
+  border-block: 1px solid var(--ws-border);
+  color: var(--ws-text-secondary);
+  font: var(--ui-font-panel);
+  font-weight: 400;
+}
 .sku-list-status-dialog {
   position: fixed;
   inset: 0;
