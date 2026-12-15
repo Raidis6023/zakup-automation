@@ -60,8 +60,10 @@ const stickers = {
 
 export type StickerId = keyof typeof stickers;
 
-export function Sticker({ id, decorative = false }: { id: StickerId; decorative?: boolean }) {
-  return <Image unoptimized className={styles.stickerArt} src={`/panda/messenger/stickers-v2/${id}.webp`}
+export function Sticker({ id, decorative = false, thumbnail = false }: {
+  id: StickerId; decorative?: boolean; thumbnail?: boolean;
+}) {
+  return <Image unoptimized className={thumbnail ? styles.stickerThumbnail : styles.stickerArt} src={`/panda/messenger/stickers-v2/${id}.webp`}
     alt={decorative ? "" : stickers[id]} width={512} height={512} />;
 }
 

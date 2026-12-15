@@ -20,6 +20,10 @@ export function attachmentKind(name: string) {
   return "file";
 }
 
+export function chatAttachmentKind(name: string, path: string, asDocument?: boolean) {
+  return asDocument || isDocumentAttachmentPath(path) ? "file" : attachmentKind(name);
+}
+
 export const bucket = "workspace-messenger";
 export const attachmentLimit = 200 * 1024 * 1024;
 const chunkSize = 6 * 1024 * 1024;

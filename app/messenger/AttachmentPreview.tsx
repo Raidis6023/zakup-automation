@@ -2,12 +2,11 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { createClient } from "@/lib/supabase/client";
-import { attachmentKind, bucket, isDocumentAttachmentPath } from "./attachment";
+import { attachmentKind, bucket, chatAttachmentKind } from "./attachment";
 import styles from "./messenger.module.css";
 
 type Client = ReturnType<typeof createClient>;
 
-const labels = { photo: "Фото", video: "Видео", file: "Файл" };
 const size = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 });
 
 function formatSize(bytes: number) {
@@ -35,17 +34,19 @@ export function LocalAttachment({ file, asDocument, icon, compact = false, onRem
       : <span className={styles.fileGlyph}>{icon}</span>}
     {(compact || preview?.file !== file) && <span className={styles.fileDetails}>
       <strong title={file.name}>{file.name}</strong>
-      <span>{labels[kind]} · {formatSize(file.size)}</span>
+      <span>{formatSize(file.size)}</span>
     </span>}
     {onRemove && <button type="button" className={styles.removeAttachment} onClick={onRemove} aria-label="Убрать вложение">×</button>}
   </div>;
 }
 
-export function ChatAttachment({ fileName, path, client, inline, asDocument, icon, downloading, disabled, onDownload }: {
+export function ChatAttachment({ fileName, path, client, inline, asDocument, icon, downloading, disabled, onDownload,
+  fileSize, photoMeta }: {
   fileName: string; path: string; client: Client; inline: boolean; asDocument?: boolean; icon: ReactNode;
   downloading: boolean; disabled: boolean; onDownload: () => void;
+  fileSize?: number | null; photoMeta?: ReactNode;
 }) {
-  const kind = asDocument || isDocumentAttachmentPath(path) ? "file" : attachmentKind(fileName);
+  const kind = chatAttachmentKind(fileName, path, asDocument);
   const container = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
   const [videoRequested, setVideoRequested] = useState(false);
@@ -74,14 +75,19 @@ export function ChatAttachment({ fileName, path, client, inline, asDocument, ico
     return () => { active = false; };
   }, [client, kind, path, shouldSign]);
 
-  return <div ref={container} className={styles.chatAttachment}>
-    {inline && kind === "photo" && media?.url !== null && <div className={styles.mediaPhoto}>
+  if (inline && kind === "photo") {
+    return <div ref={container} className={styles.mediaPhoto}>
       {media?.url
-        // Private signed URLs are shown in the browser's image context.
         // eslint-disable-next-line @next/next/no-img-element
         ? <img src={media.url} alt={fileName} decoding="async" onError={() => setMedia({ url: null })} />
-        : <span aria-hidden="true">{icon}</span>}
-    </div>}
+        : <span className={styles.photoPlaceholder} role={media ? "status" : undefined}>
+            {icon}{media ? "Фото недоступно" : null}
+          </span>}
+      {photoMeta && <div className={styles.photoMeta}>{photoMeta}</div>}
+    </div>;
+  }
+
+  return <div className={styles.chatAttachment}>
     {inline && kind === "video" && media?.url !== null && <div className={styles.videoFrame}>
       {media?.url
         ? <video src={media.url} controls playsInline preload="metadata"
@@ -95,7 +101,10 @@ export function ChatAttachment({ fileName, path, client, inline, asDocument, ico
       aria-label={"Скачать " + fileName} title={fileName}>
       <span className={styles.fileGlyph}>{icon}</span>
       <span className={styles.fileDetails}><strong>{fileName}</strong>
-        <span>{downloading ? "Скачивание…" : labels[kind] + " · Скачать"}</span>
+        <span className={styles.fileMeta}>
+          <span>{downloading ? "Скачивание…" : "Скачать"}</span>
+          {fileSize != null && <span> · {formatSize(fileSize)}</span>}
+        </span>
       </span>
     </button>
   </div>;
