@@ -4,17 +4,35 @@ const path = require("node:path");
 const ts = require("typescript");
 
 const root = path.join(__dirname, "..");
-const layoutSource = fs.readFileSync(path.join(root, "app/home-marketplace-layout.ts"), "utf8");
-const output = ts.transpileModule(layoutSource, {
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-}).outputText;
-const mod = { exports: {} };
-new Function("module", "exports", output)(mod, mod.exports);
+function loadTypeScript(file) {
+  const source = fs.readFileSync(path.join(root, file), "utf8");
+  const output = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const mod = { exports: {} };
+  new Function("module", "exports", output)(mod, mod.exports);
+  return mod.exports;
+}
+
 const {
   METRIC_IDS, DEFAULT_SIZES, DEFAULT_SLOTS,
   CARD_HEIGHT, CARD_GAP, baseCardWidth, planCardLayout,
   assistantReserve, collides, resizeCardRectangle,
-} = mod.exports;
+} = loadTypeScript("app/home-marketplace-layout.ts");
+
+const { getActiveHomeHoliday } = loadTypeScript("app/home-holidays.ts");
+const holidayDates = [
+  ["2025-10-01T04:00:00Z", null],
+  ["2026-09-30T16:59:59.999Z", null],
+  ["2026-09-30T17:00:00Z", "panda-birthday"],
+  ["2027-09-30T16:59:59.999Z", null],
+  ["2027-09-30T17:00:00Z", "panda-birthday"],
+  ["2027-10-01T16:59:59.999Z", "panda-birthday"],
+  ["2027-10-01T17:00:00Z", null],
+];
+for (const [instant, expected] of holidayDates) {
+  assert.equal(getActiveHomeHoliday(new Date(instant))?.id ?? null, expected, instant);
+}
 
 const boardWidth = 1840;
 const boardHeight = 680;

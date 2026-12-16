@@ -1,3 +1,4 @@
+import HomeHoliday from "./HomeHoliday";
 import HomeMarketplaceCards, {
   type HomeMarketplaceMetric,
   type HomePeriodMetrics,
@@ -81,6 +82,7 @@ export default function Home() {
           <h1>Главная страница</h1>
           <p>Основные рабочие пространства и быстрый доступ к разделам системы</p>
         </div>
+        <HomeHoliday />
       </div>
       <HomeMarketplaceCards metrics={metrics} />
     </section>
