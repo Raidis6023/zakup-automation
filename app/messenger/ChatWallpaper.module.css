@@ -45,3 +45,4 @@
   background-size: 100% auto;
   opacity: .76;
 }
+.wallpaper:not([data-thumbnail="true"]) { filter: blur(var(--wall-blur,0px)) brightness(var(--wall-light,100%)); }

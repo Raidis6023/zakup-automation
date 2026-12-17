@@ -8,7 +8,7 @@ import styles from "./messenger.module.css";
 export const messengerChanged = "panda:messenger-changed";
 export const messengerViewed = "panda:messenger-viewed";
 
-type UnreadChat = { id: string; title: string; count: number; latest: number; muted: boolean };
+type UnreadChat = { id: string; title: string; count: number; latest: number; preview?:string; muted: boolean };
 type Unread = { user_id: string; chats: UnreadChat[] };
 
 const desktopKey = (userId: string) => "panda-messenger-desktop:" + userId;
@@ -59,7 +59,7 @@ export function MessengerDesktopToggle({ userId }: { userId: string }) {
 function notifyDesktop(userId: string, chat: UnreadChat) {
   if ((!document.hidden && document.hasFocus()) || !desktopEnabled(userId)) return;
   try {
-    const notice = new Notification("Новое сообщение в ПАНДЕ", { tag: "panda-messenger:" + chat.id });
+    const notice = new Notification(chat.preview?chat.title:"Новое сообщение в ПАНДЕ", {body:chat.preview,tag: "panda-messenger:" + chat.id });
     notice.onclick = () => {
       window.focus();
       window.location.assign("/messenger?chat=" + chat.id);
@@ -94,7 +94,7 @@ export function useMessengerNotifications(pathname: string) {
       if (busy) { pending = true; return; }
       busy = true;
       try {
-        const { data, error } = await client.rpc("workspace_messenger_unread").abortSignal(abort.signal);
+        const { data, error } = await client.rpc("workspace_messenger_hub",{p_op:"unread"}).abortSignal(abort.signal);
         if (error || abort.signal.aborted) return;
         const { user_id, chats } = data as Unread;
         const sameUser = owner === user_id;
@@ -114,8 +114,20 @@ export function useMessengerNotifications(pathname: string) {
           && chat.latest > (seen.get(chat.id) ?? 0)
           && !(!document.hidden && document.hasFocus() && currentPath.current === "/messenger" && active.current === chat.id));
         if (fresh) {
-          setToast(fresh);
-          notifyDesktop(user_id, fresh);
+          let preview=false;
+          try{
+            const preferences=JSON.parse(localStorage.getItem("panda-hub:"+user_id)||"{}");
+            preview=preferences.preview===true;
+            if(preferences.sound){
+              const ac=new AudioContext(),tone=ac.createOscillator(),gain=ac.createGain();
+              gain.gain.value=.045;gain.gain.exponentialRampToValueAtTime(.001,ac.currentTime+.24);
+              tone.frequency.value=680;tone.connect(gain).connect(ac.destination);
+              tone.onended=()=>{void ac.close()};tone.start();tone.stop(ac.currentTime+.25);
+            }
+          }catch{/* Browser or profile may disable audio. */}
+          const safe=preview?fresh:{...fresh,preview:undefined};
+          setToast(safe);
+          notifyDesktop(user_id,safe);
         }
         for (const chat of chats) seen.set(chat.id, Math.max(seen.get(chat.id) ?? 0, chat.latest));
         setUnread(chats.reduce((total, chat) => total + chat.count, 0));
@@ -154,7 +166,7 @@ export function MessengerToast({ toast, dismiss }: {
   if (!toast) return null;
   return <aside className={styles.toast} aria-label="Оповещение мессенджера">
     <Link href={"/messenger?chat=" + toast.id} onClick={dismiss}>
-      <strong>Новое сообщение</strong><span>{toast.title}</span>
+      <strong>{toast.preview?toast.title:"Новое сообщение"}</strong><span>{toast.preview||toast.title}</span>
     </Link>
     <button type="button" onClick={dismiss} aria-label="Закрыть оповещение">×</button>
   </aside>;

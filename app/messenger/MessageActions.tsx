@@ -15,8 +15,8 @@ const reactionOptions = {
 } as const;
 export type Reaction = { emoji: string; count: number; mine: boolean };
 
-export function MessageActions({ reactions, onReply, onTask, onThread, onReaction, disabled, download }: {
-  reactions: Reaction[]; onReply: () => void; onTask: () => void; onThread: () => void; onReaction: (emoji: string) => void; disabled: boolean;
+export function MessageActions({ onMore, reactions, onReply, onTask, onThread, onReaction, disabled, download }: {
+  onMore:()=>void; reactions: Reaction[]; onReply: () => void; onTask: () => void; onThread: () => void; onReaction: (emoji: string) => void; disabled: boolean;
   download?: { onClick: () => void; pending: boolean; disabled: boolean };
 }) {
   const [picker, setPicker] = useState(false);
@@ -42,6 +42,7 @@ export function MessageActions({ reactions, onReply, onTask, onThread, onReactio
           <path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-13.2 2a4.7 4.7 0 0 0 8.4 0M9 9h.01M15 9h.01" />
         </svg>
       </button>
+      <button type="button" onClick={onMore} title="Ещё" aria-label="Действия с сообщением">•••</button>
       {download && <button type="button" disabled={download.disabled}
         aria-label={download.pending ? "Скачиваем фото" : "Скачать фото"} title="Скачать фото"
         onClick={() => { setPicker(false); download.onClick(); }}>

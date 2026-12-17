@@ -1,0 +1,144 @@
+// Run against a fresh in-memory database with @electric-sql/pglite available.
+import { createRequire } from "node:module";
+import { randomUUID } from "node:crypto";
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+const { PGlite } = createRequire(import.meta.url)("@electric-sql/pglite");
+const db = new PGlite();
+let step;
+try {
+  await db.exec(`
+create role anon;create role service_role;create role authenticated;
+create schema auth;create schema storage;
+create function auth.uid() returns uuid language sql as $$ select current_setting('test.actor')::uuid $$;
+create table public.app_profiles(id uuid primary key,first_name text,last_name text,avatar_path text);
+create table public.app_user_access(user_id uuid primary key,system_role text,is_blocked bool);
+create table storage.buckets(id text primary key,name text,public bool,file_size_limit bigint,allowed_mime_types text[]);
+create table storage.objects(name text,bucket_id text,metadata jsonb);
+create table public.app_notifications(recipient_id uuid,kind text,category text,title text,body text,href text,dedupe_key text,unique(recipient_id,dedupe_key));
+`);
+  for (const file of readdirSync("supabase/migrations")
+    .filter((p) => p.includes("messenger") && p.endsWith(".sql"))
+    .sort()) {
+    step = file;
+    await db.exec(readFileSync("supabase/migrations/" + file, "utf8"));
+  }
+  const [a, b, c] = [randomUUID(), randomUUID(), randomUUID()];
+  for (const [i, id] of [a, b, c].entries())
+    await db.exec(
+      `insert into public.app_profiles values('${id}','User${i}','Panda',null);insert into public.app_user_access values('${id}','member',false);`,
+    );
+  async function act(id) {
+    await db.exec(`set role authenticated; set test.actor='${id}'`);
+  }
+  await act(a);
+  const call = async (op, args = {}) => {
+    step = op;
+    return (await db.query("select public.workspace_messenger_hub($1,$2) x", [op, JSON.stringify(args)]))
+      .rows[0].x;
+  };
+  const chat = (
+    await db.query("select public.workspace_chat_create_everyday($1,'Test', $2) c", [[b], randomUUID()])
+  ).rows[0].c;
+  assert.equal((await call("index")).chats[0].id, chat);
+  await call("state", { value: "remote", note: "HQ" });
+  await call("pulse", { chat });
+  const send = (value, reply) => call("send", { chat, value, reply, request: randomUUID() });
+  const { id } = await send("@User1 Panda старт");
+  const args = { chat, id };
+  await call("pin", args);
+  await call("save", { ...args, value: "on", tag: "test" });
+  await call("edit", { ...args, value: "@User1 Panda тест" });
+  assert.equal((await call("versions", args)).length, 1);
+  assert.equal((await call("search", { kind: "saved", q: "тест" }))[0].id, id);
+  assert.equal((await call("page", { chat })).messages[0].pinned, true);
+  await act(c);
+  assert.equal((await call("search")).length, 0);
+  for (const op of ["thread", "edit", "people", "page", "received", "send"])
+    await assert.rejects(call(op, args), /Чат недоступен/);
+  await act(b);
+  assert.equal((await call("unread")).chats[0].latest, id);
+  assert.equal((await call("search", { kind: "mentions" })).length, 1);
+  assert.equal((await call("search", { kind: "saved" })).length, 0);
+  await assert.rejects(call("edit", { ...args, value: "no" }), /Действие недоступно/);
+  await call("received", args);
+  await call("read", args);
+  assert.ok((await call("people", args)).find((x) => x.id === b).at);
+  const reply = await send("ответ", id);
+  await act(a);
+  assert.equal((await call("thread", args)).messages.length, 2);
+  await call("decision", { chat, id: reply.id });
+  await call("resolve", args);
+  await assert.rejects(send("closed", id), /закрыто/);
+  await call("kind", { chat, value: "channel" });
+  await act(b);
+  await assert.rejects(send("forbidden"), /недоступна/);
+  await act(a);
+  await call("role", { chat, user: b });
+  await act(b);
+  await send("permitted");
+  await call("folder", { chat, value: "Test" });
+  await call("archive", { chat });
+  assert.equal((await call("index")).chats[0].archived, true);
+  const due = new Date(Date.now() + 100000).toISOString();
+  await call("schedule", { chat, value: "later", request: randomUUID(), due });
+  await call("remind", { ...args, due });
+  await db.exec(
+    "reset role;update panda_messenger.queue set due=now();update panda_messenger.flags set remind_at=now() where remind_at is not null;",
+  );
+  await act(a);
+  await call("unread");
+  await call("unread");
+  assert.equal((await call("search", { q: "later" })).length, 1);
+  await call("delete", args);
+  assert.equal((await call("search", { kind: "saved" })).length, 0);
+  const direct = (
+    await db.query("select public.workspace_chat_create_everyday($1,null,$2) c", [[b], randomUUID()])
+  ).rows[0].c;
+  assert.equal((await call("index")).chats.find((x) => x.id === direct).peer, b);
+  const request = randomUUID();
+  const path = direct + "/" + a + "/" + request;
+  await db.exec("reset role");
+  await db.query(
+    "insert into storage.objects(name,bucket_id,metadata) values ($1,'workspace-messenger',$2)",
+    [path, { size: 1234 }],
+  );
+  await act(a);
+  const attachment = { chat: direct, request, value: "", filename: "voice-123.webm", album: randomUUID() };
+  const file = await call("send", attachment);
+  assert.equal((await call("send", attachment)).id, file.id);
+  assert.equal((await call("search", { kind: "voice" })).length, 1);
+  await act(b);
+  await call("listen", { chat: direct, id: file.id });
+  assert.equal((await call("page", { chat: direct })).messages[0].listened, true);
+  await assert.rejects(call("delete", { chat: direct, id: file.id }), /Действие недоступно/);
+  await act(a);
+  await call("delete", { chat: direct, id: file.id });
+  assert.equal((await call("search", { kind: "files" })).length, 0);
+  assert.equal((await call("page", { chat: direct })).messages[0].file_path, null);
+  await call("alerts", { chat: direct, value: "mentions" });
+  await act(b);
+  await call("send", { chat: direct, value: "simple", request: randomUUID() });
+  await act(a);
+  assert.equal((await call("unread")).chats.find((x) => x.id === direct).muted, true);
+  await act(b);
+  await call("send", { chat: direct, value: "@User0 Panda", request: randomUUID() });
+  await act(a);
+  assert.equal((await call("unread")).chats.find((x) => x.id === direct).muted, false);
+  await call("note", { value: "private", request: randomUUID() });
+  assert.equal((await call("queue")).length, 1);
+  await act(b);
+  assert.equal((await call("queue")).length, 0);
+  await call("leave", { chat });
+  await assert.rejects(call("search", { chat }), /Чат недоступен/);
+  await db.exec("reset role;set role anon");
+  await assert.rejects(call("index"), /permission denied/);
+  console.log(
+    "Messenger migrations, authorization, history, receipts, threads, moderation and scheduling passed",
+  );
+} catch (e) {
+  console.error(step, e.message, e.where, e.detail, e.hint);
+  process.exitCode = 1;
+} finally {
+  await db.close();
+}

@@ -1,4 +1,5 @@
 "use client";
+import { ShareToChat } from "../messenger/ShareToChat";
 import { useLayoutEffect, useRef, useState, useEffect, type ReactNode } from "react";
 import {
   api,
@@ -493,6 +494,7 @@ export function TaskLauncher({ label, code }: { label: string; code?: string }) 
       >
         + Задача
       </button>
+      <ShareToChat label={label} code={code}/>
       {link && <LinkedTask link={link} onClose={() => setLink(undefined)} />}
     </>
   );
