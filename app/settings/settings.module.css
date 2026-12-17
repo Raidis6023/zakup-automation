@@ -259,3 +259,13 @@
 
 .previewDate { align-self: center; }
 .previewDate time { font: var(--ui-font-chat-date); }
+.sections { max-width:100%; flex-wrap:wrap; }
+.notificationRow {width:100%;display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:64px;padding:12px 18px;border-radius:20px;border:1px solid var(--ui-theme-border);background:var(--ui-theme-surface);color:var(--ui-theme-text);font:var(--ui-font-control);font-weight:650;cursor:pointer}
+.notificationRow>span {width:51px;height:30px;flex:none;background:var(--ui-theme-muted);padding:3px;border-radius:20px;box-sizing:border-box}
+.notificationRow>span::before {content:"";display:block;width:24px;height:24px;border-radius:50%;background:white;box-shadow:0 1px 4px #0003}
+.notificationRow[aria-checked=true]>span{background:var(--ui-theme-primary)}
+.notificationRow[aria-checked=true]>span::before{transform:translateX(21px)}
+.notificationRow:disabled{opacity:.6;cursor:default}
+.notificationRow:focus-visible {outline:2px solid var(--ui-theme-accent);outline-offset:3px}
+.notificationHint{font-size:13px;color:var(--ui-theme-muted);padding-inline:12px}
+@media(prefers-reduced-motion:no-preference){.notificationRow>span::before{transition:transform .16s ease-out}}

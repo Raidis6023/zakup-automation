@@ -5,10 +5,17 @@ import { MessageText } from "./Emoji";
 import { messengerChanged } from "./notifications";
 import { bucket, createMessageRequestId, uploadAttachment } from "./attachment";
 import s from "./messenger.module.css";
+import { ChatIcon, type Glyph } from "./ChatIcon";
+import { reactions, type Point } from "./chatInteractions";
+import type { Reaction } from "./MessageActions";
 export type Client = ReturnType<typeof createClient>;
 export type ChatInfo = {
   id: string;
   title: string;
+  resume?: number;
+  avatar_path?: string | null;
+  group_avatar?: string | null;
+  member_count?: number;
   is_group: boolean;
   kind: string;
   folder?: string;
@@ -53,8 +60,9 @@ type Item = Extra & {
   created_at: string;
   fresh?: boolean;
 };
-type Hit = Item & { chat_id: string; tag?: string };
+export type Hit = Item & { chat_id: string; tag?: string };
 export type Person = {
+  avatar?: string | null;
   reactions?: string[];
   id: string;
   name: string;
@@ -341,7 +349,7 @@ function range(day: string, next = false) {
   if (next) d.setDate(d.getDate() + 1);
   return d.toISOString();
 }
-function MediaThumb({ client, item }: { client: Client; item: Hit }) {
+export function MediaThumb({ client, item }: { client: Client; item: Hit }) {
   const [url, setUrl] = useState("");
   const ref = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -382,15 +390,17 @@ export function SearchPanel({
   close,
   open,
   initial = "",
+  query = "",
   people = [],
 }: Props & {
   chats: ChatInfo[];
   chat?: string;
   open: (chat: string, id: number) => void;
   initial?: string;
+  query?: string;
   people?: Person[];
 }) {
-  const [q, Q] = useState(""),
+  const [q, Q] = useState(query),
     [kind, K] = useState(initial),
     [user, U] = useState(""),
     [from, F] = useState(""),
@@ -643,7 +653,85 @@ function future() {
   const t = new Date(Date.now() + 3600000);
   return new Date(t.getTime() - t.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
+function MenuRow({
+  icon,
+  children,
+  action,
+  danger = false,
+}: {
+  icon: Glyph;
+  children: ReactNode;
+  action: () => void;
+  danger?: boolean;
+}) {
+  return (
+    <button type="button" data-danger={danger} onClick={action}>
+      <ChatIcon name={icon} />
+      {children}
+    </button>
+  );
+}
+function MessageMenu({ point, children, close }: Close & { point: Point; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current!;
+    function position() {
+      const w = el.offsetWidth,
+        h = el.offsetHeight;
+      const x = point.x + w > window.innerWidth - 8 ? point.x - w : point.x;
+      const y = point.y + h > window.innerHeight - 8 ? point.y - h : point.y;
+      el.style.left = Math.max(8, Math.min(x, window.innerWidth - w - 8)) + "px";
+      el.style.top = Math.max(8, Math.min(y, window.innerHeight - h - 8)) + "px";
+    }
+    el.showModal();
+    position();
+    const observer = new ResizeObserver(position);
+    observer.observe(el);
+    window.addEventListener("resize", position);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", position);
+      el.close();
+    };
+  }, [point]);
+  return (
+    <dialog
+      ref={ref}
+      aria-label="Действия с сообщением"
+      className={s.context}
+      onCancel={close}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) close();
+      }}
+      onContextMenu={(e) => e.preventDefault()}
+      onKeyDown={(e) => {
+        if (!["ArrowDown", "ArrowUp"].includes(e.key)) return;
+        const buttons = Array.from(
+          e.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"),
+        );
+        e.preventDefault();
+        buttons[
+          (buttons.indexOf(document.activeElement as HTMLButtonElement) +
+            (e.key === "ArrowDown" ? 1 : -1) +
+            buttons.length) %
+            buttons.length
+        ]?.focus();
+      }}
+    >
+      <div>{children}</div>
+    </dialog>
+  );
+}
 export function MessageOptions({
+  point,
+  quick,
+  chooseQuick,
+  react,
+  currentReactions,
+  download,
+  select,
+  unread,
+  readOnly,
   client,
   message: m,
   chat: c,
@@ -656,6 +744,15 @@ export function MessageOptions({
   thread,
 }: Props & {
   message: Item;
+  point: Point;
+  quick: string;
+  chooseQuick: (emoji: string) => void;
+  react: (emoji: string) => void;
+  currentReactions: Reaction[];
+  download: () => void;
+  select: () => void;
+  unread: () => void;
+  readOnly: boolean;
   chat: ChatInfo;
   chats: ChatInfo[];
   own: boolean;
@@ -671,6 +768,8 @@ export function MessageOptions({
     [tag, T] = useState(""),
     [due, D] = useState(future),
     [dest, A] = useState("");
+  const [expanded, expand] = useState(false);
+  const [reason, setReason] = useState("");
   const [versions, H] = useState<{ body: string; changed: string }[]>([]);
   const people = usePeople(client, c.id, m.id);
   const args = { id: m.id, chat: c.id };
@@ -708,43 +807,115 @@ export function MessageOptions({
       sticker: m.sticker,
     });
   }
-  return (
-    <Modal title={m.sender_name + " · " + stamp(m.created_at)} close={close}>
-      <div className={s.excerpt}>{m.body || m.file_name || "Стикер"}</div>
-      {people
-        .filter((p) => p.reactions?.length)
-        .map((p) => (
-          <small key={p.id}>
-            {p.name} · {p.reactions!.join(" ")}
-          </small>
-        ))}
-      {notice}
-      {!mode ? (
-        <div className={s.tools}>
-          <button onClick={reply}>Ответить</button>
-          <button onClick={thread}>Обсудить</button>
-          <button onClick={task}>Создать задачу</button>
-          <button onClick={() => run(() => navigator.clipboard.writeText(m.body || m.file_name || link()))}>
-            Копировать
-          </button>
-          <button onClick={() => run(() => navigator.clipboard.writeText(link()))}>Скопировать ссылку</button>
-          <button onClick={() => set("forward")}>Переслать</button>
-          <button onClick={() => (m.saved ? act("save", { value: "off" }, { saved: false }) : set("save"))}>
-            {m.saved ? "Убрать из избранного" : "В избранное"}
-          </button>
-          {(!c.is_group || c.owner || c.moderator) && (
-            <button onClick={() => act("pin", {}, { pinned: !m.pinned })}>
-              {m.pinned ? "Открепить" : "Закрепить"}
+  if (!mode)
+    return (
+      <MessageMenu point={point} close={close}>
+        <div className={s.reactionBar} role="group" aria-label="Реакции">
+          {reactions.slice(0, expanded ? reactions.length : 7).map(([emoji, label]) => (
+            <button
+              key={emoji}
+              type="button"
+              title={label}
+              aria-label={label}
+              aria-pressed={currentReactions.some((r) => r.emoji === emoji && r.mine)}
+              onClick={() => {
+                react(emoji);
+                close();
+              }}
+            >
+              {emoji}
             </button>
+          ))}
+          <button aria-label="Все реакции" aria-expanded={expanded} onClick={() => expand(!expanded)}>
+            <ChatIcon name="down" />
+          </button>
+        </div>
+        <div className={s.menuRows}>
+          {notice}
+          {!readOnly && (
+            <MenuRow icon="reply" action={reply}>
+              Ответить
+            </MenuRow>
           )}
-          <button onClick={() => set("remind")}>Напомнить</button>
+          <MenuRow icon="forward" action={() => set("forward")}>
+            Переслать
+          </MenuRow>
+          <MenuRow
+            icon="unread"
+            action={() =>
+              run(async () => {
+                await hub(client, "unread_from", args);
+                unread();
+              })
+            }
+          >
+            Отметить непрочитанным
+          </MenuRow>
+          {m.body && (
+            <MenuRow icon="copy" action={() => run(() => navigator.clipboard.writeText(m.body))}>
+              Скопировать текст
+            </MenuRow>
+          )}
+          <MenuRow icon="link" action={() => run(() => navigator.clipboard.writeText(link()))}>
+            Скопировать ссылку
+          </MenuRow>
+          {m.file_path && (
+            <MenuRow
+              icon="download"
+              action={() => {
+                close();
+                download();
+              }}
+            >
+              Скачать
+            </MenuRow>
+          )}
+          <MenuRow icon="check" action={select}>
+            Выбрать
+          </MenuRow>
+          <hr />
+          <MenuRow
+            icon="saved"
+            action={() => (m.saved ? act("save", { value: "off" }, { saved: false }) : set("save"))}
+          >
+            {m.saved ? "Убрать из избранного" : "В избранное"}
+          </MenuRow>
+          {(!c.is_group || c.owner || c.moderator) && (
+            <MenuRow icon="pin" action={() => act("pin", {}, { pinned: !m.pinned })}>
+              {m.pinned ? "Открепить" : "Закрепить"}
+            </MenuRow>
+          )}
+          <MenuRow icon="threads" action={thread}>
+            Обсудить
+          </MenuRow>
+          <MenuRow icon="task" action={task}>
+            Создать задачу
+          </MenuRow>
+          <MenuRow icon="clock" action={() => set("remind")}>
+            Напомнить
+          </MenuRow>
+          <MenuRow icon="smile" action={() => set("quick")}>
+            Двойной щелчок <span>{quick || "Выкл."}</span>
+          </MenuRow>
+          {people.some((p) => p.reactions?.length) && (
+            <MenuRow icon="smile" action={() => set("reactors")}>
+              Кто отреагировал
+            </MenuRow>
+          )}
           {own && (
             <>
-              <button onClick={() => set("read")}>Кто прочитал</button>
-              {!m.sticker && <button onClick={() => set("edit")}>Изменить</button>}
+              <MenuRow icon="check" action={() => set("read")}>
+                Кто прочитал
+              </MenuRow>
+              {!m.sticker && (
+                <MenuRow icon="notes" action={() => set("edit")}>
+                  Изменить
+                </MenuRow>
+              )}
               {m.edited && (
-                <button
-                  onClick={() =>
+                <MenuRow
+                  icon="clock"
+                  action={() =>
                     run(async () => {
                       H(await hub(client, "versions", args));
                       set("versions");
@@ -752,14 +923,77 @@ export function MessageOptions({
                   }
                 >
                   История правок
-                </button>
+                </MenuRow>
               )}
-              <button onClick={() => set("delete")}>Удалить</button>
             </>
           )}
+          <hr />
+          {own ? (
+            <MenuRow icon="trash" danger action={() => set("delete")}>
+              Удалить
+            </MenuRow>
+          ) : (
+            <MenuRow icon="report" danger action={() => set("report")}>
+              Пожаловаться
+            </MenuRow>
+          )}
         </div>
-      ) : (
-        <button onClick={() => set("")}>← К действиям</button>
+      </MessageMenu>
+    );
+  return (
+    <Modal
+      title={mode === "quick" ? "Реакция по двойному щелчку" : m.sender_name + " · " + stamp(m.created_at)}
+      close={close}
+    >
+      <button type="button" onClick={() => set("")}>
+        ← К действиям
+      </button>
+      {notice}
+      {mode !== "quick" && <div className={s.excerpt}>{m.body || m.file_name || "Стикер"}</div>}
+      {mode === "reactors" &&
+        people
+          .filter((p) => p.reactions?.length)
+          .map((p) => (
+            <div key={p.id}>
+              {p.name} · {p.reactions!.join(" ")}
+            </div>
+          ))}
+      {mode === "quick" && (
+        <div className={s.quickChoices}>
+          {[...reactions, ["", "Без реакции"]].map(([emoji, label]) => (
+            <button
+              key={emoji}
+              type="button"
+              aria-pressed={quick === emoji}
+              title={label}
+              aria-label={label}
+              onClick={() => {
+                chooseQuick(emoji);
+                close();
+              }}
+            >
+              {emoji || label}
+            </button>
+          ))}
+        </div>
+      )}
+      {mode === "report" && (
+        <>
+          <p>
+            Администраторы получат ваше имя, номер сообщения и причину жалобы. Текст переписки останется в
+            чате.
+          </p>
+          <textarea
+            aria-label="Причина жалобы"
+            placeholder="Что произошло?"
+            maxLength={400}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+          />
+          <button disabled={!reason.trim() || busy} onClick={() => act("report", { value: reason })}>
+            Отправить жалобу
+          </button>
+        </>
       )}
       {mode === "edit" && (
         <>
@@ -969,107 +1203,5 @@ export function Notebook({ client, chats, close }: Props & { chats: ChatInfo[] }
     </Modal>
   );
 }
-export const defaults = {
-  blur: 0,
-  brightness: 100,
-  ctrl: false,
-  compact: false,
-  preview: false,
-  sound: false,
-  quick: "👍",
-  width: 320,
-};
+export const defaults = { quick: "👍", width: 376 };
 export type Preferences = typeof defaults;
-export function PreferencesPanel({
-  client,
-  close,
-  prefs,
-  save,
-  profile,
-}: Props & {
-  prefs: Preferences;
-  save: (p: Preferences) => void;
-  profile?: { state?: string; note?: string } | null;
-}) {
-  const [state, S] = useState(profile?.state || "online"),
-    [note, N] = useState(profile?.note || ""),
-    [p, P] = useState(prefs);
-  const { run, notice, busy } = useAction(close);
-  return (
-    <Modal title="Статус и оформление" close={close}>
-      <label>
-        Статус
-        <select value={state} onChange={(e) => S(e.target.value)}>
-          {Object.entries(states).map(([k, v]) => (
-            <option key={k} value={k}>
-              {v}
-            </option>
-          ))}
-        </select>
-      </label>
-      <input
-        aria-label="Подпись к статусу"
-        placeholder="Например, на встрече до 15:00"
-        maxLength={100}
-        value={note}
-        onChange={(e) => N(e.target.value)}
-      />
-      <strong>На этом устройстве</strong>
-      <small>Сам фон меняется в настройках ПАНДЫ. Эти параметры работают поверх выбранного фона.</small>
-      <label>
-        Размытие · {p.blur} пикс.
-        <input
-          type="range"
-          min="0"
-          max="12"
-          value={p.blur}
-          onChange={(e) => P({ ...p, blur: +e.target.value })}
-        />
-      </label>
-      <label>
-        Яркость · {p.brightness}%
-        <input
-          type="range"
-          min="40"
-          max="125"
-          value={p.brightness}
-          onChange={(e) => P({ ...p, brightness: +e.target.value })}
-        />
-      </label>
-      <label>
-        Двойной щелчок
-        <select value={p.quick} onChange={(e) => P({ ...p, quick: e.target.value })}>
-          {["👍", "❤️", "🔥", "👏", "😂", "👀", ""].map((v) => (
-            <option value={v} key={v}>
-              {v || "Без реакции"}
-            </option>
-          ))}
-        </select>
-      </label>
-      {(
-        [
-          ["compact", "Компактная переписка"],
-          ["ctrl", "Отправлять по Ctrl + Enter"],
-          ["preview", "Показывать текст в оповещениях"],
-          ["sound", "Звук новых сообщений"],
-        ] as const
-      ).map(([k, l]) => (
-        <label key={k}>
-          <input type="checkbox" checked={p[k]} onChange={(e) => P({ ...p, [k]: e.target.checked })} /> {l}
-        </label>
-      ))}
-      {notice}
-      <button
-        disabled={busy}
-        onClick={() =>
-          run(async () => {
-            await hub(client, "state", { value: state, note });
-            save(p);
-          })
-        }
-      >
-        Сохранить настройки
-      </button>
-    </Modal>
-  );
-}
