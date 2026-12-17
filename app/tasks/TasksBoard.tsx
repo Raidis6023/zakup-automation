@@ -421,12 +421,16 @@ function TaskDialog({ data, source, save, onClose }: {
   data: Snapshot; source?: Source; save: (payload: Record<string, unknown>) => Promise<boolean>; onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [target, setTarget] = useState("");
+  const [target, setDepartment] = useState("");
   const [title, setTitle] = useState(source?.order ? "Заказ №" + source.order + " — " : "");
   const [urgency, setUrgency] = useState<Urgency>("current");
   const [comment, setComment] = useState("");
   const [due, setDue] = useState("");
   const [person, setPerson] = useState("");
+  function setTarget(department: string) {
+    setDepartment(department);
+    setPerson("");
+  }
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
   useLayoutEffect(() => {
@@ -458,7 +462,7 @@ function TaskDialog({ data, source, save, onClose }: {
       <h2 id="create-task-title">{source ? "Задача из сообщения" : "Новая задача"}</h2>
       <fieldset disabled={saving}>
         <label>Задача<input required maxLength={500} placeholder="Что нужно сделать?" value={title} onChange={e => setTitle(e.target.value)} /></label>
-        <label>Отдел-получатель<select required value={target} onChange={e => { setTarget(e.target.value); setPerson(""); }}>
+        <label className="tasks-department-picker">Отдел-получатель<select required value={target} onChange={e => setTarget(e.target.value)}>
           <option value="">Выберите отдел</option>
           {DEPARTMENTS.filter(([key]) => key !== data.department).map(([key, label]) =>
             <option key={key} value={key}>{label}</option>)}
