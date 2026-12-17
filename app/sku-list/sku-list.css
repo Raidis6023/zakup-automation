@@ -324,10 +324,7 @@
    TABLE
    ============================================================ */
 
-.sku-list-table-inner {
-  width: 100%;
-  min-width: 1120px;
-}
+.sku-list-table-inner { width: 100%; }
 
 
 .sku-list-total-cell {
@@ -1148,3 +1145,113 @@ html[data-theme="dark"]
   white-space: nowrap;
 }
 .sku-list-status-sizing > span { grid-area: 1 / 1; }
+
+/* Use the space left by the workspace panels, independent of window size. */
+.sku-list-table-shell {
+  container: sku-report / inline-size;
+  min-width: 0;
+}
+.sku-list-table-shell .sku-compact { display: none; }
+.sku-list-table-shell .sku-list-toolbar {
+  flex-wrap: wrap;
+  overflow: visible;
+  flex-shrink: 0;
+}
+.sku-list-table-shell .sku-list-tabs,
+.sku-list-table-shell .sku-list-period-controls {
+  flex-wrap: wrap;
+  max-width: 100%;
+  overflow: visible;
+}
+.home-shell .sku-list-table-shell .sku-list-toolbar .sku-list-filters {
+  flex: 1 1 360px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 200px);
+  min-width: 0;
+  margin: 0;
+}
+.sku-list-table-shell .sku-list-search input.workspace-search-field { padding-inline-start: 36px; }
+
+@container sku-report (max-width: 1140px) {
+  .home-shell .sku-list-table-shell .sku-list-toolbar .sku-list-filters { flex-basis: 100%; }
+  .sku-list-table-shell .sku-list-toolbar { gap: 8px 12px; }
+  .sku-list-table-shell .sku-list-tab { padding-inline: 10px; }
+  .sku-list-table-shell .sku-list-period-controls { margin: 0; }
+  .sku-list-table-shell .sku-list-period-controls::before { display: none; }
+  .sku-list-table-shell .sku-wide,
+  .sku-list-table-shell .sku-list-table col:not(.sku-list-col-number) { display: none; }
+  .sku-list-table-shell .sku-list-table col:is(.sku-list-col-product, .sku-list-col-product-all) {
+    display: table-column;
+    width: auto;
+  }
+  .sku-list-table-shell .sku-list-col-number { width: 118px; }
+  .sku-list-table-shell .sku-list-col-number:nth-last-child(2) { width: 155px; }
+  .sku-list-table-shell .sku-compact,
+  .sku-list-table-shell .sku-name-sorts {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .sku-list-table-shell .sku-name-sorts .sku-list-sort-button {
+    width: auto;
+    min-height: 32px;
+    padding: 5px 7px;
+  }
+  .sku-list-table-shell .sku-meta {
+    gap: 4px 10px;
+    margin-top: 3px;
+    color: var(--ws-text-muted);
+    font-size: 11px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .sku-list-table-shell .sku-meta .sku-list-status-button {
+    min-height: 26px;
+    height: auto;
+    padding: 2px 7px;
+    font-size: 11px;
+    white-space: normal;
+  }
+  .sku-list-table-shell .sku-product-open > span:last-child {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+  .sku-list-table-shell .sku-list-number-cell {
+    text-align: end;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+@container sku-report (max-width: 600px) {
+  .sku-list-table-shell .sku-list-tabs { gap: 4px; }
+  .sku-list-table-shell .sku-list-tab { padding-inline: 6px; }
+  .sku-list-table-shell .sku-list-table,
+  .sku-list-table-shell .sku-list-table :is(thead, tbody) { display: block; }
+  .sku-list-table-shell .sku-list-table colgroup { display: none; }
+  .sku-list-table-shell .sku-list-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  }
+  .home-shell .sku-list-table-shell .sku-list-table tr > :is(td,th) {
+    height: auto;
+    min-width: 0;
+  }
+  .sku-list-table-shell .sku-list-table tr > :nth-last-child(3),
+  .sku-list-table-shell .sku-list-table td[colspan] { grid-column: 1 / -1; }
+  .sku-list-table-shell .sku-list-table thead {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    background: var(--ws-surface);
+  }
+  .sku-list-table-shell .sku-list-table .sku-list-number-cell { text-align: center; }
+  .sku-list-table-shell .sku-list-sort-button { white-space: normal; min-height: 32px; }
+}
+@container sku-report (max-width: 420px) {
+  .home-shell .sku-list-table-shell .sku-list-toolbar .sku-list-filters { grid-template-columns: minmax(0, 1fr); }
+}

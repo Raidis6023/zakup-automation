@@ -165,13 +165,24 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo }: {
     }
   }
 
-  function sortHeading(label: string, key: Sort, className?: string) {
-    return <th scope="col" className={className} aria-sort={sort === key ? descending ? "descending" : "ascending" : undefined}>
-      <button type="button" className="sku-list-sort-button" onClick={() => {
+  function sortButton(label: string, key: Sort) {
+    return <button type="button" className="sku-list-sort-button" onClick={() => {
         if (sort === key) setDescending(!descending);
         else { setSort(key); setDescending(key === "revenue" || key === "purchases"); }
-      }}>{label}{sort === key ? (descending ? " ↓" : " ↑") : ""}</button>
+      }}>{label}{sort === key ? (descending ? " ↓" : " ↑") : ""}</button>;
+  }
+
+  function sortHeading(label: string, key: Sort, className?: string) {
+    return <th scope="col" className={className} aria-sort={sort === key ? descending ? "descending" : "ascending" : undefined}>
+      {sortButton(label, key)}
     </th>;
+  }
+
+  function statusButton(row: DisplayRow) {
+    return <Button variant="secondary" className="sku-list-status-button" aria-haspopup="dialog"
+      onClick={() => { setStatusError(""); setStatusProduct(row); }}>
+      Статусы и признаки
+    </Button>;
   }
 
   const selected = markets.filter(market => activeTab === "all" || market.id === activeTab);
@@ -202,7 +213,7 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo }: {
         </div>
         <div className="sku-list-filters">
           <label className="sku-list-search">
-            <input className="workspace-search-field" aria-label="Поиск товара в списке артикулов" type="search" autoComplete="off" value={searchQuery}
+            <input className="workspace-search-field" placeholder="Поиск товара" aria-label="Поиск товара в списке артикулов" type="search" autoComplete="off" value={searchQuery}
               onChange={event => setSearchQuery(event.target.value)} />
           </label>
           <label className="sku-list-filter-status">
@@ -235,9 +246,18 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo }: {
                 <col className={activeTab === "all" ? "sku-list-col-product-all" : "sku-list-col-product"} /><col className="sku-list-col-number" /><col className="sku-list-col-number" />
               </colgroup>
               <thead><tr>
-                {sortHeading("ЕНОТ", "enot")}<th scope="col">Статус</th>
-                {activeTab !== "all" && <>{sortHeading("SKU", "sku")}{sortHeading("Артикул продавца", "article")}</>}
-                {sortHeading("Товар", "name")}{sortHeading("Выручка, ₽", "revenue")}{sortHeading("Выкупы, шт.", "purchases")}
+                {sortHeading("ЕНОТ", "enot", "sku-wide")}<th scope="col" className="sku-wide">Статус</th>
+                {activeTab !== "all" && <>{sortHeading("SKU", "sku", "sku-wide")}{sortHeading("Артикул продавца", "article", "sku-wide")}</>}
+                <th scope="col" aria-sort={sort === "name" ? descending ? "descending" : "ascending" : undefined}>
+                  <div className="sku-name-sorts">
+                    {sortButton("Товар", "name")}
+                    <div className="sku-compact">
+                      {sortButton("ЕНОТ", "enot")}
+                      {activeTab !== "all" && <>{sortButton("SKU", "sku")}{sortButton("Артикул", "article")}</>}
+                    </div>
+                  </div>
+                </th>
+                {sortHeading("Выручка, ₽", "revenue")}{sortHeading("Выкупы, шт.", "purchases")}
               </tr></thead>
               <tbody>
                 {rows.length === 0 && <tr><td colSpan={activeTab === "all" ? 5 : 7}>
@@ -245,17 +265,18 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo }: {
                     : <span role="alert">Не удалось загрузить список артикулов и остатки.</span>}
                 </td></tr>}
                 {rows.map(row => <tr key={row.key}>
-                  <td>{row.enot ?? "—"}</td>
-                  <td className="sku-list-status-cell">
-                    <Button variant="secondary" className="sku-list-status-button" aria-haspopup="dialog"
-                      onClick={() => { setStatusError(""); setStatusProduct(row); }}>
-                      Статусы и признаки
-                    </Button>
-                  </td>
-                  {activeTab !== "all" && <><td>{row.cards[0].sku ?? "—"}</td><td>{row.article}</td></>}
+                  <td className="sku-wide">{row.enot ?? "—"}</td>
+                  <td className="sku-list-status-cell sku-wide">{statusButton(row)}</td>
+                  {activeTab !== "all" && <><td className="sku-wide">{row.cards[0].sku ?? "—"}</td><td className="sku-wide">{row.article}</td></>}
                   <td><button type="button" className="sku-product-open" aria-haspopup="dialog" onClick={() => setPreview(row)}>
                     {productPhoto(row)}<span>{row.name ?? row.article}</span>
-                  </button></td>
+                  </button>
+                    <div className="sku-compact sku-meta">
+                      <span>ЕНОТ {row.enot ?? "—"}</span>
+                      {activeTab !== "all" && <><span>SKU {row.cards[0].sku ?? "—"}</span><span>Арт. {row.article}</span></>}
+                      {statusButton(row)}
+                    </div>
+                  </td>
                   <td className="sku-list-number-cell">{moneyText(row.revenue)}</td><td className="sku-list-number-cell">{purchasesText(row.purchases)}</td>
                 </tr>)}
               </tbody>
