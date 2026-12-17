@@ -23,6 +23,7 @@ export type FinancialRow = {
   discontinued:boolean; data_gaps:string[];
   details:Array<{type_id:string;name:string;amount:number;count:number;is_advertising?:boolean;is_reference?:boolean}>;
 };
+export type OzonFinanceReport = Data;
 type Data = {
   from:string;to:string;missing_days:string[];unallocated_amount:number;
   stock_as_of?:{ozon_at:string|null;main_at:string|null;ox_at:string|null}|null;

@@ -158,6 +158,7 @@ type WorkspaceNavKey =
   | "ved-registry"
   | "ved-documents"
   | "ved-references"
+  | "manager"
   | "analytics"
   | "analytics-products"
   | "analytics-reference"
@@ -569,6 +570,8 @@ export default function WorkspaceShell({
         return pathname === "/references"
           || pathname.startsWith("/references/");
 
+      case "manager":
+        return pathname === "/manager";
       case "analytics":
         return pathname.startsWith("/analytics/");
       case "analytics-products":
@@ -990,6 +993,14 @@ export default function WorkspaceShell({
                   </nav>
                 </div>
 
+
+                <Link href="/manager" prefetch={false} className={navClass("manager")}
+                  onClick={event => handleNavClick(event, "manager")}
+                  aria-current={isNavActive("manager") ? "page" : undefined}
+                  aria-label="Руководитель" title="Руководитель">
+                  <span className="home-brand-icon"><EmeraldSidebarIcon kind="finance" /></span>
+                  <span className="home-workspace-label">Руководитель</span>
+                </Link>
 
                 <div className="home-ved-nav-group">
                   <div className="home-ved-nav-parent">
