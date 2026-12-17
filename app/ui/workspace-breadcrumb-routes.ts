@@ -13,6 +13,7 @@ type RouteSpec = {
  */
 const routes: Record<string, RouteSpec> = {
   "/sku-list": { label: "Список артикулов" },
+  "/manager": { label: "Руководитель" },
   "/zakup": { label: "Закуп" },
   "/zakup/order": { label: "Сформировать заказ", parent: "/zakup" },
   "/zakup/reference": { label: "Справочник", parent: "/zakup" },
