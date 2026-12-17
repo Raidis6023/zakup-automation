@@ -1,7 +1,8 @@
 const icons = {
+  filters: "M4 7h4m4 0h8M4 17h8m4 0h4M12 7a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm4 10a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z",
+  camera: "M3 9a2 2 0 0 1 2-2h2l2-3h6l2 3h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0",
   reply: "M10 5 3 11l7 6v-4c5 0 8 1 11 6-1-7-5-10-11-10z",
   forward: "m14 5 7 6-7 6v-4c-5 0-8 1-11 6 1-7 5-10 11-10z",
-  more: "M12 5h.01M12 12h.01M12 19h.01",
   chat: "M6 4h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-7l-5 3v-3a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3zm2 7h.01M12 11h.01M16 11h.01",
   unread: "M13 4H6a3 3 0 0 0-3 3v8a3 3 0 0 0 3 3v3l5-3h7a3 3 0 0 0 3-3v-4M22 5a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z",
   saved: "M6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16l-6-4z",
@@ -27,8 +28,15 @@ const icons = {
   collapse: "m14 6-6 6 6 6",
   archive: "M3 4h18v5H3zm2 5v11h14V9m-9 4h4",
 };
-export type Glyph = keyof typeof icons;
+export type Glyph = keyof typeof icons | "more";
 export function ChatIcon({ name }: { name: Glyph }) {
+  if (name === "more") {
+    return <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
+      <circle cx="12" cy="4.5" r="2.1" />
+      <circle cx="12" cy="12" r="2.1" />
+      <circle cx="12" cy="19.5" r="2.1" />
+    </svg>;
+  }
   return (
     <svg
       viewBox="0 0 24 24"
@@ -36,7 +44,7 @@ export function ChatIcon({ name }: { name: Glyph }) {
       height="20"
       fill="none"
       stroke="currentColor"
-      strokeWidth={name === "more" ? 3.4 : 1.8}
+      strokeWidth={1.8}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"

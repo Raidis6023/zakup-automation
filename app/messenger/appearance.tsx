@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { useEffect, useState } from "react";
 import type { createClient } from "@/lib/supabase/client";
+import { groupPhotoBucket } from "./groupPhoto";
 import { Emoji } from "./Emoji";
 import { pandaEmoji } from "./pandaEmoji";
 import styles from "./messenger.module.css";
@@ -16,7 +17,7 @@ export function Avatar({ name, path, client, symbol }: { name: string; path?: st
     if (!client || !path) return;
     let active = true;
     const load = () => {
-      void client.storage.from("avatars").createSignedUrl(path, 3600).then(({ data }) => {
+      void client.storage.from(path.startsWith("groups/") ? groupPhotoBucket : "avatars").createSignedUrl(path, 3600).then(({ data }) => {
         if (active && data) setImage({ path, url: data.signedUrl });
       });
     };

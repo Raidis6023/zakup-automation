@@ -7,12 +7,13 @@ import { bucket, createMessageRequestId, uploadAttachment } from "./attachment";
 import s from "./messenger.module.css";
 import { ChatIcon, type Glyph } from "./ChatIcon";
 import { reactions, type Point } from "./chatInteractions";
-import type { Reaction } from "./MessageActions";
+import { ReactionArt, type Reaction } from "./MessageActions";
 export type Client = ReturnType<typeof createClient>;
 export type ChatInfo = {
   id: string;
   title: string;
   resume?: number;
+  peer?: string;
   avatar_path?: string | null;
   group_avatar?: string | null;
   member_count?: number;
@@ -730,7 +731,7 @@ export function MessageOptions({
   currentReactions,
   download,
   select,
-  unread,
+  hide,
   readOnly,
   client,
   message: m,
@@ -751,7 +752,7 @@ export function MessageOptions({
   currentReactions: Reaction[];
   download: () => void;
   select: () => void;
-  unread: () => void;
+  hide: () => void;
   readOnly: boolean;
   chat: ChatInfo;
   chats: ChatInfo[];
@@ -762,14 +763,10 @@ export function MessageOptions({
   thread: () => void;
 }) {
   const { run, notice, busy } = useAction(close);
-  const [now] = useState(Date.now);
   const [mode, set] = useState(""),
     [value, V] = useState(m.body),
-    [tag, T] = useState(""),
-    [due, D] = useState(future),
     [dest, A] = useState("");
   const [expanded, expand] = useState(false);
-  const [reason, setReason] = useState("");
   const [versions, H] = useState<{ body: string; changed: string }[]>([]);
   const people = usePeople(client, c.id, m.id);
   const args = { id: m.id, chat: c.id };
@@ -778,7 +775,6 @@ export function MessageOptions({
       await hub(client, op, { ...args, ...fields });
       changed(patch);
     });
-  const link = () => location.origin + "/messenger?chat=" + c.id + "&message=" + m.id;
   async function forward() {
     const request = createMessageRequestId(!!m.file_as_document);
     if (m.file_path && m.file_name) {
@@ -823,7 +819,7 @@ export function MessageOptions({
                 close();
               }}
             >
-              {emoji}
+              <ReactionArt emoji={emoji} />
             </button>
           ))}
           <button aria-label="Все реакции" aria-expanded={expanded} onClick={() => expand(!expanded)}>
@@ -840,25 +836,11 @@ export function MessageOptions({
           <MenuRow icon="forward" action={() => set("forward")}>
             Переслать
           </MenuRow>
-          <MenuRow
-            icon="unread"
-            action={() =>
-              run(async () => {
-                await hub(client, "unread_from", args);
-                unread();
-              })
-            }
-          >
-            Отметить непрочитанным
-          </MenuRow>
           {m.body && (
             <MenuRow icon="copy" action={() => run(() => navigator.clipboard.writeText(m.body))}>
               Скопировать текст
             </MenuRow>
           )}
-          <MenuRow icon="link" action={() => run(() => navigator.clipboard.writeText(link()))}>
-            Скопировать ссылку
-          </MenuRow>
           {m.file_path && (
             <MenuRow
               icon="download"
@@ -874,12 +856,6 @@ export function MessageOptions({
             Выбрать
           </MenuRow>
           <hr />
-          <MenuRow
-            icon="saved"
-            action={() => (m.saved ? act("save", { value: "off" }, { saved: false }) : set("save"))}
-          >
-            {m.saved ? "Убрать из избранного" : "В избранное"}
-          </MenuRow>
           {(!c.is_group || c.owner || c.moderator) && (
             <MenuRow icon="pin" action={() => act("pin", {}, { pinned: !m.pinned })}>
               {m.pinned ? "Открепить" : "Закрепить"}
@@ -891,11 +867,8 @@ export function MessageOptions({
           <MenuRow icon="task" action={task}>
             Создать задачу
           </MenuRow>
-          <MenuRow icon="clock" action={() => set("remind")}>
-            Напомнить
-          </MenuRow>
           <MenuRow icon="smile" action={() => set("quick")}>
-            Двойной щелчок <span>{quick || "Выкл."}</span>
+            Двойной щелчок <span>{quick ? <ReactionArt emoji={quick} /> : "Выкл."}</span>
           </MenuRow>
           {people.some((p) => p.reactions?.length) && (
             <MenuRow icon="smile" action={() => set("reactors")}>
@@ -928,21 +901,15 @@ export function MessageOptions({
             </>
           )}
           <hr />
-          {own ? (
-            <MenuRow icon="trash" danger action={() => set("delete")}>
-              Удалить
-            </MenuRow>
-          ) : (
-            <MenuRow icon="report" danger action={() => set("report")}>
-              Пожаловаться
-            </MenuRow>
-          )}
+          <MenuRow icon="trash" danger action={() => set("delete")}>
+            Удалить
+          </MenuRow>
         </div>
       </MessageMenu>
     );
   return (
     <Modal
-      title={mode === "quick" ? "Реакция по двойному щелчку" : m.sender_name + " · " + stamp(m.created_at)}
+      title={mode === "delete" ? "Удалить сообщение?" : mode === "quick" ? "Реакция по двойному щелчку" : m.sender_name + " · " + stamp(m.created_at)}
       close={close}
     >
       <button type="button" onClick={() => set("")}>
@@ -955,7 +922,7 @@ export function MessageOptions({
           .filter((p) => p.reactions?.length)
           .map((p) => (
             <div key={p.id}>
-              {p.name} · {p.reactions!.join(" ")}
+              {p.name} · {p.reactions!.map(emoji => <ReactionArt key={emoji} emoji={emoji} />)}
             </div>
           ))}
       {mode === "quick" && (
@@ -972,28 +939,10 @@ export function MessageOptions({
                 close();
               }}
             >
-              {emoji || label}
+              {emoji ? <ReactionArt emoji={emoji} /> : label}
             </button>
           ))}
         </div>
-      )}
-      {mode === "report" && (
-        <>
-          <p>
-            Администраторы получат ваше имя, номер сообщения и причину жалобы. Текст переписки останется в
-            чате.
-          </p>
-          <textarea
-            aria-label="Причина жалобы"
-            placeholder="Что произошло?"
-            maxLength={400}
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-          />
-          <button disabled={!reason.trim() || busy} onClick={() => act("report", { value: reason })}>
-            Отправить жалобу
-          </button>
-        </>
       )}
       {mode === "edit" && (
         <>
@@ -1037,17 +986,18 @@ export function MessageOptions({
           </div>
         ))}
       {mode === "delete" && (
-        <>
-          <p>Сообщение и история правок исчезнут у всех участников.</p>
-          <button
-            disabled={busy}
-            onClick={() =>
-              act("delete", {}, { removed: new Date().toISOString(), body: "Сообщение удалено" })
-            }
-          >
-            Удалить для всех
+        <div className={s.deleteOptions}>
+          <button type="button" disabled={busy} onClick={() => run(async () => {
+            await hub(client, "hide", args);
+            hide();
+          })}>Удалить у меня</button>
+          <small>Сообщение останется у других участников.</small>
+          <button type="button" disabled={!own || busy} aria-describedby="delete-scope"
+            onClick={() => act("delete", {}, { removed: new Date().toISOString(), body: "Сообщение удалено" })}>
+            Удалить у всех
           </button>
-        </>
+          <small id="delete-scope">{own ? "Текст, вложения и история правок исчезнут из чата у всех." : "Удалить сообщение у всех может только автор."}</small>
+        </div>
       )}
       {mode === "forward" && (
         <>
@@ -1061,33 +1011,6 @@ export function MessageOptions({
           </select>
           <button disabled={busy || !dest} onClick={() => run(forward)}>
             Переслать в выбранный чат
-          </button>
-        </>
-      )}
-      {mode === "save" && (
-        <>
-          <input
-            placeholder="Метка, например «Закупки»"
-            maxLength={50}
-            value={tag}
-            onChange={(e) => T(e.target.value)}
-          />
-          <button disabled={busy} onClick={() => act("save", { value: "on", tag }, { saved: true })}>
-            Сохранить в избранное
-          </button>
-        </>
-      )}
-      {mode === "remind" && (
-        <>
-          <label>
-            Напомнить в ПАНДЕ
-            <input type="datetime-local" value={due} onChange={(e) => D(e.target.value)} />
-          </label>
-          <button
-            disabled={busy || !due || Date.parse(due) <= now}
-            onClick={() => act("remind", { due: new Date(due).toISOString() })}
-          >
-            Установить напоминание
           </button>
         </>
       )}

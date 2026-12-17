@@ -3,7 +3,7 @@
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { Modal, ChatOptions, MessageOptions, SearchPanel, Schedule, ThreadPanel, Notebook, defaults, hub, kinds, status, usePeople, type ChatInfo, type Extra, type Preferences } from "./Hub";
+import { Modal, ChatOptions, MessageOptions, SearchPanel, Schedule, ThreadPanel, defaults, hub, kinds, status, usePeople, type ChatInfo, type Extra, type Preferences } from "./Hub";
 import { Recorder, Voice } from "./Voice";
 import { orderNumber } from "./discussion";
 import { MessageTask } from "../tasks/TasksBoard";
@@ -106,9 +106,9 @@ function quoteFor(message: Message): Quote {
   return { id: message.id, name: message.sender_name, text: (message.sticker ? "Стикер" : message.body || message.file_name || "Сообщение").slice(0, 180) };
 }
 
-function QuoteCard({ quote, showName, onJump }: { quote: Quote; showName: boolean; onJump: (id: number) => void }) {
+function QuoteCard({ quote, onJump }: { quote: Quote; onJump: (id: number) => void }) {
   return <button type="button" className={styles.quoteCard} onClick={() => onJump(quote.id)}>
-    {showName && <strong>{quote.name}</strong>}<span><EmojiText text={quote.text} /></span>
+    <strong>{quote.name}</strong><span><EmojiText text={quote.text} /></span>
   </button>;
 }
 
@@ -289,9 +289,9 @@ function Conversation({ chats, prefs, onQuick, detailsOpen, setDetailsOpen, open
         }
         if (ordered.length) latestShown.current = Math.max(latestShown.current ?? 0, ordered.at(-1)!.id);
         setMessages(previous => {
-          if (!ordered.length) return previous;
-          if (!previous.length || previous.at(-1)!.id < ordered[0].id) return ordered;
-          return mergeMessages(previous, ordered);
+          if (!ordered.length || !thread.has_older || !previous.length || previous.at(-1)!.id < ordered[0].id) return ordered;
+          // A personal removal may also come from another device. Replace the refreshed range.
+          return [...previous.filter(m => m.id < ordered[0].id), ...ordered];
         });
       } finally {
         busy = false;
@@ -311,6 +311,15 @@ function Conversation({ chats, prefs, onQuick, detailsOpen, setDetailsOpen, open
       document.removeEventListener("visibilitychange", queueRefresh);
     };
   }, [files, history, markLatest, setMoreRecent, targetId,hadMarker,client,chat.id,resume,onChanged]);
+
+  function dropMessage(id: number) {
+    historyVersion.current++;
+    setMessages(previous => previous.filter(m => m.id !== id).map(m =>
+      m.quote?.id === id ? { ...m, quote: null } : m));
+    select(previous => previous.filter(value => value !== id));
+    if (quote?.id === id) changeDraft({ body, quote: null });
+    if (targetId === id) openChat(chat.id);
+  }
 
   const newest = messages.at(-1)?.id;
   useEffect(()=>{
@@ -361,6 +370,7 @@ function Conversation({ chats, prefs, onQuick, detailsOpen, setDetailsOpen, open
     historyVersion.current++;
     initialPage.current = true;
     latestShown.current = null;
+    select([]);
     setMessages([]);
     setLoaded(false);
     setHasOlder(false);
@@ -594,7 +604,7 @@ function Conversation({ chats, prefs, onQuick, detailsOpen, setDetailsOpen, open
         options={()=>{setDetailsOpen(false);onOptions()}} files={()=>{setDetailsOpen(false);selectPanel(true)}}
         manage={chat.is_group&&chat.owner?()=>{setDetailsOpen(false);setGroupSettings(true)}:undefined}/>}
       {menu&&<MessageOptions point={point} quick={prefs.quick} chooseQuick={onQuick} react={emoji=>void react(menu,emoji)} currentReactions={menu.reactions??[]}
-        select={()=>{toggleSelected(menu.id);setMenu(null)}} unread={()=>{setMenu(null);onBack()}} readOnly={readOnly}
+        select={()=>{toggleSelected(menu.id);setMenu(null)}} hide={()=>dropMessage(menu.id)} readOnly={readOnly}
         download={()=>void download(menu)}  client={client} chats={chats} chat={chat} message={menu} own={menu.sender_id===userId}
         close={()=>setMenu(null)} changed={patch=>setMessages(prev=>prev.map(m=>m.id===menu.id?{...m,...patch,...(patch.removed?{file_name:null,file_path:null,sticker:null,quote:null,reactions:[],saved:false,pinned:false}: {})}:m))}
         task={()=>{setTaskMessage(menu);setMenu(null)}} thread={()=>{setDiscussion(menu);setMenu(null)}} reply={()=>{changeDraft({body,quote:quoteFor(menu)});setMenu(null);textarea.current?.focus()}}/>}
@@ -653,7 +663,7 @@ function Conversation({ chats, prefs, onQuick, detailsOpen, setDetailsOpen, open
                 chatAttachmentKind(message.file_name, message.file_path, message.file_as_document) === "photo";
               const largeEmoji = !files && !message.sticker && !message.file_path ? largeMessageEmoji(message.body) : null;
               const contents = !files && <>
-                {message.quote && <QuoteCard quote={message.quote} showName={chat.is_group} onJump={jumpTo} />}
+                {message.quote && <QuoteCard quote={message.quote} onJump={jumpTo} />}
                 {message.sticker ? <Sticker id={message.sticker} /> : message.body && <MessageText text={message.body} large={largeEmoji} />}
               </>;
               const status = <footer className={styles.messageStatus}>
@@ -667,13 +677,17 @@ function Conversation({ chats, prefs, onQuick, detailsOpen, setDetailsOpen, open
                   data-continues={continues || undefined} tabIndex={-1}>
                   {(!previous || stamp !== date.format(new Date(previous.created_at))) && <div className={styles.date}><time dateTime={message.created_at}>{dayLabel}</time></div>}
                   {!files && unreadBoundary === message.id && <div className={styles.unreadBoundary}>Новые сообщения</div>}
-                  <div className={own ? styles.ownRow : styles.incomingRow} data-picked={selection.includes(message.id)}>
-                    {!!selection.length&&!message.removed&&<input type="checkbox" aria-label={"Выбрать сообщение "+message.id} checked={selection.includes(message.id)} onChange={()=>toggleSelected(message.id)}/>}
+                  <div className={own ? styles.ownRow : styles.incomingRow} data-picked={selection.includes(message.id)}
+                    data-selecting={!!selection.length && !message.removed}
+                    onClick={event => {
+                      if (selection.length && !message.removed && !(event.target as Element).closest("button,input,a,audio,video")) toggleSelected(message.id);
+                    }}>
+                    {!!selection.length&&!message.removed&&<input className={styles.messageCheck} type="checkbox" aria-label={"Выбрать сообщение "+message.id} checked={selection.includes(message.id)} onChange={()=>toggleSelected(message.id)}/>}
 
                     {!own && chat.is_group && <span className={styles.avatarSlot} title={continues ? undefined : message.sender_name}>
                       {!continues && <Avatar name={message.sender_name} path={message.avatar_path} client={client} />}
                     </span>}
-                    <article onContextMenu={e=>{if(!message.removed&&!window.getSelection()?.toString()){e.preventDefault();showMenu(message,{x:e.clientX,y:e.clientY})}}} onDoubleClick={e=>{if(prefs.quick&&!message.removed&&!(e.target as Element).closest("button,a,video,audio,input")){window.getSelection()?.removeAllRanges();void react(message,prefs.quick)}}}
+                    <article onContextMenu={e=>{if(!selection.length&&!message.removed&&!window.getSelection()?.toString()){e.preventDefault();showMenu(message,{x:e.clientX,y:e.clientY})}}} onDoubleClick={e=>{if(!selection.length&&prefs.quick&&!message.removed&&!(e.target as Element).closest("button,a,video,audio,input")){window.getSelection()?.removeAllRanges();void react(message,prefs.quick)}}}
                       data-album={!!message.album&&message.album===previous?.album} data-removed={!!message.removed} className={own ? styles.ownMessage : styles.message}
                       aria-label={!own && chat.is_group ? "Сообщение от " + message.sender_name : undefined}
                       data-emoji-only={!files && (largeEmoji || message.sticker) ? "" : undefined}
@@ -685,7 +699,7 @@ function Conversation({ chats, prefs, onQuick, detailsOpen, setDetailsOpen, open
                         fileSize={message.file_size} photoMeta={photo ? status : undefined}
                         downloading={downloading === message.id} disabled={downloading !== null} onDownload={() => void download(message)} />}
                       {!files&&!!message.replies&&<button className={styles.branch} onClick={()=>setDiscussion(message)}>{message.resolved?"Закрыто":"Ответы"} · {message.replies}{!!message.unread_replies&&" · новых "+message.unread_replies} →</button>}
-                      {!files && !message.removed && <MessageActions onMore={position=>showMenu(message,position)} reactions={message.reactions??[]} disabled={reactingTo!==null}
+                      {!files && !selection.length && !message.removed && <MessageActions onMore={position=>showMenu(message,position)} reactions={message.reactions??[]} disabled={reactingTo!==null}
                         onReply={readOnly?undefined:()=>{changeDraft({body,quote:quoteFor(message)});textarea.current?.focus()}}
                         onReaction={emoji=>void react(message,emoji)}/>}
                       {!photo && status}
@@ -697,7 +711,7 @@ function Conversation({ chats, prefs, onQuick, detailsOpen, setDetailsOpen, open
             {!files && outgoing && !messages.some(message => message.request_id === outgoing.request) && (
               <article className={styles.ownMessage} data-pending data-emoji-only={outgoingEmoji || outgoing.sticker ? "" : undefined}
                 data-photo={outgoingPhoto ? "" : undefined}>
-                {outgoing.quote && <QuoteCard quote={outgoing.quote} showName={chat.is_group} onJump={jumpTo} />}
+                {outgoing.quote && <QuoteCard quote={outgoing.quote} onJump={jumpTo} />}
                 {outgoing.sticker ? <Sticker id={outgoing.sticker} /> : outgoing.body && <MessageText text={outgoing.body} large={outgoingEmoji} />}
                 {outgoing.attachment && <LocalAttachment file={outgoing.attachment.file} asDocument={outgoing.attachment.asDocument} icon={<Icon name="file" />} />}
                 <footer className={styles.messageStatus}>
@@ -721,7 +735,8 @@ function Conversation({ chats, prefs, onQuick, detailsOpen, setDetailsOpen, open
         {!files && !readOnly && <form className={styles.composer} onSubmit={event => { event.preventDefault(); send(); }}>
           {expressions && <Expressions onEmoji={insertEmoji} onSticker={send} close={() => setExpressions(false)} canSend={!outgoing} />}
           {quote && <div className={styles.draftQuote}>
-            <QuoteCard quote={quote} showName onJump={jumpTo} />
+            <ChatIcon name="reply" />
+            <QuoteCard quote={quote} onJump={jumpTo} />
             <CloseButton className={styles.removeQuote} aria-label="Убрать цитату"
               onClick={() => { changeDraft({ body, quote: null }); textarea.current?.focus(); }} />
           </div>}
@@ -911,14 +926,14 @@ export default function Messenger() {
     <main className={`${styles.messenger} ${styles.messageColors}`} data-open={Boolean(activeChat)} aria-label="Мессенджер" data-collapsed={compact} data-expanded={expanded} style={{"--rail-width":prefs.width+"px"} as CSSProperties}>
       {profileChat&&profileChat.id!==selected&&client&&snapshot&&<ChatProfile chat={profileChat} chats={snapshot.chats} people={[]} client={client}
         close={()=>profile(null)} options={()=>{profile(null);optionsFor(profileChat.id)}} open={setSelected}/>}
-      {panel==="folders"&&<Modal title="Разделы и папки" close={()=>setPanel(null)}>
+      {panel==="filters"&&<Modal title="Фильтры чатов" close={()=>setPanel(null)}>
         <div className={styles.folderList}>
         {[["personal","Личные"],["groups","Все группы"],["orders","По заказам"],["project","Проекты"],["department","Отделы"],["mentions","Упоминания"],["pinned","Закреплённые"],["muted","Без звука"],["archive","Архив"],
         ...folders.map(f=>["folder:"+f,f])].map(([key,label])=><button key={key} type="button" aria-pressed={activeFilter===key} onClick={()=>filter(key)}><ChatIcon name={key==="archive"?"archive":"folder"}/>{label}</button>)}
         </div>
         <button onClick={()=>expand(!expanded)}><ChatIcon name="expand"/>{expanded?"Вернуть размер":"Развернуть мессенджер"}</button>
       </Modal>}
-      {client&&snapshot&&panel!==null&&panel!=="folders"&&(panel==="notes"?<Notebook client={client} chats={snapshot.chats} close={()=>setPanel(null)}/>:<SearchPanel client={client} chats={snapshot.chats} open={setSelected} initial={panel} query={panel===""?search:""} close={()=>setPanel(null)}/>)}
+      {client&&snapshot&&panel===""&&<SearchPanel client={client} chats={snapshot.chats} open={setSelected} initial="" query={search} close={()=>setPanel(null)}/>}
       {optionChat&&client&&<ChatOptions client={client} folders={folders} chat={optionChat} close={()=>optionsFor(null)}/>}
       {(!online||error)&&<div role="status" className={styles.network}>{online?error:"Нет связи. Черновик остаётся на устройстве."}</div>}
       <aside className={styles.sidebar} aria-label="Чаты">
@@ -928,10 +943,10 @@ export default function Messenger() {
         onPointerUp={()=>persist(prefs)} onDoubleClick={()=>persist({...prefs,width:defaults.width})}/>
         <button type="button" className={styles.unfold} aria-label="Развернуть список чатов" onClick={()=>collapse(false)}>»</button>
         <nav className={styles.chatRail} aria-label="Разделы чатов">
-          {([["","Все","chat"],["unread","Новые","unread"],["channel","Каналы","channel"],["saved","Избранное","saved"],["threads","Ветки","threads"],["notes","Заметки","notes"],["folders","Папки","folder"]] as const).map(([id,label,icon])=>
-           <button type="button" key={id} title={id==="threads"?"Мои обсуждения":id==="folders"?"Разделы и папки":label}
-             aria-pressed={panel===id||panel===null&&(activeFilter===id||id==="folders"&&!!activeFilter&&!["channel","unread"].includes(activeFilter))}
-             onClick={()=>{if(["saved","threads","notes","folders"].includes(id))setPanel(id);else {filter(id);setSearch("")}}}>
+          {([["","Все","chat"],["unread","Новые","unread"]] as const).map(([id,label,icon])=>
+           <button type="button" key={id} title={label}
+             aria-pressed={activeFilter===id}
+             onClick={()=>{filter(id);setSearch("")}}>
              <ChatIcon name={icon}/><span>{label}</span>
              {id==="unread"&&!!unseenCount&&<em>{unseenCount}</em>}
            </button>)}
@@ -949,6 +964,8 @@ export default function Messenger() {
           <div className={styles.search}>
             <Icon name="search" />
             <input aria-label="Поиск чатов" placeholder="Найти" value={search} onChange={event => setSearch(event.target.value)} onKeyDown={e=>{if(e.key==="Enter")setPanel("")}} />
+            {(!!folders.length || snapshot?.chats.some(chat => chat.archived)) &&
+              <button type="button" title="Фильтры чатов" aria-label="Фильтры чатов" onClick={()=>setPanel("filters")}><ChatIcon name="filters"/></button>}
             <button type="button" title="Поиск по всем сообщениям" aria-label="Поиск по всем сообщениям" onClick={()=>setPanel("")}><ChatIcon name="threads"/></button>
           </div>
           {activeFilter&&!["channel","unread"].includes(activeFilter)&&<button className={styles.filterTag} onClick={()=>filter("")}>{category.startsWith("folder:")?category.slice(7):({orders:"По заказам",personal:"Личные",groups:"Группы",mentions:"Упоминания",pinned:"Закреплённые",muted:"Без звука",archive:"Архив"} as Record<string,string>)[activeFilter]||kinds[activeFilter]} ×</button>}
@@ -1003,7 +1020,7 @@ export default function Messenger() {
             onFileChange={file => setFileDrafts(current => ({ ...current, [conversationKey]: file.length?file:undefined }))}
             chat={activeChat} client={client} userId={snapshot.user_id} onBack={() => setSelected(null)} onChanged={onChanged} />
         : <div className={styles.empty}><Icon name="chat" /><p>{snapshot && selected ? "Чат или сообщение недоступны." : "Выберите чат или начните новый"}</p></div>}
-      {creating && client && <NewChat client={client} onClose={() => setCreating(false)} onCreated={id => {
+      {creating && client && snapshot && <NewChat client={client} userId={snapshot.user_id} chats={snapshot.chats} onClose={() => setCreating(false)} onCreated={id => {
         setSelected(id);
         choose("");setSearch("");
         setOrders(false);

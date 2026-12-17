@@ -572,21 +572,40 @@ button.quoteCard {
 .draftQuote {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   min-width: 0;
-  padding: 8px 10px;
-  border-block-end: 1px solid var(--chat-line);
-}
-.draftQuote .quoteCard { min-width: 0; flex: 1; margin: 0; border-radius: 8px; }
-.draftQuote button.removeQuote {
-  color: var(--chat-text);
-  background: var(--chat-quiet);
-  border-radius: 50%;
-}
-.draftQuote button.removeQuote:hover {
+  padding: 7px 9px 0 14px;
   color: var(--chat-mark);
-  background: var(--chat-selected);
 }
+.draftQuote > svg { flex: none; width: 24px; height: 24px; }
+.draftQuote .quoteCard {
+  min-width: 0;
+  flex: 1;
+  margin: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1px;
+  padding: 4px 10px;
+  line-height: 1.25;
+  border-inline-start: 3px solid var(--chat-mark);
+  border-radius: 5px 10px 10px 5px;
+  background: color-mix(in srgb, var(--chat-accent) 10%, var(--chat-quiet));
+}
+.draftQuote .quoteCard :is(strong, span) {
+  display: block;
+  font-size: 13px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.draftQuote button.removeQuote {
+  color: var(--chat-mark);
+  background: transparent;
+  border-radius: 50%;
+  width: 32px;
+  height: 32px;
+  flex: none;
+}
+.draftQuote button.removeQuote:hover { background: var(--chat-selected); }
 .composer > .draftAttachment { max-width: min(440px, calc(100% - 20px)); margin: 8px 10px 0; }
 
 .history { container-type: inline-size; }
@@ -649,13 +668,88 @@ button.createBack { height: 32px; width: 32px; border-radius: 7px; color: var(--
 .createChoices button:hover, .createDirectory button:hover, .createDirectory button[aria-pressed="true"] {
   background: var(--chat-selected);
 }
-.createDirectory { max-height: min(36dvh, 300px); overflow: auto; }
-.personCheck { margin-inline-start: auto; color: var(--chat-mark); }
-.selectedPeople { display: flex; flex-wrap: wrap; gap: 5px; max-height: 96px; overflow-y: auto; }
-.selectedPeople button { padding: 4px 7px; border-radius: 6px; background: var(--chat-selected); color: var(--chat-text); font-size: 12px; }
-.groupAvatarPicker { display: flex; flex-wrap: wrap; gap: 5px; }
-.groupAvatarPicker button { width: 37px; height: 37px; border: 1px solid var(--chat-line); border-radius: 8px; font-size: 18px; }
-.groupAvatarPicker button[aria-pressed="true"] { background: var(--chat-selected); border-color: var(--chat-selected-line); }
+.createDirectory, .groupRoster {
+  grid-template-columns: minmax(0,1fr);
+  max-height: min(46dvh, 390px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  gap: 2px;
+}
+.createDirectory button, .groupRoster > div {
+  display: flex;
+  align-items: center;
+  padding: 7px;
+  gap: 12px;
+  border-radius: 14px;
+  font-weight: 600;
+  font-size: 15px;
+}
+.createDirectory .avatar, .groupRoster .avatar { width: 43px; height: 43px; border-radius: 50%; flex: none; }
+.personName, .groupRoster > div > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.personName small { display: block; font-weight: 400; color: var(--chat-muted); margin-top: 2px; }
+.personCheck, .thread input.messageCheck {
+  appearance: none;
+  flex: 0 0 23px;
+  width: 23px;
+  height: 23px;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  align-self: center;
+  padding: 0;
+  margin: 0 4px;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--chat-muted) 65%, transparent);
+  background: var(--chat-surface);
+  color: var(--ui-theme-primary-text);
+}
+.personCheck { margin-inline-start: auto; }
+.thread input.messageCheck { cursor: pointer; box-shadow: 0 1px 4px #0002; }
+.thread [data-selecting=true] { cursor: pointer; }
+[aria-pressed=true] > .personCheck, .thread input.messageCheck:checked {
+  background: var(--ui-theme-primary);
+  border-color: var(--ui-theme-primary);
+}
+[aria-pressed=true] > .personCheck::after, .thread input.messageCheck:checked::after {
+  content: "";
+  width: 6px;
+  height: 11px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+.selectedPeople { display: flex; flex-wrap: wrap; gap: 6px; overflow: auto; max-height: 84px; }
+.selectedPeople button {
+  display: flex; align-items: center; gap: 6px; padding: 3px 10px 3px 3px;
+  max-width: 100%; border-radius: 20px; background: var(--chat-selected); color: var(--chat-text); font-size: 13px;
+}
+.selectedPeople .avatar { width: 27px; height: 27px; font-size: 10px; border-radius: 50%; flex: none; }
+.selectedPeople button > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 125px; }
+.dialog .groupCreateFields { grid-template-columns: minmax(0,1fr); gap: 12px; }
+.groupCreateFields label { color: var(--chat-muted); font-size: 13px; }
+.groupCreateFields label input { min-width: 0; font-size: 16px; }
+.groupCreateFields strong { padding-top: 10px; border-top: 1px solid var(--chat-line); font-size: 14px; }
+.groupRoster { max-height: min(24dvh, 195px); }
+.groupPhoto {
+  justify-self: center; position: relative; display: grid; place-items: center;
+  border-radius: 50%; width: clamp(78px,15dvh,112px); aspect-ratio: 1; padding: 0;
+  background: var(--ui-theme-primary); color: var(--ui-theme-primary-text);
+}
+.groupPhoto img { width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
+.groupPhoto svg { width: 44%; height: 44%; }
+.groupPhoto span {
+  position: absolute; bottom: 0; right: 0; display: grid; place-items: center;
+  width: 32px; height: 32px; border-radius: 50%; font: 24px/1 sans-serif;
+  color: var(--chat-mark); background: var(--chat-quiet); border: 2px solid var(--chat-surface);
+}
+.clearPhoto { color: var(--chat-mark); font-size: 13px; justify-self: center; }
+.dialogActions { align-items: center; flex-wrap: wrap; }
+.dialogActions small { margin-right: auto; color: var(--chat-muted); }
+@media (max-width: 390px) {
+  .dialog { padding: 13px; }
+  .dialogActions small { width: 100%; }
+}
 
 .conversation { position: relative; }
 .chatDetails {
@@ -906,7 +1000,7 @@ button.pinChat,.chatMore{position:absolute;right:3px;top:3px;width:28px;height:2
 .thread .messageActions{flex-wrap:nowrap;max-width:none}
 .thread .messageActions>button{background:var(--ui-theme-primary);color:var(--ui-theme-primary-text);box-shadow:0 2px 6px #0002}
 .thread .messageActions>button:hover{filter:brightness(1.12)}
-.context{position:fixed;inset:auto;margin:0;padding:0;border:none;overflow:visible;background:transparent;color:var(--chat-text);width:min(332px,calc(100vw - 16px));max-width:none;max-height:none}
+.context{position:fixed;inset:auto;margin:0;padding:0;border:none;overflow:visible;background:transparent;color:var(--chat-text);width:min(384px,calc(100vw - 16px));max-width:none;max-height:none}
 .context::backdrop{background:transparent}
 .context>div{display:flex;flex-direction:column;gap:7px;max-height:calc(100dvh - 16px)}
 .reactionBar,.menuRows{background:var(--chat-surface);border:1px solid var(--chat-line);border-radius:17px;box-shadow:0 8px 32px #0003}
@@ -914,12 +1008,23 @@ button.pinChat,.chatMore{position:absolute;right:3px;top:3px;width:28px;height:2
 .reactionBar button,.quickChoices button{font-size:clamp(19px,6vw,25px);line-height:1;display:grid;place-items:center;aspect-ratio:1;border-radius:50%;padding:0}
 .reactionBar button:last-child{background:var(--chat-quiet);color:var(--chat-muted)}
 .reactionBar button[aria-expanded=true]{transform:rotate(180deg)}
-.menuRows{width:min(285px,100%);overflow:auto;padding:5px;overscroll-behavior:contain;scrollbar-width:thin}
-.menuRows button{display:flex;align-items:center;text-align:start;gap:11px;width:100%;border-radius:10px;font-size:14px;font-weight:500;min-height:36px;padding:7px 11px;color:inherit}
+.menuRows{width:100%;min-height:0;overflow:auto;padding:6px;overscroll-behavior:contain;scrollbar-width:thin}
+.menuRows button{display:flex;align-items:center;text-align:start;gap:11px;width:100%;border-radius:10px;font-size:16px;font-weight:500;min-height:clamp(41px,6.2dvh,48px);padding:8px 14px;color:inherit}
 .menuRows button span{margin-left:auto}
 .menuRows button[data-danger=true]{color:var(--ui-feedback-error,#e24c50)}
 .menuRows hr{border:0;border-top:1px solid var(--chat-line);margin:4px 8px}
-.menuRows svg{width:18px;height:18px}
+.menuRows svg{width:21px;height:21px;flex:none}
+.reactionArt { display:inline-flex; vertical-align:middle; width:24px; height:24px; align-items:center; justify-content:center }
+.reactionArt img.emojiArt { display:block; width:100%; height:100%; object-fit:contain; margin:0 }
+.reactionBar .reactionArt { width:min(9vw,38px); height:auto; aspect-ratio:1 }
+.quickChoices .reactionArt { width:min(12vw,48px); height:auto; aspect-ratio:1 }
+.reactions .reactionArt { width:21px; height:21px }
+.hub .deleteOptions { display:grid; gap:6px }
+.hub .deleteOptions button { font-size:16px; padding:12px; color:var(--ui-feedback-error,#e24c50) }
+.hub .deleteOptions small { margin:0 0 10px 4px }
+@media(max-width:375px){
+  .menuRows button{font-size:15px;gap:8px;padding-inline:9px}
+}
 .menuRows button:hover,.reactionBar button:is(:hover,[aria-pressed=true]),.quickChoices button[aria-pressed=true],.suggestions button:is(:hover,[aria-selected=true]),.formatBar button:hover{background:var(--chat-selected)}
 .quickChoices{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
 .hub .quickChoices button{font-size:25px;padding:0}
@@ -943,7 +1048,7 @@ button.pinChat,.chatMore{position:absolute;right:3px;top:3px;width:28px;height:2
 .profile h2{margin:4px 0 0;color:var(--chat-text);font-size:21px}
 .profileActions{display:flex;gap:8px;margin:14px 0 10px;width:min(100%,460px)}
 .hub .profileActions button{flex:1;min-width:0;flex-direction:column;gap:7px;padding:12px 3px;border-radius:15px;border:none;color:var(--chat-mark)}
-.hub .profileActions svg{width:21px;height:21px}
+.hub .profileActions svg{width:23px;height:23px;transform:none}
 .attachments{overflow:hidden;border-radius:18px;background:var(--chat-quiet)}
 .tabs{display:flex;overflow-x:auto;scrollbar-width:thin;border-bottom:1px solid var(--chat-line);padding:0 8px}
 .hub .tabs button{white-space:nowrap;padding:13px 10px;border-radius:0;border:0;border-bottom:3px solid transparent;color:var(--chat-muted);background:none}

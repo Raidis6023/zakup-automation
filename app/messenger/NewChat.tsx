@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { createClient } from "@/lib/supabase/client";
+import { groupPhotoBucket, prepareGroupPhoto } from "./groupPhoto";
+import { ChatIcon } from "./ChatIcon";
 import { Avatar } from "./appearance";
 import styles from "./messenger.module.css";
 
@@ -9,18 +11,19 @@ type Client = ReturnType<typeof createClient>;
 type Person = { id: string; name: string };
 type Step = "mode" | "direct" | "members" | "details";
 
-const avatars = [
-  ["📦", "Товары"], ["🚚", "Доставка"], ["🛒", "Закуп"], ["📊", "Аналитика"], ["🧾", "Документы"], ["👥", "Команда"],
-] as const;
+type KnownChat = { peer?: string; avatar_path?: string | null; online?: boolean };
 
-export default function NewChat({ client, onClose, onCreated }: {
-  client: Client; onClose: () => void; onCreated: (id: string) => void;
+export default function NewChat({ client, userId, chats, onClose, onCreated }: {
+  client: Client; userId: string; chats: KnownChat[]; onClose: () => void; onCreated: (id: string) => void;
 }) {
   const [people, setPeople] = useState<Person[] | null>(null);
   const [filter, setFilter] = useState("");
   const [step, setStep] = useState<Step>("mode");
   const [title, setTitle] = useState("");
-  const [avatar, setAvatar] = useState<string | null>(null);
+  const [photo, setPhoto] = useState<Blob | null>(null);
+  const [preview, setPreview] = useState("");
+  const [processing, setProcessing] = useState(false);
+  const picker = useRef<HTMLInputElement>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [pending, setPending] = useState(false);
   const [directoryError, setDirectoryError] = useState(false);
@@ -41,19 +44,58 @@ export default function NewChat({ client, onClose, onCreated }: {
     return () => abort.abort();
   }, [client]);
 
+  useEffect(() => () => {
+    if (preview) URL.revokeObjectURL(preview);
+  }, [preview]);
+
+  async function choosePhoto(file: File) {
+    setError("");
+    setProcessing(true);
+    try {
+      const image = await prepareGroupPhoto(file);
+      setPreview(URL.createObjectURL(image));
+      setPhoto(image);
+      request.current = null;
+    } catch {
+      setError("Не удалось открыть фото. Выберите JPG, PNG или WebP до 10 МБ.");
+    } finally {
+      setProcessing(false);
+    }
+  }
+
   async function create(members: string[], name: string | null) {
     if (pending) return;
     setPending(true);
     setError("");
-    const key = JSON.stringify([members, name, name ? avatar : null]);
+    const key = JSON.stringify([members, name, Boolean(name && photo)]);
     if (request.current?.key !== key) request.current = { key, id: crypto.randomUUID() };
-    const result = await client.rpc("workspace_chat_create_everyday", {
-      p_members: members, p_title: name, p_request: request.current.id, p_avatar: name ? avatar : null,
-    });
-    if (result.error || !result.data) {
+    const id = request.current.id;
+    const path = name && photo ? "groups/" + userId + "/" + id + ".jpg" : null;
+    try {
+      if (path && photo) {
+        const { error } = await client.storage.from(groupPhotoBucket).upload(path, photo, { upsert: false });
+        // Retrying the same request after a dropped response can hit the original object.
+        if (error && !("statusCode" in error && String(error.statusCode) === "409")) {
+          setError("Фото не загрузилось. Проверьте подключение и повторите попытку.");
+          return;
+        }
+      }
+      const result = await client.rpc("workspace_chat_create_everyday", {
+        p_members: members, p_title: name, p_request: id, p_avatar: path,
+      });
+      if (result.error || !result.data) {
+        // Only discard an unbound upload on a definitive rejection.
+        if (path && result.status >= 400 && result.status < 500) {
+          await client.storage.from(groupPhotoBucket).remove([path]);
+        }
+        throw new Error();
+      }
+      onCreated(result.data as string);
+    } catch {
       setError("Не удалось открыть чат. Попробуйте ещё раз.");
+    } finally {
       setPending(false);
-    } else onCreated(result.data as string);
+    }
   }
 
   function go(next: Step) {
@@ -64,12 +106,21 @@ export default function NewChat({ client, onClose, onCreated }: {
 
   function submit(event: FormEvent) {
     event.preventDefault();
+    if (pending || processing) return;
     if (step === "members" && selected.length) go("details");
     if (step === "details" && title.trim()) void create(selected, title.trim());
   }
 
+  const known = new Map(chats.filter(chat => chat.peer).map(chat => [chat.peer, chat]));
+  const chosen = people?.filter(person => selected.includes(person.id)) ?? [];
+  function personAvatar(person: Person) {
+    return <Avatar name={person.name} path={known.get(person.id)?.avatar_path} client={client} />;
+  }
+  function toggle(id: string) {
+    setSelected(previous => previous.includes(id) ? previous.filter(value => value !== id) : [...previous, id]);
+  }
   const visible = people?.filter(person => person.name.toLowerCase().includes(filter.trim().toLowerCase()));
-  const heading = step === "mode" ? "Новый чат" : step === "direct" ? "Написать сотруднику" : step === "members" ? "Выбрать участников" : "Настроить группу";
+  const heading = step === "mode" ? "Новый чат" : step === "direct" ? "Написать сотруднику" : step === "members" ? "Добавить участников" : "Новая группа";
 
   return <dialog ref={dialog} className={styles.dialog} aria-labelledby="messenger-new-chat-title" onCancel={event => {
     event.preventDefault();
@@ -77,7 +128,7 @@ export default function NewChat({ client, onClose, onCreated }: {
   }}>
     <form onSubmit={submit}>
       <div className={styles.createHeading}>
-        {step !== "mode" && <button className={styles.createBack} type="button" aria-label="Назад" disabled={pending}
+        {step !== "mode" && <button className={styles.createBack} type="button" aria-label="Назад" disabled={pending || processing}
           onClick={() => go(step === "details" ? "members" : "mode")}>←</button>}
         <h2 id="messenger-new-chat-title">{heading}</h2>
       </div>
@@ -86,39 +137,60 @@ export default function NewChat({ client, onClose, onCreated }: {
         <button type="button" onClick={() => go("members")}>Создать группу <span aria-hidden="true">→</span></button>
       </div>}
       {(step === "direct" || step === "members") && <fieldset disabled={pending}>
-        <input ref={focus} aria-label="Поиск сотрудников" placeholder="Найти сотрудника" value={filter} onChange={event => setFilter(event.target.value)} />
-        {step === "members" && selected.length > 0 && <div className={styles.selectedPeople} aria-label="Выбранные участники">
-          {people?.filter(person => selected.includes(person.id)).map(person => (
-            <button type="button" key={person.id} aria-label={"Исключить " + person.name}
-              onClick={() => setSelected(selected.filter(id => id !== person.id))}>{person.name} <span aria-hidden="true">×</span></button>
-          ))}
+        {step === "members" && chosen.length > 0 && <div className={styles.selectedPeople} aria-label="Выбранные участники">
+          {chosen.map(person => <button type="button" key={person.id} aria-label={"Исключить " + person.name}
+            onClick={() => toggle(person.id)}>{personAvatar(person)}<span>{person.name}</span>×</button>)}
         </div>}
+        <input ref={focus} aria-label="Поиск сотрудников" placeholder="Найти сотрудника" value={filter} onChange={event => setFilter(event.target.value)} />
         <div className={styles.createDirectory}>
-          {visible?.map(person => step === "direct"
-            ? <button type="button" key={person.id} onClick={() => void create([person.id], null)}><Avatar name={person.name} />{person.name}</button>
-            : <button type="button" key={person.id} aria-pressed={selected.includes(person.id)}
-                disabled={selected.length === 49 && !selected.includes(person.id)}
-                onClick={() => setSelected(selected.includes(person.id) ? selected.filter(id => id !== person.id) : [...selected, person.id])}>
-                <Avatar name={person.name} />{person.name}<span className={styles.personCheck} aria-hidden="true">{selected.includes(person.id) ? "✓" : "+"}</span>
-              </button>)}
+          {visible?.map(person => {
+            const checked = selected.includes(person.id);
+            const contact = known.get(person.id);
+            return <button type="button" key={person.id} aria-label={person.name}
+              aria-pressed={step === "members" ? checked : undefined}
+              disabled={step === "members" && selected.length >= 49 && !checked}
+              onClick={() => step === "direct" ? void create([person.id], null) : toggle(person.id)}>
+              {personAvatar(person)}
+              <span className={styles.personName}>{person.name}
+                {contact && <small>{contact.online ? "В сети" : "Не в сети"}</small>}
+              </span>
+              {step === "members" && <span className={styles.personCheck} aria-hidden="true" />}
+            </button>;
+          })}
           {!people && !directoryError && <p role="status">Загружаем сотрудников…</p>}
           {directoryError && <p role="alert">Не удалось загрузить список сотрудников.</p>}
           {visible?.length === 0 && <p>Сотрудники не найдены.</p>}
         </div>
       </fieldset>}
-      {step === "details" && <fieldset disabled={pending} className={styles.groupCreateFields}>
+      {step === "details" && <fieldset disabled={pending || processing} className={styles.groupCreateFields}>
+        <input type="file" hidden ref={picker} accept="image/jpeg,image/png,image/webp" aria-label="Файл фотографии группы"
+          onChange={event => {
+            const file = event.currentTarget.files?.[0];
+            event.currentTarget.value = "";
+            if (file) void choosePhoto(file);
+          }} />
+        <button type="button" className={styles.groupPhoto} aria-label={photo ? "Заменить фото" : "Загрузить фото"}
+          title={photo ? "Заменить фото" : "Загрузить фото"} onClick={() => picker.current?.click()}>
+          {photo && preview ?
+            /* eslint-disable-next-line @next/next/no-img-element */
+            <img alt="Предпросмотр фото группы" src={preview} /> : <ChatIcon name="camera" />}
+          <span aria-hidden="true">+</span>
+        </button>
+        {photo && <button className={styles.clearPhoto} type="button" onClick={() => {
+          setPhoto(null); setPreview(""); request.current = null; setError("");
+        }}>Убрать фото</button>}
         <label>Название группы<input ref={focus} value={title} onChange={event => setTitle(event.target.value)} maxLength={100} /></label>
-        <div className={styles.groupAvatarPicker} role="group" aria-label="Аватар группы">
-          {avatars.map(([icon, label]) => <button key={icon} type="button" title={label} aria-label={label}
-            aria-pressed={avatar === icon} onClick={() => setAvatar(avatar === icon ? null : icon)}>{icon}</button>)}
+        <strong>Участники · {chosen.length + 1} с вами</strong>
+        <div className={styles.groupRoster}>
+          {chosen.map(person => <div key={person.id}>{personAvatar(person)}<span>{person.name}</span></div>)}
         </div>
-        <p>Участников вместе с вами: {selected.length + 1}</p>
       </fieldset>}
       {error && <p className={styles.error} role="alert">{error}</p>}
       <div className={styles.dialogActions}>
+        {step === "members" && <small aria-live="polite">Выбрано {selected.length} из 49</small>}
         <button type="button" onClick={onClose} disabled={pending}>Отмена</button>
-        {step === "members" && <button className={styles.primary} disabled={!selected.length}>Далее</button>}
-        {step === "details" && <button className={styles.primary} disabled={pending || !title.trim()}>{pending ? "Создаём…" : "Создать группу"}</button>}
+        {step === "members" && <button className={styles.primary} disabled={!selected.length}>Далее <span aria-hidden="true">→</span></button>}
+        {step === "details" && <button className={styles.primary} disabled={pending || processing || !title.trim()}>{pending ? "Создаём…" : "Создать группу"}</button>}
       </div>
     </form>
   </dialog>;

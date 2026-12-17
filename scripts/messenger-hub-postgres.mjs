@@ -150,12 +150,64 @@ create table public.app_notifications(recipient_id uuid,kind text,category text,
   assert.equal((await call("queue")).length, 1);
   await act(b);
   assert.equal((await call("queue")).length, 0);
+  // Personal deletion is scoped to the viewer, including previews, unread counts and quotes.
+  const personal = { chat: direct, request: randomUUID(), value: "@User0 Panda hidden-text" };
+  const sent = await call("send", personal);
+  const target = { chat: direct, id: sent.id };
+  await call("pin", target);
+  await act(c);
+  await assert.rejects(call("hide", target), /Чат недоступен/);
+  await act(a);
+  await assert.rejects(call("hide", { chat, id: sent.id }), /Сообщение недоступно/);
+  const getDirect = async () => (await call("index")).chats.find(x => x.id === direct);
+  const beforeHide = await getDirect();
+  assert.equal(beforeHide.preview, personal.value);
+  await call("hide", target);
+  await call("hide", target);
+  const afterHide = await getDirect();
+  assert.equal(afterHide.unread, beforeHide.unread - 1);
+  assert.equal(afterHide.pin, null);
+  assert.notEqual(afterHide.preview, personal.value);
+  assert.notEqual((await call("unread")).chats.find(x => x.id === direct)?.latest, sent.id);
+  assert.equal((await call("search", { q: "hidden-text" })).length, 0);
+  assert.equal((await call("page", { chat: direct })).messages.some(m => m.id === sent.id), false);
+  await assert.rejects(call("page", { chat: direct, target: sent.id }), /Сообщение недоступно/);
+  await act(b);
+  assert.equal((await getDirect()).preview, personal.value);
+  assert.equal((await call("search", { q: "hidden-text" })).length, 1);
+  await call("send", { ...personal, value: "reply", reply: sent.id, request: randomUUID() });
+  assert.equal((await call("page", { chat: direct })).messages[0].quote.id, sent.id);
+  await act(a);
+  assert.equal((await call("page", { chat: direct })).messages[0].quote, null);
+
+  const groupId = randomUUID();
+  const photo = "groups/" + a + "/" + groupId + ".jpg";
+  const canAccess = async write => (await db.query("select public.workspace_group_photo_access($1,$2) ok", [photo, write])).rows[0].ok;
+  const createGroup = () => db.query("select public.workspace_chat_create_everyday($1,'Photo',$2,$3) g", [[b], groupId, photo]);
+  assert.equal(await canAccess(true), true);
+  await assert.rejects(createGroup(), /Фото группы недоступно/);
+  await db.exec("reset role");
+  await db.query("insert into storage.objects(name,bucket_id) values($1,'workspace-group-photos')", [photo]);
+  await act(c);
+  assert.equal(await canAccess(true), false);
+  await assert.rejects(createGroup(), /Фото группы недоступно/);
+  await act(a);
+  assert.equal((await createGroup()).rows[0].g, groupId);
+  assert.equal((await createGroup()).rows[0].g, groupId);
+  assert.equal(await canAccess(true), false);
+  await act(c);
+  assert.equal(await canAccess(false), false);
+  await act(b);
+  assert.equal(await canAccess(false), true);
+  assert.equal((await call("index")).chats.find(x => x.id === groupId).avatar_path, photo);
+  await call("leave", { chat: groupId });
+  assert.equal(await canAccess(false), false);
   await call("leave", { chat });
   await assert.rejects(call("search", { chat }), /Чат недоступен/);
   await db.exec("reset role;set role anon");
   await assert.rejects(call("index"), /permission denied/);
   console.log(
-    "Messenger migrations, authorization, history, receipts, threads, moderation and scheduling passed",
+    "Messenger migrations, authorization, history, receipts, threads, personal deletion, group photos, moderation and scheduling passed",
   );
 } catch (e) {
   console.error(step, e.message, e.where, e.detail, e.hint);

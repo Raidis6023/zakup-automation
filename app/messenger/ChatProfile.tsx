@@ -223,7 +223,7 @@ export function ChatProfile({
               Изменить
             </button>
           )}
-          <button onClick={options}>
+          <button onClick={options} aria-haspopup="dialog" title="Ещё">
             <ChatIcon name="more" />
             Ещё
           </button>

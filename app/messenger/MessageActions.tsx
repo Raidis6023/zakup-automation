@@ -1,7 +1,18 @@
 "use client";
 import { ChatIcon } from "./ChatIcon";
 import { reactions as options, type Point } from "./chatInteractions";
+import { Emoji } from "./Emoji";
 import s from "./messenger.module.css";
+
+// Keep existing reaction counts and the user's saved double-click preference.
+const artwork: Record<string, string> = {
+  "👍": "🫡", "❤️": "🥰", "🔥": "🤩", "👌": "😉", "👏": "🥳",
+};
+export function ReactionArt({ emoji }: { emoji: string }) {
+  return <span className={s.reactionArt} aria-hidden="true">
+    <Emoji symbol={artwork[emoji] ?? emoji} decorative />
+  </span>;
+}
 
 export type Reaction = { emoji: string; count: number; mine: boolean };
 export function MessageActions({
@@ -46,10 +57,11 @@ export function MessageActions({
               type="button"
               aria-pressed={r.mine}
               disabled={disabled}
+              aria-label={(options.find(([v]) => v === r.emoji)?.[1] || r.emoji) + " · " + r.count}
               title={options.find(([v]) => v === r.emoji)?.[1] || r.emoji}
               onClick={() => onReaction(r.emoji)}
             >
-              {r.emoji} {r.count}
+              <ReactionArt emoji={r.emoji} /> {r.count}
             </button>
           ))}
         </div>
