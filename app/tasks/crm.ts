@@ -40,7 +40,7 @@ export type Context = {
   members: Member[];
   tasks: Task[];
 };
-export type LinkInfo = { path: string; label: string; title?: string };
+export type LinkInfo = { path: string; label: string; title?: string; participantIds?: string[] };
 export type Activity = {
   id: number;
   kind: "file" | "comment" | "event";

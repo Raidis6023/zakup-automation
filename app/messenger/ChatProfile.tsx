@@ -4,18 +4,25 @@ import { Avatar } from "./appearance";
 import { ChatIcon } from "./ChatIcon";
 import {
   hub,
+  SearchPanel,
   Modal,
   MediaThumb,
   status,
-  signal,
+  usePeople,
   type Client,
   type Hit,
   type ChatInfo,
-  type Person,
+
 } from "./Hub";
 import s from "./messenger.module.css";
 
+import { below, EditGroup, Roster, Sound } from "./GroupSettings";
+import type { Point } from "./chatInteractions";
+import { TopicList } from "./Discussions";
+
 const categories = {
+  roster: "Участники",
+  topics: "Обсуждения",
   common: "Общие чаты",
   media: "Медиа",
   files: "Файлы",
@@ -159,40 +166,28 @@ export function ChatProfile({
   chat,
   client,
   chats,
-  people,
+  user,
   close,
   open,
   options,
   files,
-  manage,
 }: {
   chat: ChatInfo;
   client: Client;
   chats: ChatInfo[];
-  people: Person[];
+  user: string;
   close: () => void;
-  open: (chat: string, id?: number) => void;
-  options: () => void;
+  open: (chat: string, id?: number, topic?:string) => void;
+  options: (point: Point) => void;
   files?: () => void;
-  manage?: () => void;
 }) {
-  const [kind, show] = useState<Tab>("media"),
-    [pending, setPending] = useState(false),
-    [error, setError] = useState(false);
+  const people=usePeople(client,chat.id);
+  const [kind, show] = useState<Tab>(chat.is_group?"roster":"media");
+  const [sound,S]=useState<Point>();
+  const [edit,E]=useState(false);
   const [now] = useState(Date.now);
   const muted = chat.muted || !!(chat.silence_until && Date.parse(chat.silence_until) > now);
-  async function toggle() {
-    setPending(true);
-    setError(false);
-    try {
-      await hub(client, "alerts", { chat: chat.id, value: muted ? "all" : "off" });
-      signal();
-    } catch {
-      setError(true);
-    } finally {
-      setPending(false);
-    }
-  }
+  const [search,F]=useState<Point>();
   return (
     <Modal wide title={chat.is_group ? "Сведения о группе" : "Профиль собеседника"} close={close}>
       <div className={s.profile}>
@@ -200,8 +195,8 @@ export function ChatProfile({
         <h2>{chat.title}</h2>
         <small>
           {chat.is_group
-            ? "Участников · " + chat.member_count
-            : status(people[0] ?? { ...chat, online: !!chat.online })}
+            ? chat.member_count+" участников · "+people.filter(p=>p.online).length+" в сети"
+            : status(people.find(p=>p.id!==user) ?? { ...chat, online: !!chat.online })}
         </small>
         <div className={s.profileActions}>
           <button onClick={() => open(chat.id)}>
@@ -209,38 +204,42 @@ export function ChatProfile({
             Чат
           </button>
           <button
-            onClick={toggle}
-            disabled={pending}
+            onClick={e=>S(below(e.currentTarget))}
             aria-pressed={!muted}
-            title={muted ? "Включить уведомления" : "Отключить уведомления"}
+            title="Настроить уведомления"
           >
             <ChatIcon name={muted ? "mute" : "bell"} />
             {muted ? "Без звука" : "Звук"}
           </button>
-          {manage && (
-            <button onClick={manage}>
+          <button onClick={e=>F(below(e.currentTarget))}><ChatIcon name="search"/>Найти</button>
+          {chat.is_group&&(chat.owner||chat.moderator) && (
+            <button onClick={()=>E(true)}>
               <ChatIcon name="notes" />
               Изменить
             </button>
           )}
-          <button onClick={options} aria-haspopup="dialog" title="Ещё">
+          <button onClick={e=>options(below(e.currentTarget))} aria-haspopup="dialog" title="Ещё">
             <ChatIcon name="more" />
             Ещё
           </button>
         </div>
-        {error && <small role="alert">Не удалось изменить уведомления</small>}
+        {sound&&<Sound client={client} chat={chat} point={sound} close={()=>S(undefined)}/>}
+        {edit&&<EditGroup client={client} chat={chat} user={user} close={()=>E(false)}/>}
+        {search&&<SearchPanel client={client} chat={chat.id} chats={chats} people={people} close={()=>F(undefined)} open={open}/>}
       </div>
       <div className={s.attachments}>
         <div role="tablist" aria-label="Вложения" className={s.tabs}>
           {(Object.keys(categories) as Tab[])
-            .filter((k) => !chat.is_group || k !== "common")
+            .filter((k) => chat.is_group ? k !== "common" : k !== "topics" && k !== "roster")
             .map((k) => (
               <button role="tab" key={k} aria-selected={kind === k} onClick={() => show(k)}>
                 {categories[k]}
               </button>
             ))}
         </div>
-        <Library key={kind} kind={kind} chats={chats} client={client} chat={chat.id} open={open} />
+        {kind==="roster"?<Roster client={client} chat={chat} people={people} user={user}/>:
+         kind==="topics"?<TopicList client={client} chat={chat.id} open={id=>open(chat.id,undefined,id)}/>:
+         <Library key={kind} kind={kind} chats={chats} client={client} chat={chat.id} open={open} />}
         {kind === "files" && files && (
           <button type="button" onClick={files}>
             Все файлы с предпросмотром →

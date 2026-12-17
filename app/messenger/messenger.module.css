@@ -632,7 +632,7 @@ button.quoteCard {
 .reactions button[aria-pressed="true"] { color: var(--chat-mark); background: var(--chat-selected); }
 
 @media (hover: hover) {
-  @container (min-width: 500px) {
+  @container (min-width: 375px) {
     .thread :is(.message, .ownMessage) { max-width: min(78%, 680px, calc(100% - 115px)); }
     .messageActions {
       position: absolute;
@@ -1075,3 +1075,116 @@ button.pinChat,.chatMore{position:absolute;right:3px;top:3px;width:28px;height:2
  .stickers{grid-template-columns:repeat(3,minmax(0,1fr))}
  .emojis{grid-template-columns:repeat(auto-fill,minmax(40px,1fr))}
 }
+
+/* Chat actions and the complete PANDA reaction picker */
+.context[data-compact=true]{width:min(280px,calc(100vw - 16px))}
+.context[data-compact=true] .menuRows button{min-height:40px;font-size:14px;padding:9px 11px}
+.context[data-compact=true] svg{width:18px;height:18px}
+.reactionGrid{max-height:40dvh;flex:none;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;background:var(--chat-surface);padding:8px;border:1px solid var(--chat-line);border-radius:17px;box-shadow:0 8px 32px #0003}
+.reactionGrid section{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px}
+.reactionGrid small{grid-column:1/-1;padding:6px 8px;color:var(--chat-muted)}
+.reactionGrid button{display:grid;place-items:center;min-width:0;aspect-ratio:1;padding:4px;border-radius:14px}
+.reactionGrid .reactionArt{width:100%;height:auto;aspect-ratio:1}
+.reactionGrid button:is(:hover,[aria-pressed=true]),.roster button[aria-pressed=true]{background:var(--chat-selected);color:var(--chat-mark)}
+:is(.reactionGrid,.reactionBar,.quickChoices) button[aria-pressed=true]{box-shadow:inset 0 0 0 1.5px var(--chat-mark)}
+:is(.reactionGrid,.reactionBar,.quickChoices) .reactionArt{transition:transform .14s ease}
+@media (hover:hover) and (prefers-reduced-motion:no-preference){
+ :is(.reactionGrid,.reactionBar,.quickChoices) button:hover .reactionArt{transform:scale(1.15)}
+}
+.hub .quickChoices{grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.hub .quickChoices button:last-child{order:-1;grid-column:1/-1;aspect-ratio:auto;min-height:34px;border-radius:12px}
+.hub .quickChoices .reactionArt{width:85%}
+.hub .profileActions{width:min(100%,520px)}
+.hub .profileActions button{font-size:clamp(10px,2.7vw,13px)}
+.hub small svg,.topicPane small svg{display:inline;vertical-align:middle;width:15px;height:15px}
+.roster{display:grid;gap:10px;padding:10px;max-height:43dvh;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.memberList{max-height:38dvh;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.memberList label{cursor:pointer;border-radius:12px}
+.memberList label:is(:hover,:has(:checked)){background:var(--chat-selected)}
+.memberList input[type=checkbox]{accent-color:var(--chat-mark);width:18px;height:18px;flex:none}
+.memberRow{width:100%;display:flex;align-items:center;gap:12px;padding:8px;min-width:0;color:var(--chat-text)}
+.memberRow .avatar,.topicPost .avatar{width:36px;height:36px;border-radius:50%;flex:none;font-size:13px}
+.memberRow>div{flex:1;min-width:0}
+.memberRow button{padding:6px;background:none;border:none}
+.hub .memberRow strong{font-size:14px}
+.formActions{display:flex;justify-content:flex-end;gap:8px}
+.hub .formActions button:last-child,.topicPane .topicCompose button:last-child{background:var(--ui-theme-primary);color:var(--ui-theme-primary-text);border:none}
+.hub .formActions button[data-danger=true]{background:#b7343a;color:#fff}
+.hub [role=alert],.topicPane [role=alert]{color:var(--ui-feedback-error,#e24c50)}
+@media(max-width:480px){
+ .hub .profileActions{gap:2px;flex-wrap:wrap}
+ .hub .profileActions button{min-width:60px}
+ .hub>section{padding-inline:12px}
+}
+/* Keep both composers independent. Measure available chat space after the sidebar. */
+.splitChat{min-width:0;min-height:0;display:flex;container:split / inline-size;overflow:hidden}
+.splitChat .conversation{flex:1 1 0;container:room / inline-size}
+.splitChat[data-wide=true][data-topic=true] .conversation{display:none}
+.splitChat[data-wide=true] .topicPane{flex:1}
+@container messenger (max-width:715px){
+ .splitChat{grid-column:1/-1;grid-row:1}
+}
+@container split (max-width:855px){
+ .splitChat[data-topic=true] .conversation{display:none}
+ .splitChat .topicPane{flex:1;border:0}
+ .topicPane header button:nth-last-child(-n+2){display:none}
+}
+@container split (min-width:856px){
+ .topicPane header button:first-child{display:none}
+}
+.messenger .topicButton,.thread .topicLink,.topicPane :is(button,a){display:inline-flex;align-items:center;gap:7px;line-height:1.35;font-weight:600;font-size:13px;color:var(--chat-mark);border-radius:10px;padding:8px 10px}
+.messenger .chatActions .topicButton{background:var(--chat-selected);white-space:nowrap;color:var(--chat-mark);min-height:34px}
+.thread .topicLink{display:flex;max-width:100%;font-size:12px;padding:5px 0 0;margin-top:3px;border-radius:0;white-space:normal;text-align:start}
+.thread .topicLink[data-linked=true]{border-top:1px solid var(--chat-line);padding-top:9px;margin-top:8px;width:100%}
+.thread .topicLink>span:last-child{margin-left:auto}
+.thread .topicLink:hover{text-decoration:underline}
+.thread article:is([data-photo],[data-emoji-only]) .topicLink{background:var(--chat-surface);border-radius:10px;padding:5px 8px;margin-top:5px}
+:is(.topicLink,.topicButton) b{font-size:11px;background:var(--ui-theme-primary);color:var(--ui-theme-primary-text);border-radius:12px;min-width:18px;text-align:center;padding:2px 5px}
+.topicStack{display:inline-flex;align-items:center;flex:none;padding-left:8px}
+.topicStack .avatar{width:27px;height:27px;font-size:10px;flex:none;border:1.5px solid var(--chat-surface);border-radius:50%;margin-left:-8px}
+.messenger :is(.topicButton,.topicLink,.topicPane) svg{width:17px;height:17px}
+@container room (max-width:565px){
+ .messenger .topicButton span{display:none}
+ .messenger .chatActions .topicButton{padding:6px;gap:3px}
+ .chatHeader{padding-inline:8px;gap:4px}
+ .chatHeader .chatActions{gap:2px}
+ .chatHeader .chatActions .iconButton{width:29px;flex-basis:29px;padding:0}
+ .chatHeader .identity .avatar{width:32px;height:32px}
+}
+.topicPane{display:flex;flex-direction:column;min-height:0;min-width:0;flex:0 0 clamp(396px,45%,550px);border-inline-start:1px solid var(--chat-line);background:var(--chat-surface);font-size:14px;color:var(--chat-text)}
+.topicPane>header,.topicPeople,.topicCompose,.topicPane footer{display:flex;align-items:center;padding:10px 15px;gap:6px}
+.topicPane>header{border-bottom:1px solid var(--chat-line);min-height:64px}
+.topicPane>header>div{flex:1;min-width:0}
+.topicPane>header strong{display:block;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.topicPane>header small{display:flex;gap:5px;align-items:center;color:var(--chat-mark);margin-bottom:3px}
+.topicPane>header button,.topicPane .topicCompose button{color:var(--chat-muted);padding:8px}
+.topicPeople{justify-content:space-between}
+.topicPane .topicPeople button{padding:3px}
+.topicPane .topicPeople button:first-child{color:inherit}
+.topicScroll{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:0 17px 12px;overflow-wrap:anywhere}
+.topicScroll>small{display:block;text-align:center;padding:20px;color:var(--chat-muted)}
+.topicPane .sourceQuote{display:block;width:100%;padding:10px 13px;background:var(--chat-quiet);border-left:3px solid var(--chat-mark);border-radius:4px 13px 13px 4px;text-align:start;color:var(--chat-text);font-weight:400;white-space:pre-wrap;line-height:1.45}
+.sourceQuote strong{display:block;font-size:12px;color:var(--chat-mark);margin-bottom:3px}
+.sourceQuote svg{float:right}
+.sourceQuote small{display:block;margin-top:7px;color:var(--chat-muted)}
+.topicObject{margin:5px 0;text-decoration:none}
+.topicPost{display:flex;gap:10px;padding:9px 0;position:relative}
+.topicPost:first-of-type{margin-top:7px}
+.topicPost:not(:last-of-type)::before{content:"";position:absolute;left:18px;top:45px;bottom:-9px;border-inline-start:1px solid var(--chat-line)}
+.topicPost>div{flex:1;min-width:0;white-space:pre-wrap;line-height:1.5}
+.topicPost strong{font-size:13px}
+.topicPost time{margin-left:8px;font-size:11px;color:var(--chat-muted)}
+.topicPost button{display:flex;width:100%;justify-content:space-between;background:var(--chat-quiet);margin-top:5px;text-align:start;overflow-wrap:anywhere}
+.topicPane footer{flex-wrap:wrap;padding-block:9px}
+.topicPane footer button{font-size:12px;background:var(--chat-quiet);color:inherit;padding:7px 10px}
+.topicPane :is(button:hover,button[aria-pressed=true],a:hover),.topicPane footer button:first-child{background:var(--chat-selected);color:var(--chat-mark)}
+.topicPane .topicCompose{padding:6px 7px 6px 15px;color:var(--chat-muted);border-radius:24px;border:1px solid var(--chat-line);margin:0 14px 14px;background:var(--chat-quiet)}
+.topicCompose textarea{min-width:0;flex:1;resize:none;field-sizing:content;max-height:16dvh;color:var(--chat-text);font:inherit;border:none;background:none;padding:4px}
+.topicCompose textarea::placeholder{color:var(--chat-muted)}
+.topicPane .topicCompose button:last-child{border-radius:50%}
+.topicPost p,.sourceQuote p{margin:2px 0}
+.topicPane .topicPost a{display:inline;padding:0;font:inherit;text-decoration:underline}
+.topicPane .topicScroll>button.sourceQuote:hover{background:var(--chat-selected)}
+.topicPane .topicScroll>article,.topicPane .topicScroll>.sourceQuote{max-width:860px;margin-inline:auto}
+.topicPane .topicCompose{max-width:860px;width:calc(100% - 28px);align-self:center}
+.chatStatus .unread svg{width:13px;height:13px}

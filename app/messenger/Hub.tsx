@@ -7,7 +7,7 @@ import { bucket, createMessageRequestId, uploadAttachment } from "./attachment";
 import s from "./messenger.module.css";
 import { ChatIcon, type Glyph } from "./ChatIcon";
 import { reactions, type Point } from "./chatInteractions";
-import { ReactionArt, type Reaction } from "./MessageActions";
+import { allReactions, recentReactions, ReactionArt, type Reaction } from "./MessageActions";
 export type Client = ReturnType<typeof createClient>;
 export type ChatInfo = {
   id: string;
@@ -23,6 +23,7 @@ export type ChatInfo = {
   archived?: boolean;
   manual?: boolean;
   order_ref?: string;
+  pinned_at?: string | null;
   owner?: boolean;
   moderator?: boolean;
   online?: boolean;
@@ -212,127 +213,6 @@ export function usePeople(client: Client, chat: string, id?: number) {
   }, [client, chat, id]);
   return people;
 }
-export function ChatOptions({
-  client,
-  chat: c,
-  close,
-  folders,
-}: Props & { chat: ChatInfo; folders: string[] }) {
-  const [now] = useState(Date.now);
-  const [folder, setFolder] = useState(c.folder || ""),
-    [kind, setKind] = useState(c.kind),
-    [order, setOrder] = useState(c.order_ref || "");
-  const { run, notice, busy } = useAction(close);
-  const people = usePeople(client, c.id);
-  const apply = (op: string, value?: string, extra?: Fields) =>
-    run(() => hub(client, op, { chat: c.id, value, ...extra }));
-  return (
-    <Modal title={c.title} close={close}>
-      {notice}
-      <div className={s.tools}>
-        <button disabled={busy} onClick={() => apply(c.manual || c.unread ? "read" : "unseen")}>
-          {c.manual || c.unread ? "Отметить прочитанным" : "Отметить непрочитанным"}
-        </button>
-        <button disabled={busy} onClick={() => apply("archive")}>
-          {c.archived ? "Вернуть из архива" : "В архив"}
-        </button>
-      </div>
-      <label>
-        Папка
-        <input
-          maxLength={40}
-          list="chat-folders"
-          placeholder="Название папки или пусто"
-          value={folder}
-          onChange={(e) => setFolder(e.target.value)}
-        />
-      </label>
-      <datalist id="chat-folders">
-        {folders.map((x) => (
-          <option key={x}>{x}</option>
-        ))}
-      </datalist>
-      <button disabled={busy} onClick={() => apply("folder", folder)}>
-        Сохранить папку
-      </button>
-      <label>
-        Уведомления{" "}
-        {c.silence_until && Date.parse(c.silence_until) > now ? " · пауза до " + stamp(c.silence_until) : ""}
-        <select
-          value={
-            c.muted
-              ? "off"
-              : c.mentions_only
-                ? "mentions"
-                : c.silence_until && Date.parse(c.silence_until) > now
-                  ? "paused"
-                  : "all"
-          }
-          onChange={(e) => apply("alerts", e.target.value)}
-        >
-          <option value="all">Все сообщения</option>
-          <option disabled value="paused">
-            Приостановлены
-          </option>
-          <option value="mentions">Только упоминания</option>
-          <option value="hour">Пауза на час</option>
-          <option value="day">Пауза на сутки</option>
-          <option value="off">Выключены</option>
-        </select>
-      </label>
-      {c.is_group && c.owner && (
-        <>
-          <label>
-            Тип чата
-            <select value={kind} onChange={(e) => setKind(e.target.value)}>
-              {Object.entries(kinds).map(([k, v]) => (
-                <option value={k} key={k}>
-                  {v}
-                </option>
-              ))}
-            </select>
-          </label>
-          {kind === "order" && (
-            <input
-              aria-label="Номер заказа"
-              placeholder="Номер заказа"
-              value={order}
-              maxLength={80}
-              onChange={(e) => setOrder(e.target.value)}
-            />
-          )}
-          {kind === "channel" && <small>Публиковать смогут только владелец и модераторы.</small>}
-          <button disabled={busy} onClick={() => apply("kind", kind, { order })}>
-            Применить тип чата
-          </button>
-        </>
-      )}
-      {c.is_group && !c.owner && (
-        <button
-          onClick={() => {
-            if (confirm("Выйти из этой группы?")) void apply("leave");
-          }}
-        >
-          Покинуть группу
-        </button>
-      )}
-      <strong>Участники · {people.length}</strong>
-      {people.map((p) => (
-        <div key={p.id} className={s.tools}>
-          <div>
-            {p.name} {p.owner ? "· владелец" : p.admin ? "· модератор" : ""}
-            <small>{status(p)}</small>
-          </div>
-          {c.owner && !p.owner && c.is_group && (
-            <button disabled={busy} onClick={() => apply("role", "", { user: p.id })}>
-              {p.admin ? "Снять роль" : "Назначить модератором"}
-            </button>
-          )}
-        </div>
-      ))}
-    </Modal>
-  );
-}
 const filters: Record<string, string> = {
   "": "Сообщения",
   media: "Медиа",
@@ -342,7 +222,7 @@ const filters: Record<string, string> = {
   saved: "Избранное",
   pins: "Закреплённые",
   mentions: "Упоминания",
-  threads: "Мои обсуждения",
+  threads: "Ответы с цитатой",
 };
 function range(day: string, next = false) {
   if (!day) return;
@@ -611,9 +491,9 @@ export function ThreadPanel({
   const act = (op: string, mid = id, value?: string) =>
     run(() => hub(client, op, { chat, id: mid, value }), false);
   return (
-    <Modal title={data?.closed ? "Обсуждение закрыто" : "Обсуждение"} close={close} wide>
+    <Modal title={data?.closed ? "Ответы с цитатой · закрыто" : "Ответы в чате"} close={close} wide>
       {notice}
-      {error && <p role="alert">Не удалось открыть обсуждение.</p>}
+      {error && <p role="alert">Не удалось загрузить ответы.</p>}
       {data && (
         <>
           <div className={s.tools}>
@@ -622,7 +502,7 @@ export function ThreadPanel({
             </button>
             {data.manage && (
               <button onClick={() => act("resolve")}>
-                {data.closed ? "Возобновить" : "Закрыть обсуждение"}
+                {data.closed ? "Возобновить" : "Закрыть цепочку"}
               </button>
             )}
           </div>
@@ -635,7 +515,7 @@ export function ThreadPanel({
               <div className={s.tools}>
                 <button onClick={() => jump(m.id)}>К сообщению</button>
                 {!data.closed && m.body !== "Сообщение удалено" && (
-                  <button onClick={() => reply(m)}>Ответить</button>
+                  <button onClick={() => reply(m)}>Ответить в чате</button>
                 )}
                 {data.manage && (
                   <button onClick={() => act("decision", m.id)}>
@@ -654,7 +534,7 @@ function future() {
   const t = new Date(Date.now() + 3600000);
   return new Date(t.getTime() - t.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
-function MenuRow({
+export function MenuRow({
   icon,
   children,
   action,
@@ -672,7 +552,7 @@ function MenuRow({
     </button>
   );
 }
-function MessageMenu({ point, children, close }: Close & { point: Point; children: ReactNode }) {
+export function MessageMenu({ point, children, close, label }: Close & { point: Point; children: ReactNode; label?: string }) {
   const ref = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     const el = ref.current!;
@@ -698,7 +578,8 @@ function MessageMenu({ point, children, close }: Close & { point: Point; childre
   return (
     <dialog
       ref={ref}
-      aria-label="Действия с сообщением"
+      aria-label={label ?? "Действия с сообщением"}
+      data-compact={!!label}
       className={s.context}
       onCancel={close}
       onClick={(e) => {
@@ -725,6 +606,7 @@ function MessageMenu({ point, children, close }: Close & { point: Point; childre
 }
 export function MessageOptions({
   point,
+  user,
   quick,
   chooseQuick,
   react,
@@ -746,6 +628,7 @@ export function MessageOptions({
 }: Props & {
   message: Item;
   point: Point;
+  user: string;
   quick: string;
   chooseQuick: (emoji: string) => void;
   react: (emoji: string) => void;
@@ -767,6 +650,7 @@ export function MessageOptions({
     [value, V] = useState(m.body),
     [dest, A] = useState("");
   const [expanded, expand] = useState(false);
+  const [recent] = useState(()=>recentReactions(user));
   const [versions, H] = useState<{ body: string; changed: string }[]>([]);
   const people = usePeople(client, c.id, m.id);
   const args = { id: m.id, chat: c.id };
@@ -807,7 +691,7 @@ export function MessageOptions({
     return (
       <MessageMenu point={point} close={close}>
         <div className={s.reactionBar} role="group" aria-label="Реакции">
-          {reactions.slice(0, expanded ? reactions.length : 7).map(([emoji, label]) => (
+          {reactions.slice(0, 7).map(([emoji, label]) => (
             <button
               key={emoji}
               type="button"
@@ -826,6 +710,15 @@ export function MessageOptions({
             <ChatIcon name="down" />
           </button>
         </div>
+        {expanded && <div className={s.reactionGrid}>
+          {([["Недавние", recent], ["Все эмодзи ПАНДЫ", allReactions]] as const).map(([title, list]) =>
+            list.length > 0 && <section key={title}>
+              <small>{title}</small>
+              {list.map(([emoji,label])=><button key={emoji} type="button" title={label} aria-label={label}
+                aria-pressed={currentReactions.some(r=>r.mine && r.emoji===emoji)}
+                onClick={()=>{react(emoji);close()}}><ReactionArt emoji={emoji}/></button>)}
+            </section>)}
+        </div>}
         <div className={s.menuRows}>
           {notice}
           {!readOnly && (
@@ -861,9 +754,9 @@ export function MessageOptions({
               {m.pinned ? "Открепить" : "Закрепить"}
             </MenuRow>
           )}
-          <MenuRow icon="threads" action={thread}>
+          {c.is_group && <MenuRow icon="threads" action={thread}>
             Обсудить
-          </MenuRow>
+          </MenuRow>}
           <MenuRow icon="task" action={task}>
             Создать задачу
           </MenuRow>
@@ -917,17 +810,14 @@ export function MessageOptions({
       </button>
       {notice}
       {mode !== "quick" && <div className={s.excerpt}>{m.body || m.file_name || "Стикер"}</div>}
-      {mode === "reactors" &&
-        people
-          .filter((p) => p.reactions?.length)
-          .map((p) => (
-            <div key={p.id}>
-              {p.name} · {p.reactions!.map(emoji => <ReactionArt key={emoji} emoji={emoji} />)}
-            </div>
-          ))}
+      {mode === "reactors" && currentReactions.map(({emoji,count})=>(
+        <div key={emoji} className={s.tools}><ReactionArt emoji={emoji}/> <b>{count}</b>
+          {people.filter(p=>p.reactions?.includes(emoji)).map(p=>p.name).join(", ")}
+        </div>
+      ))}
       {mode === "quick" && (
         <div className={s.quickChoices}>
-          {[...reactions, ["", "Без реакции"]].map(([emoji, label]) => (
+          {[...allReactions, ["", "Без реакции"]].map(([emoji, label]) => (
             <button
               key={emoji}
               type="button"

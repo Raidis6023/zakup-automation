@@ -1,6 +1,7 @@
 "use client";
 import { ChatIcon } from "./ChatIcon";
-import { reactions as options, type Point } from "./chatInteractions";
+import { reactions as core, type Point } from "./chatInteractions";
+import { pandaEmoji } from "./pandaEmoji";
 import { Emoji } from "./Emoji";
 import s from "./messenger.module.css";
 
@@ -8,6 +9,21 @@ import s from "./messenger.module.css";
 const artwork: Record<string, string> = {
   "👍": "🫡", "❤️": "🥰", "🔥": "🤩", "👌": "😉", "👏": "🥳",
 };
+export const allReactions: [string, string][] = [
+  ...core.map(([code, name]): [string,string] => [code,name]),
+  ...pandaEmoji.filter(({symbol}) => !core.some(([code]) => (artwork[code] ?? code) === symbol))
+    .map(({symbol,label}): [string,string] => [symbol,label]),
+];
+export function recentReactions(user: string) {
+  try {
+    const recent: string[] = JSON.parse(localStorage.getItem("panda-reactions:"+user) || "[]");
+    return recent.flatMap(code=>allReactions.filter(([id])=>id===code)).slice(0,7);
+  } catch { return []; }
+}
+export function rememberReaction(user: string, code: string) {
+  const recent = recentReactions(user).map(([id])=>id).filter(id=>id!==code);
+  try { localStorage.setItem("panda-reactions:"+user,JSON.stringify([code,...recent].slice(0,7))); } catch {}
+}
 export function ReactionArt({ emoji }: { emoji: string }) {
   return <span className={s.reactionArt} aria-hidden="true">
     <Emoji symbol={artwork[emoji] ?? emoji} decorative />
@@ -57,8 +73,8 @@ export function MessageActions({
               type="button"
               aria-pressed={r.mine}
               disabled={disabled}
-              aria-label={(options.find(([v]) => v === r.emoji)?.[1] || r.emoji) + " · " + r.count}
-              title={options.find(([v]) => v === r.emoji)?.[1] || r.emoji}
+              aria-label={(allReactions.find(([v]) => v === r.emoji)?.[1] || r.emoji) + " · " + r.count}
+              title={allReactions.find(([v]) => v === r.emoji)?.[1] || r.emoji}
               onClick={() => onReaction(r.emoji)}
             >
               <ReactionArt emoji={r.emoji} /> {r.count}

@@ -109,6 +109,36 @@ try {
   await rpc("create", { ...draft, target_department: "admin", assignee_id: null, helpers: [] });
   assert.ok((await rpc("snapshot", {}, "admin")).tasks.length);
   await rpc("cancel", { id: next.id, version: next.updated_at });
+  // Exercise real task + discussion migrations together, including both directions of access.
+  await exec(`reset role;
+    alter table app_profiles add column avatar_path text;
+    alter table storage.buckets add column allowed_mime_types text[];
+    alter table storage.objects add column metadata jsonb;`);
+  for (const file of fs.readdirSync("supabase/migrations").filter(x=>x.includes("messenger") && x.endsWith(".sql")).sort()) {
+    await exec(read(file));
+  }
+  await exec(read("20261217100600_discussion_task_links.sql"));
+  await rpc("snapshot");
+  const groupId = "30000000-1111-1111-1111-111111111111";
+  await db.query("select public.workspace_chat_create_everyday($1,'Team',$2)", [[b,c],groupId]);
+  const source=(await db.query("select public.workspace_messenger_hub('send',$1) x",[
+    {chat:groupId,value:"order",request:"30000000-1111-1111-1111-111111111112"}
+  ])).rows[0].x.id;
+  const topic=(await db.query("select public.workspace_discussions('create',$1) x",[
+    {chat:groupId,members:[b],title:"restricted",source}
+  ])).rows[0].x.id;
+  const fromTopic={...draft,helpers:[],repeat_days:0,related_path:"/messenger?chat="+groupId+"&topic="+topic,related_label:"Обсуждение"};
+  await assert.rejects(rpc("create",{...fromTopic,assignee_id:c}),/участников обсуждения/);
+  const linked=await rpc("create",fromTopic);
+  const statuses=async()=>(await db.query("select public.workspace_discussion_tasks($1) x",[topic])).rows[0].x;
+  assert.equal((await statuses())[0].id,linked.id);
+  uid=b;
+  assert.equal((await rpc("snapshot")).tasks.find(t=>t.id===linked.id).related_path,fromTopic.related_path);
+  assert.equal((await statuses())[0].status,"not_started");
+  uid=c;
+  await rpc("snapshot");
+  assert.deepEqual(await statuses(),[]);
+  await assert.rejects(rpc("create",fromTopic),/участников обсуждения/);
   console.log(
     "PASS migration, legacy dates, departmental visibility, assignment, review, comments, checklist, reminders, recurrence, admin mode and cancellation",
   );

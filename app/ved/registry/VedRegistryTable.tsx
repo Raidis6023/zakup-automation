@@ -1,8 +1,9 @@
 "use client";
+import { DiscussionLinks } from "@/app/messenger/DiscussionLinks";
 
 import {useMemo,useState} from "react";
 import Link from "next/link";
-import {useRouter} from "next/navigation";
+import {useRouter,useSearchParams} from "next/navigation";
 import TrashIcon from "@/app/ui/TrashIcon";
 import {registryEntity,registryRowKey,type VedRegistryHistory,type VedRegistryRow} from "@/lib/ved-calculation/registry";
 
@@ -45,7 +46,8 @@ export default function VedRegistryTable({rows:initialRows,limited,canEdit}:{
  }
  const [search,setSearch]=useState("");
  const [status,setStatus]=useState<Status>("all");
- const [supplier,setSupplier]=useState("all");
+ const params=useSearchParams();
+ const [supplier,setSupplier]=useState(params.get("supplier")||"all");
  const suppliers=useMemo(()=>[...new Set(rows.map(r=>r.supplier))].sort(),[rows]);
  const filtered=useMemo(()=>rows.filter(row=>{
   const term=search.trim().toLocaleLowerCase("ru");
@@ -85,6 +87,7 @@ export default function VedRegistryTable({rows:initialRows,limited,canEdit}:{
     <option value="review">Требуют доработки</option>
     <option value="new">Без расчёта</option>
    </select></label>
+   {supplier!=="all"&&<DiscussionLinks path={"/registry?supplier="+encodeURIComponent(supplier)}/>}
    <label><span>Поставщик</span><select value={supplier} onChange={e=>setSupplier(e.target.value)}>
     <option value="all">Все поставщики</option>
     {suppliers.map(s=><option value={s} key={s}>{s}</option>)}

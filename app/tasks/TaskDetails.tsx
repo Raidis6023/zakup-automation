@@ -1,4 +1,5 @@
 "use client";
+import { DiscussionLinks } from "@/app/messenger/DiscussionLinks";
 import { ShareToChat } from "../messenger/ShareToChat";
 import { useState, useEffect, useRef } from "react";
 import { createClient } from "../../lib/supabase/client";
@@ -136,6 +137,7 @@ export function TaskDetails({
           {owner && active(t) && <button onClick={() => setEditing(true)}>Изменить</button>}
         </div>
         <h3>{t.title}</h3>
+        <DiscussionLinks path={"/tasks?task="+t.id}/>
         <ShareToChat label={"Задача №"+t.task_number+" · "+t.title} task={t.id}/>
         <dl className="crm-meta">
           {[

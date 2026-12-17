@@ -1,4 +1,5 @@
 "use client";
+import { DiscussionLinks } from "../messenger/DiscussionLinks";
 import { ShareToChat } from "../messenger/ShareToChat";
 import { useLayoutEffect, useRef, useState, useEffect, type ReactNode } from "react";
 import {
@@ -107,7 +108,9 @@ export function TaskComposer({
     [error, setError] = useState(""),
     [notice, setNotice] = useState("");
   const [created, setCreated] = useState("");
-  const people = ctx.members.filter((m) => v.target_department !== "admin" && inDept(m.department, v.target_department));
+  const topic = link?.participantIds;
+  const candidates = topic ? ctx.members.filter(m=>topic.includes(m.id) && m.department!=="admin" && departments[m.department]) : [];
+  const people = ctx.members.filter((m) => (!topic || topic.includes(m.id)) && v.target_department !== "admin" && inDept(m.department, v.target_department));
   const patch = (x: Partial<Draft>) => set((prev) => ({ ...prev, ...x }));
   const changeDept = (value: string) =>
     patch({ target_department: value, assignee_id: "", helpers: [], followers: [] });
@@ -174,7 +177,7 @@ export function TaskComposer({
       label={
         task
           ? "Редактировать задачу"
-          : link?.path.startsWith("/messenger")
+          : topic ? "Задача из обсуждения" : link?.path.startsWith("/messenger")
             ? "Задача из сообщения"
             : "Новая задача"
       }
@@ -188,7 +191,7 @@ export function TaskComposer({
         }}
       >
         <fieldset disabled={busy || !!created} className="crm-fields">
-          {!task && templates.length > 0 && (
+          {!task && !topic && templates.length > 0 && (
             <label>
               По шаблону
               <select
@@ -231,7 +234,7 @@ export function TaskComposer({
             <label className="tasks-department-picker">
               Отдел
               <select
-                disabled={!!task}
+                disabled={!!task||!!topic}
                 value={v.target_department}
                 onChange={(e) => changeDept(e.target.value)}
               >
@@ -245,12 +248,16 @@ export function TaskComposer({
             <label>
               Исполнитель
               <select
-                disabled={(!!task && task.status !== "not_started") || v.target_department === "admin"}
+                disabled={(!!task && task.status !== "not_started") || (!topic && v.target_department === "admin")}
+                required={!!topic}
                 value={v.assignee_id}
-                onChange={(e) => patch({ assignee_id: e.target.value })}
+                onChange={(e) => {
+                  const person=candidates.find(p=>p.id===e.target.value);
+                  patch({assignee_id:e.target.value,...(person?{target_department:person.department,helpers:[],followers:[]}: {})});
+                }}
               >
-                <option value="">Кто возьмёт в работу</option>
-                {people.map((p) => (
+                <option value="">{topic?"Выберите участника":"Кто возьмёт в работу"}</option>
+                {(topic?candidates:people).map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
                   </option>
@@ -324,6 +331,7 @@ export function TaskComposer({
                 <label>
                   Повтор после завершения
                   <select
+                    disabled={!!topic}
                     value={v.repeat_days}
                     onChange={(e) => patch({ repeat_days: Number(e.target.value) })}
                   >
@@ -390,7 +398,7 @@ export function TaskComposer({
                 Прикрепить файлы · до 20 МБ каждый
                 <input type="file" multiple onChange={(e) => setFiles(Array.from(e.target.files ?? []))} />
               </label>
-              {!task && (
+              {!task && !topic && (
                 <button type="button" disabled={!v.title.trim()} onClick={template}>
                   Сохранить как шаблон
                 </button>
@@ -424,7 +432,7 @@ export function TaskComposer({
           <button
             className="primary"
             type="submit"
-            disabled={busy || !v.title.trim() || files.some((f) => f.size > 20971520)}
+            disabled={busy || (!!topic && !candidates.some(p=>p.id===v.assignee_id)) || !v.title.trim() || files.some((f) => f.size > 20971520)}
           >
             {busy ? "Сохранение…" : created ? "Повторить загрузку" : task ? "Сохранить" : "Создать задачу"}
           </button>
@@ -495,6 +503,8 @@ export function TaskLauncher({ label, code }: { label: string; code?: string }) 
         + Задача
       </button>
       <ShareToChat label={label} code={code}/>
+      {label.startsWith("Заказ в Китай")&&<DiscussionLinks />}
+      {label.startsWith("Артикул")&&code&&<DiscussionLinks path={"/sku-list?taskProduct="+encodeURIComponent(code)}/>}
       {link && <LinkedTask link={link} onClose={() => setLink(undefined)} />}
     </>
   );
