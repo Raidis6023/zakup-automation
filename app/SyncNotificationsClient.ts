@@ -96,6 +96,8 @@ function formatTime(iso: string) {
   }).format(new Date(iso));
 }
 
+const taskRemindersChecked = new Map<string, number>();
+
 export async function loadVisibleSyncNotifications(
   userId?: string | null, signal?: AbortSignal
 ): Promise<SyncNotification[]> {
@@ -121,6 +123,10 @@ export async function loadVisibleSyncNotifications(
   if (signal?.aborted) throw new DOMException("Загрузка отменена", "AbortError");
 
   try {
+    if (userId && Date.now() - (taskRemindersChecked.get(userId) ?? 0) >= 60000) {
+      taskRemindersChecked.set(userId, Date.now());
+      await client.rpc("workspace_tasks_crm", { p_mode: "work", p_action: "reminders", p_payload: {} });
+    }
     const { data, error } = await client.rpc("app_notifications_snapshot", { p_limit: 80 });
     if (error) throw error;
     for (const row of (Array.isArray(data) ? data : []) as ServerNotification[]) {

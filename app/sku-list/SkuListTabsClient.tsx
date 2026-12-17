@@ -1,5 +1,7 @@
 "use client";
 
+import { TaskLauncher } from "@/app/tasks/TaskComposer";
+
 import { useEffect, useMemo, useRef, useState } from "react";
 import Button from "@/app/ui/Button";
 import CloseButton from "@/app/ui/CloseButton";
@@ -41,6 +43,10 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo }: {
   const [period, setPeriod] = useState<{ from: string; to: string; metrics: PeriodMetrics } | null>(null);
   const [periodError, setPeriodError] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
+  useEffect(() => {
+    const term = new URLSearchParams(location.search).get("taskProduct");
+    if (term) setSearchQuery(term);
+  }, []);
   const [statusFilter, setStatusFilter] = useState<LocalStatus | GlobalFlag | "all">("all");
   const [sort, setSort] = useState<Sort>("revenue");
   const [descending, setDescending] = useState(true);
@@ -333,6 +339,7 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo }: {
         </article>}
       </dialog>
       {preview && <ProductDetailsDialog title={preview.name ?? preview.article} onClose={() => setPreview(null)}>
+        <TaskLauncher label={"Артикул · "+(preview.enot || preview.article)} code={preview.enot || preview.article} />
         <div className="sku-product-preview">
           {productPhoto(preview, true)}
           <dl>

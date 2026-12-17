@@ -52,9 +52,20 @@ export default function ZakupProductsSectionClient({
   // ВОССТАНАВЛИВАЕМ СОСТОЯНИЕ
   // ==========================================================
 
-  // Always closed at page entry. No remembered expanded sections.
+  // Task links may point to a specific calculation row.
   useEffect(() => {
     setStorageLoaded(true);
+    const code = new URLSearchParams(location.search).get("taskProduct");
+    if (!code || code.startsWith("plan:")) return;
+    const frame = requestAnimationFrame(() => {
+      toggleExpanded();
+      requestAnimationFrame(() => {
+        const row = Array.from(document.querySelectorAll<HTMLElement>("[data-task-item]")).find(el=>el.dataset.taskItem===code);
+        row?.scrollIntoView({block:"center"});
+        row?.animate([{outline:"2px solid #149268"},{outline:"2px solid transparent"}],3000);
+      });
+    });
+    return () => cancelAnimationFrame(frame);
   }, []);
 
   // ==========================================================

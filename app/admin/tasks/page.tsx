@@ -7,7 +7,7 @@ export default function AdminTasksPage() {
       <PageHeader
         variant="admin"
         title="Задачи"
-        description="Задачи вашего отдела, поручения другим отделам и личные заметки."
+        description="Поручения, сроки и загрузка команды. Время указано по Красноярску."
       />
       <TasksBoard />
     </main>

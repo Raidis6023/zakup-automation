@@ -33,7 +33,7 @@ export default function useWorkspaceTasks(mode: "work" | "admin" = "work") {
 
         try {
           const { data, error: fetchError } = await supabase
-            .rpc("workspace_home_tasks_snapshot_v2", { p_mode: mode });
+            .rpc("workspace_tasks_crm", { p_mode: mode, p_action: "home", p_payload: {} });
 
           if (fetchError) throw fetchError;
           if (

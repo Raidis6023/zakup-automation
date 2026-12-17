@@ -6,7 +6,7 @@ export default function TasksPage() {
     <main className="page tasks-page">
       <PageHeader
         title="Задачи"
-        description="Задачи вашего отдела, поручения другим отделам и личные заметки."
+        description="Поручения, сроки и загрузка команды. Время указано по Красноярску."
       />
       <TasksBoard />
     </main>

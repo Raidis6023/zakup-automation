@@ -487,6 +487,10 @@ export default function HomeRightPanel() {
 
   async function handleTaskAction(task: TaskItem) {
     if (!task.action || busyTaskIds.has(task.id)) return;
+    if (task.action === "open") {
+      window.location.assign((adminHomeMode || activeTab === "admin" ? "/admin/tasks" : "/tasks") + "?task=" + task.id);
+      return;
+    }
 
     setBusyTaskIds(current => new Set(current).add(task.id));
     setTaskActionError(null);
@@ -744,7 +748,7 @@ export default function HomeRightPanel() {
                                 ? "..."
                                 : task.action === "take"
                                   ? "Взять в работу"
-                                  : task.action === "finish"
+                                  : task.action === "open" ? "Открыть" : task.action === "finish"
                                     ? "Завершить"
                                     : "Отменить"
                             }

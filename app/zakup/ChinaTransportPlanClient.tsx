@@ -1,6 +1,8 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { TaskLauncher } from "@/app/tasks/TaskComposer";
+
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Button from "../ui/Button";
 import ProductDetailsDialog from "../ui/ProductDetailsDialog";
 import { ChoiceField } from "../ui/WorkspaceDateFields";
@@ -56,6 +58,13 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
   }).sort((a, b) => (a.dueDay ?? Infinity) - (b.dueDay ?? Infinity) ||
     a.product.enot.localeCompare(b.product.enot)) ?? [];
 
+  useEffect(() => {
+    const code=new URLSearchParams(location.search).get("taskProduct");
+    if(!code?.startsWith("plan:")) return;
+    const [,vehicle,id]=code.split(":");
+    const match=plans.current.find(plan=>plan.vehicle.id===vehicle&&plan.lines.some(line=>line.product.id===id));
+    if(match){setPicked(match.vehicle.id);setSelectedProductId(id)}
+  }, [plans.current]);
   const detail = selected?.lines.find(line => line.product.id === selectedProductId);
 
   return <>
@@ -188,6 +197,7 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
     </section>
     {selected && detail && <ProductDetailsDialog title={detail.product.name}
       subtitle={detail.product.enot + " · " + detail.product.article} onClose={() => setSelectedProductId(null)}>
+      <TaskLauncher label={"Закуп · "+detail.product.article} code={"plan:"+picked+":"+detail.product.id}/>
       <div className="china-plan-detail">
         <StockProjection today={today} plan={selected} line={{ ...detail, cartons: getCartons(detail) }} />
       </div>

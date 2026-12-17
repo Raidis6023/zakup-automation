@@ -1,5 +1,7 @@
 "use client";
 
+import { TaskLauncher } from "@/app/tasks/TaskComposer";
+
 import MetricsStrip from "./MetricsStrip";
 import ProductDetailsDialog from "./ProductDetailsDialog";
 import { formatSalesNumber } from "./marketplace-sales-format";
@@ -32,6 +34,8 @@ export default function MarketplaceSalesBreakdown({ by, productName, article, en
     <ProductDetailsDialog title={`Продажи и остатки по ${place.dative}`} subtitle={productName}
       variant="sales" onClose={onClose}
       metadata={<><small>Артикул {article || "—"}</small><small>ЕНОТ {enot || "—"}</small></>}>
+      <TaskLauncher label={(by==="cluster"?"Ozon · ":"Яндекс Маркет · ")+(article||enot||productName)}
+        code={(by==="cluster"?enot:article)||undefined} />
       <MetricsStrip className={styles.summary} items={[
         { label: place.plural, value: rows.length },
         { label: "Продажи", value: formatSalesNumber(rows.reduce((sum, row) => sum + row.sales, 0)) },

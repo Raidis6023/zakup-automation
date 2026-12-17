@@ -1,7 +1,7 @@
 export type TaskUrgency = "current" | "urgent" | "critical";
 export type TaskDotColor = "gray" | "yellow" | "orange" | "red";
 export type TaskStatus = "not_started" | "in_progress" | "completed";
-export type TaskAction = "take" | "finish" | "cancel";
+export type TaskAction = "take" | "finish" | "cancel" | "open";
 
 export type TaskItem = {
   id: string;
@@ -33,6 +33,7 @@ export type WorkspaceTaskRecord = {
   assignee_id: string | null;
   taken_by: string | null;
   status: TaskStatus;
+  phase?: "paused" | "review" | null;
   created_at: string;
   creator_name: string;
   assignee_name: string | null;
@@ -67,7 +68,7 @@ function toTaskItem(
       ? "Администраторы"
       : task.assignee_name || (accepted ? "Исполнитель" : "Ожидает исполнителя"),
     dotColor: accepted ? getUrgencyDotColor(task.urgency) : "gray",
-    action,
+    action: action === "finish" && task.phase ? "open" : action,
     status: task.status,
     isAdminTask: task.target_department === "admin",
   };
@@ -114,6 +115,7 @@ export function buildUnacceptedWorkspaceTasks(
         )
       )
       && task.status === "not_started"
+      && (!task.assignee_id || task.assignee_id === snapshot.user_id)
       && task.taken_by === null
     )
     .map(task => toTaskItem(task, false, "take"));

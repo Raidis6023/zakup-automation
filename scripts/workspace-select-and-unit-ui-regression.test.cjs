@@ -5,7 +5,7 @@ const path = require("node:path");
 const read = file => fs.readFileSync(path.join(__dirname, "..", file), "utf8");
 const theme = read("app/workspace-unified-champagne.css");
 const pilot = read("app/unit-economics/UnitEconomicsPilotClient.tsx");
-const tasks = read("app/tasks/TasksBoard.tsx");
+const tasks = read("app/tasks/TaskComposer.tsx");
 assert.match(theme, /@supports \(appearance: base-select\)/);
 assert.match(theme, /select:not\(\[multiple\]\):not\(\[size\]\)/);
 assert.match(theme, /::picker\(select\)/);
@@ -24,7 +24,7 @@ assert.equal((theme.match(/background-image:[^\n]+!important/g)||[]).length,4,
   "Two search magnifiers and two select arrows, one per theme each");
 assert.match(pilot, /className="workspace-search-field" aria-label="Поиск товара"/);
 assert.match(tasks, /className="tasks-department-picker"/);
-assert.match(tasks, /onChange=\{e => setTarget\(e\.target\.value\)\}/);
+assert.match(tasks, /onChange=\{\(e\) => changeDept\(e\.target\.value\)\}/);
 console.log("PASS branded native dropdown picker, pilot search icon and hidden Google Sheets sheet captions");
 
 const logs = read("app/admin/logs/LogsClient.tsx");
