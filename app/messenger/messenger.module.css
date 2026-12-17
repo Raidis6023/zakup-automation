@@ -707,3 +707,17 @@ button.createBack { height: 32px; width: 32px; border-radius: 7px; color: var(--
 @media (min-width: 1160px) {
   .conversation[data-details="true"] { padding-inline-end: var(--ui-drawer-width); }
 }
+
+.discussion { position:fixed; inset:0 0 0 auto; margin:0; width:min(430px,100vw); height:100dvh; max-width:100vw; max-height:100dvh; padding:20px; border:0; background:var(--chat-surface); color:var(--chat-text); }
+.discussion[open] { display:flex; flex-direction:column; gap:14px; }
+.discussion::backdrop { background:#0c172838; }
+.discussion header { display:flex; justify-content:space-between; gap:12px; }
+.discussion p,.matches small { font-size:12px; color:var(--chat-muted); }
+.discussion button,.moreHistory { font-size:13px; color:var(--chat-accent); }
+.moreHistory { display:block; padding:8px; margin-inline:auto; }
+.matches { min-height:0; overflow-y:auto; }
+.matches > div { padding:10px; border-bottom:1px solid var(--chat-line); }
+.matches > div:hover { background:var(--chat-selected); }
+.matches button:first-child { display:grid; width:100%; text-align:left; color:inherit; gap:6px; overflow-wrap:anywhere; padding:6px 0; }
+@media (max-width:680px) { .discussion { width:100vw; } }
+@media (hover:hover) { .messageActions { flex-wrap:wrap; max-width:104px; } }

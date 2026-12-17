@@ -15,8 +15,8 @@ const reactionOptions = {
 } as const;
 export type Reaction = { emoji: string; count: number; mine: boolean };
 
-export function MessageActions({ reactions, onReply, onReaction, disabled, download }: {
-  reactions: Reaction[]; onReply: () => void; onReaction: (emoji: string) => void; disabled: boolean;
+export function MessageActions({ reactions, onReply, onTask, onThread, onReaction, disabled, download }: {
+  reactions: Reaction[]; onReply: () => void; onTask: () => void; onThread: () => void; onReaction: (emoji: string) => void; disabled: boolean;
   download?: { onClick: () => void; pending: boolean; disabled: boolean };
 }) {
   const [picker, setPicker] = useState(false);
@@ -29,6 +29,12 @@ export function MessageActions({ reactions, onReply, onReaction, disabled, downl
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
           <path d="M10 4 3 10.5l7 6.5v-4h3c3.4 0 5.8 1.7 7.5 4.5-.3-6.1-3.1-9.5-8-9.5H10V4Z" />
         </svg>
+      </button>
+      <button type="button" aria-label="Открыть обсуждение" title="Обсуждение" onClick={onThread}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M3 4h15v11H9l-5 4v-4H3zM11 18h5l4 3v-3h2V8"/></svg>
+      </button>
+      <button type="button" aria-label="Создать задачу из сообщения" title="Создать задачу" onClick={onTask}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="m7 12 3 3 7-7"/></svg>
       </button>
       <button type="button" aria-label="Добавить реакцию" title="Добавить реакцию" aria-expanded={picker}
         onClick={() => setPicker(!picker)}>

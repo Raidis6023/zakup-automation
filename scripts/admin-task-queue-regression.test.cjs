@@ -73,7 +73,10 @@ assert.ok(board.includes('width: 202'), "action + delete widths must remain unch
 assert.ok(board.includes('colSpan={11}'), "empty task row must span 11 columns");
 assert.ok(!board.includes('window.confirm("Удалить задачу'), "task deletion must not show a browser dialog");
 assert.ok(board.includes('onClick={() => void onAction("delete", { id: task.id })}'));
-assert.ok(board.includes('className="tasks-placeholder tasks-center">Автоматически'));
+assert.ok(board.includes('<dialog ref={dialog}') && board.includes('el.showModal()'));
+assert.ok(!board.includes('tab === "other" && <tr'), "creation must not take a table row");
+assert.ok(board.includes('onCancel=') && board.includes('onClick={() => setCreating(true)}'));
+assert.ok(css.includes('@container taskBoard (width < 1771px)') && css.includes('@container taskBoard (width < 680px)'));
 assert.ok(!css.includes('padding-right: 54px !important'), "action button must center in the full cell");
 assert.match(css, /\.tasks-actions-cell\s*\{[^}]*text-align: center;[^}]*padding-right: 9px;/s);
 assert.match(css, /\.tasks-table:not\(\.tasks-notes-table\) thead th:nth-child\(10\)/);
@@ -105,7 +108,7 @@ assert.ok(board.includes('<th>Статус</th><th>Действие</th>'), "not
 assert.ok(board.includes('colSpan={5}'), "notes empty state must span five columns");
 assert.equal((board.match(/tasks-note-date-input/g) || []).length, 2, "both reminder inputs must use identical size styles");
 assert.ok(board.includes('className={"tasks-toolbar" + (tab === "other" ?'), "recipient toolbar should be mode-specific");
-assert.match(css, /\.tasks-toolbar-other \.tasks-department-picker::before\s*\{[^}]*height: 26px/s);
+assert.ok(board.includes("Отдел-получатель<select required"));
 assert.match(css, /\.tasks-note-date > \.tasks-note-date-input\s*\{[^}]*width: 300px/s);
 const commonKmMigration = fs.readFileSync(path.join(root, "supabase/migrations/20261111_shared_category_manager_task_access.sql"), "utf8");
 assert.ok(commonKmMigration.includes("v_role='category_manager' and v_task.target_department='category_manager'"), "shared KM queue must be operable by category managers");

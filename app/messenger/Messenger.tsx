@@ -3,6 +3,8 @@
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { orderNumber, threadRoots } from "./discussion";
+import { MessageTask } from "../tasks/TasksBoard";
 import CloseButton from "../ui/CloseButton";
 import SettingsIcon from "../ui/SettingsIcon";
 import { Avatar, Expressions, Sticker, type StickerId } from "./appearance";
@@ -111,6 +113,10 @@ function Conversation({ chat, userId, client, savedFile, savedDraft, onDraftChan
   onDraftChange: (draft: Draft) => void; onFileChange: (file: DraftAttachment | null) => void;
   onBack: () => void; onChanged: () => void;
 }) {
+  const [discussion, setDiscussion] = useState<Message | "search" | null>(null);
+  const [taskMessage, setTaskMessage] = useState<Message | null>(null);
+  const linked = Number(useSearchParams().get("message"));
+  const targetId = Number.isSafeInteger(linked) && linked > 0 ? linked : undefined;
   const wallpaper = useChatWallpaper(userId);
   const [messages, setMessages] = useState<Message[]>([]);
   const [readers, setReaders] = useState<Reader[]>([]);
@@ -238,11 +244,11 @@ function Conversation({ chat, userId, client, savedFile, savedDraft, onDraftChan
       const version = historyVersion.current;
       const opening = initialPage.current;
       try {
-        const result = await history({ open: opening }, abort.signal);
+        const result = await history({ open: opening && !targetId, target: opening && !files ? targetId : undefined }, abort.signal);
         if (abort.signal.aborted || version !== historyVersion.current) return;
         setLoaded(true);
         if (result.error) {
-          setHistoryError("Не удалось загрузить историю. Повторяем подключение…");
+          setHistoryError(opening && targetId ? "Сообщение недоступно." : "Не удалось загрузить историю. Повторяем подключение…");
           return;
         }
         setHistoryError("");
@@ -254,7 +260,8 @@ function Conversation({ chat, userId, client, savedFile, savedDraft, onDraftChan
           initialPage.current = false;
           setHasOlder(thread.has_older);
           setMoreRecent(thread.has_newer);
-          if (!files && thread.first_unread) {
+          if (!files && targetId) setFocusMessage({ id: targetId });
+          else if (!files && thread.first_unread) {
             setUnreadBoundary(current => current ?? thread.first_unread);
             setFocusMessage({ id: thread.first_unread, initial: true });
           }
@@ -288,7 +295,7 @@ function Conversation({ chat, userId, client, savedFile, savedDraft, onDraftChan
       window.removeEventListener("focus", queueRefresh);
       document.removeEventListener("visibilitychange", queueRefresh);
     };
-  }, [files, history, markLatest, setMoreRecent]);
+  }, [files, history, markLatest, setMoreRecent, targetId]);
 
   const newest = messages.at(-1)?.id;
   useLayoutEffect(() => {
@@ -553,6 +560,13 @@ function Conversation({ chat, userId, client, savedFile, savedDraft, onDraftChan
         if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setDropZone(null);
       }}
       onDragEnd={() => setDropZone(null)} data-details={detailsOpen} aria-label={chat.title}>
+      {taskMessage && <MessageTask source={{ chat: chat.id, message: taskMessage.id,
+        order: orderNumber(taskMessage.body) ?? orderNumber(chat.title) }} onClose={() => setTaskMessage(null)} />}
+      {discussion && <Discussion seed={discussion === "search" ? undefined : discussion} history={history}
+        userId={userId} chatId={chat.id}
+        onClose={() => { if (discussion !== "search") jumpTo(discussion.id); setDiscussion(null); }}
+        onJump={id => { setDiscussion(null); jumpTo(id); }}
+        onReply={message => { setDiscussion(null); changeDraft({ body, quote: quoteFor(message) }); requestAnimationFrame(() => textarea.current?.focus()); }} />}
       <header className={styles.chatHeader}>
         <button type="button" className={styles.back} onClick={onBack} aria-label="К списку чатов"><Icon name="back" /></button>
         <Avatar name={chat.title} path={chat.avatar_path} client={client} symbol={chat.group_avatar} />
@@ -561,6 +575,8 @@ function Conversation({ chat, userId, client, savedFile, savedDraft, onDraftChan
           <span>{chat.is_group ? "Участников · " + chat.member_count : "Личный чат"}</span>
         </div>
         <div className={`${styles.filters} ${styles.chatActions}`} aria-label="Разделы чата">
+          {!files && <button type="button" className={styles.iconButton} aria-label="Поиск сообщений" title="Поиск сообщений в чате"
+            disabled={loadingOlder} onClick={() => setDiscussion("search")}><Icon name="search" /></button>}
           <button type="button" aria-pressed={!files} onClick={() => selectPanel(false)} disabled={loadingOlder || sending}>Чат</button>
           <button type="button" className={styles.iconButton} aria-label="Сведения о чате"
             title="Сведения о чате" aria-expanded={detailsOpen}
@@ -628,6 +644,7 @@ function Conversation({ chat, userId, client, savedFile, savedDraft, onDraftChan
                         fileSize={message.file_size} photoMeta={photo ? status : undefined}
                         downloading={downloading === message.id} disabled={downloading !== null} onDownload={() => void download(message)} />}
                       {!files && <MessageActions reactions={message.reactions ?? []} disabled={reactingTo !== null}
+                        onTask={() => setTaskMessage(message)} onThread={() => setDiscussion(message)}
                         onReply={() => { changeDraft({ body, quote: quoteFor(message) }); textarea.current?.focus(); }}
                         onReaction={emoji => { void react(message, emoji); }}
                         download={photo ? {
@@ -725,11 +742,13 @@ export default function Messenger() {
   const selected = useSearchParams().get("chat");
   function setSelected(chat: string | null) {
     const url = new URL(window.location.href);
+    url.searchParams.delete("message");
     if (chat) url.searchParams.set("chat", chat);
     else url.searchParams.delete("chat");
     window.history.replaceState(null, "", url);
   }
   const [search, setSearch] = useState("");
+  const [orders, setOrders] = useState(false);
   const [unread, setUnread] = useState(false);
   const [creating, setCreating] = useState(false);
   const [pinning, setPinning] = useState<string | null>(null);
@@ -787,7 +806,7 @@ export default function Messenger() {
 
   const activeChat = snapshot?.chats.find(chat => chat.id === selected);
   const conversationKey = snapshot && activeChat ? snapshot.user_id + ":" + activeChat.id : "";
-  const chats = snapshot?.chats.filter(chat => (!unread || chat.unread > 0) && chat.title.toLowerCase().includes(search.trim().toLowerCase()));
+  const chats = snapshot?.chats.filter(chat => (!orders || !!orderNumber(chat.title)) && (!unread || chat.unread > 0) && chat.title.toLowerCase().includes(search.trim().toLowerCase()));
 
   return (
     <main className={`${styles.messenger} ${styles.messageColors}`} data-open={Boolean(activeChat)} aria-label="Мессенджер">
@@ -802,17 +821,24 @@ export default function Messenger() {
           </div>
           <label className={styles.search}>
             <Icon name="search" />
-            <input aria-label="Поиск чатов" placeholder="Найти чат" value={search} onChange={event => setSearch(event.target.value)} />
+            <input aria-label="Поиск чатов" placeholder="По названию чата" value={search} onChange={event => setSearch(event.target.value)} />
           </label>
           <div className={styles.filters}>
-            <button type="button" aria-pressed={!unread} onClick={() => setUnread(false)}>Все чаты</button>
-            <button type="button" aria-pressed={unread} onClick={() => setUnread(true)}>Непрочитанные</button>
+            <button type="button" aria-pressed={!unread && !orders} onClick={() => { setOrders(false); setUnread(false); }}>Все чаты</button>
+            <button type="button" aria-pressed={unread} onClick={() => { setOrders(false); setUnread(true); }}>Непрочитанные</button>
+            <button type="button" title="Чаты с номером заказа в названии" aria-pressed={orders}
+              onClick={() => { setOrders(true); setUnread(false); }}>По заказам</button>
           </div>
         </header>
         <div className={styles.chats}>
           {error && <p className={styles.notice} role="status">{error}</p>}
           {!error && !snapshot && <p className={styles.notice}>Загружаем чаты…</p>}
-          {!error && chats?.length === 0 && <p className={styles.notice}>{search ? "Чаты не найдены." : unread ? "Нет непрочитанных." : "Нажмите «+», чтобы начать чат."}</p>}
+          {!error && chats?.length === 0 && <div className={styles.notice} role="status">
+            {orders ? "Нет чатов с номером заказа в названии." : unread ? "Нет подходящих непрочитанных чатов." :
+              search ? "В названиях чатов совпадений нет." : "Нажмите «+», чтобы начать чат."}
+            {(orders || unread || search) && <button type="button" className={styles.moreHistory}
+              onClick={() => { setSearch(""); setOrders(false); setUnread(false); }}>Сбросить поиск и фильтры</button>}
+          </div>}
           {chats?.map(chat => (
             <div className={styles.chatRow} key={chat.id} data-pinned={!!chat.pinned_at}>
             <button type="button" className={styles.chat} aria-current={selected === chat.id ? "true" : undefined} onClick={() => setSelected(chat.id)}>
@@ -847,14 +873,86 @@ export default function Messenger() {
             onDraftChange={draft => setDrafts(current => ({ ...current, [conversationKey]: draft }))}
             onFileChange={file => setFileDrafts(current => ({ ...current, [conversationKey]: file ?? undefined }))}
             chat={activeChat} client={client} userId={snapshot.user_id} onBack={() => setSelected(null)} onChanged={onChanged} />
-        : <div className={styles.empty}><Icon name="chat" /><p>Выберите чат или начните новый</p></div>}
+        : <div className={styles.empty}><Icon name="chat" /><p>{snapshot && selected ? "Чат или сообщение недоступны." : "Выберите чат или начните новый"}</p></div>}
       {creating && client && <NewChat client={client} onClose={() => setCreating(false)} onCreated={id => {
         setSelected(id);
         setSearch("");
+        setOrders(false);
         setUnread(false);
         setCreating(false);
         onChanged();
       }} />}
     </main>
   );
+}
+
+function Discussion({ seed, history, onClose, onJump, onReply, userId, chatId }: {
+  seed?: Message; history: (options: PageOptions, signal: AbortSignal) => PromiseLike<{ data: unknown; error: unknown }>;
+  onClose: () => void; onJump: (id: number) => void; onReply: (message: Message) => void;
+  userId: string; chatId: string;
+}) {
+  const [query, setQuery] = useState("");
+  const [rows, setRows] = useState<Message[]>([]);
+  const [before, setBefore] = useState<number>();
+  const [state, setState] = useState<"loading" | "more" | "done" | "error">("loading");
+  const panel = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const el = panel.current!;
+    el.showModal();
+    el.querySelector("input")?.focus();
+    return () => el.close();
+  }, []);
+  useEffect(() => {
+    const controller = new AbortController();
+    async function load() {
+      const result = await history({ before }, controller.signal);
+      if (controller.signal.aborted) return;
+      if (result.error) { setState("error"); return; }
+      const page = result.data as Thread;
+      setRows(previous => mergeMessages(previous, page.messages.toReversed()));
+      setState(page.has_older && page.messages.length ? "more" : "done");
+    }
+    void load().catch(() => { if (!controller.signal.aborted) setState("error"); });
+    return () => controller.abort();
+  }, [before, history]);
+
+  const all = seed ? mergeMessages(rows, [seed]) : rows;
+  const roots = threadRoots(all);
+  const root = seed && roots.get(seed.id);
+  const term = query.trim().toLowerCase();
+  const results = seed ? all.filter(row => roots.get(row.id) === root)
+    : rows.filter(row => term && (row.body + " " + (row.file_name ?? "")).toLowerCase().includes(term)).reverse();
+  const readKey = "thread:" + userId + ":" + chatId + ":" + root;
+  const last = results.at(-1)?.id;
+  const [seen] = useState(() => {
+    try { return Number(localStorage.getItem(readKey)) || 0; } catch { return 0; }
+  });
+  useEffect(() => {
+    if (root && last) {
+      try { localStorage.setItem(readKey, String(Math.max(last, Number(localStorage.getItem(readKey)) || 0))); } catch {}
+    }
+  }, [last, root, readKey]);
+  return <dialog className={styles.discussion} ref={panel} aria-label={seed ? "Обсуждение" : "Поиск в переписке"}
+    onCancel={event => { event.preventDefault(); onClose(); }}>
+    <header><strong>{seed ? "Обсуждение" : "Поиск в переписке"}</strong>
+      <button type="button" onClick={onClose}>Закрыть</button></header>
+    {!seed && <label className={styles.search}><Icon name="search" />
+      <input aria-label="Поиск сообщений в этом чате" value={query} placeholder="Текст или имя файла" onChange={e => setQuery(e.target.value)} />
+      {query && <button onClick={() => setQuery("")}>Сбросить</button>}</label>}
+    <p role="status">{state === "error" ? "Не удалось загрузить переписку." :
+      state === "loading" ? "Загрузка…" : seed ? "Сообщений в цепочке · " + results.length :
+      !term ? "Поиск по сообщениям этого чата" : results.length ? "Найдено · " + results.length :
+      "В проверенных сообщениях этого чата совпадений нет."}</p>
+    {state === "more" && <button className={styles.moreHistory} onClick={() => {
+      setState("loading"); setBefore(rows[0].id);
+    }}>Проверить более ранние сообщения · просмотрено {rows.length}</button>}
+    <div className={styles.matches}>{results.map(row => <div key={row.id}>
+      <button onClick={() => onJump(row.id)}>
+        <small>{row.sender_name} · {date.format(new Date(row.created_at))} · {time.format(new Date(row.created_at))}
+          {seed && row.sender_id !== userId && row.id > seen && " · Новое"}</small>
+        <span>{row.body || row.file_name || "Стикер"}</span>
+      </button>
+      {seed && <button onClick={() => onReply(row)}>Ответить</button>}
+    </div>)}</div>
+  </dialog>;
 }
