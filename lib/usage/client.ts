@@ -44,6 +44,18 @@ export function track(id:string,action:string,stage="result",extra:Partial<Pick<
   schedule();
 }
 export function currentEntry() { return source; }
+
+// Cross-origin requests can send the same origin-only Referer for every page.
+// Identify the calling UI on this request alone, using a standard Supabase
+// client header. No URL, task ID, user data or extra write goes to analytics.
+export function markTaskClient(request: {setHeader(name:string,value:string):unknown}, action:string) {
+  if (!enabled || !["create","take","finish","accept","cancel"].includes(action)) return;
+  const path=location.pathname;
+  const ui=path==="/"||path==="/admin"?"home":path==="/tasks"||path==="/admin/tasks"?"tasks":"link";
+  try { request.setHeader("x-client-info","panda-"+ui); }
+  catch { /* A missing source must not block a task. */ }
+}
+
 export function marketCode(m:string): Market {
   return m==="ozon"||m==="wildberries" ? m : m==="yandex-market"||m==="yandex_market" ? "yandex_market":"";
 }

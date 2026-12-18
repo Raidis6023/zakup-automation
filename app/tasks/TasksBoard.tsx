@@ -1,6 +1,7 @@
 "use client";
 
 import Workspace from "./Workspace";
+import { markTaskClient } from "@/lib/usage/client";
 import { type Context,api } from "./crm";
 import { LinkedTask } from "./TaskComposer";
 import TrashIcon from "@/app/ui/TrashIcon";
@@ -185,9 +186,11 @@ export default function TasksBoard() {
     setBusy(true);
     setError("");
     try {
-      const { error: actionError } = await supabase.rpc("workspace_task_action_v2", {
+      const request = supabase.rpc("workspace_task_action_v2", {
         p_mode: adminMode ? "admin" : "work", p_action: name, p_payload: payload,
       });
+      markTaskClient(request, name);
+      const { error: actionError } = await request;
       if (actionError) throw actionError;
       await refresh();
       if ([

@@ -163,9 +163,9 @@ begin
   end if;
   if verb is null then return null; end if;
   is_admin:=coalesce(new.created_department='admin' and uid=new.created_by or new.target_department='admin' and uid<>new.created_by,false);
-  source:=case when nullif(current_setting('request.headers',true),'')::jsonb->>'referer' ~ '^https?://[^/]+/(admin)?([?#].*)?$' then 'home'
-    when nullif(current_setting('request.headers',true),'')::jsonb->>'referer' ~ '^https?://[^/]+/(admin/)?tasks([?#].*)?$' then 'tasks'
-    else 'link' end;
+  source:=case nullif(current_setting('request.headers',true),'')::jsonb->>'x-client-info'
+    when 'panda-home' then 'home' when 'panda-tasks' then 'tasks' when 'panda-link' then 'link'
+    else 'unknown' end;
   perform panda_usage.record_event(uid,'task.manage',new.id::text||':'||verb||':'||txid_current()::text,
     now(),verb,'result',source,admin_mode=>is_admin);
   return null;

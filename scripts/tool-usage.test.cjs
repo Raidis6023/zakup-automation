@@ -32,6 +32,7 @@ test("Private pilot schema, no data before start, idempotence, protected admin r
   const db=new PGlite();
   try{
   await db.exec(`
+    set time zone 'Asia/Krasnoyarsk';
     create role anon;create role authenticated;create role service_role; create schema auth;
     create function auth.uid() returns uuid language sql as $$ select '${uid}'::uuid $$;
     create table app_user_access(user_id uuid primary key,system_role text,admin_level text,is_blocked bool);
@@ -59,7 +60,9 @@ test("Private pilot schema, no data before start, idempotence, protected admin r
   const e={...row,at:new Date(Date.now()+1000).toISOString()};
   await write([e,e]);await write([e]);
   await db.exec(`
+    set request.headers='{"x-client-info":"panda-home"}';
     insert into workspace_tasks values('${op}','${uid}','manager','procurement','new',null);
+    set request.headers='{"x-client-info":"panda-tasks"}';
     update workspace_tasks set status='in_progress';
     insert into china_calculation_runs values('${op}','${uid}',now()),(gen_random_uuid(),null,now());
     insert into china_calculation_items values('${op}',10,0);
@@ -73,6 +76,8 @@ test("Private pilot schema, no data before start, idempotence, protected admin r
   const data=await read();
   assert.deepEqual(data.gaps,[]);
   assert.equal(data.events.length,9);
+  assert.equal(data.events.find(e=>e.feature==="task.manage"&&e.action==="create").entry,"home");
+  assert.equal(data.events.find(e=>e.feature==="task.manage"&&e.action==="take").entry,"tasks");
   assert.equal(data.jobs.length,1);assert.equal(data.jobs[0].attempts,3);
   assert.equal(Number(await one("select sum(n) x from panda_usage.daily")),9);
   assert.equal(data.events.find(e=>e.feature==="proc.demand").reason,"needed");
