@@ -30,14 +30,12 @@
 .manager-page .mgr-kpis strong { display: block; margin-block: 5px 2px; font-size: clamp(16px, 1.6cqw, 21px); }
 .manager-page .mgr-kpis small { font-size: 11px; font-weight: 400; color: var(--ws-text-secondary); }
 .manager-page .mgr-choice:hover { border-color: var(--button); }
-.manager-page .mgr-choice[aria-pressed=true], .manager-page .mgr-results .ozf-btn[aria-pressed=true] {
+.manager-page .mgr-choice[aria-pressed=true], .manager-page .ozf-results-body .ozf-btn[aria-pressed=true] {
   background: color-mix(in srgb, var(--button) 23%, var(--ws-surface)) !important;
   color: var(--ws-text) !important;
   border-color: var(--button) !important;
   box-shadow: inset 0 0 0 .5px var(--button);
 }
-.manager-page .mgr-chart .mgr-bar { margin-block-end: 12px; }
-.manager-page .mgr-chart .bi-legend { flex-wrap: wrap; }
 .manager-page .mgr-scroll {
   max-height: min(72vh, 750px);
   overflow: auto;
@@ -62,6 +60,8 @@
   white-space: nowrap;
 }
 .manager-page .mgr-scroll :is(th,td):nth-child(-n+5) { text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.manager-page .mgr-scroll th:nth-child(-n+5) > button { padding-inline-start: 10px; }
+.manager-page .mgr-scroll th:nth-child(n+6):nth-child(-n+11) > button { padding-inline-end: 10px; }
 .manager-page .mgr-scroll tfoot td:not(:first-child) { text-align: right; }
 .manager-page .mgr-scroll :is(th,td):nth-child(n+12) { text-align: center; padding-inline: 2px; }
 .manager-page .mgr-scroll th, .manager-page .mgr-scroll tfoot td {
@@ -72,11 +72,13 @@
 }
 .manager-page .mgr-scroll th { top: 0; white-space: normal; }
 .manager-page .mgr-scroll th button {
+  width: 100%;
+  box-sizing: border-box;
   color: inherit;
   background: transparent;
   border: 0;
   cursor: pointer;
-  padding: 0;
+  padding: 4px 2px;
   font: inherit;
   white-space: normal;
   text-align: inherit;

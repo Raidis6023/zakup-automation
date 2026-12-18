@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DateField } from "../ui/WorkspaceDateFields";
 import type { FinanceMetric } from "../components/finance/finance-series";
+import FinancePanel from "../components/finance/FinancePanel";
 import { loadReport } from "./markets";
 import { markets, labels, dayCount, shift, previous, total, products, type Market, type MarketReport, type Period } from "./report";
 import Chart, { metrics } from "./Chart";
@@ -61,7 +62,7 @@ function Download({ reports, period, catalog }: { reports: MarketReport[]; perio
 
 export default function Manager({ names: catalog, yesterday, catalogIncomplete }: Props) {
   const [active, setActive] = useState<Market[]>([...markets]);
-  const [from, setFrom] = useState(shift(yesterday, -13));
+  const [from, setFrom] = useState(shift(yesterday, -6));
   const [to, setTo] = useState(yesterday);
   const [selected, setSelected] = useState<FinanceMetric[]>(["orders", "buyouts"]);
   const [revision, setRevision] = useState(0);
@@ -114,31 +115,31 @@ export default function Manager({ names: catalog, yesterday, catalogIncomplete }
       <button className="ozf-btn mgr-end" disabled={!!invalid || !current} onClick={() => setRevision(r => r + 1)}>Обновить</button>
     </section>
     {invalid ? <p role="status">{invalid}</p> : !current ? <section className="ozf-panel" role="status">Формируем сводку…</section> :
-      <section className="ozf-panel mgr-results">
-        <div className="mgr-bar">
-          <h2>Результаты по артикулам</h2>
-          <Download reports={current.reports} period={period} catalog={catalog} />
-        </div>
-        {current.errors.map(e => <p className="ozf-error" role="alert" key={e}>{e}</p>)}
-        {incomplete && <p role="status">Для общей сводки повторите загрузку или отключите недоступные площадки.</p>}
-        {!!current.reports.length && <>
-          {warnings.length > 0 && <div className="ozf-notice" role="status">Предварительные данные. {warnings.join(" ")}</div>}
-          {catalogIncomplete && <p>Справочник Озона доступен не полностью. Для части строк показаны названия площадок.</p>}
-          {!incomplete && <>
-            <div className="mgr-kpis" role="group" aria-label="Показатели на графике">
-              {metrics.map(m => <button className="mgr-choice" key={m.key} aria-pressed={selected.includes(m.key)}
-                onClick={() => setSelected(old => old.includes(m.key) ? old.filter(x => x !== m.key) : [...old, m.key])}>
-                {m.label}
-                <strong>{figures[m.key] == null ? "—" :
-                  figures[m.key]?.toLocaleString("ru-RU", { maximumFractionDigits: 0 }) + " " + m.unit}</strong>
-                <small>{change(figures[m.key], current.old?.[m.key])}</small>
-              </button>)}
-            </div>
-            <Chart key={key} selected={selected} reports={current.reports} period={period} revision={revision} />
-          </>}
+      <>
+        <FinancePanel kind="summary" actions={<Download reports={current.reports} period={period} catalog={catalog} />}>
+          <div className="mgr-results">
+            {current.errors.map(e => <p className="ozf-error" role="alert" key={e}>{e}</p>)}
+            {incomplete && <p role="status">Для общей сводки повторите загрузку или отключите недоступные площадки.</p>}
+            {warnings.length > 0 && <div className="ozf-notice" role="status">Предварительные данные. {warnings.join(" ")}</div>}
+            {catalogIncomplete && <p>Справочник Озона доступен не полностью. Для части строк показаны названия площадок.</p>}
+            {!incomplete && !!current.reports.length &&
+              <div className="mgr-kpis" role="group" aria-label="Показатели на графике">
+                {metrics.map(m => <button className="mgr-choice" key={m.key} aria-pressed={selected.includes(m.key)}
+                  onClick={() => setSelected(old => old.includes(m.key) ? old.filter(x => x !== m.key) : [...old, m.key])}>
+                  {m.label}
+                  <strong>{figures[m.key] == null ? "—" :
+                    figures[m.key]?.toLocaleString("ru-RU", { maximumFractionDigits: 0 }) + " " + m.unit}</strong>
+                  <small>{change(figures[m.key], current.old?.[m.key])}</small>
+                </button>)}
+              </div>}
+          </div>
+        </FinancePanel>
+        {!incomplete && !!current.reports.length &&
+          <Chart key={key} selected={selected} reports={current.reports} period={period} revision={revision} />}
+        {!!current.reports.length && <FinancePanel kind="products">
           {incomplete && <h3>Только загруженные площадки — {current.reports.map(r => labels[r.market]).join(", ")}</h3>}
           <Products rows={rows} />
-        </>}
-      </section>}
+        </FinancePanel>}
+      </>}
   </div>;
 }

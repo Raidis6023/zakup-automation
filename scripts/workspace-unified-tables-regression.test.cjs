@@ -216,7 +216,7 @@ assert.match(orderSchemes,/\.ozf-scheme-panel\s*\{[^}]*background:var\(--ws-surf
 assert.doesNotMatch(orderSchemes,/#142638|#101d30|#e7f2ff|#37c98e/);
 assert.match(financeCharts,/\.bi-structure-modal\s*\{[^}]*background:var\(--ws-surface\)/);
 const wbFin=read("app/wildberries/financier/WbFinancierClient.tsx");
-assert.ok(wbFin.indexOf('<OrderFulfillmentPanels market="wb"') < wbFin.indexOf('<h2 id="wb-finance-main"'));
+assert.ok(wbFin.indexOf('<OrderFulfillmentPanels market="wb"') < wbFin.indexOf('<FinancePanel kind="summary" id="wb-finance-main"'));
 assert.match(wbFin,/className="ozf-kpi-grid"/);
 assert.match(wbFin,/id="wb-unallocated"/);
 assert.match(read("app/yandex-market/financier/YandexFinancierClient.tsx"),/reportActions=\{/);
@@ -475,13 +475,22 @@ const nextConfig=loadTs("next.config.ts",{"./app/ui/marketplace-navigation":mpNa
  console.log("PASS flat marketplace address registry, exact redirects/rewrites, breadcrumb and active route round trips");
 })().catch(error=>{console.error(error);process.exitCode=1;});
 const ymResults=read("app/yandex-market/financier/YandexFinanceTable.tsx");
-const ymResultsCss=read("app/yandex-market/financier/finance.css");
-assert.match(ymResults,/resultsDisclosure=useWorkspaceDisclosure\(true\)/);
-assert.match(ymResults,/aria-expanded=\{resultsDisclosure.expanded\} aria-controls=\{resultsDisclosure.contentId\} onClick=\{resultsDisclosure.toggle\}/);
-assert.match(ymResults,/className="ymf-results-body" id=\{resultsDisclosure.contentId\} hidden=\{!resultsDisclosure.expanded\}/);
-assert.ok(ymResults.indexOf("{reportActions}")<ymResults.indexOf('className="ymf-results-body"'));
-assert.ok(ymResults.indexOf('className="ymf-results-body"')<ymResults.indexOf('className="ozf-kpi-grid"'));
-assert.match(ymResultsCss,/\.ymf-results-body\[hidden\]\s*\{ display: none; \}/);
+const resultsPanel=read("app/components/finance/FinancePanel.tsx");
+assert.match(resultsPanel,/useWorkspaceDisclosure\(true\)/);
+assert.match(resultsPanel,/aria-expanded=\{expanded\} aria-controls=\{contentId\} onClick=\{toggle\}/);
+assert.match(resultsPanel,/className="ozf-results-body" id=\{contentId\} hidden=\{!expanded\}/);
+assert.match(resultsPanel,/<\/button>[\s\S]*className="ozf-report-actions">\{actions\}[\s\S]*className="ozf-results-body"/);
+assert.match(commonFinance,/\.ozf-results-body\[hidden\]\s*\{ display: none; \}/);
+assert.match(ymResults,/id="ymf-results" actions=\{<>[\s\S]*?\{reportActions\}[\s\S]*?className="ozf-kpi-grid"/);
+for (const source of [ymResults,wbFin,read("app/ozon/financier/FinancierDetailTable.tsx")]) {
+  assert.match(source,/<FinancePanel kind="summary"[\s\S]*?className="ozf-kpi-grid"[\s\S]*?<\/FinancePanel>\s*<FinanceDynamics overview[\s\S]*?<FinancePanel kind="products">\s*<div className="ozf-section-tools">[\s\S]*?ozf-financial-scroll/);
+  assert.doesNotMatch(source,/mgr-kpis/);
+}
+const managerPage=read("app/manager/Manager.tsx");
+assert.match(managerPage,/useState\(shift\(yesterday, -6\)\)/);
+assert.match(managerPage,/<FinancePanel kind="summary"[\s\S]*?className="mgr-kpis"[\s\S]*?<\/FinancePanel>[\s\S]*?<Chart [\s\S]*?<FinancePanel kind="products">[\s\S]*?<Products /);
+assert.match(read("app/manager/manager.css"),/\.mgr-scroll th:nth-child\(-n\+5\) > button \{ padding-inline-start: 10px;/);
+assert.match(resultsPanel,/<ChartSwitch [\s\S]*?ozf-chart-caption[\s\S]*?ozf-chart-note[\s\S]*?bi-legend/);
 const chinaClient=read("app/zakup/ChinaTransportPlanClient.tsx");
 const chinaCss=read("app/zakup/china-transport-plan.css");
 assert.match(chinaClient,/<ChoiceField variant="field" label="Фильтр потребности" value=\{only\} onChange=\{setOnly\}/);
@@ -534,7 +543,9 @@ assert.match(ozonDetails,/aria-haspopup="dialog"[\s\S]*?<dialog ref=\{articleDia
 assert.doesNotMatch(ozonDetails,/<tr[^>]+className="ozf-expanded-row"/);
 assert.match(ozonLayout,/\.ozf-expanded-content table :is\(th,td\)\s*\{[^}]*position: static !important;[^}]*z-index: auto !important;/);
 assert.match(ozonLayout,/table\.ozf-financial-table > thead > tr > th\s*\{[^}]*position: sticky;/);
-assert.match(metricSource,/onClick=\{\(\)=>setFlow\(false\)\}>Показатели/);
+assert.match(resultsPanel,/onClick=\{\(\) => onSwitch\(false\)\}>Показатели/);
+assert.match(metricSource,/<FinanceChartPanel stacked=\{flow\}/);
+assert.match(read("app/manager/Chart.tsx"),/<FinanceChartPanel stacked=\{stack\}/);
 assert.match(metricSource,/type="checkbox" checked=\{metrics.includes\(k\)\}/);
 assert.match(metricSource,/chosen.map\(key=>/);
 assert.match(metricSource,/lineOnly label=/);

@@ -2,6 +2,7 @@
 import { DateField } from "@/app/ui/WorkspaceDateFields";
 import { FINANCE_TARIFF_EFFECTIVE_FROM } from "@/lib/finance-tariff-date";
 import FinanceDynamics from "../../components/finance/FinanceDynamics";
+import FinancePanel from '../../components/finance/FinancePanel';
 import { wbDailyPoints } from "../../components/finance/finance-series";
 import CostPerUnitComparison from '../../components/finance/CostPerUnitComparison';
 import WbAdvertisingCharts from "../../components/finance/WbAdvertisingCharts";
@@ -69,7 +70,7 @@ async function syncAdvertising(){
 }
 const adsByNm=new Map<string,{spend:number;views:number;clicks:number;orders:number;sum_price:number}>();
 for(const a of data?.ads.items??[]){const k=String(a.nm_id),v=adsByNm.get(k)??{spend:0,views:0,clicks:0,orders:0,sum_price:0};v.spend+=a.spend;v.views+=a.views;v.clicks+=a.clicks;v.orders+=a.orders;v.sum_price+=a.sum_price;adsByNm.set(k,v);}
-const rows=(data?.rows??[]).filter(r=>r.nm_id!=='unallocated').filter(r=>(r.article+" "+r.nm_id+" "+r.name).toLowerCase().includes(filter.toLowerCase()));
+const rows=(data?.rows??[]).filter(r=>r.nm_id!=='unallocated').filter(r=>[r.master_code,r.manager,r.article,r.nm_id,r.name].join(" ").toLowerCase().includes(filter.trim().toLowerCase()));
 const columns=[['master_code','ЕНОТ'],['manager','КМ'],['article','Артикул'],['nm_id','Артикул WB'],['profit','Операционная прибыль, ₽'],['revenue','Выручка, ₽'],['advertising','Реклама, ₽'],['drr','ДРР'],['storage','Хранение, ₽'],['orders','Заказы'],['cancels','Отмены'],['buyouts','Выкупы'],['roas','ROAS'],['inTransit','Товары в пути'],['transitRevenue','Выручка с товарами в пути'],['transitDrr','ДРР с товарами в пути'],['wbStock','Остатки WB'],['crossdock','В пути на склады'],['mainStock','Аведэкс основной'],['oxStock','Аведэкс ОХ'],['totalStock','Итого остатки'],['delivery','Логистика, ₽'],['acceptance','Приёмка, ₽'],['penalty','Штрафы, ₽'],['cogs','Себестоимость, ₽'],['mayak','ТК Маяк, ₽'],['perUnit','Прибыль/ед., ₽'],['china','В пути из Китая'],['abc','ABC'],['discontinued','Выведено из продажи']] as const;
 type Key=typeof columns[number][0];
 const abcRanks=(()=>{
@@ -197,10 +198,11 @@ return <div className="ozf-layout">
 {data&&!busy&&<>
 <p className="ozf-report-period">Показан период: <b>{data.from} — {data.to}</b> включительно.</p>
 <OrderFulfillmentPanels market="wb" from={data.from} to={data.to}/>
-<section className="ozf-panel ozf-financial-summary">
-<div className="ozf-section-heading"><div><h2 id="wb-finance-main">Результаты по артикулам</h2><p>Нажми на артикул для расшифровки.</p></div><div className="ozf-report-actions"><button className="ozf-btn" disabled={!data} onClick={()=>void exportFinancialResult()}>Скачать финрез XLSX</button>
+<FinancePanel kind="summary" id="wb-finance-main" actions={<>
+<button className="ozf-btn" disabled={!data} onClick={()=>void exportFinancialResult()}>Скачать финрез XLSX</button>
 <button className="ozf-btn" disabled={!data} onClick={()=>void exportMissingData()}>Недостающие данные XLSX · {missingRows.length}</button>
-<a className="ozf-btn" aria-disabled={!data} href={data?`/api/agents/wb-finance-export?from=${from}&to=${to}`:undefined}>Скачать исходные данные XLSX</a>{Boolean(data.unallocated?.length)&&<a className="ozf-btn ozf-jump" href="#wb-unallocated">Нераспределённые расходы ↓</a>}</div></div>
+<a className="ozf-btn" aria-disabled={!data} href={data?`/api/agents/wb-finance-export?from=${from}&to=${to}`:undefined}>Скачать исходные данные XLSX</a>{Boolean(data.unallocated?.length)&&<a className="ozf-btn ozf-jump" href="#wb-unallocated">Нераспределённые расходы ↓</a>}
+</>}>
 <div className="ozf-kpi-grid">
 {[{label:'Операционная прибыль',value:allRatesFilled?profitTotal:null,unit:'₽'},{label:'Выручка',value:sum(r=>r.gross_retail),unit:'₽'},{label:'Реклама',value:data.attributed?.advertising??null,unit:'₽'},{label:'Хранение',value:data.attributed?.storage??null,unit:'₽'},{label:'Заказы',value:sum(r=>r.order_count),unit:'шт.'},{label:'Выкупы',value:sum(r=>r.buyouts),unit:'шт.'}].map(item=><div className={"ozf-kpi "+(item.value===null?"":item.label==="Операционная прибыль"?(item.value<0?"ozf-bad":item.value>0?"ozf-good":""):item.label==="Выручка"&&item.value>0?"ozf-good":(item.label==="Реклама"||item.label==="Хранение")&&item.value!==0?"ozf-bad":"")} key={item.label}><span>{item.label}</span><strong>{item.value===null?'Нет данных':(item.unit==='шт.'?qty(item.value):money(item.value))+' '+item.unit}</strong></div>)}
 </div>
@@ -210,12 +212,13 @@ return <div className="ozf-layout">
 <p className="ozf-notice">Все расходы WB учитываются в финансовом результате один раз. Хранение и продвижение распределяются по артикулам при наличии подтверждённой детализации.</p>
  {(Boolean(data.pending_allocation?.advertising)||Boolean(data.pending_allocation?.storage))&&<p className="ozf-error">Уже включены в общий финансовый результат, но ожидают распределения по артикулам: реклама {money(data.pending_allocation?.advertising??0)} ₽, хранение {money(data.pending_allocation?.storage??0)} ₽.</p>}
 <p className="ozf-notice">Артикулов с недостающими ставками: <b>{missingRateArticles}</b>. {allRatesFilled?<>Предварительный итог за выбранный период (с нераспределёнными расходами): <b>{money(profitTotal)} ₽</b>. Рекламные расходы учитываются в итоговой сумме один раз.</>:<>После заполнения ставок по всем артикулам здесь появится предварительный итог.</>}</p>
-
- <FinanceDynamics marketplace="wb" from={data.from} to={data.to} provided={wholeSeries} selected="revenue" expectedProfit={allRatesFilled?profitTotal:null}/>
+</FinancePanel>
+<FinanceDynamics overview marketplace="wb" from={data.from} to={data.to} provided={wholeSeries} selected="revenue" expectedProfit={allRatesFilled?profitTotal:null}>
  <WbAdvertisingCharts rows={data.ads.items} from={data.from} to={data.to} complete={data.ads.coverage==='cached_complete'} revenues={totalAdRevenueByDay}/>
  <p className="ozf-notice">Статус рекламной выгрузки: <b>{data.ad_sync?.stage??'не запускалась'}</b>{data.ad_sync?.last_error?' · '+data.ad_sync.last_error:''}. В столбце рекламы не показываем ноль, пока нет подтверждённых данных WB.</p>
-
-<div className="ozf-section-tools"><input className="workspace-search-field" aria-label="Поиск товара WB" value={filter} onChange={e=>setFilter(e.target.value)}/><span>Артикулов: {rows.length} · Финансовых операций: {data.financial_rows}</span></div>
+</FinanceDynamics>
+<FinancePanel kind="products">
+<div className="ozf-section-tools"><input className="workspace-search-field" placeholder="ЕНОТ, товар или КМ" aria-label="Поиск товара WB" value={filter} onChange={e=>setFilter(e.target.value)}/><span>Нажми на артикул для расшифровки.</span><span>Артикулов: {rows.length} · Финансовых операций: {data.financial_rows}</span></div>
 <div className="ozf-financial-scroll" role="region" aria-label="Финансовый результат WB">
 <table className="ozf-table ozf-financial-table" style={{minWidth:1950}}>
 <thead><tr>{columns.map(([k,label])=><th key={k}><button type="button" className="ozf-sort-control" onClick={()=>setSort(old=>({key:k,dir:old.key===k&&old.dir===-1?1:-1}))}>{label}{sort.key===k?(sort.dir===-1?' ↓':' ↑'):' ↕'}</button></th>)}</tr></thead>
@@ -242,7 +245,7 @@ return <div className="ozf-layout">
 {totalFor(k)===null?'Нет данных':k==='drr'?totalFor(k)!.toLocaleString('ru-RU',{maximumFractionDigits:2})+' %':k==='orders'||k==='cancels'||k==='buyouts'?qty(totalFor(k)!):money(['advertising','storage','delivery','acceptance','penalty','cogs','mayak'].includes(k)?-totalFor(k)!:totalFor(k)!)}
 </th>)}</tr></tfoot>
 </table></div>
-</section>
+</FinancePanel>
  {Boolean(data.unallocated?.length)&&<details id="wb-unallocated" className="ozf-panel ozf-collapsible-register"><summary><strong>Нераспределённые расходы</strong><span>Детализация по датам и ID</span></summary><div className="ozf-register-content"><AccrualBreakdownList market="wb" from={data.from} to={data.to} items={data.unallocated??[]} total={(data.unallocated??[]).reduce((s,x)=>s+x.amount,0)} totalLabel="Итого нераспределённые операции"/></div></details>}
 </>}
 </div>;
