@@ -12,6 +12,7 @@ type Kind =
   | "orders"
   | "offers"
   | "sales"
+  | "briefcase"
   | "finance"
   | "supply"
   | "registry"
@@ -49,6 +50,16 @@ export default function EmeraldSidebarIcon({ kind }: { kind: Kind }) {
         <circle fill="currentColor" stroke="none" cx="6" cy="9" r="1.4" />
         <circle fill="currentColor" stroke="none" cx="6" cy="16" r="1.4" />
         <circle fill="currentColor" stroke="none" cx="6" cy="23" r="1.4" />
+      </svg>
+    );
+  }
+
+  if (kind === "briefcase") {
+    return (
+      <svg className="emerald-sidebar-glyph" viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <rect x="3.5" y="9" width="25" height="18" rx="3"/>
+        <path d="M11 9V6.5A2.5 2.5 0 0 1 13.5 4h5A2.5 2.5 0 0 1 21 6.5V9M3.5 14q0 4 10.5 4.5M28.5 14q0 4-10.5 4.5"/>
+        <rect x="14" y="16" width="4" height="5" rx="1"/>
       </svg>
     );
   }

@@ -188,31 +188,9 @@
   .manager-page .mgr-end { margin-inline-start: 0; }
 }
 
-/* Keep the chart and controls in view. Only the product list needs to scroll. */
-@media (min-width: 1100px) and (min-height: 640px) {
-  .home-shell:has(.manager-page) > .home-main {
-    display: flex;
-    flex-direction: column;
-    box-sizing: border-box;
-    height: 100dvh;
-    min-height: 0;
-  }
-  .home-shell:has(.manager-page) > .home-main > .home-content,
-  .manager-page,
-  .home-shell[data-accent-area] .manager-page .ozf-layout.mgr-container,
-  .manager-page .mgr-products {
-    display: flex;
-    flex-direction: column;
-    flex: 1 1 auto;
-    min-height: 0;
-    min-width: 0;
-  }
-  .home-shell:has(.manager-page) > .home-main > .home-content { padding-bottom: 12px; }
-  .manager-page > .workspace-page-header,
-  .manager-page .mgr-results,
-  .manager-page .mgr-chart,
-  .manager-page .mgr-products > .ozf-section-tools { flex: none; }
-  .manager-page .mgr-scroll { flex: 1 1 0; min-height: 86px; max-height: none; }
+/* Let the document scroll. A long product list gets its own readable viewport. */
+@media (min-width: 1100px) {
+  .manager-page .mgr-scroll { max-height: clamp(420px, 54dvh, 760px); }
   .manager-page .mgr-scroll table { min-width: 0; }
   .manager-page .mgr-scroll :is(th, td) { white-space: normal; overflow-wrap: anywhere; }
 }

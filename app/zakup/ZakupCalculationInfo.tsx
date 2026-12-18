@@ -1,4 +1,4 @@
-import Link from "next/link";
+import ButtonLink from "../ui/ButtonLink";
 import "../ui/info-disclosure.css";
 
 export default function ZakupCalculationInfo() {
@@ -17,7 +17,9 @@ export default function ZakupCalculationInfo() {
           <div><dt>Короба</dt><dd>Положительная потребность округляется вверх до целого транспортного короба</dd></div>
           <div><dt>Загрузка</dt><dd>Предлагаем от вместимости минус 10 м³. Цель от вместимости минус 1,5 м³ до полной</dd></div>
         </dl>
-        <Link href="/zakup/reference?tab=rules">Открыть правила расчёта</Link>
+        <ButtonLink href="/zakup/reference?tab=rules" variant="secondary" fullWidth className="zakup-rules-button">
+          Открыть правила расчёта
+        </ButtonLink>
       </div>
     </details>
   );

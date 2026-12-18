@@ -3,6 +3,10 @@
   flex: 0 0 auto;
 }
 
+.zakup-calc-info-panel .zakup-rules-button {
+  margin-top: var(--ui-space-3, 12px);
+}
+
 .zakup-calc-info-trigger {
   display: flex;
   align-items: center;
