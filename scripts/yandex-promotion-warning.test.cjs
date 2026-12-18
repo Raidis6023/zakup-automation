@@ -49,12 +49,17 @@ function fixture(bytes, { kind = 'shows', nativeWarning = false, failJobWrite = 
     return {
       select(v) { fields = v; return this }, eq(k,v) { filters.set(k,v); return this },
       is(k,v) { filters.set(k,v); return this }, update(v) { update = v; return this },
-      limit() { return this }, order() { return this }, or() { return this }, lte() { return this },
+      gte() { return this }, limit() { return this }, order() { return this }, or() { return this }, lte() { return this },
       abortSignal() { return this }, async maybeSingle() { return result() }, async single() {
         const r = result();
         return r.data || r.error ? r : { error: new Error('Expected one matching row') };
       },
-      then(resolve, reject) { return Promise.resolve(result()).then(resolve, reject) },
+      then(resolve, reject) {
+        const answer=result();
+        if(table==='yandex_promotion_jobs'&&!update&&filters.get('status')==='complete')
+          return Promise.resolve({data:answer.data?[answer.data]:[]}).then(resolve,reject);
+        return Promise.resolve(answer).then(resolve,reject);
+      },
       async insert(row) { events.push(row); return {} },
       async upsert(rows) {
         if (failFirstUpsert) { failFirstUpsert = false; return { error: new Error('Insert failed') }; }
@@ -65,6 +70,8 @@ function fixture(bytes, { kind = 'shows', nativeWarning = false, failJobWrite = 
     };
   } };
   const fetch = async url => {
+    if(url.toString().endsWith('/v2/campaigns/fixture'))return Response.json({campaign:{business:{id:123}}});
+    if(url.toString().includes('/shows-boost/generate'))return Response.json({result:{reportId:'local-report'}});
     if (url.toString().endsWith('/v2/reports/info/local-report'))
       return Response.json({ result: { status: 'DONE', file: 'https://yandex.net/local-file' } });
     assert.equal(url.toString(), 'https://yandex.net/local-file');
@@ -77,7 +84,9 @@ function fixture(bytes, { kind = 'shows', nativeWarning = false, failJobWrite = 
     '../../../../lib/yandex/campaign-metrics': parser,
     '../../../../lib/yandex/promotion-warning': warnings,
   }, fetch);
-  return { run: scheduled => worker.advancePromotion(undefined, scheduled), job, daily, events };
+  return { run: scheduled => worker.advancePromotion(undefined, scheduled),
+    repair: () => worker.advancePromotion({recheckFrom:'2026-11-01'},true),
+    change: data=>{bytes=data;}, job, daily, events };
 }
 
 for (const nativeWarning of [false, true]) {
@@ -194,3 +203,26 @@ test('Excel error cells are not missing amounts', () => {
   assert.throws(() => parser.parsePromotionPartial(bytes,'shows',true),
     err => err.code === 'INVALID_NUMBER' && err.field === 'expense' && err.row === 2);
 });
+
+for(const nativeWarning of [false,true]){
+ test('a repair preserves published data until a complete replacement exists, native='+nativeWarning,async()=>{
+  const f=fixture(workbook([[offer,5,1,null],['paid',6,3,90]]),{nativeWarning});
+  assert.equal((await f.run(true)).phase,'saved');
+  assert.equal((await f.repair()).phase,'requested');
+  assert.equal(f.job.status,'complete');
+  assert.equal(warnings.readPromotionWarning(f.job).recheck.id,'local-report');
+  f.change(workbook([[offer,5,1,14],['paid',6,3,12]]));
+  assert.equal((await f.repair()).phase,'saved');
+  assert.equal(f.daily.get('paid').expense,90);
+  assert.equal(f.daily.get(offer).expense,14);
+  assert.equal(warnings.readPromotionWarning(f.job),null);
+ });
+ test('repeated missing costs cool down without clearing the old data, native='+nativeWarning,async()=>{
+  const f=fixture(workbook([[offer,5,1,null],['paid',6,3,90]]),{nativeWarning});
+  await f.run(true);await f.repair();
+  assert.equal((await f.repair()).phase,'checked');
+  assert.equal((await f.repair()).phase,'idle');
+  assert.equal(warnings.readPromotionWarning(f.job).recheck.state,'still_missing');
+  assert.equal(f.job.status,'complete');assert.equal(f.daily.get('paid').expense,90);
+ });
+}

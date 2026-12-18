@@ -54,9 +54,20 @@ export function safeDiagnosticContext(x){
     report_wait_minutes:count(v.report_wait_minutes??v.history_progress?.report_wait_minutes),
     report_requested_at:typeof v.report_requested_at==="string"&&Number.isFinite(Date.parse(v.report_requested_at))?new Date(v.report_requested_at).toISOString():typeof v.history_progress?.report_requested_at==="string"&&Number.isFinite(Date.parse(v.history_progress.report_requested_at))?new Date(v.history_progress.report_requested_at).toISOString():null,
     priority_campaigns:count(v.priority_campaigns),priority_pending:count(v.priority_pending),background_pending:count(v.background_pending),
+    ledger_check:safeLedgerCheck(v.ledger_check),
+    last_progress_at:typeof v.last_progress_at==="string"&&Number.isFinite(Date.parse(v.last_progress_at))?new Date(v.last_progress_at).toISOString():null,
     billing_ledger_verified:typeof v.billing_ledger_verified==="boolean"?v.billing_ledger_verified:null,billed_campaigns:count(v.billed_campaigns),billed_confirmed:count(v.billed_confirmed),billed_pending:count(v.billed_pending),
     campaign_ids:Array.isArray(v.campaign_ids)?v.campaign_ids.filter(n=>Number.isSafeInteger(n)&&n>0).slice(0,50):[],
     stack:Array.isArray(v.stack)?v.stack.filter(s=>typeof s==="string"&&/^(?:\.next\/server\/|app\/|lib\/)[a-zA-Z0-9_./[\]-]{1,160}:\d+:\d+$/.test(s)).slice(0,15):[]};
+}
+function safeLedgerCheck(v){
+ const allowed=["OK","HTTP","NETWORK","TIMEOUT","BUDGET","INVALID_BODY","EMPTY_BODY","MISSING_TIME","INVALID_ROW","INVALID_TIME","INVALID_DOCUMENT","OUTSIDE_WINDOW","DUPLICATE"];
+ if(!v||!allowed.includes(v.reason))return null;
+ const number=n=>Number.isSafeInteger(n)&&n>=0?n:null;
+ return {reason:v.reason,http:number(v.http),received:number(v.received),accepted:number(v.accepted),
+  rejected:number(v.rejected),accepted_total:Number.isFinite(v.accepted_total)?v.accepted_total:null,
+  reasons:Object.fromEntries(allowed.filter(k=>number(v.reasons?.[k])).map(k=>[k,v.reasons[k]])),
+  at:typeof v.at==="string"&&Number.isFinite(Date.parse(v.at))?new Date(v.at).toISOString():null};
 }
 export function diagnosticFacts(body){
   const messages=[],codes=[],nodes=[],components=new Map();

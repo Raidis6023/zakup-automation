@@ -178,7 +178,13 @@ export function classifyResult(path, httpOk, body, targetDay, status) {
         "Списания ("+(a.report_from===a.report_to?a.report_from:a.report_from+"–"+a.report_to)+"): кампании "+a.billed_confirmed+"/"+a.billed_campaigns+"; ":"";
       const pending=Number.isSafeInteger(a.priority_pending)&&Number.isSafeInteger(a.background_pending)?
         "Приоритет: "+a.priority_pending+"; фон: "+a.background_pending+"; ":"";
-      return waiting((typeof body.recent_coverage_complete==="boolean"?"За вчера: "+(body.recent_coverage_complete?"загружено":"не подтверждено")+"; история: "+body.history_missing_days+" дн. без покрытия; ":"")+billing+pending+(facts.category==="UNCONFIRMED"?"Реклама":diagnosticLabel(facts)));
+      const reason=a.ledger_check?.reason;
+      const ledger=a.billing_ledger_verified===false&&reason&&reason!=="OK"?
+        "Реестр WB · "+(facts.context?.ledger_check?.reason??"нет подтверждения")+
+        (a.ledger_check?.rejected>0?" · отклонено строк "+a.ledger_check.rejected:"")+". ":"";
+      const stats=Number.isSafeInteger(a.confirmed_campaigns)&&Number.isSafeInteger(a.total)?
+       "Кампании "+a.confirmed_campaigns+"/"+a.total+". ":"";
+      return waiting((typeof body.recent_coverage_complete==="boolean"?"За вчера: "+(body.recent_coverage_complete?"загружено":"не подтверждено")+"; история: "+body.history_missing_days+" дн. без покрытия; ":"")+billing+stats+pending+ledger+(facts.category==="UNCONFIRMED"?"Реклама":diagnosticLabel(facts)));
     }
     case "/api/yandex/daily-sync": return body.steps?.sales_daily?.body?.ok===true?complete():failed("Суточные продажи");
     case "/api/agents/yandex-finance-cron":
@@ -271,6 +277,7 @@ function progressValue(body,depth=0){
  }
  return value;
 }
+const yandexAds="/api/agents/yandex-finance-campaigns-cron";
 const advertisingRoutes=["/api/agents/ozon-finance-ads","/api/agents/wb-finance-ads-cron"];
 export function advertisingRetryManaged(route,body,state,now){
  return advertisingRoutes.includes(route)&&state==="waiting"&&
@@ -280,6 +287,7 @@ export function advertisingRetryManaged(route,body,state,now){
 // WB's explicitly managed empty response does not touch the actual
 // stage deadline or the provider's durable rate/campaign guards.
 export function restoreAdvertisingStage(route,stage){
+ if(route===yandexAds&&advertisingBackgroundStage(route,stage)&&!stage.retryAt)stage.retryAt=new Date(0).toISOString();
  if(route!==advertisingRoutes[1]||!Number.isFinite(Date.parse(stage?.retryAt)))return;
  let category;
  try{category=JSON.parse(stage.retryPolicy?.signature??"null")?.[0];}catch{}
@@ -297,15 +305,20 @@ export function wbBackgroundDeadline(now,...deadlines){
 export function wbDailyInvalidated(body,targetDay){
  return body?.wb_daily_confirmation?.day===targetDay&&body.wb_daily_confirmation.state==="incomplete";
 }
-export function advertisingBackgroundRoute(route){return advertisingRoutes.includes(route);}
+export function advertisingBackgroundRoute(route){return route===yandexAds||advertisingRoutes.includes(route);}
 export function advertisingBackgroundStage(route,stage){
+ if(route===yandexAds)return stage?.state==="complete"&&!!promotionWarning(route,stage.warning?.reports,stage.warning)?.report_day;
  return wbBackgroundStage(route,stage)||route===advertisingRoutes[0]&&stage?.state==="complete"&&promotionWarning(route,stage.warning?.reports,stage.warning)?.kind==="OZON_ADVERTISING_PARTIAL";
 }
 export function advertisingBackgroundDue(route,stage,now){
  return advertisingBackgroundStage(route,stage)&&Number.isFinite(Date.parse(stage.retryAt))&&Date.parse(stage.retryAt)<=now;
 }
 export function advertisingBackgroundDeadline(route,now,...deadlines){
- return route===advertisingRoutes[0]?maxRetryAt(new Date(now+300000).toISOString(),...deadlines):wbBackgroundDeadline(now,...deadlines);
+ // A live Ozon UUID already has an explicit polling deadline. Keep all
+ // longer provider cooldowns and the conservative fallback for idle jobs.
+ if(route===yandexAds)return maxRetryAt(new Date(now+180000).toISOString(),...deadlines);
+ const planned=deadlines.some(value=>Date.parse(value)>now);
+ return route===advertisingRoutes[0]?maxRetryAt(new Date(now+(planned?120000:300000)).toISOString(),...deadlines):wbBackgroundDeadline(now,...deadlines);
 }
 export function advertisingDailyInvalidated(route,body,targetDay){
  if(route===advertisingRoutes[1])return wbDailyInvalidated(body,targetDay);

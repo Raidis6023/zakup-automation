@@ -7,7 +7,8 @@ export async function GET(req:NextRequest){try{
  await financeAccess();const from=req.nextUrl.searchParams.get('from')??'',to=req.nextUrl.searchParams.get('to')??'';
  if(!validDate(from)||!validDate(to)||from>to)return NextResponse.json({error:'Некорректный период'},{status:400});
  const scheme=req.nextUrl.searchParams.get('scheme');if(scheme!==null&&!['fbo','fbs'].includes(scheme))return NextResponse.json({error:'Неверная схема'},{status:400});
- const data=await readFinance(from,to,scheme as 'fbo'|'fbs'|undefined);
+ const adBasis=req.nextUrl.searchParams.get('adBasis')==='order'?'order':'service';
+ const data=await readFinance(from,to,scheme as 'fbo'|'fbs'|undefined,adBasis);
  if(!data){
   const {createAdminClient}=await import('../../../../lib/supabase/admin');
   const db=createAdminClient();
@@ -26,7 +27,7 @@ export async function GET(req:NextRequest){try{
    availableTo=expected;expected=shift(expected);
   }
   if(availableTo){
-   const partial=await readFinance(from,availableTo,scheme as 'fbo'|'fbs'|undefined);
+   const partial=await readFinance(from,availableTo,scheme as 'fbo'|'fbs'|undefined,adBasis);
    if(partial)return NextResponse.json({...partial,
     partial_coverage:true,requested_from:from,requested_to:to,
     coverage_warning:'Выбран период '+from+' — '+to+'. Подтверждённые финансовые данные ЯМ доступны только до '+availableTo+

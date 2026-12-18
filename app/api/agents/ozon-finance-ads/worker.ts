@@ -130,7 +130,8 @@ function campaignIds(input:unknown):string[]{
    // expense/json can identify a campaign with id + moneySpent rather
    // than the fields used by GET /campaign. Never discard those IDs.
    const raw=o.campaignId??o.campaign_id??o.campaignID??
-     (o.title!==undefined||o.name!==undefined||o.expense!==undefined||
+     (o.sku!==undefined||o.productId!==undefined||o.offerId!==undefined?undefined:
+      o.title!==undefined||o.name!==undefined||o.expense!==undefined||
       o.moneySpent!==undefined||o.money_spent!==undefined||
       o.date!==undefined?o.id:undefined);
    if((typeof raw==="number"||typeof raw==="string")&&/^\d{4,20}$/.test(String(raw)))
@@ -142,7 +143,7 @@ function campaignIds(input:unknown):string[]{
  inspect(input,0);
  return [...ids];
 }
-async function discoverCampaigns(auth:string,job:Job,scheduled=false):Promise<string[]>{
+async function discoverCampaigns(auth:string,job:Job,scheduled=false,trace:Record<string,string|number>={}):Promise<string[]>{
  let fromExpense:string[]=[];
  // This lightweight, synchronous method does NOT request an async slot and
  // returns a daily campaign expense ledger. It is the primary discovery path.
@@ -150,7 +151,10 @@ async function discoverCampaigns(auth:string,job:Job,scheduled=false):Promise<st
   const endpoint="/api/client/statistics/expense/json?dateFrom="+
    encodeURIComponent(job.date_from)+"&dateTo="+encodeURIComponent(job.date_to);
   const r=await api(auth,endpoint);
-  fromExpense=campaignIds(await r.json());
+  const ledger=await r.json();
+  fromExpense=campaignIds(ledger);
+  trace.expense=fromExpense.length;
+  if(fromExpense.length)trace.source="expense";
  }catch(error){
   if(scheduled&&error instanceof PerformanceLimit)throw error;
   console.warn("Ozon advertising expense discovery unavailable:",message(error).slice(0,180));
@@ -166,14 +170,17 @@ async function discoverCampaigns(auth:string,job:Job,scheduled=false):Promise<st
    try{
     const response=await api(auth,endpoint+query);
     const fromProduct=productCampaignReportIds(await response.text());
-    if(fromProduct.length)return fromProduct;
+    trace.product=fromProduct.length;
+    if(fromProduct.length){trace.source="product";return fromProduct;}
    }catch(error){
     if(error instanceof PerformanceLimit)throw error;
     console.warn("Ozon product campaign discovery unavailable:",message(error).slice(0,180));
    }
   }
  }
+ trace.source="catalog";
  const ids=new Set<string>();
+ let scanned=0;
  for(let page=1;page<=30;page++){
   const path="/api/client/campaign?page="+page+"&pageSize=100";
   const response=await api(auth,path);
@@ -181,23 +188,31 @@ async function discoverCampaigns(auth:string,job:Job,scheduled=false):Promise<st
   const list=Array.isArray(data.list)?data.list:
     Array.isArray(data.campaigns)?data.campaigns:undefined;
   if(!list)throw new Error("Campaign list structure is unknown, cannot mark coverage complete");
+  scanned+=list.length;
   for(const raw of list){
     if(!raw||typeof raw!=="object")continue;
     const c=raw as Record<string,unknown>;
     const id=c.id;
     if(!/^\d{4,20}$/.test(String(id??"")))continue;
-    if(typeof c.fromDate==="string" && c.fromDate>job.date_to)continue;
-    if(typeof c.toDate==="string" && c.toDate<job.date_from)continue;
+    // Compare calendar dates. Keep ambiguous and paused campaigns, which
+    // may still carry attributed sales. A later creation is conclusive.
+    const calendar=(v:unknown)=>typeof v==="string"&&/^\d{4}-\d\d-\d\d(?:T|$)/.test(v)&&Number.isFinite(Date.parse(v))?v.slice(0,10):null;
+    const start=calendar(c.fromDate);
+    if(start&&start>job.date_to)continue;
+    if(typeof c.createdAt==="string"&&calendar(c.createdAt)&&Date.parse(c.createdAt)>=Date.parse(following(job.date_to)+"T00:00:00+03:00"))continue;
+    const end=calendar(c.toDate);
+    if(end&&end<job.date_from)continue;
     const type=String(c.advObjectType??"");
     if(/MEDIA|BANNER|VIDEO/.test(type))continue;
     ids.add(String(id));
   }
-  if(list.length<100)return [...ids];
+  if(list.length<100){trace.scanned=scanned;trace.selected=ids.size;return [...ids];}
  }
  throw new Error("Campaign list has more than 3000 entries; incomplete");
 }
 async function storeTasks(db:Db,job:Job,auth:string,scheduled=false){
- const campaigns=await discoverCampaigns(auth,job,scheduled);
+ const trace:Record<string,string|number>={};
+ const campaigns=await discoverCampaigns(auth,job,scheduled,trace);
  if(!campaigns.length)throw new Error("No campaigns detected: cannot publish zero advertising");
  if(campaigns.length>3000)throw new Error("Unexpected number of campaigns");
  const rows=campaigns.map(campaign_id=>({
@@ -207,6 +222,16 @@ async function storeTasks(db:Db,job:Job,auth:string,scheduled=false){
   const {error}=await db.from("ozon_finance_ad_campaign_tasks")
     .upsert(rows.slice(i,i+200),{onConflict:"job_id,campaign_id,day",ignoreDuplicates:true});
   if(error)throw new Error("Campaign queue: "+error.message);
+ }
+ if(scheduled){
+  try{
+   const audit=await db.from("app_audit_events").insert({
+    module:"system",action:"ozon_ad_discovery",result:"success",object_type:"system_route",
+    object_id:"/api/agents/ozon-finance-ads",title:"Отбор рекламных кампаний Ozon",
+    details:{...trace,report_from:job.date_from,report_to:job.date_to,selected:campaigns.length}
+   });
+   if(audit.error)console.warn("Ozon discovery audit failed",audit.error.code);
+  }catch{console.warn("Ozon discovery audit unavailable");}
  }
  return campaigns.length;
 }

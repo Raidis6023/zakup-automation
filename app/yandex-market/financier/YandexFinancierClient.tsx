@@ -12,15 +12,41 @@ type Data=NonNullable<Awaited<ReturnType<typeof readFinance>>>&{partial_coverage
 const money=(n:number)=>new Intl.NumberFormat('ru-RU',{minimumFractionDigits:0,maximumFractionDigits:0}).format(Math.sign(n)*Math.round(Math.abs(n)/100)||0)+' ₽';
 const localDay=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Krasnoyarsk',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const shift=(day:string,delta:number)=>new Date(Date.parse(day+'T00:00:00Z')+delta*86400000).toISOString().slice(0,10);
+const moneyExact=(n:number|null)=>n===null?'—':(n/100).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2})+' ₽';
+function AdvertisingDetails({review}:{review:Data['adReview']}){
+ const order=review.basis==='order';
+ const diff=review.days.filter(d=>d.residual!==null&&Math.abs(d.residual)>1).length;
+ return <details className="ozf-panel ymf-ad-check">
+  <summary><strong>Сверка рекламы</strong> · {order?'по дате заказа':'по дате услуги'} · {moneyExact(order?review.order:review.service)}
+   {diff>0&&<span>Проверить расхождения · {diff}</span>}</summary>
+  <div className="ymf-ad-content">
+   <div className="ymf-ad-cards">
+    <div>Начислено за услуги<strong>{moneyExact(review.service)}</strong></div>
+    <div>В расчёте по заказам<strong>{moneyExact(review.order)}</strong></div>
+    <div>Исключения по дате заказа<strong>{moneyExact(review.service-review.order)}</strong></div>
+   </div>
+   <p>Режим по заказам учитывает буст продаж, когда обе даты входят в период. Расходы без номера заказа учитываются по дате услуги в обоих режимах.</p>
+   {review.reasons.map(r=><p key={r.sheet+r.reason}>{r.sheet} · {r.reason} · операций {r.count} · {moneyExact(r.amount)}</p>)}
+   <p>Сверка по дате услуги. Разница равна сумме кампаний за вычетом стоимости услуги и известных баллов и бонусов. Прочерк означает отсутствие данных. В расходы включена только финансовая сумма.</p>
+   <div className="ozf-scroll"><table className="ozf-table"><thead><tr>
+    {['Дата','Услуга','Кампании','До скидок','Баллы','Бонусы','По финансам','Разница'].map(v=><th key={v}>{v}</th>)}
+   </tr></thead><tbody>{review.days.map(d=><tr key={d.day+d.sheet}>
+    <td>{d.day.split('-').reverse().join('.')}</td><td>{d.sheet}</td>
+    {[d.campaign,d.gross,d.points,d.bonuses,d.amount,d.residual].map((v,i)=><td key={i} className={i===5&&v!==null&&Math.abs(v)>1?'ymf-ad-diff':''}>{moneyExact(v)}</td>)}
+   </tr>)}</tbody></table></div>
+  </div>
+ </details>;
+}
 export default function YandexFinancierClient({initial,initialError}:{initial:Data|null;initialError:string}){
  const defaultTo=shift(localDay(),-1),defaultFrom=shift(defaultTo,-27);
  const [from,setFrom]=useState(initial?.from??defaultFrom),[to,setTo]=useState(initial?.to??defaultTo);
+ const [adBasis,setAdBasis]=useState<'service'|'order'>(initial?.adReview.basis??'service');
  const [adBusy,setAdBusy]=useState(false),[adStatus,setAdStatus]=useState('');
  const [rateRevision,setRateRevision]=useState(0);
   const [data,setData]=useState(initial),[error,setError]=useState(initialError),[busy,setBusy]=useState(false),[progress,setProgress]=useState(''),[savingRate,setSavingRate]=useState(false),[statusSaving,setStatusSaving]=useState(false);
  const alive=useRef(true);useEffect(()=>{alive.current=true;return()=>{alive.current=false}},[]);
  async function request(url:string,body?:unknown){const r=await fetch(url,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:undefined,body:body?JSON.stringify(body):undefined,cache:'no-store'});const d=await r.json();if(!r.ok)throw new Error(d.error??'Ошибка запроса');return d;}
- async function load(){setError('');setBusy(true);try{const d=await request(`/api/agents/yandex-finance?from=${from}&to=${to}`);if(alive.current){setData(d);setProgress(d.coverage_warning??'');}}catch(e){if(alive.current)setError(e instanceof Error?e.message:'Ошибка');}finally{if(alive.current)setBusy(false);}}
+ async function load(){setError('');setBusy(true);try{const d=await request(`/api/agents/yandex-finance?from=${from}&to=${to}&adBasis=${adBasis}`);if(alive.current){setData(d);setProgress(d.coverage_warning??'');}}catch(e){if(alive.current)setError(e instanceof Error?e.message:'Ошибка');}finally{if(alive.current)setBusy(false);}}
  // Refetch previously saved daily history after SSR rendered an obsolete
  // failure. The newest successful report must supersede the older error.
  const initialReloaded=useRef(false);
@@ -40,14 +66,14 @@ export default function YandexFinancierClient({initial,initialError}:{initial:Da
    if(job.status==='loading')await new Promise(resolve=>setTimeout(resolve,job.phase==='order_units_pull'?500:8000));
   }
   if(job.status==='failed')throw new Error(job.error??'Не удалось загрузить отчёты');
-  if(alive.current){setProgress(job.error?'Отчёты загружены. '+job.error:'Отчёты загружены');setData(await request(`/api/agents/yandex-finance?from=${from}&to=${to}`));}
+  if(alive.current){setProgress(job.error?'Отчёты загружены. '+job.error:'Отчёты загружены');setData(await request(`/api/agents/yandex-finance?from=${from}&to=${to}&adBasis=${adBasis}`));}
  }catch(e){if(alive.current)setError(e instanceof Error?e.message:'Ошибка');}finally{if(alive.current)setBusy(false);}}
  async function saveRate(value:RateInput){setSavingRate(true);setBusy(true);setError('');try{
   await request('/api/agents/yandex-finance-rates',value);
   clearFinanceSeries();
   setRateRevision(n=>n+1);
   if(data&&alive.current){
-   const fresh:Data=await request(`/api/agents/yandex-finance?from=${data.from}&to=${data.to}`);
+   const fresh:Data=await request(`/api/agents/yandex-finance?from=${data.from}&to=${data.to}&adBasis=${data.adReview.basis}`);
    setData(fresh);
    const target=fresh.rows.find(r=>r.article===value.article);
    const stillMissing=target?.result===null&&target.dataGaps.length>0;
@@ -58,7 +84,7 @@ export default function YandexFinancierClient({initial,initialError}:{initial:Da
  }catch(e){if(alive.current)setError(e instanceof Error?e.message:'Ошибка сохранения');}
  finally{if(alive.current){setSavingRate(false);setBusy(false);}}}
  async function toggleStatus(master:string,checked:boolean){setStatusSaving(true);setError('');try{await request('/api/agents/yandex-finance-status',{master_code:master,discontinued:checked});if(alive.current)setData(current=>current?{...current,rows:current.rows.map(r=>r.master_code===master?{...r,discontinued:checked}:r)}:current);}catch(e){if(alive.current)setError(e instanceof Error?e.message:'Не удалось сохранить статус');}finally{if(alive.current)setStatusSaving(false);}}
- async function saveManager(article:string,manager:string){await request('/api/agents/yandex-finance-manager',{article,manager});if(data)setData(await request(`/api/agents/yandex-finance?from=${data.from}&to=${data.to}`));}
+ async function saveManager(article:string,manager:string){await request('/api/agents/yandex-finance-manager',{article,manager});if(data)setData(await request(`/api/agents/yandex-finance?from=${data.from}&to=${data.to}&adBasis=${data.adReview.basis}`));}
  function exportFinancialResult(){
   if(!data)return Promise.resolve();
   const rows=data.rows.map(r=>({"Код товара":r.master_code,"КМ":r.manager,"Артикул":r.article,"Товар":r.name,
@@ -70,7 +96,7 @@ export default function YandexFinancierClient({initial,initialError}:{initial:Da
    "Чего не хватает":r.dataGaps.join("; "),...Object.fromEntries(rules.map(([name])=>[name+", ₽",-(r.expenses[name]??0)/100]))}));
   return downloadFinanceWorkbook(`ЯМ_финрез_${data.from}_${data.to}.xlsx`,[
    {name:"Финансовый результат",rows},
-   {name:"Итоги",rows:[{"Период с":data.from,"Период по":data.to,"Операционная прибыль, ₽":data.totals.result===null?null:data.totals.result/100,
+   {name:"Итоги",rows:[{"Период с":data.from,"Период по":data.to,"Реклама по дате":data.adReview.basis==="order"?"Заказа":"Услуги","Операционная прибыль, ₽":data.totals.result===null?null:data.totals.result/100,
     "Выручка, ₽":data.totals.income/100,"Реклама, ₽":-data.totals.advertising/100,"Хранение, ₽":-data.totals.storage/100,
     "Заказы, шт":data.totals.orders,"Выкупы, шт":data.totals.buyouts,"Артикулов":data.rows.length}]}
   ]);
@@ -89,9 +115,10 @@ export default function YandexFinancierClient({initial,initialError}:{initial:Da
  const optionalSheetsWarning=Boolean(data?.report.error?.startsWith('Предупреждение: ЯМ не включил листы услуг:'));
  const sourceName=(name:string)=>name.startsWith('Платное хранение')?'Платное хранение':name;
  return <div className="ozf-layout">
- <section className="ozf-panel ozf-filters"><label>С даты<DateField value={from} onChange={e=>setFrom(e.target.value)} max={shift(localDay(),-1)} disabled={busy}/></label><label>По дату (включительно)<DateField value={to} onChange={e=>setTo(e.target.value>shift(localDay(),-1)?shift(localDay(),-1):e.target.value)} max={shift(localDay(),-1)} disabled={busy}/></label><button className="ozf-btn ozf-primary" onClick={load} disabled={busy}>Сформировать</button><button className="ozf-btn" onClick={sync} disabled={busy}>Загрузить / продолжить из ЯМ</button><button className="ozf-btn" disabled={adBusy} onClick={async()=>{setAdBusy(true);setAdStatus('Загружаем рекламные отчёты…');try{const r=await fetch('/api/agents/yandex-finance-campaigns-cron',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({from,to})}),j=await r.json();setAdStatus(r.ok?'Реклама ЯМ '+from+' — '+to+': '+String(j.phase??'обработка')+'; готово за запуск: '+String(j.finished??0):'Ошибка рекламы: '+String(j.error??r.status));}catch(e){setAdStatus(String(e))}finally{setAdBusy(false)}}}>{adBusy?'Выгружаем рекламу…':'Продолжить рекламу ЯМ'}</button><span role="status">{adStatus}</span><span role="status">{busy?'Загрузка… ':''}{progress}</span></section>
+ <section className="ozf-panel ozf-filters"><label>С даты<DateField value={from} onChange={e=>setFrom(e.target.value)} max={shift(localDay(),-1)} disabled={busy}/></label><label>По дату (включительно)<DateField value={to} onChange={e=>setTo(e.target.value>shift(localDay(),-1)?shift(localDay(),-1):e.target.value)} max={shift(localDay(),-1)} disabled={busy}/></label><label>Учёт рекламы<select className="ozf-btn" value={adBasis} disabled={busy} onChange={ev=>setAdBasis(ev.target.value==='order'?'order':'service')}><option value="service">По дате услуги</option><option value="order">По дате заказа</option></select></label><button className="ozf-btn ozf-primary" onClick={load} disabled={busy}>Сформировать</button><button className="ozf-btn" onClick={sync} disabled={busy}>Загрузить / продолжить из ЯМ</button><button className="ozf-btn" disabled={adBusy} onClick={async()=>{setAdBusy(true);setAdStatus('Загружаем рекламные отчёты…');try{const r=await fetch('/api/agents/yandex-finance-campaigns-cron',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({from,to})}),j=await r.json();setAdStatus(r.ok?'Реклама ЯМ '+from+' — '+to+': '+String(j.phase??'обработка')+'; готово за запуск: '+String(j.finished??0):'Ошибка рекламы: '+String(j.error??r.status));}catch(e){setAdStatus(String(e))}finally{setAdBusy(false)}}}>{adBusy?'Выгружаем рекламу…':'Продолжить рекламу ЯМ'}</button><span role="status">{adStatus}</span><span role="status">{busy?'Загрузка… ':''}{progress}</span></section>
  {error&&<p role="alert" className="ymf-warning">{error}</p>}
  {data&&<>
+ <AdvertisingDetails review={data.adReview}/>
  {data.coverage_warning&&<p className="ymf-warning" role="alert">{data.coverage_warning}</p>}
  {data.report.error&&!optionalSheetsWarning&&<p className="ymf-warning" role="status">{data.report.error}</p>}
  <p className="ozf-report-period">Показан период: <b>{data.from} — {data.to}</b> включительно. Кэш: {data.report.completed_at?new Date(data.report.completed_at).toLocaleString('ru-RU',{timeZone:'Asia/Krasnoyarsk'}):'—'} (Красноярск).</p>

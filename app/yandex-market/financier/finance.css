@@ -11,3 +11,15 @@
   .ymf .ymf-rate-fields,
   .ymf .ymf-controls { min-width: 0; }
 }
+.ymf-ad-check{min-width:0;max-width:100%}
+.ymf-ad-check summary{cursor:pointer;padding:10px 4px;line-height:1.6}
+.ymf-ad-check summary span,.ymf-ad-check .ymf-ad-diff{color:var(--accent,#dd884f);font-weight:650}
+.ymf-ad-check summary span{margin-inline-start:14px}
+.ymf-ad-content{font-size:13px;padding-block:10px;line-height:1.45}
+.ymf-ad-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(195px,100%),1fr));gap:12px}
+.ymf-ad-cards>div{padding:12px;background:color-mix(in srgb,currentColor 5%,transparent);border-radius:10px}
+.ymf-ad-cards strong{display:block;font-size:18px;margin-top:6px}
+.ymf-ad-check .ozf-scroll{overflow:auto;max-height:340px}
+.ymf-ad-check .ozf-table{min-width:880px;width:100%;font-variant-numeric:tabular-nums}
+.ymf-ad-check .ozf-table :is(td,th){padding:9px;white-space:nowrap;text-align:right}
+.ymf-ad-check .ozf-table :is(td,th):nth-child(-n+2){text-align:left}

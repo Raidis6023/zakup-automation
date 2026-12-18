@@ -6,12 +6,13 @@ import {commandAcknowledgement,schedulerControls,stageWait} from "./model.mjs";
 
 type Warning={reports:number;report_day:string|null;offer_id:string|null;row:number|null;kind?:"WB_ADVERTISING_PARTIAL"|"OZON_ADVERTISING_PARTIAL";daily_coverage?:"full"|"billing_verified"|"cpc_verified";cpc_rows?:number;progress_day?:string|null;campaigns_total?:number|null;campaigns_confirmed?:number|null;campaigns_pending?:number|null;campaigns_failed?:number|null;report_id?:string|null;report_from?:string|null;report_to?:string|null;report_wait_minutes?:number|null;billed_campaigns?:number|null;billed_confirmed?:number|null;pending_campaigns?:number|null};
 type Evidence={at:string;day:string;source:string;warning:Warning|null};
-type Stage={lane?:string|null;isolated?:boolean;deferred?:boolean;warning:Warning|null;route:string;label:string;state:string;lastState:string;detail:string;updatedAt:string|null;retryAt:string|null;attempts:number|null;canQueue:boolean;canRetry:boolean;queued:boolean;confirmed:Evidence|null};
+type AdHealth=Awaited<ReturnType<typeof import("../../api/admin/scheduler/advertising").advertisingHealth>>;
+type Stage={adProgressAt?:string|null;adObservedAt?:string|null;lane?:string|null;isolated?:boolean;deferred?:boolean;warning:Warning|null;route:string;label:string;state:string;lastState:string;detail:string;updatedAt:string|null;retryAt:string|null;attempts:number|null;canQueue:boolean;canRetry:boolean;queued:boolean;confirmed:Evidence|null};
 type Group={id:string;label:string;isolated:boolean;stages:Stage[]};
 type Coverage={route:string;label:string;from:string;to:string;expected:number;available:boolean;present:number|null;missing:string[]};
 type ControlCommand="start_all"|"pause"|"resume";
 type Control={protocol:number;paused:boolean;lastCommandId:string|null;lastCommandAction:string|null;lastCommandAppliedAt:string|null;checkedAt:string|null;available:boolean};
-type Snapshot={engineVersion?:number;quarantinedLanes?:string[];isolatedRoutes?:string[];ok:true;day:string;targetDay:string;reportDay:string|null;reportTargetDay:string|null;checkedAt:string|null;online:boolean;currentReport:boolean;blocked:boolean;quarantined:string[];queueWindowOpen:boolean;queueAccepting:boolean;queueAvailable:boolean;auditAvailable:boolean;journalCode:string;journalConfigured:boolean;control:Control|null;controlReady:boolean;paused:boolean;pendingControl:{id:string;action:ControlCommand;requestedAt:string}|null;capabilities:{pause:boolean;resume:boolean;start:boolean;containerStart:boolean};groups:Group[];coverage:Coverage[]|null};
+type Snapshot={advertising?:AdHealth|null;engineVersion?:number;quarantinedLanes?:string[];isolatedRoutes?:string[];ok:true;day:string;targetDay:string;reportDay:string|null;reportTargetDay:string|null;checkedAt:string|null;online:boolean;currentReport:boolean;blocked:boolean;quarantined:string[];queueWindowOpen:boolean;queueAccepting:boolean;queueAvailable:boolean;auditAvailable:boolean;journalCode:string;journalConfigured:boolean;control:Control|null;controlReady:boolean;paused:boolean;pendingControl:{id:string;action:ControlCommand;requestedAt:string}|null;capabilities:{pause:boolean;resume:boolean;start:boolean;containerStart:boolean};groups:Group[];coverage:Coverage[]|null};
 type Command=ControlCommand|"start_market"|"start_stage"|"retry_failed"|"retry";
 type Glyph="play"|"pause"|"retry"|"diagnostics"|"check";
 const endpoint="/api/admin/scheduler";
@@ -30,7 +31,7 @@ const causes:Record<string,string>={
 };
 const time=(v:string|null)=>v?new Intl.DateTimeFormat("ru-RU",{timeZone:"Asia/Krasnoyarsk",day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit"}).format(new Date(v)):"—";
 const day=(v:string|null)=>v?v.split("-").reverse().join("."):"—";
-function warningText(warning:Warning){
+function warningText(warning:Warning,target?:string){
   if(warning.kind==="OZON_ADVERTISING_PARTIAL"){
     const counts=warning.campaigns_total!=null&&warning.campaigns_total>0
       ?"; кампании за "+day(warning.progress_day??null)+": "+warning.campaigns_confirmed+"/"+warning.campaigns_total+", осталось "+warning.campaigns_pending+(warning.campaigns_failed? " (с ошибкой "+warning.campaigns_failed+")":"")
@@ -43,7 +44,8 @@ function warningText(warning:Warning){
     return billing+"неполное покрытие рекламы — "+warning.reports+" дн."+(warning.pending_campaigns!=null?"; ожидают сверки "+warning.pending_campaigns+" камп.":"")+". Фоновая сверка; распределение расходов ожидает полного покрытия.";
   }
   const sample=[warning.report_day&&day(warning.report_day),warning.offer_id&&"SKU «"+warning.offer_id+"»",warning.row&&"строка "+warning.row].filter(Boolean).join(" · ");
-  return "Отчётов с пропущенным расходом — "+warning.reports+(sample?" · "+sample:"");
+  const prefix=target&&warning.report_day?(target===warning.report_day?"Есть пропуск за отчётный день. ":"Предупреждения по истории. "):"";
+  return prefix+"Отчётов с пропущенным расходом — "+warning.reports+(sample?" · "+sample:"");
 }
 function waitingText(reason:ReturnType<typeof stageWait>){
   if(!reason)return "";
@@ -64,7 +66,30 @@ function Action({children,icon,primary=false,compact=false,disabled=false,title,
   return <button type="button" className={"scheduler-control"+(primary?" scheduler-control--primary":"")+(compact?" scheduler-control--compact":"")}
     disabled={disabled} title={title} aria-expanded={expanded} onClick={onClick}><GlyphIcon kind={icon}/><span>{children}</span></button>;
 }
+function AdvertisingHealth({value}:{value:AdHealth}){
+ const {ozon,wildberries,yandex}=value;
+ return <>
+  <h3>Сверка рекламы · {day(value.day)}</h3>
+  <p>Ozon · {ozon?<>источник — {ozon.source} · в очереди {ozon.selected??"—"} · расходы {ozon.expense??"—"} · товарные кампании {ozon.product??"—"} · просмотрено в каталоге {ozon.scanned??"—"}</>:"нет записи об отборе за этот день"}</p>
+  <details><summary>Wildberries · сверка списаний за 28 дней</summary>
+   {wildberries?.length?<div className="scheduler-table-scroll"><table><thead><tr>
+   {["Дата","Кампании","Реестр","Строк принято","Отклонено","Приоритет","Фон"].map(k=><th key={k}>{k}</th>)}
+   </tr></thead><tbody>{wildberries.map(w=><tr key={w.day}>
+    <td>{day(w.day)}</td><td>{w.confirmed??"—"} / {w.total??"—"}</td>
+    <td>{w.ledger}{w.http?" · HTTP "+w.http:""}{!w.fresh&&w.ledger==="проверен"?" · сохранён ранее":""}</td>
+    <td>{w.accepted??"—"} / {w.received??"—"}</td><td>{w.rejected??"—"}</td><td>{w.pending??"—"}</td><td>{w.background??"—"}</td>
+   </tr>)}</tbody></table></div>:<p>Нет доступных дневных записей</p>}
+   <p>Здесь показаны отдельные дневные проверки. Полное покрытие статистики проверяется ниже.</p>
+  </details>
+  <details open={Boolean(yandex?.length)}><summary>Яндекс Маркет · пропуски расходов по показам</summary>
+   {yandex?.length?<div className="scheduler-table-scroll"><table><thead><tr><th>Период</th><th>Дата</th><th>Артикул</th><th>Строка</th><th>Перепроверка</th></tr></thead>
+    <tbody>{yandex.map((y,i)=><tr key={i}><td>{y.day===value.day?"За вчера":"История"}</td><td>{day(y.day)}</td><td>{y.offer}</td><td>{y.row}</td><td>{y.state}</td></tr>)}</tbody></table></div>
+   :<p>{yandex?"Сохранённых предупреждений нет":"Не удалось прочитать предупреждения"}</p>}
+  </details>
+ </>;
+}
 export default function SchedulerClient(){
+  const [adHealth,setAdHealth]=useState<AdHealth|null>(null);
   const [data,setData]=useState<Snapshot|null>(null),[error,setError]=useState(""),[message,setMessage]=useState(""),[busy,setBusy]=useState<string|null>(null),[refreshing,setRefreshing]=useState(false);
   const [diagnostics,setDiagnostics]=useState(false),[coverage,setCoverage]=useState<Coverage[]|null>(null),[diagnosticBusy,setDiagnosticBusy]=useState(false),[diagnosticError,setDiagnosticError]=useState("");
   const [submittedControl,setSubmittedControl]=useState<{id:string;action:ControlCommand}|null>(null);
@@ -100,7 +125,7 @@ export default function SchedulerClient(){
       if(!res.ok||payload.ok!==true)throw Error();
       // The regular heartbeat poll owns the live snapshot. Diagnostic evidence
       // is displayed independently and labelled with its requested period.
-      setCoverage(payload.coverage);
+      setCoverage(payload.coverage);setAdHealth(payload.advertising??null);
       await refresh();
     }catch{setDiagnosticError("Не удалось проверить покрытие данных.");}finally{setDiagnosticBusy(false);}
   }
@@ -184,7 +209,8 @@ export default function SchedulerClient(){
           <dt>Сервис планировщика</dt><dd>Кнопки управляют очередью работающего сервиса. При отсутствии связи проверьте состояние panda-scheduler на сервере и подключение журнала.</dd>
         </dl>
         {warnings.length>0&&<><h3>Предупреждения по данным</h3>
-          {warnings.map(stage=><p key={stage.route}>{warningText(stage.warning!)}</p>)}</>}
+          {warnings.map(stage=><p key={stage.route}>{warningText(stage.warning!,data.targetDay)}</p>)}</>}
+        {adHealth&&<AdvertisingHealth value={adHealth}/>}
         <h3>Фактическое покрытие данных</h3><p className="scheduler-muted">Проверяются сохранённые отметки покрытия. Это не заменяет подтверждение всех операций этапа. Отсутствие записи не означает нулевые продажи.</p>
         {diagnosticBusy&&<p role="status">Читаем сведения из БД…</p>}
         {diagnosticError&&<p role="alert">{diagnosticError}</p>}
@@ -205,9 +231,11 @@ export default function SchedulerClient(){
           <div className="scheduler-table-scroll"><table><colgroup><col className="scheduler-col-stage"/><col className="scheduler-col-status"/><col className="scheduler-col-time"/><col className="scheduler-col-attempts"/><col className="scheduler-col-action"/></colgroup><thead><tr><th>Этап</th><th>Статус</th><th>Последнее изменение</th><th>Попытки</th><th>Действие</th></tr></thead><tbody>
             {group.stages.map(stage=>{
               const retry=stage.state==="failed"||stage.state==="waiting",historical=!data.currentReport&&stage.lastState!=="unknown";
+              const progress=stage.adProgressAt??stage.adObservedAt;
+              const stalled=progress&&Date.now()-Date.parse(progress)>=30*60000;
               const waiting=waitingText(stageWait(data,group,stage));
               const completedWithWarning=stage.state==="complete"&&!!stage.warning;
-              return <tr key={stage.route}><td><strong>{stage.label}</strong>{stage.detail&&<small>{historical?"Последний журнал: ":""}{stage.detail}</small>}{stage.warning&&<small className="scheduler-wait-reason">{historical?"Последний журнал · ":""}{warningText(stage.warning)}{!historical&&(stage.warning.kind==="WB_ADVERTISING_PARTIAL"||stage.warning.kind==="OZON_ADVERTISING_PARTIAL")&&stage.state==="complete"&&stage.retryAt&&" · Фоновая попытка не раньше "+time(stage.retryAt)}</small>}{waiting&&<small className="scheduler-wait-reason">{waiting}</small>}{stage.confirmed&&<small>Подтверждено за {day(stage.confirmed.day)} · {stage.confirmed.source==="manual"?"ручная загрузка":"планировщик"}{stage.confirmed.warning&&!stage.warning&&" · "+warningText(stage.confirmed.warning)}</small>}</td>
+              return <tr key={stage.route}><td><strong>{stage.label}</strong>{stage.detail&&<small>{historical?"Последний журнал: ":""}{stage.detail}</small>}{stage.warning&&<small className="scheduler-wait-reason">{historical?"Последний журнал · ":""}{warningText(stage.warning,data.targetDay)}{!historical&&stage.state==="complete"&&stage.retryAt&&" · Фоновая попытка не раньше "+time(stage.retryAt)}</small>}{progress&&(stage.state!=="complete"||stage.warning)&&<small className={stalled?"scheduler-wait-reason":undefined}>{stage.adProgressAt?"Последний прогресс":"Наблюдение с"} {time(progress)}{stalled?" · без новых подтверждений более 30 мин.":""}</small>}{waiting&&<small className="scheduler-wait-reason">{waiting}</small>}{stage.confirmed&&<small>Подтверждено за {day(stage.confirmed.day)} · {stage.confirmed.source==="manual"?"ручная загрузка":"планировщик"}{stage.confirmed.warning&&!stage.warning&&" · "+warningText(stage.confirmed.warning)}</small>}</td>
               <td><span className={"scheduler-status scheduler-"+(completedWithWarning?"warning":stage.state)}><i/>{completedWithWarning?"Загружено с предупреждением":stage.deferred&&["waiting","failed"].includes(stage.state)?"Пауза: нет прогресса":labels[stage.state]??"Нет данных"}</span>{historical&&<small>Ранее: {stage.lastState==="complete"&&stage.warning?"Загружено с предупреждением":labels[stage.lastState]}</small>}{stage.queued&&<small>Запрос сохранён</small>}</td>
               <td>{time(stage.updatedAt)}{historical&&<small>Предыдущий цикл</small>}{stage.confirmed&&<small>Подтверждение: {time(stage.confirmed.at)}</small>}</td><td>{stage.attempts??"—"}</td>
               <td><Action compact icon={stage.state==="complete"?"check":retry?"retry":"play"} disabled={queueDisabled||!stage.canQueue||stage.queued} title={stage.queued?"Запрос уже в очереди":stage.state==="complete"?"Этап завершён":(stage.isolated||group.isolated)?"Требуется сверка очередей":queueReason} onClick={()=>void command(retry?"retry":"start_stage",stage.route)}>{stage.state==="complete"?"Завершено":stage.queued?"В очереди":stage.state==="running"?"Выполняется":retry?"Повторить":"Запустить"}</Action></td></tr>;

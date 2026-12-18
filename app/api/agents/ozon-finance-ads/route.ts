@@ -11,7 +11,7 @@ import {confirmedDailyCpc,liveReportPolling} from '@/lib/ozon/report-retry.mjs';
 import {diagnosticFacts} from '@/infra/scheduler/diagnostics.mjs';
 export const runtime='nodejs';export const dynamic='force-dynamic';export const maxDuration=300;
 const valid=(d:string)=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d+'T00:00:00Z').toISOString().slice(0,10)===d;
-type HistoryProgress={progress_day:string;campaigns_total:number|null;campaigns_confirmed:number|null;campaigns_pending:number|null;campaigns_failed:number|null;report_wait_minutes:number|null;report_requested_at:string|null;report_id:string|null;report_from:string|null;report_to:string|null};
+type HistoryProgress={last_progress_at?:string|null;progress_day:string;campaigns_total:number|null;campaigns_confirmed:number|null;campaigns_pending:number|null;campaigns_failed:number|null;report_wait_minutes:number|null;report_requested_at:string|null;report_id:string|null;report_from:string|null;report_to:string|null};
 async function readHistoryProgress(db:ReturnType<typeof createAdminClient>,day:string,last:Record<string,unknown>):Promise<HistoryProgress>{
  const result:HistoryProgress={progress_day:day,campaigns_total:null,campaigns_confirmed:null,campaigns_pending:null,campaigns_failed:null,report_wait_minutes:null,report_requested_at:null,report_id:null,report_from:null,report_to:null};
  // Exact single-day task counts. Do not mix campaign-day tasks from old
@@ -20,7 +20,12 @@ async function readHistoryProgress(db:ReturnType<typeof createAdminClient>,day:s
  if(job.error)throw job.error;
  if(job.data){
   const count=()=>db.from('ozon_finance_ad_campaign_tasks').select('id',{count:'exact',head:true}).eq('job_id',job.data!.id);
-  const [total,confirmed,failed]=await Promise.all([count(),count().eq('status','complete').eq('metrics_ready',true),count().eq('status','failed')]);
+  const [total,confirmed,failed,latest]=await Promise.all([
+   count(),count().eq('status','complete').eq('metrics_ready',true),count().eq('status','failed'),
+   db.from('ozon_finance_ad_campaign_tasks').select('updated_at').eq('job_id',job.data.id)
+    .eq('status','complete').eq('metrics_ready',true).order('updated_at',{ascending:false}).limit(1).maybeSingle()
+  ]);
+  result.last_progress_at=latest.data?.updated_at??null;
   for(const r of [total,confirmed,failed])if(r.error)throw r.error;
   if(total.count!==null&&confirmed.count!==null&&failed.count!==null&&confirmed.count+failed.count<=total.count){
    result.campaigns_total=total.count;result.campaigns_confirmed=confirmed.count;result.campaigns_pending=total.count-confirmed.count;result.campaigns_failed=failed.count;

@@ -246,6 +246,14 @@ async function callJob(job, key, attemptKey, background=false) {
     else updateStage(job,outcome.state,outcome.detail);
     const stage = report.stages[workerKey(job.path)];
     const facts=diagnosticFacts(body);
+    // Use saved campaign completion time, never heartbeat time or UUID age.
+    const progress=body?.history_progress??body?.advertising;
+    const progressDay=progress?.progress_day??progress?.report_from;
+    if(progress&&progressDay===targetDay){
+      const at=Date.parse(progress.last_progress_at);
+      if(Number.isFinite(at)&&at<=Date.now())stage.adProgressAt=new Date(at).toISOString();
+      stage.adObservedAt??=new Date().toISOString();
+    }
     const componentProtocol=!!support&&body?.performed_component===support&&supportUpdate(stage,body,Date.now(),route);
     const providerRetry=componentProtocol?supportRetryAt(stage,Date.now(),route):retryDeadline(response,body);
     stage.retryAt=outcome.state==="complete"?null:providerRetry;

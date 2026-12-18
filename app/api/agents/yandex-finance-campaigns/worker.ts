@@ -2,7 +2,7 @@ import { getIntegrationSecret } from "@/lib/integrations/secrets";
 import {safeStackFrames} from '@/infra/scheduler/diagnostics.mjs';
 import {createAdminClient} from '../../../../lib/supabase/admin';
 import {parsePromotionPartial,bookedPromotionCost,PromotionParseError,type PromotionKind} from '../../../../lib/yandex/campaign-metrics';
-import {encodePromotionWarning} from '../../../../lib/yandex/promotion-warning';
+import {encodePromotionWarning,readPromotionWarning} from '../../../../lib/yandex/promotion-warning';
 class PromotionFailure extends Error {
  constructor(message:string,readonly code:string,readonly providerPath:string|null=null,readonly httpStatus:number|null=null,readonly retryAt:string|null=null,readonly regenerate=false,readonly subStatus:string|null=null){super(message)}
 }
@@ -24,8 +24,23 @@ async function bookedBoost(day:string,kind:PromotionKind){
   return null;
  }catch{return null;}
 }
-export async function advancePromotion(scope?:{from?:string;to?:string;priority?:'oldest'|'newest'}, scheduled=false){
+export async function advancePromotion(scope?:{recheckFrom?:string;from?:string;to?:string;priority?:'oldest'|'newest'}, scheduled=false){
  const db=createAdminClient(),now=new Date().toISOString();let locked=false;type Task={day:string;kind:PromotionKind;status:string;report_id:string|null;error?:string|null;warning?:unknown};let task:Task|null=null;let phase='queue';
+ // A repair owns only the missing offers. The published job and its
+ // original report stay readable while the provider prepares a new file.
+ type Repair={job:Task;summary:NonNullable<ReturnType<typeof readPromotionWarning>>};
+ let repair:Repair|null=null;
+ async function checkpointRepair(id:string|null,state:string,minutes:number){
+  if(!repair)return;
+  const {job,summary}=repair;
+  const {metrics,...fields}=summary;
+  const recheck={id,state,at:now,next:retryTime(minutes)};
+  const legacy=!!job.error?.startsWith('PANDA_YM_SHOWS_WARNING_');
+  const change=legacy?{error:encodePromotionWarning({...fields,recheck},metrics)}:{warning:{...fields,recheck}};
+  const saved=await db.from('yandex_promotion_jobs').update({...change,updated_at:now})
+   .eq('day',job.day).eq('kind','shows').eq('status','complete').eq('report_id',job.report_id).select('day').single();
+  if(saved.error)throw saved.error;
+ }
  try{
  const c=await db.from('yandex_promotion_control').update({locked_until:new Date(Date.now()+240000).toISOString()}).eq('id',1).or('locked_until.is.null,locked_until.lt.'+now).select('next_request_at,error').maybeSingle();if(c.error)throw c.error;if(!c.data)return {ok:true,phase:'busy'};locked=true;
  if(c.data.error&&c.data.next_request_at&&Date.parse(c.data.next_request_at)>Date.now())return {ok:true,phase:'cooldown',retryAt:c.data.next_request_at};
@@ -36,6 +51,26 @@ export async function advancePromotion(scope?:{from?:string;to?:string;priority?
   .order('updated_at',{ascending:true}).limit(1).maybeSingle();
  if(inflight.error)throw inflight.error;
  let candidate:Task|null=(inflight.data as Task|null)??null;
+ if(scheduled&&scope?.recheckFrom){
+  if(candidate)return {ok:true,phase:'busy',retryAt:retryTime(5)};
+  const end=new Date(Date.now()+7*3600000-86400000).toISOString().slice(0,10);
+  const jobs=await db.from('yandex_promotion_jobs').select('*').eq('kind','shows').eq('status','complete')
+   .gte('day',scope.recheckFrom).lte('day',end).order('day',{ascending:false}).limit(1000);
+  if(jobs.error)throw jobs.error;
+  const checks:Repair[]=[];
+  for(const job of (jobs.data??[]) as Task[]){
+   const summary=readPromotionWarning(job);
+   if(summary&&job.report_id)checks.push({job,summary});
+  }
+  repair=checks.find(x=>x.summary.recheck?.id)??checks.find(x=>!(Date.parse(x.summary.recheck?.next??'')>Date.now()))??null;
+  if(!repair)return {ok:true,phase:'idle',retryAt:retryTime(12*60)};
+  const pendingId=repair.summary.recheck?.id;
+  if(pendingId&&Date.parse(repair.summary.recheck!.at)<Date.now()-6*3600000){
+   await checkpointRepair(null,'expired',24*60);
+   return {ok:true,phase:'checked',retryAt:retryTime(3)};
+  }
+  candidate={...repair.job,status:pendingId?'requested':'pending',report_id:pendingId??null};
+ }
  // A live report must finish first. Otherwise, serve yesterday before stale
  // failed reports; retain the old retry queue rather than resetting it.
  if(scheduled&&!candidate&&!scope?.from&&scope?.priority!=="oldest"){
@@ -95,7 +130,10 @@ export async function advancePromotion(scope?:{from?:string;to?:string;priority?
  const format=task.kind==='shows'&&!/FORMAT=JSON\b/.test(task.error??'')?'JSON':'FILE';
  const generated=await yandex('/v2/reports/'+(task.kind==='sales'?'boost-consolidated':'shows-boost')+'/generate?format='+format,{businessId,dateFrom:task.day,dateTo:task.day,...(task.kind==='shows'?{attributionType:'CLICKS'}:{})});
  if(!generated.result?.reportId)throw new PromotionFailure('ЯМ не вернул reportId','REPORT_ID_MISSING',task.kind==='sales'?'/v2/reports/boost-consolidated/generate':'/v2/reports/shows-boost/generate',200);
- const save=await db.from('yandex_promotion_jobs').update({status:'requested',report_id:generated.result.reportId,error:null,updated_at:now}).eq('day',task.day).eq('kind',task.kind);if(save.error)throw save.error;
+ if(repair)await checkpointRepair(generated.result.reportId,'requested',3);
+ else{
+  const save=await db.from('yandex_promotion_jobs').update({status:'requested',report_id:generated.result.reportId,error:null,updated_at:now}).eq('day',task.day).eq('kind',task.kind);if(save.error)throw save.error;
+ }
  const ctl=await db.from('yandex_promotion_control').update({next_request_at:new Date(Date.now()+125000).toISOString(),error:null}).eq('id',1);if(ctl.error)throw ctl.error;
  return {ok:true,phase:'requested',report_day:task.day,report_kind:task.kind,report_id:generated.result.reportId,retryAt:retryTime(3)};
  }
@@ -116,12 +154,21 @@ export async function advancePromotion(scope?:{from?:string;to?:string;priority?
  // The optional warning column and nullable daily expense were introduced
  // together in one transaction. SELECT * also works on the original tables.
  const nativeWarning=Object.hasOwn(task,'warning');
- const dailyRows=warning&&!nativeWarning?rows.filter(row=>row.expense!==null):rows;
+ let dailyRows=warning&&!nativeWarning?rows.filter(row=>row.expense!==null):rows;
+ if(repair){
+  const ids=new Set(repair.summary.offers.map(x=>x.offer_id));
+  const replacements=rows.filter(r=>ids.has(r.offer_id)&&r.expense!==null);
+  if(warning||replacements.length!==ids.size){
+   await checkpointRepair(null,'still_missing',7*24*60);
+   return {ok:true,phase:'checked',report_day:task.day,report_kind:'shows',retryAt:retryTime(3)};
+  }
+  dailyRows=replacements;
+ }
  for(let i=0;i<dailyRows.length;i+=500){const s=await db.from('yandex_promotion_daily').upsert(dailyRows.slice(i,i+500).map(x=>({...x,day:task!.day,kind:task!.kind})),{onConflict:'offer_id,day,kind'});if(s.error)throw s.error;}
  const booked=await bookedBoost(task.day,task.kind);
  if(parsed.costs||booked||parsed.issues.length){
   const known=rows.flatMap(row=>row.expense===null?[]:[row.expense]);
-  const reconciliation={...parsed.costs,booked_finance:booked?.amount??null,booked_finance_rows:booked?.rows??null,booked_carried_forward:booked?.carried_forward??null,booked_vs_campaign_actual:booked&&parsed.costs?booked.amount-parsed.costs.actual:null,report_day:task.day,report_kind:task.kind,report_id:task.report_id,format:parsed.format,known_offer_estimate:known.length||!warning?known.reduce((sum,n)=>sum+n,0):null,valid_offers:known.length,missing_rows:parsed.issues.length,missing_offers:parsed.missingOffers,...(warning?{warning,saved_offers:rows.length}:{}),source:'campaign_report_estimate_vs_actual'};
+  const reconciliation={...parsed.costs,...(repair?{rechecked:true}:{}),booked_finance:booked?.amount??null,booked_finance_rows:booked?.rows??null,booked_carried_forward:booked?.carried_forward??null,booked_vs_campaign_actual:booked&&parsed.costs?booked.amount-parsed.costs.actual:null,report_day:task.day,report_kind:task.kind,report_id:task.report_id,format:parsed.format,known_offer_estimate:known.length||!warning?known.reduce((sum,n)=>sum+n,0):null,valid_offers:known.length,missing_rows:parsed.issues.length,missing_offers:parsed.missingOffers,...(warning?{warning,saved_offers:rows.length}:{}),source:'campaign_report_estimate_vs_actual'};
   const audit=await db.from('app_audit_events').insert({module:'system',action:'promotion_reconciliation',result:parsed.issues.length?'warning':'success',object_type:'system_route',object_id:'/api/agents/yandex-finance-campaigns-cron',title:'Сверка рекламного отчёта Яндекс Маркета',details:reconciliation});
   if(warning&&audit.error)throw audit.error;
  }
@@ -130,7 +177,7 @@ export async function advancePromotion(scope?:{from?:string;to?:string;priority?
  const terminalError=warning&&!nativeWarning
   ?encodePromotionWarning(warning,rows.flatMap(row=>row.expense===null?[{...row,expense:null}]:[]))
   :null;
- const saved=await db.from('yandex_promotion_jobs').update({status:'complete',error:terminalError,...(nativeWarning?{warning}:{}),updated_at:now}).eq('day',task.day).eq('kind',task.kind).eq('status','requested').eq('report_id',task.report_id).select('day').single();
+ const saved=await db.from('yandex_promotion_jobs').update({status:'complete',error:terminalError,...(nativeWarning?{warning}:{}),updated_at:now}).eq('day',task.day).eq('kind',task.kind).eq('status',repair?'complete':'requested').eq('report_id',repair?repair.job.report_id:task.report_id).select('day').single();
  if(saved.error)throw saved.error;
  await db.from('yandex_promotion_control').update({error:null}).eq('id',1);
  return {ok:true,phase:'saved',rows:rows.length,report_day:task.day,report_kind:task.kind,report_id:task.report_id,...(warning?{warning}:{})};
@@ -147,7 +194,9 @@ export async function advancePromotion(scope?:{from?:string;to?:string;priority?
   const error=code+(parse?' '+parse.code+(parse.field?' FIELD='+parse.field:'')+(parse.row?' ROW='+parse.row:'')+(parse.format?' FORMAT='+parse.format:''):'')+(fault?.subStatus?' '+fault.subStatus:'')+(fault?.httpStatus?' HTTP '+fault.httpStatus:'');
   if(locked){
    await db.from('yandex_promotion_control').update({error,next_request_at:retryAt}).eq('id',1);
-   if(task){
+   if(repair){
+    if(!transient)await checkpointRepair(null,code,24*60);
+   }else if(task){
     // Transient provider limits keep the in-flight task; terminal generation
     // errors release it. Non-generation failures retain the report for re-poll.
     const failure=db.from('yandex_promotion_jobs').update({status:transient?task.status:'failed',error,updated_at:new Date().toISOString(),...(fault?.regenerate||parse&&task.kind==='shows'?{report_id:null}:{})}).eq('day',task.day).eq('kind',task.kind).eq('status',task.status);

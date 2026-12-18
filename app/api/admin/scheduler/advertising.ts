@@ -1,0 +1,62 @@
+import "server-only";
+import {createAdminClient} from "@/lib/supabase/admin";
+import {readPromotionWarning} from "@/lib/yandex/promotion-warning";
+import {advertisingWindowKey,dailyAdvertisingBillingEvidence} from "@/lib/wb/advertising-recovery.mjs";
+import {recoveryStart,financeDays} from "@/lib/server/november-finance-recovery";
+import {shiftDay} from "@/app/admin/scheduler/model.mjs";
+
+const time=()=>AbortSignal.timeout(3500);
+const size=(v:unknown)=>typeof v==="number"&&Number.isSafeInteger(v)&&v>=0?v:null;
+const reasons:Record<string,string>={
+ OK:"проверен",INVALID_BODY:"некорректный ответ",EMPTY_BODY:"пустой ответ",BUDGET:"отложен до следующего запуска",
+ MISSING_TIME:"нет времени списания",INVALID_TIME:"неверная дата",DUPLICATE:"дубликат",
+ OUTSIDE_WINDOW:"дата вне периода",INVALID_DOCUMENT:"неверный номер документа",INVALID_ROW:"ошибка в строке",
+ HTTP:"ошибка API",TIMEOUT:"тайм-аут",NETWORK:"ошибка сети"
+};
+export async function advertisingHealth(day:string){
+ const db=createAdminClient();
+ // These reads run only in on-demand admin diagnostics. Never return raw
+ // ledgers, campaign IDs, signed links, credentials or provider response bodies.
+ const ym=async()=>{
+  const {data,error}=await db.from("yandex_promotion_jobs").select("*").eq("kind","shows")
+   .eq("status","complete").gte("day",recoveryStart).lte("day",day).order("day",{ascending:false}).limit(1000).abortSignal(time());
+  if(error)throw error;
+  return (data??[]).flatMap(job=>{
+   const w=readPromotionWarning(job);
+   if(!w)return [];
+   return w.offers.map(o=>({day:String(job.day),offer:o.offer_id.slice(0,256),row:o.row,
+    state:w.recheck?.id?"Проверяется":w.recheck?.state==="still_missing"?"Повторно нет суммы":w.recheck?"Повтор отложен":"В очереди"}));
+  }).slice(0,200);
+ };
+ const wb=async()=>{
+  const days=financeDays(shiftDay(day,-27),day);
+  const {data,error}=await db.from("wb_sync_state").select("sync_key,last_message,stage")
+   .in("sync_key",days.map(d=>advertisingWindowKey(d,d))).abortSignal(time());
+  if(error)throw error;
+  return (data??[]).flatMap(row=>{
+   try{
+    const p=JSON.parse(row.last_message);
+    if(!days.includes(p.from)||p.from!==p.to||row.sync_key!==advertisingWindowKey(p.from,p.to))return [];
+    const d=p.ledger_check;
+    const reason=typeof d?.reason==="string"&&Object.hasOwn(reasons,d.reason)?reasons[d.reason]:null;
+    const verified=dailyAdvertisingBillingEvidence(p,p.from);
+    return [{day:String(p.from),confirmed:size(p.scope?.confirmed),total:size(p.ids?.length),
+     pending:size(p.priority_scope?.priority_pending),background:size(p.priority_scope?.background_pending),
+     ledger:reason??(verified?"проверен":"нет диагностики"),http:size(d?.http),rejected:size(d?.rejected),
+     fresh:!!verified,accepted:size(d?.accepted),received:size(d?.received)}];
+   }catch{return [];}
+  }).sort((a,b)=>b.day.localeCompare(a.day));
+ };
+ const oz=async()=>{
+  const {data,error}=await db.from("app_audit_events").select("details").eq("action","ozon_ad_discovery")
+   .eq("details->>report_from",day).eq("details->>report_to",day)
+   .order("created_at",{ascending:false}).limit(1).abortSignal(time());
+  if(error)throw error;
+  const r=data?.[0]?.details;
+  if(!r)return null;
+  return {source:r.source==="expense"?"расходы":r.source==="product"?"товарные кампании":"каталог",
+   scanned:size(r.scanned),selected:size(r.selected),expense:size(r.expense),product:size(r.product)};
+ };
+ const [yandex,wildberries,ozon]=await Promise.all([ym().catch(()=>null),wb().catch(()=>null),oz().catch(()=>null)]);
+ return {day,yandex,wildberries,ozon};
+}

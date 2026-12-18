@@ -1,11 +1,12 @@
+import {testStdio,stopRunner,windowsFixture,replaceClock} from "./scheduler-test-platform.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:http";
-import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath,pathToFileURL } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
 import { randomBytes } from "node:crypto";
 import { createStatus } from "../infra/scheduler/status.mjs";
@@ -49,7 +50,7 @@ async function until(fn) {
 }
 async function setClock(value) {
   await writeFile(clock + ".tmp",value);
-  await rename(clock + ".tmp",clock);
+  await replaceClock(clock + ".tmp",clock);
 }
 async function row() { return JSON.parse(await readFile(reportFile)).stages[path]; }
 function reply(status, body, headers = {}) {
@@ -57,10 +58,10 @@ function reply(status, body, headers = {}) {
   held.end(JSON.stringify(body));
 }
 async function start() {
-  child = spawn(process.execPath, ["--import", join(state,"fixture.mjs"), runner], {
+  child = spawn(process.execPath, ["--import", pathToFileURL(join(state,"fixture.mjs")).href, runner], {
     env: {PATH:process.env.PATH, INTERNAL_APP_URL:"http://panda-web:3000", SCHEDULER_ENABLED:"CUTOVER_CONFIRMED",
       CRON_SECRET_FILE:join(state,"secret"), SCHEDULER_STATE_DIR:state},
-    stdio:["ignore","pipe","pipe"],
+    stdio:testStdio,
   });
   closed = once(child,"close");
   for (const stream of [child.stdout,child.stderr]) stream.on("data",data=>{logs+=data;});
@@ -70,7 +71,7 @@ try {
   await once(server,"listening");
   const mockOrigin = "http://127.0.0.1:" + server.address().port;
   // Only the child uses this clock and loopback transport. No production overrides.
-  await writeFile(join(state,"fixture.mjs"), `
+  await writeFile(join(state,"fixture.mjs"), windowsFixture+`
     import { readFileSync } from 'node:fs';
     const RealDate = Date;
     globalThis.Date = class extends RealDate {
@@ -99,7 +100,7 @@ try {
   assert.ok(Object.values(JSON.parse(await readFile(ledgerFile))).flat().includes(UNCONFIRMED_ATTEMPT));
   reply(429,{ok:false,error:secret},{"Retry-After":"3600"});
   await until(async()=>(await row()).state==="waiting");
-  child.kill("SIGTERM");
+  stopRunner(child);
   assert.equal((await closed)[0],0);
   await setClock("2026-11-27T01:20:00Z");
   await start();
@@ -108,7 +109,7 @@ try {
   assert.equal(requests.length,1,"restart must honor Retry-After beyond 15 minutes");
   await setClock("2026-11-27T02:01:00Z");
   await until(()=>requests.length===2);
-  child.kill("SIGTERM");
+  stopRunner(child);
   await sleep(120);
   assert.equal(child.exitCode,null,"SIGTERM must drain the active request");
   reply(200,{ok:true,writes_to_database:true,replenishment:{succeeded:true}});
@@ -120,7 +121,7 @@ try {
   await until(async()=>JSON.parse(await readFile(reportFile)).checkedAt.startsWith("2026-11-27T03:00"));
   await sleep(120);
   assert.equal(requests.length,2,"completed stages must survive restart");
-  child.kill("SIGTERM"); await closed;
+  stopRunner(child); await closed;
 
   // Abrupt death after dispatch, before any response reached the scheduler.
   await writeFile(reportFile,JSON.stringify(report));
@@ -133,7 +134,7 @@ try {
   await sleep(120);
   assert.equal(requests.length,3,"unknown outcome must not be replayed");
   assert.equal((await row()).state,"failed");
-  child.kill("SIGTERM"); await closed;
+  stopRunner(child); await closed;
 
   // A single legacy 429 receipt can release only the Ozon quarantine, not replay the old request.
   legacyReconciliation=true;
@@ -146,7 +147,7 @@ try {
   });
   assert.equal(requests.length,3,"legacy reconciliation must not replay Ozon");
   assert.ok(logs.includes('"event":"ozon_attempt_reconciled"'));
-  child.kill("SIGTERM"); await closed;
+  stopRunner(child); await closed;
 
   await writeFile(ledgerFile,"[]");
   await start();

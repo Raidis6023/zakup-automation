@@ -1,7 +1,8 @@
+import {attributeAdvertising,advertisingReview,campaignAmounts,type AdBasis} from './advertising-review';
 import {createAdminClient} from '../supabase/admin';
 import {rules,yandexAdsMayBeMissing,type Line,type ConfirmedReturn} from './finance';
 import {financialReport,type Rate,type Listing,type OrderQuantity} from './finance-profit';
-export async function readFinance(from:string,to:string,scheme?:'fbo'|'fbs'){
+export async function readFinance(from:string,to:string,scheme?:'fbo'|'fbs',adBasis:AdBasis='service'){
  const db=createAdminClient();
  let {data:report,error}=await db.from('yandex_finance_reports').select('id,date_from,date_to,status,line_count,completed_at,order_units_complete,error')
   .eq('status','ready').lte('date_from',from).gte('date_to',to).order('created_at',{ascending:false}).limit(1).maybeSingle();
@@ -117,14 +118,16 @@ export async function readFinance(from:string,to:string,scheme?:'fbo'|'fbs'){
   o.fulfillment=fulfillmentByOrder.get(o.order_id)??'unknown';
   if(o.fulfillment==='fbs'&&orderStatus.get(o.order_id))o.status=orderStatus.get(o.order_id)!;
  }
- const result=financialReport(lines,from,to,rates,listings,orders,report.order_units_complete,verifiedReturns);
+ const projected=attributeAdvertising(lines,adBasis);
+ const adReview=advertisingReview(lines,from,to,adBasis,scheme?[]:await campaignAmounts(db,from,to));
+ const result=financialReport(projected,from,to,rates,listings,orders,report.order_units_complete,verifiedReturns);
  const advertisingPartial={total:yandexAdsMayBeMissing(report.error,!scheme),article:yandexAdsMayBeMissing(report.error,false)};
  const daily=Array.from({length:Math.round((Date.parse(to)-Date.parse(from))/86400000)+1},(_,index)=>{
   const day=new Date(Date.parse(from)+index*86400000).toISOString().slice(0,10);
   // Daily totals must use the same selected source rows as the whole-period calculation.
   // Order-linked service expenses can be billed on a later day. Reassign those
   // rows to the order day ONLY for the daily attribution, never in the source ledger.
-  const dayLines=lines.filter(l=>{
+  const dayLines=projected.filter(l=>{
     if(l.source==='income')return l.orderDate===day;
     if(l.serviceDate<from||l.serviceDate>to)return false;
     if(l.orderId&&(!l.orderDate||l.orderDate<from||l.orderDate>to))return false;
@@ -197,6 +200,6 @@ export async function readFinance(from:string,to:string,scheme?:'fbo'|'fbs'){
   excludedAmount:audit.get(name)?.excludedRows?audit.get(name)!.excludedAmount:null,
   status:!audit.has(name)?'not_provided':audit.get(name)?.preserved?'preserved':'present'
  }));
- return {...result,rows,report,daily,dailyReconciled,sourceAudit,advertisingPartial,
+ return {...result,rows,report,daily,dailyReconciled,sourceAudit,advertisingPartial,adReview,
   scheme:scheme??null,stockDate:stockAvailable?stockRun.data?.snapshot_date??null:null};
 }

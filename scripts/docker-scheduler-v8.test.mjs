@@ -1,11 +1,13 @@
+import {testStdio,stopRunner,windowsFixture,replaceClock} from "./scheduler-test-platform.mjs";
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
 import {once} from "node:events";
 import {createServer} from "node:http";
-import {mkdtemp,readFile,rename,rm,writeFile} from "node:fs/promises";
+import {mkdtemp,readFile,rm,writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {fileURLToPath} from "node:url";
+import {fileURLToPath,pathToFileURL} from "node:url";
+import {readFileSync} from "node:fs";
 import {setTimeout as sleep} from "node:timers/promises";
 import {randomBytes} from "node:crypto";
 import {createStatus,STAGES} from "../infra/scheduler/status.mjs";
@@ -54,11 +56,11 @@ const server=createServer((req,res)=>{
  if(req.url===ozonAds)ozonBackgroundHeaders.push(req.headers["x-panda-scheduler-background"]??null);
 });
 async function until(fn){for(let i=0;i<500;i++){if(await fn())return;await sleep(20);}throw Error("v8 fixture timed out: "+logs.slice(-1800));}
-const readReport=async()=>JSON.parse(await readFile(reportFile,"utf8"));
-const readLedger=async()=>JSON.parse(await readFile(ledgerFile,"utf8"));
-async function setClock(value){await writeFile(clock+".tmp",value);await rename(clock+".tmp",clock);}
+const readReport=async()=>JSON.parse(readFileSync(reportFile,"utf8"));
+const readLedger=async()=>JSON.parse(readFileSync(ledgerFile,"utf8"));
+async function setClock(value){await writeFile(clock+".tmp",value);await replaceClock(clock+".tmp",clock);}
 function start(){
- child=spawn(process.execPath,["--import",join(state,"fixture.mjs"),runner],{env:{PATH:process.env.PATH,INTERNAL_APP_URL:"http://panda-web:3000",SCHEDULER_ENABLED:"CUTOVER_CONFIRMED",CRON_SECRET_FILE:join(state,"secret"),SCHEDULER_STATE_DIR:state},stdio:["ignore","pipe","pipe"]});
+ child=spawn(process.execPath,["--import",pathToFileURL(join(state,"fixture.mjs")).href,runner],{env:{PATH:process.env.PATH,INTERNAL_APP_URL:"http://panda-web:3000",SCHEDULER_ENABLED:"CUTOVER_CONFIRMED",CRON_SECRET_FILE:join(state,"secret"),SCHEDULER_STATE_DIR:state},stdio:testStdio});
  closed=once(child,"close");for(const stream of [child.stdout,child.stderr])stream.on("data",d=>logs+=d);
 }
 function reply(route,body,status=200,headers={}){const res=held.get(route);assert.ok(res);held.delete(route);send(res,body,status,headers);}
@@ -66,7 +68,7 @@ try{
  server.listen(0,"127.0.0.1");await once(server,"listening");
  const origin="http://127.0.0.1:"+server.address().port;
  await writeFile(join(state,"secret"),secret,{mode:0o600});
- await writeFile(join(state,"fixture.mjs"),"import {readFileSync} from 'node:fs';\nconst D=Date;globalThis.Date=class extends D{constructor(...a){super(...(a.length?a:[Date.now()]));}static now(){return D.parse(readFileSync("+JSON.stringify(clock)+",'utf8'));}};\nconst f=fetch;globalThis.fetch=(u,o)=>{if(new URL(u).origin!=='http://panda-web:3000')throw Error('wrong origin');return f("+JSON.stringify(origin)+"+new URL(u).pathname,o);};const t=setInterval;globalThis.setInterval=(f,m)=>t(f,m===10000?30:m);");
+ await writeFile(join(state,"fixture.mjs"),windowsFixture+"import {readFileSync} from 'node:fs';\nconst D=Date;globalThis.Date=class extends D{constructor(...a){super(...(a.length?a:[Date.now()]));}static now(){return D.parse(readFileSync("+JSON.stringify(clock)+",'utf8'));}};\nconst f=fetch;globalThis.fetch=(u,o)=>{if(new URL(u).origin!=='http://panda-web:3000')throw Error('wrong origin');return f("+JSON.stringify(origin)+"+new URL(u).pathname,o);};const t=setInterval;globalThis.setInterval=(f,m)=>t(f,m===10000?30:m);");
  await setClock(key+":00Z");
  const initial=createStatus(day);for(const [r,s] of Object.entries(initial.stages))s.state=routes.includes(r)?"pending":"complete";
  await writeFile(reportFile,JSON.stringify(initial));start();
@@ -129,7 +131,9 @@ try{
  await setClock("2026-11-27T04:45:00Z");await until(()=>held.has(wbAds));
  reply(wbAds,{ok:true,coverage_complete:true,advertising:{ok:true,status:"complete"}});
  await until(async()=>{const r=await readReport(),l=await readLedger();return r.stages[wbAds].state==="complete"&&r.stages[wbAds].warning===null&&r.stages[wbAds].retryAt===null&&!Object.values(l).flat().includes(UNCONFIRMED_ATTEMPT);});
- child.kill("SIGTERM");assert.equal((await closed)[0],0);
+ // Windows terminates Node immediately on kill. Exercise the same drain handler via IPC there.
+ stopRunner(child);
+ assert.equal((await closed)[0],0);
  assert.ok(!logs.includes(secret));
  console.log("PASS scheduler v8: six simultaneous lanes, serialized journal, 429 isolation, SIGKILL isolation and exact receipt recovery");
 }finally{

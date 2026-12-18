@@ -17,7 +17,7 @@ const ROUTES=STAGES.map(row=>row[1]);
 const AUDIT_ROUTES=[...ROUTES,"/api/wb/sync-stocks"];
 const canonical=(route:string)=>route==="/api/wb/sync-stocks"?"/api/wb/daily-sync":route;
 type Warning=NonNullable<ReturnType<typeof promotionWarning>>;
-type RawStage={retryPolicy?:{nextAt?:string;deferred?:boolean;unchanged?:number;lastProgressAt?:string};warning?:Warning;state?:string;detail?:string;updatedAt?:string;retryAt?:string;attempts?:number};
+type RawStage={adProgressAt?:string;adObservedAt?:string;retryPolicy?:{nextAt?:string;deferred?:boolean;unchanged?:number;lastProgressAt?:string};warning?:Warning;state?:string;detail?:string;updatedAt?:string;retryAt?:string;attempts?:number};
 type ControlStatus={protocol:number;paused:boolean;lastCommandId:string|null;lastCommandAction:string|null;lastCommandAppliedAt:string|null;checkedAt:string|null;available:boolean};
 type RawReport={engineVersion?:number;quarantinedLanes?:string[];isolatedRoutes?:string[];day?:string;checkedAt?:string;blocked?:boolean;quarantined?:string[];stages?:Record<string,RawStage>;control?:Partial<ControlStatus>};
 type Evidence={at:string;day:string;source:string;warning:Warning|null};
@@ -112,6 +112,8 @@ async function snapshot(includeEvidence=true){
       const canQueue=controlReady&&queueAvailable&&!blocked&&!isolated&&queueAccepting&&QUEUE_STATES.includes(state);
       return {
         route,label,lane:workerLane(route),isolated,state,lastState,warning:promotionWarning(route,row?.warning?.reports,row?.warning),detail:typeof row?.detail==="string"?row.detail.slice(0,500):"",
+        adProgressAt:currentReport&&validTime(row?.adProgressAt)?row?.adProgressAt:null,
+        adObservedAt:currentReport&&validTime(row?.adObservedAt)?row?.adObservedAt:null,
         updatedAt:validTime(row?.updatedAt)?row!.updatedAt!:null,
         retryAt:currentReport?[row?.retryAt,row?.retryPolicy?.nextAt].filter((v):v is string=>validTime(v)).sort().at(-1)??null:null,
         deferred:currentReport&&row?.retryPolicy?.deferred===true&&validTime(row.retryPolicy.nextAt)&&Date.parse(row.retryPolicy.nextAt!)>now.getTime(),
@@ -136,7 +138,8 @@ export async function GET(request:NextRequest){
   const a=await access();if(a.status!==200)return json({ok:false},a.status);
   const s=await snapshot();
   const coverage=request.nextUrl.searchParams.get("diagnostics")==="1"?await readSchedulerCoverage(s.targetDay):null;
-  return json({ok:true,...s,coverage});
+  const advertising=coverage?await import('./advertising').then(m=>m.advertisingHealth(s.targetDay)).catch(()=>null):null;
+ return json({ok:true,...s,coverage,advertising});
 }
 export async function POST(request:NextRequest){
   const a=await access();if(a.status!==200)return json({ok:false},a.status);

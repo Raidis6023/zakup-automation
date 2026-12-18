@@ -152,6 +152,24 @@ const observedServiceSheets=new Set<string>([
  'Приём платежа','Перевод платежа','Поставка через транзитный склад',
  'Обработка заказов в СЦ или ПВЗ','Обработка заказов на складе','Хранение невыкупов и возвратов'
 ]);
+// Read optional evidence only from the same header as the billed amount.
+// A missing column or blank value must never become a zero or a discount.
+function promotionColumns(header:Cells){
+ const optional=(role:RegExp)=>{
+  const columns=matchingCols(header,role);
+  return columns.length===1?columns[0]:null;
+ };
+ const gross=optional(/^стоимость услуги (?:без скидок(?: и наценок)?|до (?:вычета баллов|скидок))(?:,? ₽)?$/);
+ const points=optional(/^(?:оплата баллами(?: маркета)?|списано баллов(?: маркета)?|скидка (?:за счет баллов|баллами)(?: маркета)?|уменьшение стоимости услуги за счет баллов)(?:,? ₽)?$/);
+ const bonuses=optional(/^оплата бонусами(?:,? ₽)?$/);
+ return (row:Cells)=>{
+  const read=(col:string|null)=>{
+   if(!col||row[col]==null||!String(row[col]).trim())return undefined;
+   try{return cents(row[col]);}catch{return undefined;}
+  };
+  return {adGross:read(gross),adPoints:read(points),adBonuses:read(bonuses)};
+ };
+}
 function serviceColumns(rs:Cells[],sheet:string,col:string,label:string,sku:string,order:string,created:string,service:string):PlacementColumns{
  const roles=[businessRole,costRole(col,label),serviceDateRole(service)];
  if(order)roles.push(orderRole(order));
@@ -195,13 +213,15 @@ export function parseWorkbooks(services:XLSX.WorkBook,orders:XLSX.WorkBook,onMis
    const business=layout?.business??'A',cost=layout?.cost??col,skuColumn=layout?.sku??sku,
     orderColumn=layout?.order??order,createdColumn=layout?.created??created,serviceColumn=layout?.service??service,
     nameColumn=layout?.name??(sku?XLSX.utils.encode_col(XLSX.utils.decode_col(sku)+1):'');
+   const promotion=layout&&/^(Буст продаж, оплата за (показы|продажи)|Товарные баннеры|Полки)$/.test(sheet)
+    ?promotionColumns(sr[start]):null;
    for(const r of sr.slice(start+1)){
     if(!numeric(r[business])||r[cost]===null||r[cost]===undefined||r[cost]==='')continue;
     const row=rowNumber(r),orderId=orderColumn?text(r[orderColumn]):'';
     const orderDate=orderDates.get(orderId)||(createdColumn?date(r[createdColumn]):'');
     const article=skuColumn?text(r[skuColumn]):'';
     const name=nameColumn?text(r[nameColumn]):'';
-    result.push({source:'expense',sheet,row,article,name,orderId,orderDate,serviceDate:date(r[serviceColumn]),status:'',quantity:null,price:0,amount:checkedCents(r[cost],{workbook:'services',sheet,row,column:cost,field:sheet===placementSheet?'base_placement':'cost'}),allocation});
+    result.push({...(promotion?.(r)??{}),source:'expense',sheet,row,article,name,orderId,orderDate,serviceDate:date(r[serviceColumn]),status:'',quantity:null,price:0,amount:checkedCents(r[cost],{workbook:'services',sheet,row,column:cost,field:sheet===placementSheet?'base_placement':'cost'}),allocation});
    }
   }
  }

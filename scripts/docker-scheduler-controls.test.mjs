@@ -1,11 +1,12 @@
+import {testStdio,stopRunner,windowsFixture,replaceClock} from "./scheduler-test-platform.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:http";
-import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath,pathToFileURL } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
 import { randomBytes } from "node:crypto";
 import { createStatus } from "../infra/scheduler/status.mjs";
@@ -75,7 +76,7 @@ async function until(fn) {
 }
 async function setClock(value) {
   await writeFile(clock + ".tmp", value);
-  await rename(clock + ".tmp", clock);
+  await replaceClock(clock + ".tmp", clock);
 }
 const readReport = async () => JSON.parse(await readFile(reportFile, "utf8"));
 const readLedger = async () => JSON.parse(await readFile(ledgerFile, "utf8"));
@@ -90,16 +91,16 @@ function reply(status, body, headers = {}) {
   response.end(JSON.stringify(body));
 }
 async function start() {
-  child = spawn(process.execPath, ["--import", join(state,"fixture.mjs"), runner], {
+  child = spawn(process.execPath, ["--import", pathToFileURL(join(state,"fixture.mjs")).href, runner], {
     env:{PATH:process.env.PATH,INTERNAL_APP_URL:"http://panda-web:3000",SCHEDULER_ENABLED:"CUTOVER_CONFIRMED",
       CRON_SECRET_FILE:join(state,"secret"),SCHEDULER_STATE_DIR:state},
-    stdio:["ignore","pipe","pipe"],
+    stdio:testStdio,
   });
   closed = once(child, "close");
   for (const stream of [child.stdout,child.stderr]) stream.on("data", data => { logs += data; });
 }
 async function stop() {
-  child.kill("SIGTERM");
+  stopRunner(child);
   assert.equal((await closed)[0], 0);
 }
 function pendingReport(routes, day = "2026-11-27") {
@@ -116,7 +117,7 @@ try {
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const mockOrigin = "http://127.0.0.1:" + server.address().port;
-  await writeFile(join(state,"fixture.mjs"), `
+  await writeFile(join(state,"fixture.mjs"), windowsFixture+`
     import { readFileSync } from 'node:fs';
     const RealDate = Date;
     globalThis.Date = class extends RealDate {
@@ -246,7 +247,7 @@ try {
   holdControl = true;
   await start();
   await until(() => !!heldControl);
-  child.kill("SIGTERM");
+  stopRunner(child);
   await sleep(30);
   heldControl(); heldControl = null; holdControl = false;
   assert.equal((await closed)[0], 0);
@@ -259,7 +260,7 @@ try {
   holdClaim = true;
   await start();
   await until(() => !!heldClaim);
-  child.kill("SIGTERM");
+  stopRunner(child);
   await sleep(30);
   heldClaim(); heldClaim = null; holdClaim = false;
   assert.equal((await closed)[0], 0);

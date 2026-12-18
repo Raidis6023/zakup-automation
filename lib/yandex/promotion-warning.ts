@@ -7,6 +7,7 @@ type WarningSummary = {
   missing_rows: number;
   missing_offers: number;
   offers: OfferLocation[];
+  recheck?: { id: string | null; at: string; next: string; state: string };
 };
 
 const WARNING_MARKER = 'PANDA_YM_SHOWS_WARNING_';

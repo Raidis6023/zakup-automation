@@ -354,3 +354,37 @@ test('WB priority selection never infers inactivity from missing charges and pre
  assert.equal(recovery.focusedAdvertisingRetry({priority:[2],background:[5]},{2:start+300000},start+900000,start),new Date(start+300000).toISOString());
  assert.equal(recovery.focusedAdvertisingRetry({priority:[],background:[5]},{5:start+60000},start+900000,start),new Date(start+900000).toISOString());
 });
+
+test('undated WB charges keep useful evidence without certifying the day',async()=>{
+ const ids=Array.from({length:592},(_,i)=>1000+i);
+ const rows=[
+  {updNum:0,advertId:ids[0],updSum:24,updTime:to+'T12:00:00+03:00'},
+  {updNum:0,advertId:ids[1],updSum:107,updTime:null}
+ ];
+ const parsed=recovery.inspectAdvertisingCharges(rows,from,to);
+ assert.equal(parsed.ledger,null);assert.equal(parsed.diagnostic.accepted_total,24);
+ assert.deepEqual(parsed.hints,ids.slice(0,2));
+ assert.equal(parsed.diagnostic.reasons.MISSING_TIME,1);
+ assert.equal(recovery.readAdvertisingCharges([rows[0],rows[0]],from,to),null);
+ const fixture=workerFixture(ids,()=>new Response('',{status:200}),3,undefined,undefined,rows);
+ const known=ids.slice(0,29),pending=ids.slice(29);
+ fixture.records.set('stalled',{stage:'partial',last_message:JSON.stringify({
+  from,to,ids,next:ids.length,deferred:pending,stats:Object.fromEntries(known.map(id=>[id,1])),
+  attempts:Object.fromEntries(pending.map(id=>[id,5])),rows_saved:79
+ })});
+ const r=await fixture.run('stalled',true,undefined,true);
+ assert.equal(r.billing_ledger_verified,false);assert.equal(r.priority_pending,0);
+ assert.equal(r.background_pending,563);assert.equal(r.rows_saved,79);
+ assert.equal(r.confirmed_campaigns,29);assert.equal(fixture.calls.length,1);
+ assert.equal(fixture.snapshots.length,0);
+ const info=diagnostics.diagnosticFacts({advertising:r}).context;
+ assert.equal(info.ledger_check.reason,'MISSING_TIME');assert.equal(info.ledger_check.accepted,1);
+ assert.equal(info.ledger_check.rejected,1);assert.equal(info.ledger_check.http,200);
+});
+test('daily recovery splits incomplete historical spans and observes the current window deadline',()=>{
+ const active=[{key:recovery.advertisingWindowKey(from,to),stage:'partial',from,to},
+  {key:recovery.advertisingWindowKey(to,to),stage:'partial',from:to,to,retryAt:new Date(start+3600000).toISOString()}];
+ const picked=recovery.chooseSchedulerAdvertisingWindow(from,to,new Set(),active,start,true,true);
+ assert.equal(picked.from,'2026-11-25');assert.equal(picked.to,picked.from);
+ assert.equal(recovery.chooseSchedulerAdvertisingWindow(from,to,new Set(),active,start+3600001,true,true).from,to);
+});
