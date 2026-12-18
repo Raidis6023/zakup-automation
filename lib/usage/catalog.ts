@@ -32,7 +32,7 @@ sku("sku.filter","Фильтры товаров","Таблица обновле�
 sku("sku.preview","Карточка товара","Открыта загруженная карточка",{ ...view,dependencies:["sku.status"] });
 sku("sku.status","Статусы товаров","Сохранён статус или признак",{ ...ledger,proof:"Ответ сервера после записи" });
 sku("sku.new","Новые позиции ВЭД","Открыты данные новых позиций для проверки",view);
-sku("manager.summary","Руководитель","Сформирована сводка площадок",{rights:"admin"});
+sku("manager.summary","Руководство","Сформирована сводка площадок",{rights:"admin"});
 const proc = group("Закуп и склады","Закуп",["procurement"],"procurement");
 proc("proc.demand","Расчёт потребности","Создан результат расчёта",{...ledger,dependencies:["proc.transport","proc.draft"]});
 proc("proc.transport","План транспорта","Открыты детали загрузки",{...view,dependencies:["proc.draft"]});

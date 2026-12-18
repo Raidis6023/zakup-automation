@@ -6,24 +6,30 @@ export type ChartPoint={day:string;values:Record<string,number|null>};
 export type ChartSeries={key:string;label:string;color:string;negativeColor?:string;unit?:string};
 export const chartNumber=(n:number|null,unit:string,compact=false)=>n===null?'Нет данных':new Intl.NumberFormat('ru-RU',{maximumFractionDigits:compact?1:2,...(compact?{notation:'compact' as const}:{})}).format(n)+(unit?' '+unit:'');
 export function chartDomain(values:number[],zero=false){if(!values.length)return [0,1];const min=Math.min(...values),max=Math.max(...values),pad=(max-min||Math.max(Math.abs(max)*.1,1))*.16;return [zero?Math.min(0,min-pad):min>=0?Math.max(0,min-pad):min-pad,Math.max(max+pad,zero?1:-Infinity)];}
-export default function BiChart({points,series,unit='₽',stacked=false,zero=false,label,compact=false,lineOnly=false,insidePercent=false}:{points:ChartPoint[];series:ChartSeries[];unit?:string;stacked?:boolean;zero?:boolean;label:string;compact?:boolean;lineOnly?:boolean;insidePercent?:boolean}){
+export default function BiChart({points,series,unit='₽',stacked=false,zero=false,label,compact=false,lineOnly=false,insidePercent=false,fit=false}:{points:ChartPoint[];series:ChartSeries[];unit?:string;stacked?:boolean;zero?:boolean;label:string;compact?:boolean;lineOnly?:boolean;insidePercent?:boolean;fit?:boolean}){
  const ref=useRef<HTMLDivElement>(null),[width,setWidth]=useState(900),[active,setActive]=useState<number|null>(null),id=useId().replace(/:/g,'');
+ const [height,setHeight]=useState(300);
  useEffect(()=>{
   const el=ref.current;if(!el)return;
-  const measure=()=>setWidth(el.clientWidth);
+  const measure=()=>{
+   setWidth(el.clientWidth);
+   if(fit&&el.clientHeight)setHeight(el.clientHeight);
+  };
   measure();
   const geometry=observeWorkspaceGeometry(el,[el],measure);
   return()=>geometry.dispose();
- },[]);
- // All selected days fill the available viewport. Long periods scroll when
- // necessary; short ones use the entire monitor instead of a narrow strip.
+ },[fit]);
+ // Fitted charts keep every point, thinning only labels and markers.
  const count=Math.max(1,points.length),measured=Math.max(320,width);
- const w=Math.max(measured,140+count*(stacked&&insidePercent?44:24));
- const h=compact?270:!stacked&&count<=8?340:476;
+ const w=fit?Math.max(220,width):Math.max(measured,140+count*(stacked&&insidePercent?44:24));
+ const h=fit?height:compact?270:!stacked&&count<=8?340:476;
  const axes=stacked?[unit]:Array.from(new Set(series.map(item=>item.unit??unit)));
  const axisUnit=axes[0]??unit, rightUnit=axes[1];
- const left=76,right=rightUnit?94:20,top=22,bottom=48,plot=w-left-right;
+ const left=fit&&!stacked?94:76,right=rightUnit?94:20,top=fit?14:22,bottom=fit?36:48,plot=w-left-right;
  const labelInterval=Math.max(1,Math.ceil(count/Math.max(1,Math.floor(plot/55))));
+ const showDate=(i:number)=>i===count-1||(
+  i%labelInterval===0&&(!fit||i===0||count-1-i>=labelInterval)
+ );
  const domainFor=(axis:string)=>{
   if(stacked)return [0,100];
   const values=points.flatMap(p=>series.filter(s=>(s.unit??unit)===axis).map(s=>p.values[s.key])
@@ -31,6 +37,17 @@ export default function BiChart({points,series,unit='₽',stacked=false,zero=fal
   return chartDomain(values,zero||values.some(v=>v<0));
  };
  const domains=new Map(axes.map(axis=>[axis,domainFor(axis)]));
+ const ticks=[0,.25,.5,.75,1];
+ const tickLabels=(axis:string)=>{
+  const [lo,hi]=domains.get(axis)??[0,1];
+  const values=ticks.map(t=>lo+(hi-lo)*t);
+  const labels=values.map(v=>chartNumber(v,axis,true));
+  if(!fit||new Set(labels).size===labels.length)return labels;
+  // A tight automatic scale can otherwise round every tick to the same number.
+  const precise=new Intl.NumberFormat('ru-RU',{notation:'compact',maximumSignificantDigits:5});
+  return values.map(v=>precise.format(v)+' '+axis);
+ };
+ const leftTicks=tickLabels(axisUnit),rightTicks=rightUnit?tickLabels(rightUnit):null;
  const x=(i:number)=>left+(i+.5)/Math.max(1,points.length)*plot;
  const y=(v:number,axis=axisUnit)=>{
   const [lo,hi]=domains.get(axis)??[0,1];
@@ -38,10 +55,10 @@ export default function BiChart({points,series,unit='₽',stacked=false,zero=fal
  };
  const selected=active===null?null:points[active],barWidth=plot/Math.max(1,points.length);
  const missing=points.some(p=>series.some(s=>p.values[s.key]===null||p.values[s.key]===undefined));
- return <div className="bi-chart-viewport" ref={ref}><div className="bi-chart-canvas" style={{width:w,height:h,margin:"0 auto"}}>
+ return <div className="bi-chart-viewport" ref={ref}><div className="bi-chart-canvas" style={{width:fit?'100%':w,height:fit?'100%':h,margin:"0 auto"}}>
  <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} role="img" aria-label={label} tabIndex={0}
   onKeyDown={e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();setActive(i=>Math.max(0,Math.min(points.length-1,(i??0)+(e.key==='ArrowRight'?1:-1))))}if(e.key==='Escape')setActive(null)}}
-  onPointerMove={e=>{const r=e.currentTarget.getBoundingClientRect();setActive(Math.max(0,Math.min(points.length-1,Math.floor((e.clientX-r.left-left)/plot*points.length))))}}
+  onPointerMove={e=>{const r=e.currentTarget.getBoundingClientRect();setActive(Math.max(0,Math.min(points.length-1,Math.floor(((e.clientX-r.left)*(fit&&r.width?w/r.width:1)-left)/plot*points.length))))}}
   onPointerLeave={()=>setActive(null)}>
  <defs>{series.flatMap(s=>[
   <linearGradient id={id+s.key} key={s.key} x1="0" y1="0" x2="0" y2="1"><stop stopColor={s.color} stopOpacity=".22"/><stop offset="1" stopColor={s.color} stopOpacity="0"/></linearGradient>,
@@ -49,13 +66,12 @@ export default function BiChart({points,series,unit='₽',stacked=false,zero=fal
   <clipPath id={id+s.key+'positive'} key={s.key+'positive'}><rect x={left} y={top} width={plot} height={Math.max(0,Math.min(h-bottom,y(0,s.unit))-top)}/></clipPath>,
   <clipPath id={id+s.key+'negative-clip'} key={s.key+'negative-clip'}><rect x={left} y={Math.max(top,Math.min(h-bottom,y(0,s.unit)))} width={plot} height={Math.max(0,h-bottom-Math.max(top,Math.min(h-bottom,y(0,s.unit))))}/></clipPath>
  ])}</defs>
- {[0,.25,.5,.75,1].map(t=>{
+ {ticks.map((t,i)=>{
   const lineY=h-bottom-t*(h-top-bottom);
-  const labelAt=(axis:string)=>{const [lo,hi]=domains.get(axis)??[0,1];return chartNumber(lo+(hi-lo)*t,axis,true);};
   return <g key={t}>
    <line x1={left} x2={w-right} y1={lineY} y2={lineY} stroke="currentColor" opacity=".09"/>
-   <text x={left-10} y={lineY+4} textAnchor="end" className="bi-axis">{labelAt(axisUnit)}</text>
-   {rightUnit&&<text x={w-right+9} y={lineY+4} className="bi-axis">{labelAt(rightUnit)}</text>}
+   <text x={left-10} y={lineY+4} textAnchor="end" className="bi-axis">{leftTicks[i]}</text>
+   {rightTicks&&<text x={w-right+9} y={lineY+4} className="bi-axis">{rightTicks[i]}</text>}
   </g>;
  })}
 
@@ -68,7 +84,7 @@ export default function BiChart({points,series,unit='₽',stacked=false,zero=fal
    return <g key={s.key}>
     <title>{s.label + " · " + percentage}</title>
     <rect x={barX} y={bandTop} width={cell} height={bandHeight} fill={s.color} stroke="#64748b" strokeOpacity=".34" strokeWidth=".35"/>
-    {insidePercent&&bandHeight>=12&&cell>=32&&<text x={barX+cell/2} y={bandTop+bandHeight/2}
+    {insidePercent&&bandHeight>=12&&cell>=(fit?42:32)&&<text x={barX+cell/2} y={bandTop+bandHeight/2}
       dominantBaseline="central" textAnchor="middle" className="bi-bar-percent">{chartNumber(raw,"%",true)}</text>}
    </g>;
   })}
@@ -88,10 +104,10 @@ export default function BiChart({points,series,unit='₽',stacked=false,zero=fal
        Render an explicit point for every confirmed observation, including
        isolated days separated by unknown campaign metrics. */}
    {points.map((p,i)=>{const v=p.values[s.key];return v==null||!Number.isFinite(v)?null:
-    <circle key={p.day} cx={x(i)} cy={y(v,s.unit)} r="3" fill={s.color} stroke="#0d1729" strokeWidth="1.2"/>;})}
+    <circle key={p.day} cx={x(i)} cy={y(v,s.unit)} r={fit&&barWidth<9?1.5:3} fill={s.color} stroke="#0d1729" strokeWidth={fit&&barWidth<9?0:1.2}/>;})}
    </g>;
  })}
- {points.map((p,i)=>i%labelInterval!==0&&i!==points.length-1?null:<text className="bi-axis" x={x(i)} y={h-12} textAnchor="middle" key={p.day}>{p.day.slice(8)}.{p.day.slice(5,7)}</text>)}
+ {points.map((p,i)=>!showDate(i)?null:<text className="bi-axis" x={x(i)} y={h-12} textAnchor="middle" key={p.day}>{p.day.slice(8)}.{p.day.slice(5,7)}</text>)}
  {selected&&active!==null&&<g pointerEvents="none">
   {stacked&&<rect x={x(active)-barWidth/2} y={top} width={barWidth} height={h-bottom-top} fill="none" stroke="#d6e4ff" strokeWidth="2" strokeOpacity=".9"/>}
   {!stacked&&<><line x1={x(active)} x2={x(active)} y1={top} y2={h-bottom} stroke="#b9c9e6" opacity=".55" strokeDasharray="3 4"/>

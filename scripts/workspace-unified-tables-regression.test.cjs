@@ -487,7 +487,10 @@ for (const source of [ymResults,wbFin,read("app/ozon/financier/FinancierDetailTa
   assert.doesNotMatch(source,/mgr-kpis/);
 }
 const managerPage=read("app/manager/Manager.tsx");
-assert.match(managerPage,/useState\(shift\(yesterday, -6\)\)/);
+assert.match(managerPage,/useState\(resumed\?\.period\.from \?\? shift\(yesterday, -6\)\)/);
+assert.doesNotMatch(managerPage,/Нет сравнения|Скачать финрез XLSX/);
+assert.match(managerPage,/>Скачать<\/button>/);
+assert.doesNotMatch(read("app/manager/Products.tsx"),/<tfoot>|Итого по товарам/);
 assert.doesNotMatch(managerPage,/FinancePanel|>Обновить<|Предварительные данные\.|<Chart key=/);
 assert.match(managerPage,/mgr-results[\s\S]*?mgr-dates[\s\S]*?mgr-kpis[\s\S]*?<Chart [\s\S]*?mgr-products[\s\S]*?<Products /);
 assert.match(managerPage,/loading && current && <span className="mgr-loading"/);
@@ -550,7 +553,8 @@ assert.match(resultsPanel,/onClick=\{\(\) => onSwitch\(false\)\}>Показат�
 assert.match(metricSource,/<FinanceChartPanel stacked=\{flow\}/);
 const managerChart=read("app/manager/Chart.tsx");
 assert.match(managerChart,/mgr-chart-bar[\s\S]*?<ChartSwitch stacked=\{stack\}[\s\S]*?className="bi-legend"/);
-assert.doesNotMatch(managerChart,/FinanceChartPanel|ozf-chart-note/);
+assert.doesNotMatch(managerChart,/FinanceChartPanel|ozf-chart-note|Автомасштаб|zero=/);
+assert.match(managerChart,/<BiChart [\s\S]*?\bfit unit=/);
 assert.deepEqual([...managerChart.split("const structure")[0].matchAll(/label: "([^"]+)"/g)].map(m=>m[1]),
   ["Выручка","Прибыль от продаж","Реклама","Заказы","Выкупы"]);
 assert.match(metricSource,/type="checkbox" checked=\{metrics.includes\(k\)\}/);

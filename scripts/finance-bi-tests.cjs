@@ -11,5 +11,17 @@ const val={revenue:100,marketplace:50,inbound:20,advertising:10,profit:20,orders
 const daily=series.dailyChanges([{day:'2026-10-01',report:{rows:[{offer_id:'a',revenue:100,cogs:20,mayak_expense:5,estimated_result:30,advertising_amount:-10,order_count:2,buyout_units:1}],unallocated_amount:0,advertising:{finance_total:-10}}}], 'ozon');assert.equal(daily[0].v.revenue,100);assert.equal(daily[0].v.profit,30);
 const missing=series.dailyChanges([{day:'2026-10-02',report:{rows:[],missing_days:['2026-10-02']}}],'ozon');assert.ok(Object.values(missing[0].v).every(v=>v===null));
 const stacked=renderToStaticMarkup(React.createElement(chart.default,{points:[{day:'2026-10-01',values:series.percentageComposition(val)}],series:['profit','advertising','inbound','marketplace'].map(key=>({key,label:key,color:'#729bff'})),unit:'%',stacked:true,label:'Состав'}));assert.equal((stacked.match(/stroke-opacity="\.34"/g)||[]).length,4);assert.ok(stacked.includes('%'));assert.ok(!stacked.includes('₽'));
+// Management reports retain every observed day without expanding the canvas.
+const year = Array.from({length:366}, (_,i) => ({
+  day: new Date(Date.UTC(2024,0,1+i)).toISOString().slice(0,10),
+  values: { profit: 1100 },
+}));
+const fitted = renderToStaticMarkup(React.createElement(chart.default, {...props, points:year, fit:true, lineOnly:true}));
+assert.match(fitted, /<svg width="900" height="300"/);
+assert.equal((fitted.match(/<circle /g) || []).length, year.length);
+assert.match(fitted, />01\.01</);
+assert.match(fitted, />31\.12</);
+const ticks = [...fitted.matchAll(/class="bi-axis">([^<]+₽)<\/text>/g)].map(match=>match[1]);
+assert.equal(new Set(ticks).size,5);
 console.log('PASS: daily labels, fixed height, ruble axis, missing-day gaps, autoscale, point tooltip, percentage bars and losses');
 

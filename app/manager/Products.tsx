@@ -1,6 +1,7 @@
 "use client";
-import { useMemo, useState } from "react";
-import { ratio, total, type Product } from "./report";
+import { useMemo } from "react";
+import { ratio, type Product } from "./report";
+import type { TableView } from "./report-session";
 
 const fields = [
   ["ЕНОТ", (r: Product) => r.code],
@@ -38,10 +39,10 @@ function cell(v: string | number | null | undefined, i: number) {
   </span>;
 }
 
-export default function Products({ rows }: { rows: Product[] }) {
-  const [abc, setAbc] = useState(false);
-  const [query, setQuery] = useState("");
-  const [sort, setSort] = useState({ col: 5, dir: -1 });
+type Props = { rows: Product[]; view: TableView; onChange: (value: TableView) => void };
+
+export default function Products({ rows, view, onChange }: Props) {
+  const { abc, query, sort } = view;
   const widths = abc ? [7,7,6,6,14,9,9,8,6,8,7,5,4,4] : [8,8,7,7,20,10,10,8,6,8,8];
   const columns = fields.slice(0, widths.length);
   const filtered = useMemo(() => {
@@ -56,15 +57,12 @@ export default function Products({ rows }: { rows: Product[] }) {
         String(x).localeCompare(String(y), "ru", { numeric: true }));
     });
   }, [query, rows, sort]);
-  const t = total(filtered);
-  const values = [t.profit, t.revenue, t.advertising, ratio(t.advertising, t.revenue), t.storage, t.buyouts];
   return <>
     <div className="ozf-section-tools">
-      <input className="workspace-search-field" type="search" value={query} onChange={e => setQuery(e.target.value)}
+      <input className="workspace-search-field" type="search" value={query} onChange={e => onChange({ ...view, query: e.target.value })}
         placeholder="ЕНОТ, товар или КМ" aria-label="Поиск по товарам" />
       <button className="ozf-btn mgr-end" aria-pressed={abc} onClick={() => {
-        setAbc(!abc);
-        if (abc && sort.col > 10) setSort({ col: 5, dir: -1 });
+        onChange({ ...view, abc: !abc, sort: abc && sort.col > 10 ? { col: 5, dir: -1 } : sort });
       }}>ABC-анализ</button>
     </div>
     <div className="mgr-scroll">
@@ -72,16 +70,13 @@ export default function Products({ rows }: { rows: Product[] }) {
         <colgroup>{widths.map((w,i) => <col key={i} style={{ width: w + "%" }}/>)}</colgroup>
         <thead><tr>{columns.map(([name], i) => <th scope="col" key={name}
           aria-sort={sort.col === i ? sort.dir === 1 ? "ascending" : "descending" : "none"}>
-          <button onClick={() => setSort({ col: i, dir: sort.col === i ? -sort.dir : money.includes(i) || i === 8 || i === 10 ? -1 : 1 })}>
+          <button onClick={() => onChange({ ...view, sort: { col: i, dir: sort.col === i ? -sort.dir : money.includes(i) || i === 8 || i === 10 ? -1 : 1 } })}>
             {name}{money.includes(i) && <span className="mgr-short">, тыс. ₽</span>}
             {sort.col !== i ? " ↕" : sort.dir === 1 ? " ↑" : " ↓"}
           </button></th>)}</tr></thead>
         <tbody>{filtered.length ? filtered.map(r => <tr key={r.id}>{columns.map(([name, get], i) =>
           <td key={name} title={i === 4 ? r.articles.join(", ") : undefined}>{cell(get(r), i)}</td>)}</tr>)
           : <tr><td colSpan={columns.length}>{query ? "Нет совпадений" : "Нет данных за период"}</td></tr>}</tbody>
-        {!!filtered.length && <tfoot><tr><td colSpan={5}>Итого по товарам</td>
-          {values.map((v, i) => <td key={i}>{cell(v, i + 5)}</td>)}
-          {abc && <td colSpan={3}/>}</tr></tfoot>}
       </table>
     </div>
   </>;
