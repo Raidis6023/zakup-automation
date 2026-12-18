@@ -1,4 +1,5 @@
 "use client";
+import {useFinanceState} from '../../components/finance/finance-view';
 import FinanceDynamics,{type FinanceMetric} from '../../components/finance/FinanceDynamics';
 import FinancePanel from '../../components/finance/FinancePanel';
 import CostPerUnitComparison from '../../components/finance/CostPerUnitComparison';
@@ -151,9 +152,9 @@ export default function FinancierDetailTable({
   onSaved:()=>void|Promise<void>;
   onToggle:(masterCode:string|null,offerId:string,checked:boolean)=>void|Promise<void>;
 }) {
-  const [search,setSearch]=useState("");
-  const [sort,setSort]=useState<{key:SortKey;dir:1|-1}>({key:"estimated_result",dir:-1});
- const [graphMetric,setGraphMetric]=useState<FinanceMetric>('orders');
+  const [search,setSearch]=useFinanceState("search","");
+  const [sort,setSort]=useFinanceState<{key:SortKey;dir:1|-1}>("sort",{key:"estimated_result",dir:-1});
+ const [graphMetric,setGraphMetric]=useFinanceState<FinanceMetric>("graphMetric","orders");
   const [selectedOffer,setSelectedOffer]=useState<string|null>(null);
   const articleDialog=useRef<HTMLDialogElement>(null);
   const selectedArticle=rows.find(row=>row.offer_id===selectedOffer);
@@ -289,7 +290,7 @@ export default function FinancierDetailTable({
   }
   return <>
     <FinancePanel kind="summary" id="ozf-items" actions={<>
-      <button type="button" className="ozf-btn" onClick={()=>void exportFinancialResult()}>Скачать финрез XLSX</button>
+      <button type="button" className="ozf-btn" onClick={()=>void exportFinancialResult()}>Скачать</button>
       <button type="button" className="ozf-btn" onClick={()=>void exportMissingData()}>Недостающие данные XLSX · {missingData.length}</button>
       <a href="#ozf-unallocated" className="ozf-btn ozf-jump" onClick={()=>{const panel=document.getElementById("ozf-unallocated");if(panel instanceof HTMLDetailsElement)panel.open=true;}}>Нераспределённые расходы ↓</a>
     </>}>
@@ -327,7 +328,7 @@ export default function FinancierDetailTable({
     </p>}
     </details>
     </FinancePanel>
-    <FinanceDynamics overview key={graphMetric} marketplace="ozon" revision={data?.cache_updated_at??''} from={data?.from??''} to={data?.to??''} offers={includeUnallocated?undefined:rows.map(r=>r.offer_id)} selected={graphMetric} expectedProfit={profitIsPartial?null:operatingProfit}/>
+    <FinanceDynamics overview key={graphMetric} source={data} marketplace="ozon" revision={data?.cache_updated_at??''} from={data?.from??''} to={data?.to??''} offers={includeUnallocated?undefined:rows.map(r=>r.offer_id)} selected={graphMetric} expectedProfit={profitIsPartial?null:operatingProfit}/>
     <FinancePanel kind="products">
     <div className="ozf-section-tools">
       <input className="workspace-search-field" placeholder="ЕНОТ, товар или КМ" aria-label="Поиск товаров" value={search}

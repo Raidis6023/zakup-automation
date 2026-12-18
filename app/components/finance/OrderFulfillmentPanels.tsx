@@ -1,4 +1,5 @@
 'use client';
+import {useFinanceState} from './finance-view';
 import {Fragment,useEffect,useState} from 'react';
 import {downloadFinanceWorkbook} from './export-xlsx';
 import CopyArticle from './CopyArticle';
@@ -97,9 +98,24 @@ function SchemePanel({market,scheme,label,from,to,group,note,error}:{market:Mark
   </div>}
  </details>;
 }
-export default function OrderFulfillmentPanels({market,from,to}:{market:Market;from:string;to:string}){
- const [data,setData]=useState<Payload|null>(null),[error,setError]=useState('');
- useEffect(()=>{const ac=new AbortController();setData(null);setError('');fetch('/api/agents/finance-order-schemes?'+new URLSearchParams({market,from,to}),{cache:'no-store',signal:ac.signal}).then(async r=>{const d=await r.json() as Payload;if(!r.ok)throw Error(d.error??'Ошибка заказов');return d;}).then(d=>{if(!ac.signal.aborted)setData(d)}).catch(e=>{if(!ac.signal.aborted)setError(e instanceof Error?e.message:'Ошибка');});return()=>ac.abort()},[market,from,to]);
+export default function OrderFulfillmentPanels({market,from,to,report}:{market:Market;from:string;to:string;report:object}){
+ const [saved,save]=useFinanceState<{report:object;data:Payload}|null>('schemes',null);
+ const data=saved?.report===report?saved.data:null;
+ const [failure,setFailure]=useState<{report:object;message:string}|null>(null);
+ const error=failure?.report===report?failure.message:'';
+ useEffect(()=>{
+  if(data)return;
+  const ac=new AbortController();
+  fetch('/api/agents/finance-order-schemes?'+new URLSearchParams({market,from,to}),{cache:'no-store',signal:ac.signal})
+   .then(async r=>{
+    const payload=await r.json() as Payload;
+    if(!r.ok)throw Error(payload.error??'Ошибка заказов');
+    if(!ac.signal.aborted)save({report,data:payload});
+   }).catch(e=>{
+    if(!ac.signal.aborted)setFailure({report,message:e instanceof Error?e.message:'Ошибка'});
+   });
+  return()=>ac.abort();
+ },[market,from,to,report,data,save]);
  const first=market==='wb'?'fbw':'fbo';
  return <section className={market==='ozon'?'ozf-scheme-panels ozf-scheme-panels--independent':'ozf-scheme-panels'} aria-label="Финансовые отчёты по схемам отгрузки">
  <SchemePanel market={market} scheme={first} label={market==='wb'?'FBW · склад Wildberries':market==='yandex'?'FBY · склад Яндекс Маркета':'FBO · склад Ozon'} from={from} to={to} group={data?.schemes[first]} note={data?.note??''} error={error}/>

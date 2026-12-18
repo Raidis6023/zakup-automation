@@ -1,4 +1,5 @@
 "use client";
+import {useFinanceState,useInitialReport} from '../../components/finance/finance-view';
 import { DateField } from "@/app/ui/WorkspaceDateFields";
 import { FINANCE_TARIFF_EFFECTIVE_FROM } from "@/lib/finance-tariff-date";
 import FinanceDynamics from "../../components/finance/FinanceDynamics";
@@ -62,15 +63,16 @@ function WbBreakdown({row}:{row:Row}){
  ]}/></div>;
 }
 const money=(v:number|null)=>v==null?"—":v.toLocaleString("ru-RU",{minimumFractionDigits:2,maximumFractionDigits:2});
-const day=(offset:number)=>{const d=new Date();d.setUTCDate(d.getUTCDate()+offset);return d.toISOString().slice(0,10);};
-const reportCache=new Map<string,{at:number;data:Data}>();
+const day=(offset:number)=>{const d=new Date(Date.now()+7*3600000);d.setUTCDate(d.getUTCDate()+offset);return d.toISOString().slice(0,10);};
 export default function WbFinancierClient(){
-const [from,setFrom]=useState(()=>day(-14)),[to,setTo]=useState(()=>day(-1));
+const [reportCache]=useState(()=>new Map<string,{at:number;data:Data}>());
+const [data,setData]=useFinanceState<Data|null>("report",null);
+const [from,setFrom]=useState(()=>data?.from??day(-7)),[to,setTo]=useState(()=>data?.to??day(-1));
 const [retryAt,setRetryAt]=useState(""),[now,setNow]=useState(Date.now());
 useEffect(()=>{const id=setInterval(()=>setNow(Date.now()),1000);return ()=>clearInterval(id);},[]);
 const blocked=Boolean(retryAt&&Date.parse(retryAt)>now);
-const [data,setData]=useState<Data|null>(null),[error,setError]=useState(""),[busy,setBusy]=useState(false),[syncing,setSyncing]=useState(false),[progress,setProgress]=useState(""),[filter,setFilter]=useState(""),[selected,setSelected]=useState("");
-const [sort,setSort]=useState<{key:string;dir:1|-1}>({key:"profit",dir:-1});
+const [error,setError]=useState(""),[busy,setBusy]=useState(false),[syncing,setSyncing]=useState(false),[progress,setProgress]=useState(""),[filter,setFilter]=useFinanceState("search",""),[selected,setSelected]=useState("");
+const [sort,setSort]=useFinanceState<{key:string;dir:1|-1}>("sort",{key:"profit",dir:-1});
 const [validFrom,setValidFrom]=useState<string>(FINANCE_TARIFF_EFFECTIVE_FROM),[costInput,setCostInput]=useState(""),[mayakInput,setMayakInput]=useState(""),[savingRates,setSavingRates]=useState(false);
 const [managerInput,setManagerInput]=useState(''),[managerSaving,setManagerSaving]=useState(false),[historyBusy,setHistoryBusy]=useState(false),[adsSyncing,setAdsSyncing]=useState(false);
 // Re-read the cache only. Never trigger a marketplace import on this timer.
@@ -93,11 +95,12 @@ useEffect(()=>{
   finally{reading=false}
  },90000);
  return ()=>{clearInterval(id);controller.abort()};
-},[data,busy,syncing,adsSyncing,blocked,from,to]);
+},[data,busy,syncing,adsSyncing,blocked,from,to,reportCache,setData]);
 async function load(refresh=false){if(blocked)return;setBusy(true);setError("");try{
 const q=new URLSearchParams({from,to});const cached=reportCache.get(q.toString());if(!refresh&&cached&&Date.now()-cached.at<(cached.data.ads.coverage==='cached_complete'?30*60000:60000)){setData(cached.data);setSelected('');return;}const r=await fetch("/api/agents/wb-finance?"+q,{cache:"no-store"});
 const obj=await r.json();if(r.status===429&&obj.retryAt)setRetryAt(obj.retryAt);if(!r.ok||!obj.ok)throw new Error(obj.error??"Ошибка загрузки");setRetryAt("");reportCache.set(q.toString(),{at:Date.now(),data:obj});setData(obj);setSelected("");
-}catch(e){setData(null);setError(e instanceof Error?e.message:String(e));}finally{setBusy(false);}}
+}catch(e){setError(e instanceof Error?e.message:String(e));}finally{setBusy(false);}}
+useInitialReport(!!data,load);
 async function syncAll(){setSyncing(true);setError("");setProgress("WB собирает финансы, заказы, рекламу и хранение. Это может занять несколько минут…");try{const response=await fetch("/api/agents/wb-finance-cron",{method:"POST",cache:"no-store"});const body=await response.json();if(!response.ok||!body.ok)throw Error(body.error??body.finance?.error??"Не удалось запустить полную выгрузку WB");const aux=body.auxiliary??{};setProgress("Выгрузка завершена: финансы — "+String(body.finance?.status??"проверены")+", заказы — "+String(aux.orders?.rows??0)+", реклама — "+String(aux.advertising?.rows??0)+", хранение — "+String(aux.storage?.rows??aux.storage?.status??0)+".");reportCache.clear();await load(true);}catch(e){setError(e instanceof Error?e.message:String(e));}finally{setSyncing(false);}}
 async function syncAdvertising(){
  setAdsSyncing(true);setError('');setProgress('Загружаем рекламу WB отдельно от заказов и финансов; сохраняем прогресс по кампаниям…');
@@ -204,6 +207,8 @@ const adCovered=data?.ads.coverage==="cached_complete";
 const exportRows=data?.rows??[];
 const missingRows=exportRows.filter(r=>r.missing_rates.length>0||!r.master_code||r.manager==="Не назначен");
 function exportFinancialResult(){
+ if(!data)return;
+ const {from,to}=data;
  return downloadFinanceWorkbook(`WB_финрез_${from}_${to}.xlsx`,[
   {name:"Финансовый результат",rows:exportRows.map(r=>{const ad=adsByNm.get(r.nm_id)?.spend??null;return {
    "Код товара":r.master_code,"КМ":r.manager,"Артикул":r.article,"nmId":r.nm_id,"Товар":r.name,
@@ -219,6 +224,8 @@ function exportFinancialResult(){
  ]);
 }
 function exportMissingData(){
+ if(!data)return;
+ const {from,to}=data;
  return downloadFinanceWorkbook(`WB_недостающие_данные_${from}_${to}.xlsx`,[
   {name:"Недостающие данные",rows:missingRows.map(r=>({"Код товара":r.master_code,"Артикул":r.article,"nmId":r.nm_id,
    "Товар":r.name,"КМ":r.manager==="Не назначен"?"":r.manager,"Себестоимость, ₽/шт":r.cost_rub,
@@ -236,22 +243,22 @@ return <div className="ozf-layout">
 <button className="ozf-btn" disabled={busy||syncing} onClick={()=>void syncAll()}>{syncing?"Выгружаем все данные…":"Загрузить все данные WB"}</button>
 <button className="ozf-btn" disabled={adsSyncing} onClick={()=>void syncAdvertising()}>{adsSyncing?'Загружаем рекламу…':'Загрузить рекламу WB'}</button>
 <button className="ozf-btn" disabled={historyBusy} onClick={()=>void restoreOctober()}>{historyBusy?'Восстанавливаем…':'Восстановить 1–2 октября'}</button>
-{(!data||busy)&&<div className="ozf-report-actions"><button className="ozf-btn" disabled={!data} onClick={()=>void exportFinancialResult()}>Скачать финрез XLSX</button>
+{!data&&<div className="ozf-report-actions"><button className="ozf-btn" disabled={!data} onClick={()=>void exportFinancialResult()}>Скачать</button>
 <button className="ozf-btn" disabled={!data} onClick={()=>void exportMissingData()}>Недостающие данные XLSX · {missingRows.length}</button>
-<a className="ozf-btn" aria-disabled={!data} href={data?`/api/agents/wb-finance-export?from=${from}&to=${to}`:undefined}>Скачать исходные данные XLSX</a></div>}
+<a className="ozf-btn" aria-disabled="true">Скачать исходные данные XLSX</a></div>}
 </div>
 {error&&<p className="ozf-error" role="alert">{error}</p>}
 {progress&&<p className="ozf-progress" role="status">{progress}</p>}
 {blocked&&<p className="ozf-notice">Запросы временно заблокированы. Следующая попытка после {new Date(retryAt).toLocaleTimeString("ru-RU",{timeZone:"Asia/Krasnoyarsk"})} (Красноярск). Осталось {Math.ceil((Date.parse(retryAt)-now)/1000)} сек.</p>}
 </section>
-{busy&&<div className="bi-skeleton" role="status">Подготавливаем полный отчёт…</div>}
-{data&&!busy&&<>
+{busy&&!data&&<div className="bi-skeleton" role="status">Подготавливаем полный отчёт…</div>}
+{data&&<>
 <p className="ozf-report-period">Показан период: <b>{data.from} — {data.to}</b> включительно.</p>
-<OrderFulfillmentPanels market="wb" from={data.from} to={data.to}/>
+<OrderFulfillmentPanels market="wb" from={data.from} to={data.to} report={data}/>
 <FinancePanel kind="summary" id="wb-finance-main" actions={<>
-<button className="ozf-btn" disabled={!data} onClick={()=>void exportFinancialResult()}>Скачать финрез XLSX</button>
+<button className="ozf-btn" disabled={!data} onClick={()=>void exportFinancialResult()}>Скачать</button>
 <button className="ozf-btn" disabled={!data} onClick={()=>void exportMissingData()}>Недостающие данные XLSX · {missingRows.length}</button>
-<a className="ozf-btn" aria-disabled={!data} href={data?`/api/agents/wb-finance-export?from=${from}&to=${to}`:undefined}>Скачать исходные данные XLSX</a>{Boolean(data.unallocated?.length)&&<a className="ozf-btn ozf-jump" href="#wb-unallocated">Нераспределённые расходы ↓</a>}
+<a className="ozf-btn" aria-disabled={!data} href={data?`/api/agents/wb-finance-export?from=${data.from}&to=${data.to}`:undefined}>Скачать исходные данные XLSX</a>{Boolean(data.unallocated?.length)&&<a className="ozf-btn ozf-jump" href="#wb-unallocated">Нераспределённые расходы ↓</a>}
 </>}>
 <div className="ozf-kpi-grid">
 {[{label:'Прибыль от продаж',value:allRatesFilled?profitTotal:null,unit:'₽'},{label:'Выручка',value:sum(r=>r.gross_retail),unit:'₽'},{label:'Реклама · удержания WB',value:totalFor('advertising'),unit:'₽'},{label:'Хранение',value:data.attributed?.storage??null,unit:'₽'},{label:'Заказы',value:sum(r=>r.order_count),unit:'шт.'},{label:'Выкупы',value:sum(r=>r.buyouts),unit:'шт.'}].map(item=><div className={"ozf-kpi "+(item.value===null?"":item.label==="Прибыль от продаж"?(item.value<0?"ozf-bad":item.value>0?"ozf-good":""):item.label==="Выручка"&&item.value>0?"ozf-good":(item.label==="Реклама · удержания WB"||item.label==="Хранение")&&item.value!==0?"ozf-bad":"")} key={item.label}><span>{item.label}</span><strong>{item.value===null?'Нет данных':(item.unit==='шт.'?qty(item.value):money(item.value))+' '+item.unit}</strong></div>)}

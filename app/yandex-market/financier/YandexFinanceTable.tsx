@@ -1,4 +1,5 @@
 'use client';
+import {useFinanceState} from '../../components/finance/finance-view';
 import { DateField } from "@/app/ui/WorkspaceDateFields";
 import { FINANCE_TARIFF_EFFECTIVE_FROM } from "@/lib/finance-tariff-date";
 import FinanceDynamics,{type FinanceMetric} from '../../components/finance/FinanceDynamics';
@@ -29,8 +30,8 @@ function MissingRateRow({row,day,saving,onSave}:{row:Row;day:string;saving:boole
  return <tr><td>{row.article}</td><td>{row.master_code??'Без ЕНОТ — тариф сохранится для артикула'}</td><td>{row.dataGaps.join('; ')}</td><td><input aria-label={'Себестоимость '+row.article} inputMode="decimal" value={cost} onChange={e=>setCost(e.target.value)} placeholder="Себес, ₽"/></td><td><input aria-label={'ТК Маяк '+row.article} inputMode="decimal" value={mayak} onChange={e=>setMayak(e.target.value)} placeholder="ТК Маяк, ₽"/></td><td><button className="ozf-btn ozf-primary" disabled={saving||cost.trim()===''||mayak.trim()===''} onClick={()=>void onSave({master_code:row.master_code,article:row.article,valid_from:day,cost,mayak,expected_version:row.rateHistory.find(h=>h.valid_from===day)?.version??null})}>{saving?'Сохраняем…':'Сохранить и пересчитать'}</button></td></tr>;
 }
 export default function YandexFinanceTable({data,onSave,saving,onToggle,statusSaving,onManager,rateRevision,reportActions}:{data:Data;reportActions?:ReactNode;onSave:(value:RateInput)=>Promise<void>;saving:boolean;onToggle:(master:string,checked:boolean)=>Promise<void>;statusSaving:boolean;onManager:(article:string,manager:string)=>Promise<void>;rateRevision:number}){
- const [graphMetric,setGraphMetric]=useState<FinanceMetric>('orders');
- const [search,setSearch]=useState(''),[sort,setSort]=useState<{key:Key;dir:1|-1}>({key:'result',dir:-1}),[expanded,setExpanded]=useState<string|null>(null);
+ const [graphMetric,setGraphMetric]=useFinanceState<FinanceMetric>("graphMetric","orders");
+ const [search,setSearch]=useFinanceState("search",""),[sort,setSort]=useFinanceState<{key:Key;dir:1|-1}>("sort",{key:'result',dir:-1}),[expanded,setExpanded]=useState<string|null>(null);
  const [effective,setEffective]=useState<string>(FINANCE_TARIFF_EFFECTIVE_FROM);
  const [cost,setCost]=useState(''),[mayak,setMayak]=useState('');
  const abc=useMemo(()=>{const list=data.rows.filter(r=>r.income>0).slice().sort((a,b)=>b.income-a.income),total=list.reduce((s,r)=>s+r.income,0),out=new Map<string,string>();let running=0;for(const r of list){out.set(r.article,running/total<.8?'A':running/total<.95?'B':'C');running+=r.income;}return out;},[data.rows]);

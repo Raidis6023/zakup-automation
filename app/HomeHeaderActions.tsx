@@ -1,6 +1,7 @@
 "use client";
 
 import { clearReportView } from "./manager/report-session";
+import { clearFinanceViews } from "./components/finance/finance-view";
 import WorkspaceSearch from "./ui/WorkspaceSearch";
 
 import Link
@@ -2584,6 +2585,7 @@ export default function HomeHeaderActions() {
 
 
       clearReportView();
+      clearFinanceViews();
       setOpenPanel(
         null
       );

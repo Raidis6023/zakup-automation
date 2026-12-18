@@ -5,8 +5,6 @@ import { useWorkspaceDisclosure } from "../../ui/useWorkspaceDisclosure";
 
 const panels = {
   summary: { title: "Результаты по артикулам", icon: "M4 19V13M9 19V10M14 19V7M19 19V4M4 9l5-3 4 1.5L20 3M17 3h3v3" },
-  metrics: { title: "Динамика показателей", icon: "M3 4v16h18M6 15l5-6 4 3 6-8" },
-  structure: { title: "Структура затрат и результата", icon: "M4 4h16v16H4zM4 10h16M4 15h16M10 4v16M15 4v16" },
   products: { title: "Детализация по товарам", icon: "M3 4h18v16H3zM3 9h18M3 14h18M9 9v11" },
 };
 
@@ -20,6 +18,11 @@ type Props = {
 export default function FinancePanel({ kind, id, actions, children }: Props) {
   const { expanded, contentId, toggle } = useWorkspaceDisclosure(true);
   const { title, icon } = panels[kind];
+  if (kind === "products") {
+    return <section className="ozf-panel ozf-financial-summary ozf-products-panel" aria-label={title}>
+      {children}
+    </section>;
+  }
   return <section id={id} className="ozf-panel ozf-financial-summary ozf-results-disclosure" data-panel={kind}>
     <div className="ozf-results-header">
       <h2>
@@ -58,17 +61,15 @@ export function ChartSwitch({ stacked, onSwitch }: Pick<ChartProps, "stacked" | 
 }
 
 export function FinanceChartPanel({ stacked, onSwitch, series, controls, note, children }: ChartProps) {
-  return <FinancePanel kind={stacked ? "structure" : "metrics"}>
+  return <section className="ozf-panel ozf-chart-overview" aria-label={stacked ? "Структура затрат и результата" : "Динамика показателей"}>
     <div className="ozf-chart-controls">
       <ChartSwitch stacked={stacked} onSwitch={onSwitch}/>
-      {!stacked && controls}
-    </div>
-    <div className="ozf-chart-caption">
-      <div className="ozf-chart-note">{note ?? (stacked ? "Доли затрат и прибыли по дням" : "Значения по дням")}</div>
       <div className="bi-legend">{series.map(s =>
         <span key={s.key}><i style={{ background: s.color }} aria-hidden="true"/>{s.label}</span>
       )}</div>
     </div>
+    {!stacked && controls}
+    {note && <p className="bi-note">{note}</p>}
     {children}
-  </FinancePanel>;
+  </section>;
 }

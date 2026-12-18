@@ -119,10 +119,9 @@ export default function EmeraldSidebarIcon({ kind }: { kind: Kind }) {
           <path d="M16.8 9v4.1h3.7" />
           <circle cx="7" cy="17.5" r="1.8" />
           <circle cx="17.5" cy="17.5" r="1.8" />
-        </> : <>
-          <path d="M4 19V13M9 19V10M14 19V7M19 19V4" />
-          <path d="m4 9 5-3 4 1.5L20 3M17 3h3v3" />
-        </>}
+        </> : (
+          <path d="M18.5 7.2V4.3h-13l7.1 7.7-7.1 7.7h13v-2.9" strokeWidth="1.85" />
+        )}
       </svg>
     );
   }

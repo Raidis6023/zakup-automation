@@ -1,5 +1,6 @@
 'use client';
 import {useEffect,useMemo,useState,type ReactNode} from 'react';
+import {useFinanceScope,useFinanceState} from './finance-view';
 import {ChartSwitch,FinanceChartPanel} from './FinancePanel';
 import BiChart from './BiChart';
 import {dailyChanges,percentageComposition,type FinanceMetric,type FinancePoint} from './finance-series';
@@ -12,13 +13,33 @@ const metricKeys=['orders','buyouts','revenue','profit','advertising'] as const;
 const structureKeys=['profit','advertising','inbound','marketplace'] as const;
 const structureColors={profit:'#26856b',advertising:'#ad5a21',inbound:'#466fb8',marketplace:'#6b508c'};
 const metricUnit=(key:FinanceMetric)=>key==='orders'||key==='buyouts'?'шт.':'₽';
-export default function FinanceDynamics({marketplace,from,to,offer,offers,selected='orders',revision='',provided,expectedProfit=null,compact=false,overview=false,children}:{marketplace:'ozon'|'yandex'|'wb';from:string;to:string;offer?:string;offers?:string[];selected?:FinanceMetric;revision?:string;provided?:FinancePoint[];expectedProfit?:number|null;compact?:boolean;overview?:boolean;children?:ReactNode}){
- const [points,setPoints]=useState<FinancePoint[]|null>(provided??null),[error,setError]=useState(''),[flow,setFlow]=useState(false),[zero,setZero]=useState(false);
- const [metrics,setMetrics]=useState<FinanceMetric[]>([selected]);
- const offerKey=offers?.slice().sort().join('\0');
- useEffect(()=>{setMetrics([selected]);setFlow(false)},[selected]);
+export default function FinanceDynamics({marketplace,from,to,offer,offers,selected='orders',revision='',source,provided,expectedProfit=null,compact=false,overview=false,children}:{marketplace:'ozon'|'yandex'|'wb';from:string;to:string;offer?:string;offers?:string[];selected?:FinanceMetric;revision?:string;source?:object|null;provided?:FinancePoint[];expectedProfit?:number|null;compact?:boolean;overview?:boolean;children?:ReactNode}){
+ const scope=useFinanceScope();
+ const initial={selected,metrics:[selected] as FinanceMetric[],flow:false};
+ const [choice,setChoice]=useFinanceState(overview?'chart':null,initial);
+ // A click on an existing KPI shortcut changes the requested metric.
+ if(choice.selected!==selected)setChoice(initial);
+ const {metrics,flow}=choice;
+ const setFlow=(next:boolean)=>setChoice({...choice,flow:next});
+ const setMetrics=(update:(keys:FinanceMetric[])=>FinanceMetric[])=>
+   setChoice(current=>({...current,metrics:update(current.metrics)}));
  const chosen=metricKeys.filter(k=>metrics.includes(k));
- useEffect(()=>{if(provided){setPoints(provided);return;}let live=true;setPoints(null);setError('');if(!from||!to)return;prepareFinanceSeries(marketplace,from,to,revision).then(bundle=>{if(live)setPoints(dailyChanges(bundle,marketplace,offer,offerKey?.split('\0')))}).catch(e=>{if(live)setError(e.message)});return()=>{live=false}},[marketplace,from,to,offer,offerKey,revision,provided]);
+ const offerKey=offers?.slice().sort().join('\0');
+ const key=JSON.stringify([marketplace,from,to,revision,offer,offerKey]);
+ const [daily,setDaily]=useFinanceState<{key:string;source?:object|null;points:FinancePoint[]}|null>(
+   overview?'daily':null,null
+ );
+ const points=provided??(daily?.key===key&&daily.source===source?daily.points:null);
+ const [failure,setFailure]=useState<{key:string;source?:object|null;message:string}|null>(null);
+ const error=failure?.key===key&&failure.source===source?failure.message:'';
+ useEffect(()=>{
+   if(points||!from||!to)return;
+   let live=true;
+   prepareFinanceSeries(marketplace,from,to,scope+':'+revision).then(bundle=>{
+     if(live)setDaily({key,source,points:dailyChanges(bundle,marketplace,offer,offerKey?.split('\0'))});
+   }).catch(e=>{if(live)setFailure({key,source,message:e.message})});
+   return ()=>{live=false};
+ },[marketplace,from,to,offer,offerKey,revision,scope,key,source,points,setDaily]);
  const keys=flow?structureKeys:chosen;
  const plot=useMemo(()=>(points??[]).map(p=>({day:p.day,values:flow?percentageComposition(p.composition??p.v):p.v})),[points,flow]);
  const incomplete=Boolean(points&&points.some(p=>p.v.profit===null));
@@ -30,11 +51,10 @@ export default function FinanceDynamics({marketplace,from,to,offer,offers,select
  const incompletePerformance=Boolean(flow&&marketplace==='ozon'&&points?.some(p=>p.adUnconfirmed));
  const unavailable=Boolean(points&&!hasValue);
  const labelFor=(key:FinanceMetric)=>marketplace==='ozon'&&key==='revenue'?'Выручка по начислениям':marketplace==='wb'&&key==='revenue'?'Оборот WB по полной цене':names[key];
- const scaleButton=<button className="ozf-btn" style={{minHeight:28,padding:'4px 8px',fontSize:10}} onClick={()=>setZero(v=>!v)}>{zero?'Шкала от нуля':'Автомасштаб'}</button>;
  const controls=<div className="ozf-metric-controls"><div role="group" aria-label="Показатели на графике" className="ozf-metric-options">
    {metricKeys.map(k=><label key={k}><input type="checkbox" checked={metrics.includes(k)}
      onChange={()=>setMetrics(old=>old.includes(k)?old.filter(item=>item!==k):[...old,k])}/>{names[k]}</label>)}
-   </div>{scaleButton}</div>;
+   </div></div>;
  const bars=structureKeys.map(key=>({key,label:names[key],color:structureColors[key]}));
  const lines=chosen.map(key=>({key,label:labelFor(key),color:colors[key],unit:metricUnit(key)}));
  const gapNote=hasGaps&&hasValue?"Часть дней не содержит достаточных данных для выбранной метрики. Пропуски не заменены нулём.":undefined;
@@ -50,13 +70,13 @@ export default function FinanceDynamics({marketplace,from,to,offer,offers,select
     :'Расходы кампаний Ozon по датам показов. При отсутствии статистики используются рекламные начисления Seller.'
   }</p>}
   {flow?<BiChart points={plot} series={bars}
-    unit="%" stacked compact={compact} insidePercent label="Доли затрат и прибыли по дням"/>
+    unit="%" fit={overview} stacked compact={compact} insidePercent label="Доли затрат и прибыли по дням"/>
   :<>
    {!overview&&chosen.length>1&&<div className="bi-legend">{lines.map(s=><span key={s.key}>
     <i style={{background:s.color}} aria-hidden="true"/>{s.label}
    </span>)}</div>}
    <BiChart points={plot} series={lines}
-    unit={metricUnit(chosen[0])} zero={zero} compact={compact}
+    unit={metricUnit(chosen[0])} fit={overview} compact={compact}
     lineOnly label={chosen.length===1?labelFor(chosen[0]):"Показатели по дням"}/>
   </>}
  </>}</>;
