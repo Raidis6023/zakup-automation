@@ -3,6 +3,7 @@
 import {useMemo,useRef,useState} from "react";
 import styles from "./fbw-flow.module.css";
 import SupplyIssueList from "../../ui/SupplyIssueList";
+import MarketplaceCabinets from "../../ui/MarketplaceCabinets";
 import {estimateFbwPacking, PALLET_TARE_KG} from "../../../lib/wb/fbw-packing";
 
 type DemandRow={
@@ -160,6 +161,7 @@ export default function FbwSupplyWizard(){
    <div className={styles.hero}>
      <div><div className={styles.eyebrow}>ЗАКУП / WILDBERRIES / FBW</div><h1>Формирование поставки FBW</h1>
        <p>Расчёт по всей России → тип упаковки → проверка точек сдачи → выбор даты. По образцу Ozon, но с правилами Wildberries.</p></div>
+     <MarketplaceCabinets market="wildberries" />
      <span className={styles.badge}>Подбор · без списания и бронирования</span>
    </div>
    <div className={styles.steps}><span>01 · Потребность</span><span>02 · Тип поставки</span><span>03 · Точка сдачи</span><span>04 · Дата</span></div>

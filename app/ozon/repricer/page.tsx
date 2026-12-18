@@ -17,7 +17,7 @@ export default async function OzonRepricerPage() {
   return (
     <main className="page workspace-ui"><div className="container">
       <PageHeader variant="ozon" title="Репрайсер" showThemeToggle={false}
-        description="ХоумУют · Москва · цена с Ozon Картой"
+        description="Москва · цена с Ozon Картой"
       />
       <RepricerPilot canRun={canRun} offers={pilotOffers} />
     </div></main>

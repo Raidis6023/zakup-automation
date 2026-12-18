@@ -95,10 +95,6 @@
 .timeSegment { min-width: 0; flex: 1 1 40%; }
 .dateSegment .trigger, .timeSegment .trigger { width: 100%; font-size: 11px; padding: 7px 6px; }
 .dateSegment .glyph, .timeSegment .glyph { width: 13px; height: 13px; flex-basis: 13px; }
-.choiceList { display: flex; flex-direction: column; gap: 3px; }
-.choiceList button { display: flex; justify-content: flex-start; padding: 10px; border: 0; border-radius: 8px; background: transparent; color: var(--picker-text); font: inherit; font-size: 12px; cursor: pointer; }
-.choiceList button:hover:not(.choiceSelected) { background: var(--picker-soft); color: var(--picker-accent); }
-.choiceList .choiceSelected { background: var(--picker-accent); color: #fff; font-weight: 750; }
 @media(max-width:420px) { .popover { padding: 10px; } .day { width: 31px; height: 31px; } }
 
 .clearButton {
@@ -118,6 +114,7 @@
 /* Standalone dropdowns use the standard workspace field, not the
    borderless trigger intended for controls inside an existing chip. */
 .choiceTrigger.fieldTrigger {
+  font-family: var(--ui-font-family);
   box-sizing: border-box;
   height: var(--ui-control-height-compact);
   min-height: var(--ui-control-height-compact);

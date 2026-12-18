@@ -86,12 +86,13 @@ function Chevron({ left = false }: { left?: boolean }) {
  * Rendering in a portal prevents clipping by finance and VED tables.
  */
 function PickerPopover({
-  anchor, onClose, children, width = 320,
+  anchor, onClose, children, width = 320, choice = false,
 }: {
   anchor: RefObject<HTMLButtonElement | null>;
   onClose: () => void;
   children: ReactNode;
   width?: number;
+  choice?: boolean;
 }) {
   const popup = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState({ left: 8, top: 8 });
@@ -104,7 +105,7 @@ function PickerPopover({
       const themeTokens: Record<string, string> = {};
       for (const key of [
         "--ws-blue", "--ws-text", "--ws-text-muted", "--ws-surface",
-        "--ws-surface-soft", "--ws-border", "--surface", "--surface-soft",
+        "--ws-surface-soft", "--ws-border", "--ws-shadow-popup", "--surface", "--surface-soft",
         "--text", "--text-muted", "--border",
       ]) {
         const color = computed.getPropertyValue(key).trim();
@@ -115,7 +116,9 @@ function PickerPopover({
     const reposition = () => {
       const rect = anchor.current?.getBoundingClientRect();
       if (!rect) return;
-      const w = Math.min(width, window.innerWidth - 16);
+      const preferred = choice ? Math.max(width, rect.width) : width;
+      const w = Math.min(preferred, window.innerWidth - 16);
+      if (choice && popup.current) popup.current.style.width = w + "px";
       const h = popup.current?.offsetHeight ?? 410;
       const x = Math.max(8, Math.min(rect.left, window.innerWidth - w - 8));
       const below = rect.bottom + 7;
@@ -131,7 +134,7 @@ function PickerPopover({
       window.removeEventListener("resize", reposition);
       window.removeEventListener("scroll", reposition, true);
     };
-  }, [anchor, width]);
+  }, [anchor, width, choice]);
 
   useEffect(() => {
     function outside(event: PointerEvent) {
@@ -155,8 +158,9 @@ function PickerPopover({
       className={styles.popover}
       style={{ ...tokens, width: "min(" + width + "px, calc(100vw - 16px))", left: place.left, top: place.top } as CSSProperties}
       data-workspace-picker-popup=""
-      role="dialog"
-      aria-label="Выбор даты или времени"
+      data-workspace-choices={choice ? "" : undefined}
+      role={choice ? undefined : "dialog"}
+      aria-label={choice ? undefined : "Выбор даты или времени"}
     >{children}</div>, document.body
   );
 }
@@ -365,6 +369,14 @@ export function ChoiceField({ value, onChange, options, disabled = false, label,
   const button = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const selected = options.find(option => option.value === value);
+  const list = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!open || disabled) return;
+    const current = list.current?.querySelector<HTMLButtonElement>('[aria-selected="true"]')
+      ?? list.current?.querySelector<HTMLButtonElement>('button');
+    current?.focus({ preventScroll: true });
+    current?.scrollIntoView({ block: "nearest" });
+  }, [open, disabled]);
   return <>
     <button ref={button} type="button" disabled={disabled}
       className={[styles.choiceTrigger, variant === "field" ? styles.fieldTrigger : ""].filter(Boolean).join(" ")}
@@ -373,12 +385,24 @@ export function ChoiceField({ value, onChange, options, disabled = false, label,
       onClick={() => setOpen(v => !v)}>
       <span>{selected?.label || value}</span><Chevron />
     </button>
-    {open && !disabled && <PickerPopover anchor={button} width={190} onClose={() => setOpen(false)}>
-      <div className={styles.choiceList} role="listbox" aria-label={label}>
+    {open && !disabled && <PickerPopover anchor={button} choice width={236} onClose={() => setOpen(false)}>
+      <div ref={list} role="listbox" aria-label={label}
+        onKeyDown={event => {
+          if (event.key === "Tab") {
+            setOpen(false);
+            button.current?.focus();
+            return;
+          }
+          const items = Array.from(event.currentTarget.querySelectorAll("button"));
+          const index = items.indexOf(document.activeElement as HTMLButtonElement);
+          const next = { ArrowUp: index - 1, ArrowDown: index + 1, Home: 0, End: items.length - 1 }[event.key];
+          if (next === undefined) return;
+          event.preventDefault();
+          items[Math.max(0, Math.min(items.length - 1, next))]?.focus();
+        }}>
         {options.map(option => <button key={option.value} type="button" role="option"
           aria-selected={option.value === value}
-          className={option.value === value ? styles.choiceSelected : ""}
-          onClick={() => { onChange(option.value); setOpen(false); }}>
+          onClick={() => { onChange(option.value); setOpen(false); button.current?.focus(); }}>
           {option.label}
         </button>)}
       </div>

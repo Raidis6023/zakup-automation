@@ -5,6 +5,7 @@ import { currentEntry, marketCode, onRead, operation, track } from "@/lib/usage/
 import { maxDays, type Market } from "@/lib/order-heatmap";
 import styles from "./heatmap.module.css";
 import Button from "../ui/Button";
+import MarketplaceCabinets from "../ui/MarketplaceCabinets";
 import { DateField, ChoiceField } from "../ui/WorkspaceDateFields";
 
 type Series = { hours: number[]; cancelled: number[]; cancellationTimes: number[]; undated: number };
@@ -151,6 +152,7 @@ export default function HeatmapChart({ market, label, articleLabel, source, from
     <div className={styles.stack}>
       <form className={styles.panel} onSubmit={changeDates}>
         <fieldset className={styles.filters} disabled={loading}>
+          {market !== "yandex-market" && <MarketplaceCabinets market={market} />}
           <div className={styles.field}><span>С даты</span><DateField value={draft.from} required disabled={loading} aria-label="С даты" onChange={event => setDraft(current => ({ ...current, from: event.target.value }))} /></div>
           <div className={styles.field}><span>По дату</span><DateField value={draft.to} required disabled={loading} aria-label="По дату" onChange={event => setDraft(current => ({ ...current, to: event.target.value }))} /></div>
           <div className={styles.field}><span>Часовой пояс</span><ChoiceField variant="field" value={draft.zone} disabled={loading} label="Часовой пояс"
