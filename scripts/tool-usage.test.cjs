@@ -154,3 +154,62 @@ test("Audience, 30-day baseline, retries, timeouts, privacy, inactive collectors
   assert.equal(report({...data,enabled:false},p,filters,now).rows.find(t=>t.id==="sku.search").results,null);
   assert.equal(report({...data,access:access.slice(2)},p,filters,now).coverage,"gap");
 });
+
+test("Section demand separates views from commands, visitors from visits, and absence from missing evidence",()=>{
+  const today="2026-12-18", now=Date.parse(today+"T06:00:00Z");
+  const p=range(shift(today,-29),today,now);
+  const actors=["employee-1","employee-2","employee-3","employee-4"];
+  const access=Array.from({length:60},(_,i)=>actors.map(actor=>({
+    actor,day:shift(today,-i),role:"manager",admin:true,
+  }))).flat();
+  const events=[];
+  function add(feature,day,actor,stage="visit",extra={}) {
+    events.push({feature,actor,day,role:"manager",mode:"work",entry:"menu",market:"",
+      action:stage==="visit"?"page":"command",stage,n:1,...extra});
+  }
+  for (const day of [today,p.until]) for(const actor of actors){
+    add("mp.sales",day,actor,"visit",{market:"ozon",n:2});
+    for (const id of ["mp.heatmap","mp.finance","ozon.fbo","mp.cover_test","mp.repricer_interest"])
+      add(id,day,actor,"exposure",{market:"ozon"});
+    for (const id of ["proc.draft","ved.docs","admin.overview","manager.summary","proc.reference"])
+      add(id,day,actor,"exposure");
+  }
+  add("mp.sales",p.from,actors[0],"visit",{market:"ozon"});
+  add("mp.sales",today,actors[0],"visit",{market:"wildberries"});
+  add("admin.scheduler",today,actors[0],"visit",{mode:"admin",action:"command"});
+  add("manager.summary",p.until,actors[0]);
+  add("mp.heatmap",today,actors[0],"result",{market:"yandex_market",action:"read"});
+  const data={access,events,enabled:true,verified:true,start:p.previous,last:new Date(now).toISOString(),jobs:[],gaps:[]};
+  const get=(changes={},flags={},period=p)=>report({...data,...changes},period,{...filters,...flags},now).sections;
+  const sections=get();
+  const find=(id,market="")=>sections.find(r=>r.id===id&&r.market===market);
+  const ozon=find("mp.sales","ozon");
+  assert.equal(ozon.visitors,4);
+  assert.equal(ozon.views,9);
+  assert.equal(ozon.days,2);
+  assert.equal(ozon.previous,4);
+  assert.equal(ozon.popular,true);
+  assert.equal(find("mp.sales","wildberries").visitors,1);
+  assert.equal(find("admin.scheduler").views,0);
+  assert.equal(find("admin.scheduler").unused,false);
+  assert.equal(find("mp.heatmap","ozon").review,true);
+  assert.equal(find("mp.heatmap","yandex_market").unused,false);
+  assert.equal(find("manager.summary").unused,true);
+  assert.equal(find("manager.summary").review,false);
+  assert.equal(find("proc.draft").review,false);
+  assert.equal(find("mp.finance","ozon").review,false);
+  assert.equal(find("ozon.fbo","ozon").review,false);
+  assert.equal(find("ved.docs").unused,false);
+  assert.equal(find("ved.offer").unused,false);
+  assert.equal(sections.some(r=>r.id.startsWith("chat.")||r.id==="mp.cover_test"||r.id==="sku.search"),false);
+  assert(!JSON.stringify(sections).includes("employee-"));
+  assert.equal(get({enabled:false}).every(r=>r.visitors===null&&!r.unused&&!r.review&&!r.popular),true);
+  for (const changes of [{verified:false},{access:access.slice(8)},{events:[]},{start:today}])
+    assert(!get(changes).some(r=>r.unused||r.review||r.popular));
+  assert(!get({gaps:["mp.heatmap"]}).some(r=>r.id==="mp.heatmap"&&r.review));
+  assert(!get({}, {}, range(shift(today,-6),today,now)).some(r=>r.review));
+  const wb=get({}, {market:"wildberries"});
+  assert(wb.length&&wb.every(r=>r.market==="wildberries"&&!r.review));
+  assert.equal(wb.find(r=>r.id==="mp.sales").visitors,null);
+  assert(!get({},{mode:"admin"}).some(r=>r.market));
+});

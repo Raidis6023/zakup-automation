@@ -81,7 +81,7 @@ admin("admin.connections","Подключения","Проверка связи 
 admin("admin.scheduler","Планировщик","Открыта диагностика или принята команда",{...ledger,proof:"Ответ сервера и журнал очереди"});
 admin("admin.history","История продаж","Показан календарь или закрыт пропуск",rare);
 admin("admin.logs","История логов","Открыта детализация",rare);
-admin("admin.usage","Использование инструментов","Просмотр статистики",rare);
+admin("admin.usage","Статистика","Просмотр статистики",rare);
 export const catalog = tools;
 export const byId = new Map(tools.map(t => [t.id,t]));
 export function allowed(tool: Tool, role: string, isAdmin: boolean) {

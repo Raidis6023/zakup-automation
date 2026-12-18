@@ -1,4 +1,5 @@
 import { allowed, catalog, type Tool } from "./catalog";
+import { sectionPopularity } from "./popularity";
 
 export const dayMs=86400000;
 export function dayAt(ms=Date.now()) { return new Date(ms+7*3600000).toISOString().slice(0,10); }
@@ -145,7 +146,9 @@ function periodStats(snapshot:Snapshot,from:string,to:string,filters:Filters,now
       people:value(results.size),results:value(sum(completed)), attempts:historical&&starters.length?null:value(sum(starters)+sum(attempts)),
       failures:value(count(errors,"error")),empty:value(count(errors,"empty")),detail};
   }
-  return {missingDays,coverage,stats};
+  const recent=shift(to,-3);
+  return {missingDays,coverage,stats,access,scoped,
+    hasVisits:active.some(e=>e.day>=recent&&e.stage==="visit"&&e.action!=="command")};
 }
 export function report(s:Snapshot,p:Period,f:Filters,now=Date.now()){
   const current=periodStats(s,p.from,p.to,f,now);
@@ -159,7 +162,8 @@ export function report(s:Snapshot,p:Period,f:Filters,now=Date.now()){
       previousMedian:prev.state==="ok"&&item.state==="ok"?prev.detail?.median:null};
   });
   const jobs=s.enabled?s.jobs.filter(j=>j.day>=p.from&&j.day<=p.to&&(!f.market||j.market===f.market)):[];
-  return {period:p,rows,enabled:s.enabled,verified:s.verified,start:s.start,checked:s.checked,
+  const sections=sectionPopularity(current,old,p,f,s.gaps);
+  return {period:p,rows,sections,enabled:s.enabled,verified:s.verified,start:s.start,checked:s.checked,
     missingDays:current.missingDays,coverage:current.coverage,issues:s.gaps,
     scheduled:jobs.length?{runs:jobs.length,attempts:jobs.reduce((n,j)=>n+j.attempts,0),
       done:jobs.filter(j=>j.state==="complete").length,failed:jobs.filter(j=>j.state==="failed").length}:null};

@@ -9,7 +9,7 @@
 }
 .usage h2 {font-size:var(--ui-panel-title-size,15px); margin:0; line-height:1.4}
 .usage p {margin:7px 0; line-height:1.55}
-.usage-toolbar,.usage-auto,.usage-config summary {display:flex;flex-wrap:wrap;align-items:center;gap:var(--ui-control-gap,8px)}
+.usage-toolbar,.usage-config summary {display:flex;flex-wrap:wrap;align-items:center;gap:var(--ui-control-gap,8px)}
 .usage-toolbar+.usage-toolbar,.usage-config .usage-toolbar {margin-top:12px}
 .usage .usage-toolbar [data-workspace-field="date"] {width:136px}
 .usage-right,.usage-auto .usage-toolbar {margin-inline-start:auto}
@@ -20,8 +20,9 @@
 }
 .usage-toolbar :is(button,select),.usage-config summary,.usage-row,.usage-row button {cursor:pointer}
 .usage-toolbar button:hover,.usage-row:hover {background-color:var(--ws-surface-hover)}
-.usage-toolbar [aria-pressed=true] {background:var(--button);color:var(--button-text);border-color:var(--button)}
-.usage-period {display:flex;gap:4px}
+.usage .usage-toolbar button[aria-pressed=true] {background:var(--button);color:var(--button-text);border-color:var(--button)}
+.usage .usage-toolbar button[data-workspace-field="date"] {background-color:var(--ws-surface);color:var(--ws-text)}
+.usage-period {display:flex;gap:4px;flex-wrap:wrap}
 .usage-muted,.usage p,.usage-config summary span,.usage-row small,.usage-line {color:var(--ws-text-secondary)}
 .usage-config summary::before {content:"▸";color:var(--ws-icon)}
 .usage-config[open] summary::before {content:"▾"}
@@ -52,6 +53,33 @@
 .usage-bars span {flex:1;min-width:0;border-radius:3px 3px 0 0;background:var(--button)}
 .usage-bars span[data-gap=true] {background:repeating-linear-gradient(135deg,transparent,transparent 4px,var(--ws-border) 4px,var(--ws-border) 5px)}
 .usage .usage-tip {margin-top:16px;padding-left:12px;border-left:3px solid var(--button)}
+.usage .usage-note {padding:4px 14px;text-align:left}
+.usage .usage-ranking tr {cursor:default}
+.usage .usage-ranking tr :is(th,td):last-child {text-align:left;white-space:normal;min-width:180px;max-width:390px}
+.usage .usage-ranking small {margin-left:0}
+.usage-state[data-state="review"] {color:light-dark(#af422c,#ffac95)}
+.usage-meter {display:flex;justify-content:end;gap:12px;align-items:center}
+.usage-meter b {min-width:3ch}
+.usage-meter span {width:clamp(64px,10vw,220px);height:6px;border-radius:4px;background:var(--ws-border)}
+.usage-meter i {display:block;height:100%;border-radius:inherit;background:var(--button)}
+@media (min-width:1050px) and (min-height:640px) {
+  .home-shell:has(.usage-page) > .home-main {
+    display:flex;flex-direction:column;box-sizing:border-box;height:100dvh;min-height:0;
+  }
+  .home-shell:has(.usage-page) > .home-main > .home-content,
+  .usage-page,.usage-page .usage,.usage-results {
+    display:flex;flex-direction:column;flex:1 1 auto;min-height:0;min-width:0;
+  }
+  .home-shell:has(.usage-page) > .home-main > .home-content {padding-bottom:12px}
+  .usage-page > .workspace-page-header,.usage > :not(.usage-results),.usage-results > .usage-toolbar {flex:none}
+  .usage-page .usage {margin-top:0}
+  .usage-scroll {flex:1 1 0;min-height:120px;max-height:none}
+  .usage-results {flex:1 0 auto}
+}
+@media (min-width:1050px) and (max-height:830px) {
+  .usage-page .usage-panel {padding-block:10px}
+  .usage-page .usage-scroll {margin-top:8px}
+}
 @media (max-width:800px) {
   .usage-panel {padding:12px}
   .usage-right,.usage-auto .usage-toolbar {margin-inline-start:0}

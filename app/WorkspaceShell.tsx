@@ -802,9 +802,9 @@ export default function WorkspaceShell({
                 <Link href="/admin/usage" className={navClass("admin-usage")}
                   aria-current={isNavActive("admin-usage") ? "page" : undefined}
                   onClick={event => handleNavClick(event, "admin-usage")}
-                  title="Использование инструментов" aria-label="Использование инструментов">
+                  title="Статистика" aria-label="Статистика">
                   <span className="home-brand-icon"><EmeraldSidebarIcon kind="analytics" /></span>
-                  <span className="home-workspace-label">Использование инструментов</span>
+                  <span className="home-workspace-label">Статистика</span>
                 </Link>
                 <div className="home-ved-nav-group home-daily-exports-nav">
                   <div className="home-ved-nav-parent">

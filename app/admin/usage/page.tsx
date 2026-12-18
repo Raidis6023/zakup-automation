@@ -5,9 +5,9 @@ import "./usage.css";
 
 export const dynamic="force-dynamic";
 export default function UsagePage(){
-  return <section aria-label="Использование инструментов">
-    <PageHeader variant="admin" title="Использование инструментов"
-      description="Охват, результаты и трудности в работе с инструментами ПАНДЫ" />
+  return <section className="usage-page" aria-label="Статистика">
+    <PageHeader variant="admin" title="Статистика"
+      description="Посещаемость разделов, использование инструментов и работа планировщика" />
     <UsageClient today={dayAt()}/>
   </section>;
 }
