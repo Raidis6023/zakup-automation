@@ -1,3 +1,4 @@
+import { visibleVedOrders } from "@/lib/procurement/draft-visibility";
 import { NextRequest,NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
 import sharp from "sharp";
@@ -22,7 +23,7 @@ export async function GET(_request:NextRequest,ctx:Params){
  if(profileError||!profile||profile.user_id!==user.id)return new NextResponse(null,{status:403});
  const admin=createAdminClient();
  const {data:order}=await admin.from("ved_orders").select("id,preparation_department")
-  .eq("id",id).maybeSingle();
+  .eq("id",id).or(visibleVedOrders).maybeSingle();
  if(!order)return new NextResponse(null,{status:404});
  const allowed=profile.has_admin_access===true || profile.role_name==="Руководитель" ||
    (profile.role_name==="Закуп"&&order.preparation_department==="procurement") ||

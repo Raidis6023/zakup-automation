@@ -1,3 +1,5 @@
+import { notFound } from "next/navigation";
+import { visibleVedOrdersQuery } from "@/lib/procurement/draft-visibility";
 import VedTakeInWorkPanel
   from "../../VedTakeInWorkPanel";
 
@@ -31,7 +33,7 @@ type HandoffReadiness = {
 async function isExcelExportAvailable(
   orderId: string
 ):
-Promise<boolean> {
+Promise<boolean | null> {
 
   try {
 
@@ -78,6 +80,7 @@ Promise<boolean> {
         `${supabaseUrl}` +
         `/rest/v1/ved_orders` +
         `?id=eq.${encodeURIComponent(orderId)}` +
+        visibleVedOrdersQuery +
         `&select=workflow_status`,
         {
           method:
@@ -118,7 +121,7 @@ Promise<boolean> {
       !order
     ) {
 
-      return false;
+      return null;
 
     }
 
@@ -275,6 +278,7 @@ export default async function VedOrderPage({
     isExcelExportAvailable(id),
     hasMissingVedOrderPhotos(id),
   ]);
+  if (excelExportAvailable === null) notFound();
 
 
   const excelExportUrl =

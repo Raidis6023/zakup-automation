@@ -1,3 +1,4 @@
+import { visibleVedOrdersQuery } from "@/lib/procurement/draft-visibility";
 import {
   NextRequest,
   NextResponse,
@@ -442,6 +443,7 @@ export async function GET(
           "ved_orders",
 
           `?id=eq.${orderId}`,
+          visibleVedOrdersQuery,
 
           "&select=",
 

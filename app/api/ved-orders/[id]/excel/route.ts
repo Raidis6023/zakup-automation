@@ -1,3 +1,4 @@
+import { visibleVedOrdersQuery } from "@/lib/procurement/draft-visibility";
 import { removeMergedCellsFromWorkbook } from "@/lib/excel/unmerge";
 import {
   NextRequest,
@@ -633,6 +634,7 @@ export async function GET(
         `?id=eq.${encodeURIComponent(
           orderId
         )}` +
+        visibleVedOrdersQuery +
         `&select=*`,
         {
           method:

@@ -1,3 +1,4 @@
+import { visibleVedOrdersQuery } from "@/lib/procurement/draft-visibility";
 import { getOzonCredentials } from "@/lib/integrations/secrets";
 import {
   NextRequest,
@@ -460,6 +461,13 @@ export async function POST(
     //
     // Новые товары здесь специально НЕ обрабатываем.
     // ========================================================
+
+    const orders = await supabaseRequest<{ id: string }[]>(
+      `ved_orders?id=eq.${encodeURIComponent(orderId)}&select=id` + visibleVedOrdersQuery
+    );
+    if (!orders.length) {
+      return NextResponse.json({ ok: false, error: "Заказ не найден" }, { status: 404 });
+    }
 
     const orderItems =
       await supabaseRequest<
