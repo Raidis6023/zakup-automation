@@ -8,6 +8,7 @@ import ProductDetailsDialog from "../ui/ProductDetailsDialog";
 import { ChoiceField } from "../ui/WorkspaceDateFields";
 import Link from "next/link";
 import { useChinaDraft } from "./useChinaDraft";
+import { track } from "@/lib/usage/client";
 import { dateAt, evaluateDispatch, projectDispatchLine, reviewDays, vehicles, type Dispatch, type PlanLine } from "@/lib/procurement/china-plan";
 
 const volume = (value: number) => value.toLocaleString("ru-RU", { maximumFractionDigits: 3 });
@@ -70,7 +71,7 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
   return <>
     <div className="china-plan-actions">
       {calculation}
-      <Button type="button" disabled={pending} onClick={() => openDraft({
+      <Button type="button" data-usage="proc.draft" disabled={pending} onClick={() => openDraft({
         runId, vehicleId: picked,
         items: selectedLines.map(line => ({ calculationItemId: line.product.id, cartons: getCartons(line) })),
       })}>
@@ -94,7 +95,10 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
                 options={vehicles.map(vehicle => ({ value: vehicle.id, label: vehicle.label }))}
                 onChange={id => {
                   const vehicle = vehicles.find(option => option.id === id);
-                  if (vehicle) setPicked(vehicle.id);
+                  if (vehicle && vehicle.id !== picked) {
+                    setPicked(vehicle.id);
+                    if (plans.current.some(plan => plan.vehicle.id === vehicle.id)) track("proc.transport",vehicle.id);
+                  }
                 }} />
             </div>
           {selected && <>
@@ -159,7 +163,7 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
               : "Нет объёма короба";
             return <tr key={key}>
                 <td><button className="china-plan-item" type="button" aria-haspopup="dialog"
-                  onClick={() => setSelectedProductId(product.id)}>{product.name}</button>
+                  data-usage="proc.transport" onClick={() => { setSelectedProductId(product.id); track("proc.transport","details"); }}>{product.name}</button>
                   <small>{product.enot} · {product.article}</small></td>
                 <td>{number(line.rate)}
                   {change !== 0 && <small className="china-plan-rate-change" data-direction={change > 0 ? "up" : "down"}

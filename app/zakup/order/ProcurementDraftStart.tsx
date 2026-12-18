@@ -17,7 +17,7 @@ export default function ProcurementDraftStart() {
       <div className="procurement-draft-controls">
         <ChoiceField variant="field" label="Транспорт для нового заказа" value={vehicleId}
           options={transportOptions} onChange={setVehicleId} disabled={pending} />
-        <Button onClick={() => openDraft({ runId: null, vehicleId, items: [] })} disabled={pending}>
+        <Button data-usage="proc.draft" onClick={() => openDraft({ runId: null, vehicleId, items: [] })} disabled={pending}>
           {pending ? "Открываем черновик…" : "Сформировать заказ"}
         </Button>
       </div>

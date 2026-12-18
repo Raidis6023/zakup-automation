@@ -1,5 +1,7 @@
 "use client";
 
+import { markTaskClient } from "@/lib/usage/client";
+
 import {
   useEffect,
   useMemo,
@@ -172,8 +174,9 @@ export default function HomeRightPanel() {
   const [notificationsLoading, setNotificationsLoading] =
     useState(false);
 
+  const [panelPath, setPanelPath] = useState(pathname);
   const [activeTab, setActiveTab] =
-    useState<TabId>("my");
+    useState<TabId>(adminHomeMode ? "active" : "my");
 
   const [busyTaskIds, setBusyTaskIds] =
     useState<Set<string>>(() => new Set());
@@ -181,13 +184,12 @@ export default function HomeRightPanel() {
   const [taskActionError, setTaskActionError] =
     useState<string | null>(null);
 
-  useEffect(
-    () => {
-      setOpen(false);
-      setActiveTab(adminHomeMode ? "active" : "my");
-    },
-    [pathname, adminHomeMode]
-  );
+  // Reset the task context before rendering controls for a different route.
+  if (panelPath !== pathname) {
+    setPanelPath(pathname);
+    setOpen(false);
+    setActiveTab(adminHomeMode ? "active" : "my");
+  }
 
   useEffect(
     () => {
@@ -497,11 +499,13 @@ export default function HomeRightPanel() {
 
     try {
       const actionMode = adminHomeMode || activeTab === "admin" ? "admin" : "work";
-      const { error } = await createClient().rpc("workspace_task_action_v2", {
+      const request = createClient().rpc("workspace_task_action_v2", {
         p_mode: actionMode,
         p_action: task.action,
         p_payload: { id: task.id },
       });
+      markTaskClient(request, task.action);
+      const { error } = await request;
 
       if (error) throw error;
 

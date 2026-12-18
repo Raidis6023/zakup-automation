@@ -2,6 +2,7 @@ import {
   NextRequest,
   NextResponse,
 } from "next/server";
+import { verifiedActor } from "@/lib/usage/server";
 
 
 // ============================================================
@@ -229,10 +230,7 @@ export async function POST(
                 p_actor_name:
                   actorName,
 
-                p_actor_user_id:
-                  body.actorUserId
-                  ??
-                  null,
+                p_actor_user_id: await verifiedActor(),
 
                 p_actor_role:
                   actorRole,

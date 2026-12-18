@@ -141,6 +141,7 @@ type WorkspaceNavKey =
   | "admin-users"
   | "admin-tasks"
   | "admin-logs"
+  | "admin-usage"
   | "admin-api"
   | "admin-daily-exports"
   | "admin-scheduler"
@@ -497,6 +498,9 @@ export default function WorkspaceShell({
         );
 
 
+      case "admin-usage":
+        return pathname === "/admin/usage";
+
       case "admin-logs":
 
         return (
@@ -795,6 +799,13 @@ export default function WorkspaceShell({
                 >
                   <span className="home-brand-icon"><EmeraldSidebarIcon kind="api" /></span>
                   <span className="home-workspace-label">API</span>
+                </Link>
+                <Link href="/admin/usage" className={navClass("admin-usage")}
+                  aria-current={isNavActive("admin-usage") ? "page" : undefined}
+                  onClick={event => handleNavClick(event, "admin-usage")}
+                  title="Использование инструментов" aria-label="Использование инструментов">
+                  <span className="home-brand-icon"><EmeraldSidebarIcon kind="analytics" /></span>
+                  <span className="home-workspace-label">Использование инструментов</span>
                 </Link>
                 <div className="home-ved-nav-group home-daily-exports-nav">
                   <div className="home-ved-nav-parent">

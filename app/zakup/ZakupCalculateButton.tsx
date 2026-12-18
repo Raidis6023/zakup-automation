@@ -1,6 +1,7 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useEffect } from "react";
+import { track } from "@/lib/usage/client";
 import {
   runChinaCalculation,
   type ChinaCalculationSubmitState,
@@ -16,12 +17,16 @@ export default function ZakupCalculateButton() {
     runChinaCalculation,
     initialState,
   );
+  useEffect(() => {
+    if (state.ok === false) track("proc.demand", "calculate", "error", { entry:"manual",reason:"data" });
+  }, [state]);
 
   return (
     <form action={formAction} className="zakup-calculate-form">
       <button
         type="submit"
         className="primary-button"
+        data-usage="proc.demand"
         disabled={pending}
         aria-disabled={pending}
       >

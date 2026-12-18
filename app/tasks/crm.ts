@@ -1,4 +1,5 @@
 import { createClient } from "../../lib/supabase/client";
+import { markTaskClient } from "@/lib/usage/client";
 export type Member = { id: string; name: string; department: string };
 export type Step = { title: string; done: boolean };
 export type Level = "current" | "urgent" | "critical";
@@ -145,11 +146,13 @@ export async function api<T>(
   action: string,
   payload: Record<string, unknown> = {},
 ): Promise<T> {
-  const r = await createClient().rpc("workspace_tasks_crm", {
+  const request = createClient().rpc("workspace_tasks_crm", {
     p_mode: mode,
     p_action: action,
     p_payload: payload,
   });
+  markTaskClient(request, action);
+  const r = await request;
   if (r.error)
     throw new Error(
       r.error.code === "P0001" || r.error.code === "42501"

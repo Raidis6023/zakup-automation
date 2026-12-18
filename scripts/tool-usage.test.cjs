@@ -1,0 +1,156 @@
+"use strict";
+const test=require("node:test"),assert=require("node:assert/strict");
+const {PGlite}=require("@electric-sql/pglite");
+const fs=require("node:fs"),ts=require("typescript");
+require.extensions[".ts"]=(module,file)=>module._compile(ts.transpileModule(fs.readFileSync(file,"utf8"),{
+  compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}
+}).outputText,file);
+const {catalog}=require("../lib/usage/catalog");
+const {report,range,dayAt,shift}=require("../lib/usage/report");
+const {parseBatch}=require("../lib/usage/protocol");
+const {routeTool}=require("../lib/usage/routes");
+const filters={role:"",entry:"",mode:"",market:"",section:"",state:""};
+const uid="aabbbbcc-0000-4000-a000-111111111111";
+const op="aabbbbcc-0000-4000-a000-222222222222";
+const row={id:"sku.search",op,at:new Date().toISOString(),stage:"result",action:"search",entry:"menu",market:""};
+test("No free text, business confirmations, user fields, chat history or oversize batches",()=>{
+  assert.ok(parseBatch([row],false));
+  for(const extra of [{text:"no"},{query:"no"},{actor:uid},{role:"manager"},{id:"task.manage",action:"create"},
+    {id:"chat.action",stage:"visit",action:"page"},{entry:"/url"},{id:"admin.scheduler",action:"diagnose"},
+    {op:"anything"},{duration:-1},{reason:"stack trace"},{id:"proc.handoff",action:"submit"}])
+    assert.equal(parseBatch([{...row,...extra}],false),null);
+  assert.equal(parseBatch(Array(25).fill(row),false),null);
+  assert.equal(routeTool("/heatmap/1").market,"ozon");
+  assert.deepEqual(routeTool("/heatmap/2"),routeTool("/wildberries/heatmap"));
+  assert.equal(routeTool("/ved-orders/"+op).id,"ved.order");
+  assert.equal(routeTool("/messenger"),null);
+  assert.equal(dayAt(Date.parse("2026-12-10T17:00:00Z")),"2026-12-11");
+  assert.equal(range("2026-02-30","2026-03-01"),null);
+  assert.equal(new Set(catalog.map(t=>t.id)).size,catalog.length);
+});
+test("Private pilot schema, no data before start, idempotence, protected admin reads and reconciliation",async()=>{
+  const db=new PGlite();
+  try{
+  await db.exec(`
+    set time zone 'Asia/Krasnoyarsk';
+    create role anon;create role authenticated;create role service_role; create schema auth;
+    create function auth.uid() returns uuid language sql as $$ select '${uid}'::uuid $$;
+    create table app_user_access(user_id uuid primary key,system_role text,admin_level text,is_blocked bool);
+    insert into app_user_access values('${uid}','manager','admin',false),('${op}','analyst',null,false);
+    create table workspace_tasks(id uuid,created_by uuid,created_department text,target_department text,status text,cancelled_at timestamptz);
+    create table china_calculation_runs(id uuid,actor_id uuid,calculated_at timestamptz);
+    create table china_calculation_items(calculation_run_id uuid,container_final_units int,truck_final_units int);
+    create table ved_orders(id uuid,created_by_user_id uuid,created_at timestamptz,calculation_run_id uuid,preparation_department text,china_plan_vehicle text);
+    create table ved_order_audit_log(ved_order_id uuid,actor_user_id uuid,event_type text,created_at timestamptz);
+    create table app_audit_events(created_at timestamptz,actor_id uuid,details jsonb,module text);
+  `);
+  const sql=fs.readFileSync("supabase/migrations/20261218123000_panda_tool_usage.sql","utf8");
+  await db.exec(sql);
+  await db.exec(sql);
+  const one=async(q,args=[])=>(await db.query(q,args)).rows[0].x;
+  const write=async(e)=>one("select panda_usage_write($1,$2,'v1') x",[uid,JSON.stringify(e)]);
+  const read=(user=uid)=>one("select panda_usage_read($1,current_date-2, current_date) x",[user]);
+  assert.equal(await write([row]),false);
+  await assert.rejects(read(op));
+  await db.exec("set role authenticated");
+  await assert.rejects(read());
+  await assert.rejects(db.query("select * from panda_usage.events"));
+  await db.exec("reset role");
+  await db.query("select panda_usage_control($1,'start',$2,'v1')",[uid,JSON.stringify(catalog)]);
+  const e={...row,at:new Date(Date.now()+1000).toISOString()};
+  await write([e,e]);await write([e]);
+  await db.exec(`
+    set request.headers='{"x-client-info":"panda-home"}';
+    insert into workspace_tasks values('${op}','${uid}','manager','procurement','new',null);
+    set request.headers='{"x-client-info":"panda-tasks"}';
+    update workspace_tasks set status='in_progress';
+    insert into china_calculation_runs values('${op}','${uid}',now()),(gen_random_uuid(),null,now());
+    insert into china_calculation_items values('${op}',10,0);
+    insert into ved_orders values('${uid}','${uid}',now(),'${op}','procurement',null),('${op}','${uid}',now(),null,'procurement',null);
+    insert into ved_order_audit_log values('${op}','${uid}','order_sent_to_ved',now()),('${op}','${uid}','ved_order_taken_in_work',now());
+    insert into app_audit_events select now(),'${uid}','{"requested_via":"scheduler_panel","command":"start_all"}','system' from generate_series(1,4);
+    select panda_usage_jobs(jsonb_build_array(jsonb_build_object('day',current_date,'at',now(),'step',1,'market','ozon','state','running','attempts',1)));
+    select panda_usage_jobs(jsonb_build_array(jsonb_build_object('day',current_date,'at',now(),'step',1,'market','ozon','state','complete','attempts',3)));
+  `);
+  await read();
+  const data=await read();
+  assert.deepEqual(data.gaps,[]);
+  assert.equal(data.events.length,9);
+  assert.equal(data.events.find(e=>e.feature==="task.manage"&&e.action==="create").entry,"home");
+  assert.equal(data.events.find(e=>e.feature==="task.manage"&&e.action==="take").entry,"tasks");
+  assert.equal(data.jobs.length,1);assert.equal(data.jobs[0].attempts,3);
+  assert.equal(Number(await one("select sum(n) x from panda_usage.daily")),9);
+  assert.equal(data.events.find(e=>e.feature==="proc.demand").reason,"needed");
+  assert.equal(data.events.find(e=>e.feature==="proc.draft"&&e.entry==="manual").parent,null);
+  assert.equal(data.events.find(e=>e.feature==="proc.handoff").flow,data.events.find(e=>e.feature==="ved.accept").flow);
+  assert(!JSON.stringify(data).includes(uid));
+  assert(!JSON.stringify(data).includes(op));
+  await db.query("select panda_usage_control($1,'stop','[]','v1')",[uid]);
+  assert.equal(await write([e]),false);
+  } finally {await db.close();}
+});
+test("New workspace routes have a catalog code or explicitly stay private",()=>{
+  const root=require("node:path").join(__dirname,"../app");
+  for(const path of fs.readdirSync(root,{recursive:true})){
+    const name=path.replaceAll("\\","/");
+    if(!name.endsWith("/page.tsx")&&name!=="page.tsx")continue;
+    const url="/"+name.replace(/\/?page\.tsx$/,"").replaceAll("[id]","object");
+    if(["/login","/set-password","/messenger"].includes(url))continue;
+    const tool=routeTool(url);
+    assert.ok(tool&&catalog.find(t=>t.id===tool.id),url);
+  }
+});
+test("Audience, 30-day baseline, retries, timeouts, privacy, inactive collectors and linked orders",()=>{
+  const today="2026-12-18",now=Date.parse(today+"T02:00:00Z"),p=range(shift(today,-29),today,now);
+  const access=Array.from({length:60},(_,i)=>({day:shift(today,-i),admin:true,role:"manager",actor:uid}));
+  const events=[];
+  let seq=0;
+  const add=(feature,stage,props={})=>{
+    const day=props.day||shift(today,-1);
+    events.push({feature,stage,day,actor:uid,role:"manager",mode:"work",entry:"manual",market:"",
+      reason:"",duration:null,action:"read",operation:"op"+(++seq),ts:Date.parse(day+"T02:00:00Z"),n:1,...props});
+  };
+  add("task.manage","visit");
+  add("admin.scheduler","visit",{entry:"scheduler",mode:"admin"});
+  add("admin.scheduler","visit",{entry:"submenu",mode:"admin"});
+  for(const [op,stage] of [["1","error"],["2","result"]]){
+    add("mp.heatmap","start",{operation:op,market:"ozon"});
+    add("mp.heatmap",stage,{operation:op,market:"ozon",reason:op==="2"?"retry":"network",duration:850});
+  }
+  add("mp.heatmap","start",{operation:"3",market:"ozon"});
+  add("mp.heatmap","start",{operation:"4",day:today,market:"ozon",ts:now-3000});
+  for(let i=0;i<12;i++)add("proc.demand",i<2?"error":"result",
+    {day:shift(today,-10),reason:i>=6?"needed":"no_need",flow:"calculation"+i});
+  for(const i of [6,7,7,8])add("proc.draft","result",{parent:"calculation"+i,day:shift(today,-9)});
+  add("proc.draft","result",{flow:"manual",day:shift(today,-9)});
+  add("proc.handoff","result",{flow:"manual",day:shift(today,-8)});
+  add("ved.accept","result",{flow:"manual",day:shift(today,-7)});
+  for(let i=0;i<35;i++)add("sku.search","result",{day:shift(today,-i)});
+  const data={access,events,verified:true,enabled:true,last:new Date(now).toISOString(),start:shift(today,-60),gaps:[],jobs:[{day:today,market:"ozon",state:"complete",attempts:3}]};
+  const payload=report(data,p,filters,now);
+  const find=id=>payload.rows.find(r=>r.id===id);
+  assert.equal(find("task.manage").views,1);
+  assert.equal(find("task.manage").attempts,0);
+  assert.equal(find("admin.scheduler").visitors,1);
+  assert.equal(find("admin.scheduler").detail.sources.length,2);
+  assert.equal(find("admin.scheduler").attempts,0);
+  assert.equal(payload.scheduled.attempts,3);
+  assert.equal(payload.scheduled.runs,1);
+  assert.equal(find("sku.search").people,1);
+  assert.equal(find("sku.search").previous,5);
+  assert.equal(find("mp.heatmap").results,1);
+  assert.equal(find("mp.heatmap").failures,1);
+  assert.equal(find("mp.heatmap").detail.retries,1);
+  assert.deepEqual(find("mp.heatmap").detail.completion,{expired:3,finished:1,pending:1,unknown:1});
+  assert.equal(find("proc.demand").attempts,12);
+  assert.equal(find("proc.demand").results,10);
+  assert.deepEqual(find("proc.demand").detail.conversion,{next:"proc.draft",done:3,eligible:6,waiting:0});
+  assert.equal(find("proc.handoff").detail.conversion.done,1);
+  assert.equal(find("mp.cover_test").results,null);
+  assert.equal(find("mp.finance").results,null);
+  assert(!JSON.stringify(payload).includes(uid));
+  assert(!JSON.stringify(payload).includes("calculation7"));
+  assert.equal(report(data,p,{...filters,role:"manager"},now).rows.find(t=>t.id==="sku.search").detail,null);
+  assert.equal(report({...data,enabled:false},p,filters,now).rows.find(t=>t.id==="sku.search").results,null);
+  assert.equal(report({...data,access:access.slice(2)},p,filters,now).coverage,"gap");
+});

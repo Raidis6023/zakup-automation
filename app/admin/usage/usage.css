@@ -1,0 +1,59 @@
+.usage {
+  display: grid; grid-template-columns: minmax(0,1fr);
+  gap: var(--ui-surface-grid-gap,14px); margin-top: 20px;
+  color: var(--ws-text); font-size: var(--ui-font-size-compact,12px); font-variant-numeric:tabular-nums;
+}
+.usage-panel {
+  background:var(--ws-surface); padding:var(--ui-surface-section-padding,18px);
+  border:1px solid var(--ws-border); border-radius:var(--ui-surface-radius,12px); min-width:0;
+}
+.usage h2 {font-size:var(--ui-panel-title-size,15px); margin:0; line-height:1.4}
+.usage p {margin:7px 0; line-height:1.55}
+.usage-toolbar,.usage-auto,.usage-config summary {display:flex;flex-wrap:wrap;align-items:center;gap:var(--ui-control-gap,8px)}
+.usage-toolbar+.usage-toolbar,.usage-config .usage-toolbar {margin-top:12px}
+.usage .usage-toolbar [data-workspace-field="date"] {width:136px}
+.usage-right,.usage-auto .usage-toolbar {margin-inline-start:auto}
+.usage-toolbar :is(input,button,select) {
+  box-sizing:border-box;max-width:100%;font:inherit;
+  border:1px solid var(--ws-border); border-radius:var(--ui-control-radius,8px);
+  background-color:var(--ws-surface-soft);color:var(--ws-text);padding:7px 11px;min-height:34px;
+}
+.usage-toolbar :is(button,select),.usage-config summary,.usage-row,.usage-row button {cursor:pointer}
+.usage-toolbar button:hover,.usage-row:hover {background-color:var(--ws-surface-hover)}
+.usage-toolbar [aria-pressed=true] {background:var(--button);color:var(--button-text);border-color:var(--button)}
+.usage-period {display:flex;gap:4px}
+.usage-muted,.usage p,.usage-config summary span,.usage-row small,.usage-line {color:var(--ws-text-secondary)}
+.usage-config summary::before {content:"▸";color:var(--ws-icon)}
+.usage-config[open] summary::before {content:"▾"}
+.usage-config summary b {font-size:var(--ui-panel-title-size,15px)}
+.usage-config[open] summary {padding-bottom:12px;border-bottom:1px solid var(--ws-border)}
+.usage .usage-error {color:light-dark(#b23421,#ffab95)!important}
+.usage-scroll {overflow:auto;max-height:64vh;margin-top:14px;border-radius:var(--ui-control-radius,8px);border:1px solid var(--ws-border)}
+.usage table {width:100%;border-spacing:0;border-collapse:separate;white-space:nowrap}
+.usage table :is(th,td) {text-align:right}
+.usage table :is(th,td):nth-child(-n+2) {text-align:left}
+.usage thead th {position:sticky;top:0;z-index:2}
+.usage-row button {
+  background:transparent;border:0;padding:0;color:inherit;font:inherit;font-weight:650;text-align:left;
+}
+.usage-row button span {display:inline-block;width:18px;color:var(--ws-icon)}
+.usage-row small {display:block;margin:3px 0 0 18px;font-size:11px}
+.usage-state {color:var(--ws-text-secondary);display:inline-flex;align-items:center;gap:7px}
+.usage-state::before {content:"";width:7px;height:7px;background:currentColor;border-radius:50%;opacity:.65}
+.usage-state[data-state="ok"] {color:light-dark(#147555,#7ee8bf)}
+.usage-state:is([data-state="gap"],[data-state="checking"]) {color:light-dark(#93530d,#ffc484)}
+.usage table tr .usage-expanded {padding:0!important;white-space:normal}
+.usage-detail {min-width:0;background:var(--ws-surface-soft);padding:18px}
+.usage-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:24px}
+.usage-line {display:flex;justify-content:space-between;gap:10px;margin-top:6px;font-size:12px}
+.usage-line b {color:var(--ws-text)}
+.usage-series {margin:16px 0;padding:14px;background:var(--ws-surface);border:1px solid var(--ws-border);border-radius:10px}
+.usage-bars {display:flex;align-items:end;gap:2px;height:76px;margin-top:10px;border-bottom:1px solid var(--ws-border)}
+.usage-bars span {flex:1;min-width:0;border-radius:3px 3px 0 0;background:var(--button)}
+.usage-bars span[data-gap=true] {background:repeating-linear-gradient(135deg,transparent,transparent 4px,var(--ws-border) 4px,var(--ws-border) 5px)}
+.usage .usage-tip {margin-top:16px;padding-left:12px;border-left:3px solid var(--button)}
+@media (max-width:800px) {
+  .usage-panel {padding:12px}
+  .usage-right,.usage-auto .usage-toolbar {margin-inline-start:0}
+  .usage-toolbar select {flex:1 0 145px}
+}

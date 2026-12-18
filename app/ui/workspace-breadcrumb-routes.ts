@@ -59,6 +59,7 @@ const routes: Record<string, RouteSpec> = {
   "/admin/scheduler/sales-history": { label: "История продаж", parent: "/admin/scheduler" },
   "/admin/tasks": { label: "Задачи", parent: "/admin" },
   "/admin/logs": { label: "История логов", parent: "/admin" },
+  "/admin/usage": { label: "Использование инструментов", parent: "/admin" },
 };
 
 const segmentLabels: Record<string, string> = {

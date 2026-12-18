@@ -1,6 +1,7 @@
 "use client";
 
 import Button from "./ui/Button";
+import { track } from "@/lib/usage/client";
 
 import {
   useEffect,
@@ -284,6 +285,7 @@ export default function VedTakeInWorkPanel(
       caughtError
     ) {
 
+      track("ved.accept","accept","error",{entry:"manual",reason:caughtError instanceof TypeError?"network":"validation"});
       setError(
         caughtError instanceof Error
           ? caughtError.message
@@ -550,6 +552,7 @@ export default function VedTakeInWorkPanel(
 
 
           <Button
+            data-usage="ved.accept"
             type="button"
 
             
