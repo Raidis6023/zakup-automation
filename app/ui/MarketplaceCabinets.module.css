@@ -1,0 +1,39 @@
+.group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--ui-control-gap);
+  max-width: 100%;
+}
+
+.group[data-market-cabinets] > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: var(--ui-control-height-compact);
+  padding: var(--ui-control-padding-y-compact) var(--ui-control-padding-x-compact);
+  font: var(--ui-font-control);
+  font-size: var(--ui-font-size-compact);
+  white-space: nowrap;
+  border-radius: var(--ui-control-radius);
+  border: 1px solid var(--ui-theme-primary);
+  color: var(--ws-text, var(--ui-theme-text));
+  background: color-mix(in srgb, var(--ui-theme-primary) 20%, var(--ui-theme-surface));
+  cursor: default;
+}
+
+.group[data-market-cabinets] > button[disabled] {
+  background: color-mix(in srgb, var(--ui-theme-muted) 11%, var(--ui-theme-surface));
+  border-color: var(--ui-theme-border);
+  color: var(--ui-theme-muted);
+  filter: grayscale(1);
+  opacity: 1;
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+@media (max-width: 620px) {
+  .group[data-market-cabinets] > button { padding-inline: 9px; }
+}

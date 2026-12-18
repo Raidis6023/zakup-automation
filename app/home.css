@@ -2650,40 +2650,16 @@ html[data-theme="dark"] .home-header-sync-notification-icon--alert {
 .home-marketplace-month-menu {
   position: absolute;
   z-index: 80;
-  width: 106px;
-  padding: 4px;
-  border: 1px solid var(--ws-border, #c9c5bd);
-  border-radius: 9px;
-  background: var(--ws-surface, #fffaf1);
-  color: var(--ws-text, #20272b);
-  box-shadow: 0 9px 24px rgba(14, 25, 31, .17);
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: 5px;
+  border: 1px solid var(--ws-border, var(--ui-theme-border));
+  border-radius: var(--ui-surface-radius);
+  background: var(--ws-surface, var(--ui-theme-surface));
+  color: var(--ws-text, var(--ui-theme-text));
+  box-shadow: var(--ws-shadow-popup, 0 16px 35px rgba(16,24,32,.17));
 }
-.home-marketplace-month-option {
-  width: 100%;
-  min-height: 29px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  text-align: left;
-  padding: 5px 7px;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: inherit;
-  font-family: inherit;
-  font-size: 11px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.home-marketplace-month-option:hover,
-.home-marketplace-month-option:focus-visible {
-  background: color-mix(in srgb, var(--ws-surface, #fffaf1) 80%, var(--ws-text, #20272b) 20%);
-  outline: none;
-}
-.home-marketplace-month-option.is-selected {
-  background: color-mix(in srgb, var(--ws-surface, #fffaf1) 87%, var(--ws-text, #20272b) 13%);
-  font-weight: 750;
-}
+.home-marketplace-month-option { width: 100%; }
 /* The card is a draggable tile, never a scroll container.
    Hide browser scrollbars even when its dimensions change. */
 .home-shell .home-marketplace-metric-card,

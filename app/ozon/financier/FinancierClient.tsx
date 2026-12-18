@@ -1,6 +1,7 @@
 "use client";
 import {useFinanceState,useInitialReport} from '../../components/finance/finance-view';
 import { DateField } from "@/app/ui/WorkspaceDateFields";
+import MarketplaceCabinets from "../../ui/MarketplaceCabinets";
 import {clearFinanceSeries} from '../../components/finance/finance-series-cache';
 import OzonMissingRateEditor from "./OzonMissingRateEditor";
 import OrderFulfillmentPanels from "../../components/finance/OrderFulfillmentPanels";
@@ -456,6 +457,7 @@ export default function FinancierClient() {
   return (
     <section className="ozf-layout">
       <div className="ozf-panel ozf-filters">
+        <MarketplaceCabinets market="ozon" />
         <label>С даты<DateField max={isoShift(-1)} value={from} onChange={e=>setFrom(e.target.value)} disabled={busy}/></label>
         <label>По дату (включительно)<DateField max={isoShift(-1)} value={to} onChange={e=>setTo(e.target.value)} disabled={busy}/></label>
         <label>КМ<select disabled={busy||loading} value={pendingManager} onChange={e=>setPendingManager(e.target.value)}>

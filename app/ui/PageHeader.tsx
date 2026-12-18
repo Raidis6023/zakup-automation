@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import ThemeToggle from "../ThemeToggle";
+import MarketplaceCabinets from "./MarketplaceCabinets";
 import styles from "./PageHeader.module.css";
 
 /**
@@ -95,6 +96,7 @@ export default function PageHeader({
   actions?: ReactNode;
 }) {
   const config = variants[variant];
+  const cabinetMarket = variant === "ozon" || variant === "wildberries" ? variant : null;
 
   return (
     <header className={classNames(config.root, "workspace-page-header")}>
@@ -114,8 +116,9 @@ export default function PageHeader({
         </div>
       </div>
 
-      {((showThemeToggle ?? config.showThemeToggle) || actions) ? (
+      {((showThemeToggle ?? config.showThemeToggle) || actions || cabinetMarket) ? (
         <div className={classNames(config.actions, styles.actions)}>
+          {cabinetMarket && <MarketplaceCabinets market={cabinetMarket} />}
           {(showThemeToggle ?? config.showThemeToggle) ? <ThemeToggle /> : null}
           {actions}
         </div>

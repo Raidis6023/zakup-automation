@@ -11,15 +11,33 @@ assert.match(theme, /select:not\(\[multiple\]\):not\(\[size\]\)/);
 assert.match(theme, /::picker\(select\)/);
 assert.match(theme, /option:checked/);
 assert.match(theme, /display:\s*flex;\s*align-items:\s*center;\s*justify-content:\s*space-between;/, "All single-choice selectors keep their labels vertically centered");
-assert.match(theme, /option\s*\{\s*display:\s*flex;\s*align-items:\s*center;/, "Picker items are vertically centered");
-assert.match(theme, /option::checkmark\s*\{[^}]*display:\s*none\s*!important;/, "Native option checkmarks must be hidden globally");
-assert.match(theme, /option::checkmark\s*\{[^}]*content:\s*none\s*!important;/, "No generated checkmark content");
+assert.match(theme, /option,\s*\[data-workspace-choices\][^{]+\{\s*display:\s*flex;\s*align-items:\s*center;/, "Picker items are vertically centered");
+assert.match(theme, /option:checked::after,[\s\S]*?button\[aria-selected="true"\]::after\s*\{[^}]*order: 1;[^}]*margin-inline-start: auto;/);
+assert.match(theme, /option:checked,[\s\S]*?button\[aria-selected="true"\]\s*\{[^}]*color-mix\(in srgb, var\(--ws-blue, var\(--ui-theme-accent\)\) 16%, transparent\)/);
+assert.match(theme, /\[data-workspace-choices\][^{]+button\[role="option"\]\s*\{[^}]*font: var\(--ui-font-control\)/);
+assert.match(theme, /option::checkmark[^}]+display:\s*none/, "Hide the duplicate native check on the left");
 assert.match(theme, /background-position:\s*right 11px center\s*!important;/, "Custom select arrow stays pinned to the right edge");
 assert.match(theme, /padding-inline-end:\s*32px\s*!important;/, "Reserve space so text never overlaps the arrow");
 assert.match(theme, /background-size:\s*12px 8px\s*!important;/, "Arrow has a consistent size");
 assert.match(theme, /::picker-icon\s*\{\s*display:\s*none\s*!important;/, "Native arrows must not drift inward");
 assert.match(theme, /html\[data-theme="dark"\][^\n]*select:not/, "Dark theme uses its own arrow color");
 assert.match(theme, /option:hover/);
+
+assert.match(read("app/HomeMarketplaceCards.tsx"), /data-workspace-choices=""\s+role="listbox"/);
+const choices = read("app/ui/WorkspaceDateFields.tsx");
+assert.match(choices, /data-workspace-choices=\{choice \?/);
+assert.match(choices, /role="listbox" aria-label=\{label\}/);
+assert.match(choices, /role="option"\s+aria-selected=\{option.value === value\}/);
+assert.match(choices, /ArrowUp: index - 1, ArrowDown: index \+ 1/);
+
+const cabinets = read("app/ui/MarketplaceCabinets.tsx");
+assert.match(cabinets, /<button type="button" aria-pressed="true">ХоумУют<\/button>/);
+assert.match(cabinets, /<button type="button" disabled aria-pressed="false"[^>]*>Аведэкс<\/button>/);
+assert.doesNotMatch(cabinets, /onClick=|fetch\(/, "No switching or requests before the second account is connected");
+assert.match(read("app/ui/PageHeader.tsx"), /variant === "ozon" \|\| variant === "wildberries"/);
+assert.match(read("app/ozon/financier/FinancierClient.tsx"), /<MarketplaceCabinets market="ozon"/);
+assert.match(read("app/wildberries/financier/WbFinancierClient.tsx"), /<MarketplaceCabinets market="wildberries"/);
+assert.match(read("app/order-heatmap/HeatmapChart.tsx"), /market !== "yandex-market" && <MarketplaceCabinets/);
 assert.equal((theme.match(/background-image:[^\n]+!important/g)||[]).length,4,
   "Two search magnifiers and two select arrows, one per theme each");
 assert.match(pilot, /className="workspace-search-field" aria-label="Поиск товара"/);

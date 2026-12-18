@@ -51,6 +51,7 @@ const DEFAULT_PERIODS: PeriodMap = {
   wildberries: "2026-09",
   "yandex-market": "2026-09",
 };
+const MONTH_MENU_WIDTH = 128;
 const PERIODS: { value: HomePeriod; label: string }[] = [
   { value: "2026-09", label: "Сентябрь" },
   { value: "2026-10", label: "Октябрь" },
@@ -572,12 +573,14 @@ export default function HomeMarketplaceCards({ metrics }: {
         <div
           id={"home-month-options-" + openedMonthId}
           className="home-marketplace-month-menu"
+          data-workspace-choices=""
           role="listbox"
           aria-label={"Выбор месяца: " + metrics.find(item => item.id === openedMonthId)?.title}
           style={{
+            width: MONTH_MENU_WIDTH,
             left: Math.max(0, Math.min(
-              boardSize.width - 106,
-              layout[openedMonthId].x + layout[openedMonthId].width - 118,
+              boardSize.width - MONTH_MENU_WIDTH,
+              layout[openedMonthId].x + layout[openedMonthId].width - MONTH_MENU_WIDTH - 12,
             )),
             top: layout[openedMonthId].y + 44,
           }}
@@ -603,10 +606,7 @@ export default function HomeMarketplaceCards({ metrics }: {
               role="option"
               key={period.value}
               aria-selected={periods[openedMonthId] === period.value}
-              className={
-                "home-marketplace-month-option" +
-                (periods[openedMonthId] === period.value ? " is-selected" : "")
-              }
+              className="home-marketplace-month-option"
               onClick={() => {
                 changePeriod(openedMonthId, period.value);
                 setOpenedMonthId(null);

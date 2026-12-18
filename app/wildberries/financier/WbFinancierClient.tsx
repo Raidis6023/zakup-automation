@@ -1,6 +1,7 @@
 "use client";
 import {useFinanceState,useInitialReport} from '../../components/finance/finance-view';
 import { DateField } from "@/app/ui/WorkspaceDateFields";
+import MarketplaceCabinets from "../../ui/MarketplaceCabinets";
 import { FINANCE_TARIFF_EFFECTIVE_FROM } from "@/lib/finance-tariff-date";
 import FinanceDynamics from "../../components/finance/FinanceDynamics";
 import FinancePanel from '../../components/finance/FinancePanel';
@@ -235,6 +236,7 @@ function exportMissingData(){
 return <div className="ozf-layout">
 <section className="ozf-panel">
 <div className="ozf-filters">
+<MarketplaceCabinets market="wildberries" />
 <label>С даты <DateField  value={from} onChange={e=>setFrom(e.target.value)} /></label>
 <label>По дату включительно <DateField  value={to} onChange={e=>setTo(e.target.value)} /></label>
 <label>КМ <select disabled><option>Все КМ · справочник ожидается</option></select></label>

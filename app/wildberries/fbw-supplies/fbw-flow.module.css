@@ -1,5 +1,7 @@
 .wizard{max-width:1480px;margin:24px auto;padding:0 20px 50px;color:var(--ws-text);font-family:inherit}
-.hero{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;padding:30px 34px;background:var(--ws-surface);border:1px solid var(--ws-border);border-radius:18px}
+.hero{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:20px;padding:30px 34px;background:var(--ws-surface);border:1px solid var(--ws-border);border-radius:18px}
+.hero > :first-child{flex:1 1 360px;min-width:0}
+@media(max-width:700px){.hero > :first-child{flex:auto}}
 .eyebrow{font-size:11px;letter-spacing:1.4px;color:var(--ws-icon);font-weight:700;margin-bottom:10px}
 .hero h1{font-size:30px;font-weight:750;margin:0 0 10px;color:var(--ws-text)}
 .hero p{color:var(--ws-text-secondary);margin:0;max-width:930px;line-height:1.5}
