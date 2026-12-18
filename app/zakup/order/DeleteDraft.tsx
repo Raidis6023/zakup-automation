@@ -8,7 +8,7 @@ export default function DeleteDraft({ id, label }: { id: string; label: string }
   const [pending, start] = useTransition();
   const [message, setMessage] = useState("");
   function remove() {
-    if (pending || !window.confirm("Удалить черновик «" + label + "» вместе с его позициями? Действие нельзя отменить.")) return;
+    if (pending || !window.confirm("Удалить черновик «" + label + "» из работы вместе со всеми позициями? Восстановить его в ПАНДЕ нельзя.")) return;
     setMessage("");
     start(async () => {
       try {

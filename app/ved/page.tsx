@@ -2,6 +2,7 @@
 export const dynamic = "force-dynamic";
 
 import PageHeader from "../ui/PageHeader";
+import { visibleVedOrdersQuery } from "@/lib/procurement/draft-visibility";
 import { getSupabaseServerSecretKey, getSupabaseServerUrl } from "@/lib/supabase/server-credentials";
 import Button from "../ui/Button";
 import ButtonLink from "../ui/ButtonLink";
@@ -394,6 +395,7 @@ Promise<VedOrder[]> {
   const url = [
     `${supabaseUrl}/rest/v1/ved_orders`,
     `?workflow_status=in.(${statuses})`,
+    visibleVedOrdersQuery,
     `&select=${select}`,
     `&order=created_at.desc`,
   ].join(

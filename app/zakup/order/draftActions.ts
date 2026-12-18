@@ -11,15 +11,16 @@ export async function deleteDraft(id: string) {
   const access = await readProcurementAccess();
   if (!access?.canEdit) return "Недостаточно прав для удаления черновика.";
 
-  const { data, error } = await createAdminClient().rpc("delete_procurement_draft", {
-    p_order_id: id, p_actor_id: access.user.id,
-  });
-  if (error?.code === "PGRST202" || error?.code === "42883") {
-    return "Удаление черновиков ещё не настроено. Обратитесь к администратору.";
-  }
-  if (error) return error.code === "23503"
-    ? "Удаление невозможно. С черновиком связаны другие записи."
-    : "Не удалось удалить черновик. Попробуйте ещё раз.";
+  // One conditional write keeps the items intact even if handoff wins the race.
+  const { data, error } = await createAdminClient().from("ved_orders")
+    .update({ workflow_status: "cancelled", updated_at: new Date().toISOString() })
+    .eq("id", id)
+    .eq("created_by_user_id", access.user.id)
+    .eq("preparation_department", "procurement")
+    .eq("workflow_status", "draft")
+    .is("first_sent_to_ved_at", null)
+    .select("id");
+  if (error) return "Не удалось удалить черновик. Попробуйте ещё раз.";
   revalidatePath("/zakup/order");
-  return data ? "" : "Черновик уже удалён или передан в работу.";
+  return data?.length ? "" : "Черновик уже удалён или передан в работу.";
 }
