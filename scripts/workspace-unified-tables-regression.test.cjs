@@ -488,7 +488,10 @@ for (const source of [ymResults,wbFin,read("app/ozon/financier/FinancierDetailTa
 }
 const managerPage=read("app/manager/Manager.tsx");
 assert.match(managerPage,/useState\(shift\(yesterday, -6\)\)/);
-assert.match(managerPage,/<FinancePanel kind="summary"[\s\S]*?className="mgr-kpis"[\s\S]*?<\/FinancePanel>[\s\S]*?<Chart [\s\S]*?<FinancePanel kind="products">[\s\S]*?<Products /);
+assert.doesNotMatch(managerPage,/FinancePanel|>Обновить<|Предварительные данные\.|<Chart key=/);
+assert.match(managerPage,/mgr-results[\s\S]*?mgr-dates[\s\S]*?mgr-kpis[\s\S]*?<Chart [\s\S]*?mgr-products[\s\S]*?<Products /);
+assert.match(managerPage,/loading && current && <span className="mgr-loading"/);
+assert.match(managerPage,/!current && <p role="status">Формируем сводку/);
 assert.match(read("app/manager/manager.css"),/\.mgr-scroll th:nth-child\(-n\+5\) > button \{ padding-inline-start: 10px;/);
 assert.match(resultsPanel,/<ChartSwitch [\s\S]*?ozf-chart-caption[\s\S]*?ozf-chart-note[\s\S]*?bi-legend/);
 const chinaClient=read("app/zakup/ChinaTransportPlanClient.tsx");
@@ -545,7 +548,11 @@ assert.match(ozonLayout,/\.ozf-expanded-content table :is\(th,td\)\s*\{[^}]*posi
 assert.match(ozonLayout,/table\.ozf-financial-table > thead > tr > th\s*\{[^}]*position: sticky;/);
 assert.match(resultsPanel,/onClick=\{\(\) => onSwitch\(false\)\}>Показатели/);
 assert.match(metricSource,/<FinanceChartPanel stacked=\{flow\}/);
-assert.match(read("app/manager/Chart.tsx"),/<FinanceChartPanel stacked=\{stack\}/);
+const managerChart=read("app/manager/Chart.tsx");
+assert.match(managerChart,/mgr-chart-bar[\s\S]*?<ChartSwitch stacked=\{stack\}[\s\S]*?className="bi-legend"/);
+assert.doesNotMatch(managerChart,/FinanceChartPanel|ozf-chart-note/);
+assert.deepEqual([...managerChart.split("const structure")[0].matchAll(/label: "([^"]+)"/g)].map(m=>m[1]),
+  ["Выручка","Прибыль от продаж","Реклама","Заказы","Выкупы"]);
 assert.match(metricSource,/type="checkbox" checked=\{metrics.includes\(k\)\}/);
 assert.match(metricSource,/chosen.map\(key=>/);
 assert.match(metricSource,/lineOnly label=/);

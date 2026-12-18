@@ -4,6 +4,7 @@ import { readProcurementAccess } from "@/lib/procurement/access";
 import ButtonLink from "@/app/ui/ButtonLink";
 import PageHeader from "@/app/ui/PageHeader";
 import ProcurementDraftStart from "./ProcurementDraftStart";
+import DeleteDraft from "./DeleteDraft";
 import "../procurement-workspace.css";
 
 export const dynamic = "force-dynamic";
@@ -17,7 +18,7 @@ export default async function ProcurementOrderPage() {
   if (!access) redirect("/login");
 
   const { data: drafts, error } = await createAdminClient().from("ved_orders")
-    .select("id,created_at,order_number")
+    .select("id,created_at,order_number,first_sent_to_ved_at")
     .eq("created_by_user_id", access.user.id)
     .eq("preparation_department", "procurement").eq("workflow_status", "draft")
     .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(100);
@@ -36,7 +37,11 @@ export default async function ProcurementOrderPage() {
             <tbody>{drafts.map(draft => <tr key={draft.id}>
               <td>{draft.order_number || "Заказ в Китай"}</td>
               <td>{formatDate.format(new Date(draft.created_at))}</td>
-              <td><ButtonLink href={"/zakup/order/" + draft.id} variant="secondary">Открыть</ButtonLink></td>
+              <td><div className="procurement-draft-actions">
+                <ButtonLink href={"/zakup/order/" + draft.id} variant="secondary">Открыть</ButtonLink>
+                {access.canEdit && !draft.first_sent_to_ved_at && <DeleteDraft id={draft.id}
+                  label={draft.order_number || "Заказ в Китай от " + formatDate.format(new Date(draft.created_at))} />}
+              </div></td>
             </tr>)}</tbody>
           </table>
         </div> : <p>Черновиков пока нет.</p>}

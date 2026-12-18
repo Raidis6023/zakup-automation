@@ -1,87 +1,54 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import BiChart from "../components/finance/BiChart";
-import { FinanceChartPanel } from "../components/finance/FinancePanel";
-import { dailyChanges, percentageComposition, type FinancePoint, type FinanceMetric } from "../components/finance/finance-series";
-import { prepareFinanceSeries } from "../components/finance/finance-series-cache";
-import { byDay, dayCount, shift, type MarketReport, type Period } from "./report";
+import { ChartSwitch } from "../components/finance/FinancePanel";
+import { percentageComposition, type FinancePoint, type FinanceMetric } from "../components/finance/finance-series";
+import { dayCount, type Period } from "./report";
 
 export const metrics = [
+  { key: "revenue", label: "Выручка", color: "#198275", unit: "₽" },
+  { key: "profit", label: "Прибыль от продаж", color: "#cf7035", unit: "₽" },
+  { key: "advertising", label: "Реклама", color: "#c45387", unit: "₽" },
   { key: "orders", label: "Заказы", color: "#3671c8", unit: "шт." },
   { key: "buyouts", label: "Выкупы", color: "#9466d5", unit: "шт." },
-  { key: "revenue", label: "Выручка", color: "#198275", unit: "₽" },
-  { key: "profit", label: "Операционная прибыль", color: "#cf7035", unit: "₽" },
-  { key: "advertising", label: "Реклама", color: "#c45387", unit: "₽" },
 ] as const;
 const structure = [
-  { key: "profit", label: "Операционная прибыль", color: "#26856b" },
+  { key: "profit", label: "Прибыль от продаж", color: "#26856b" },
   { key: "advertising", label: "Реклама", color: "#ad5a21" },
-  { key: "inbound", label: "Логистика вход", color: "#466fb8" },
+  { key: "inbound", label: "Себестоимость + ТК Маяк", color: "#466fb8" },
   { key: "marketplace", label: "Затраты МП", color: "#6b508c" },
 ] as const;
 
-type Props = { reports: MarketReport[]; period: Period; selected: FinanceMetric[]; revision: number };
+type Props = {
+  points: FinancePoint[] | null;
+  period: Period;
+  selected: FinanceMetric[];
+  loadLong: () => void;
+  busy: boolean;
+};
 
-export default function Chart({ reports, period, selected, revision }: Props) {
+export default function Chart({ points, period, selected, loadLong, busy }: Props) {
   const [stack, setStack] = useState(false);
   const [zero, setZero] = useState(false);
-  const [allowLong, setAllowLong] = useState(false);
-  const [points, setPoints] = useState<FinancePoint[]>();
-  const [error, setError] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-  const { from, to } = period;
-  const deferred = reports.some(r => r.market === "ozon") && dayCount(period) > 31 && !allowLong;
-
-  useEffect(() => {
-    if (deferred) return;
-    let live = true;
-    async function load() {
-      const series: FinancePoint[][] = [];
-      for (const report of reports) {
-        if (report.market !== "ozon") { series.push(report.daily); continue; }
-        // Ozon provides compact daily snapshots. Limit work queued after a date change.
-        const daily: FinancePoint[] = [];
-        for (let start = from; start <= to && live; start = shift(start, 7)) {
-          const end = shift(start, 6);
-          const bundle = await prepareFinanceSeries("ozon", start, end < to ? end : to, "manager-" + revision + "-" + attempt);
-          daily.push(...dailyChanges(bundle, "ozon"));
-        }
-        series.push(daily);
-      }
-      if (live) setPoints(byDay(series, { from, to }));
-    }
-    load().catch(() => { if (live) setError(true); });
-    return () => { live = false; };
-  }, [reports, from, to, deferred, attempt, revision]);
-
   const lines = metrics.filter(m => selected.includes(m.key));
   const series = stack ? [...structure] : lines;
   const data = (points ?? []).map(p => ({
     day: p.day, values: stack ? percentageComposition(p.composition ?? p.v) : p.v,
   }));
-  const gaps = data.some(p => series.some(s => p.values[s.key] == null));
   const available = data.some(p => series.some(s => p.values[s.key] != null));
-  const notes: string[] = [];
-  if (available && !deferred && !error) {
-    if (gaps || points?.some(p => p.provisional)) {
-      notes.push(stack ? "Доли рассчитаны по известным статьям затрат и прибыли." :
-        "Данные предварительные. Пропуски на графике означают, что данных нет.");
-    }
-    if (!stack && selected.includes("advertising")) {
-      notes.push("На графике показаны расходы кампаний по дням. Начисления по товарам могут отличаться.");
-    }
-  }
-  return <FinanceChartPanel stacked={stack} onSwitch={setStack} series={series} note={notes.join(" ") || undefined}
-    controls={<button className="ozf-btn" aria-pressed={zero} onClick={() => setZero(!zero)}>
-      {zero ? "Шкала от нуля" : "Автомасштаб"}</button>}>
-    {deferred ? <button className="ozf-btn" onClick={() => setAllowLong(true)}>Загрузить график за {dayCount(period)} дн.</button>
-      : error ? <p role="alert">Не удалось получить динамику. <button className="ozf-btn" onClick={() => {
-        setError(false); setAttempt(a => a + 1);
-      }}>Повторить</button></p>
+  return <section className="ozf-panel mgr-chart" aria-label="Динамика и структура">
+    <div className="mgr-chart-bar">
+      <ChartSwitch stacked={stack} onSwitch={setStack} />
+      <div className="bi-legend">{series.map(s =>
+        <span key={s.key}><i style={{ background: s.color }} aria-hidden="true"/>{s.label}</span>
+      )}</div>
+      {!stack && <button className="ozf-btn" aria-pressed={zero} onClick={() => setZero(!zero)}>
+        {zero ? "Шкала от нуля" : "Автомасштаб"}</button>}
+    </div>
+    {points === null ? <button className="ozf-btn" disabled={busy} onClick={loadLong}>Загрузить график за {dayCount(period)} дн.</button>
       : !series.length ? <p>Выберите показатели на плашках выше.</p>
-      : !points ? <div className="bi-skeleton" role="status">Загружаем динамику…</div>
       : !available ? <p>Недостаточно данных для графика по выбранным площадкам.</p>
       : <BiChart points={data} series={series} stacked={stack} insidePercent={stack} lineOnly={!stack}
           zero={zero} unit={stack ? "%" : lines[0]?.unit} label={stack ? "Доли затрат и прибыли по дням" : "Показатели по дням"} />}
-  </FinanceChartPanel>;
+  </section>;
 }

@@ -2,6 +2,15 @@ export type FinanceMetric='orders'|'buyouts'|'revenue'|'profit'|'advertising';
 export type Values=Record<FinanceMetric|'marketplace'|'inbound',number|null>;
 export type Report={rows:Array<Record<string,unknown>>;totals?:Record<string,number|null>;unallocated_amount?:number;ads_covered?:boolean;advertising?:{finance_total:number;partial_performance_total?:number|null};missing_days?:string[];advertisingPartial?:{total:boolean;article:boolean}};
 export type FinancePoint={day:string;v:Values;composition?:Values;provisional?:boolean;adUnconfirmed?:boolean};
+
+// Derive both slices from the same gross amount. Some reports already supply
+// a net marketplace residual. Subtracting advertising from that field again
+// would understate fees. A credit must not turn into a second expense.
+function marketplaceCosts(revenue:number|null,profit:number|null,inbound:number|null,advertising:number|null) {
+ if(revenue==null||profit==null||inbound==null||advertising==null)return null;
+ const gross=revenue-profit-inbound;
+ return Math.max(0,Math.round((gross-Math.abs(advertising))*100)/100);
+}
 function ozonCampaignSpend(report:Report,rows:Report['rows'],whole:boolean):number|null{
  if(whole){
   const total=report.advertising?.partial_performance_total;
@@ -25,16 +34,12 @@ export function amounts(d:Report,market:string,offer?:string,offers?:string[]):V
  // The visual advertising metric uses campaign-day spend when it is available;
  // bookkeeping/P&L still uses Seller postings and never charges it twice.
  if(market==='ozon')advertising=ozonCampaignSpend(d,rows,whole)??advertising;
- // This composition describes actual Seller ledger charges, not the
- // independent Performance campaign spend. A booked zero is valid here when
- // the Seller ledger day is loaded; its campaign completeness is flagged
- // separately and must never be presented as "no advertising campaigns".
  const packingKey=ym?'packing':'packing_expense';
  // Legacy reports had no packing field at all. Keep their established chart
  // semantics, but do not turn an explicitly missing new packing rate into zero.
  const pack=rows.some(r=>Object.prototype.hasOwnProperty.call(r,packingKey))?sum(packingKey):0;
  const inbound=cogs===null||mayak===null||pack===null?null:cogs+mayak+pack;
- const marketplace=revenue===null||profit===null||inbound===null||advertising===null?null:revenue-profit-inbound-advertising;
+ const marketplace=marketplaceCosts(revenue,profit,inbound,advertising);
  return {orders:qty(ym?'orders':'order_count'),buyouts:qty(ym?'buyouts':'buyout_units'),revenue,profit,advertising,inbound,marketplace};}
 
 export function percentageComposition(v:Values):Record<string,number|null>{
@@ -42,7 +47,7 @@ export function percentageComposition(v:Values):Record<string,number|null>{
  // Unknown categories stay unknown. Draw the shares of *known* components
  // instead of hiding known spending because another accounting entry is late.
  const normalized:Record<(typeof keys)[number],number|null>={
-  marketplace:v.marketplace==null?null:Math.abs(v.marketplace),
+  marketplace:v.marketplace==null?null:marketplaceCosts(v.revenue,v.profit,v.inbound,v.advertising),
   inbound:v.inbound==null?null:Math.abs(v.inbound),
   advertising:v.advertising==null?null:Math.abs(v.advertising),
   profit:v.profit==null?null:Math.max(0,v.profit),
@@ -67,7 +72,7 @@ export function compositionAmounts(d:Report,market:string,offer?:string,offers?:
  const campaignSpend=stats!=null&&Number.isFinite(Number(stats))&&Number(stats)>0?Number(stats):null;
  const withCampaign=(v:Values):Values=>campaignSpend===null?v:{
   ...v,advertising:campaignSpend,
-  marketplace:v.revenue===null||v.profit===null||v.inbound===null?null:v.revenue-v.profit-v.inbound-campaignSpend
+  marketplace:marketplaceCosts(v.revenue,v.profit,v.inbound,campaignSpend)
  };
  const adUnconfirmed=d.ads_covered!==true||
    (campaignSpend!==null&&Math.abs(d.advertising?.finance_total??0)<0.005);
@@ -79,7 +84,7 @@ export function compositionAmounts(d:Report,market:string,offer?:string,offers?:
  const revenue=total('revenue'),profit=total('estimated_result');
  const inbound=total('cogs')+total('mayak_expense')+total('packing_expense'),advertising=-total('advertising_amount');
  return {v:withCampaign({...all,revenue,profit,inbound,advertising,
-  marketplace:revenue-profit-inbound-advertising}),provisional:true,adUnconfirmed};
+  marketplace:marketplaceCosts(revenue,profit,inbound,advertising)}),provisional:true,adUnconfirmed};
 }
 type WbDay = {
  day:string;
@@ -108,7 +113,7 @@ export function wbDailyPoints(daily:readonly WbDay[], ads:readonly WbAd[], artic
   // A product's campaign spend is known, but common booked promotion in
   // WB's invoices is not assigned to a specific article for each day.
   const booked=article?null:day.booked_advertising??null;
-  const marketplace=booked===null||revenue===null||profit===null||inbound===null?null:revenue-profit-inbound-booked;
+  const marketplace=marketplaceCosts(revenue,profit,inbound,booked);
   const v:Values={
    orders:day.orders_total==null?null:article?day.orders_by_nm?.[article]??0:day.orders_total,
    buyouts:sum(row=>row.buyouts),revenue,profit,inbound,marketplace,

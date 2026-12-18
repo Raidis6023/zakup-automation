@@ -229,13 +229,13 @@ export default function FinancierDetailTable({
       {name:"Финансовый результат",rows:rows.map(r=>{
         const ad=advertising(r),hold=storage(r),share=adShare(r);
         return {"Код товара":r.master_code,"КМ":r.manager,"Артикул":r.offer_id,"Товар":r.name,
-          "Операционная прибыль, ₽":r.estimated_result,"Выручка, ₽":r.revenue,"Начисления Ozon, ₽":r.ozon_amount,
+          "Прибыль от продаж, ₽":r.estimated_result,"Выручка, ₽":r.revenue,"Начисления Ozon, ₽":r.ozon_amount,
           "Реклама, ₽":ad,"ДРР, %":share===null?null:Number((share*100).toFixed(4)),
           "Хранение, ₽":hold,"Заказы, шт":r.order_count,"Отмены, шт":r.cancelled_units,"Выкупы, шт":r.buyout_units,
           "Себестоимость, ₽":r.cogs,"Себестоимость, ₽/шт":r.unit_cost,"ТК Маяк, ₽":r.mayak_expense,
           "ТК Маяк, ₽/шт":r.mayak_unit,"Чего не хватает":r.data_gaps.join("; ")};
       })},
-      {name:"Итоги",rows:[{"Период с":data?.from,"Период по":data?.to,"Операционная прибыль, ₽":operatingProfit,
+      {name:"Итоги",rows:[{"Период с":data?.from,"Период по":data?.to,"Прибыль от продаж, ₽":operatingProfit,
         "Выручка, ₽":sumRevenue,"Статус прибыли":profitIsPartial?"Неполный расчёт":"Расчёт по всем артикулам","Артикулов без прибыли":missingProfitCount,"Реклама по начислениям Seller, ₽":sellerAdGlobal??numericSum(rows,r=>r.advertising_amount),"Реклама по SKU Performance (справочно), ₽":referenceBySku,"Хранение, ₽":storageAmount,"Артикулов":rows.length}]}
     ]);
   }
@@ -258,7 +258,7 @@ export default function FinancierDetailTable({
   const totalOzon=knownSum(rows,r=>r.ozon_stock),totalBalance=[totalMain,totalOx,totalOzon].every(x=>x!==null)?Number(totalMain)+Number(totalOx)+Number(totalOzon):null;
   const kpis=[
     {name:"Выручка",value:money(sumRevenue),tone:""},
-    {name:profitIsPartial?"Операционная прибыль (предв.)":"Операционная прибыль",
+    {name:profitIsPartial?"Прибыль от продаж (предв.)":"Прибыль от продаж",
       value:money(operatingProfit),tone:moneyTone(operatingProfit)},
     {name:profitIsPartial?"Рентабельность (предв.)":"Рентабельность",value:pct(profitability),tone:moneyTone(profitability)},
     {name:"Реклама",
@@ -269,7 +269,7 @@ export default function FinancierDetailTable({
   ];
   const defs:Array<[SortKey,string]>=[
     ["master_code","Код товара"],["manager","КМ"],["offer_id","Артикул"],
-    ["estimated_result","Операционная прибыль"],["revenue","Выручка"],
+    ["estimated_result","Прибыль от продаж"],["revenue","Выручка"],
     ["ad","Реклама, ₽"],["drr","ДРР"],["storage","Хранение, ₽"],
     ["orders","Заказы"],["cancelled","Отмены"],["buyout","Расч. выкупы*"],
     ["roas","ROAS"],["transit","Товары в пути"],["transit_revenue","Выручка с товарами в пути"],
@@ -295,16 +295,16 @@ export default function FinancierDetailTable({
     </>}>
     <div className="ozf-kpi-grid">{kpis.map(k=>
       <div key={k.name} className={"ozf-kpi "+k.tone}>
-        {(k.name==='Выручка'||k.name.startsWith('Операционная прибыль'))?<button type="button" className="ozf-kpi-link" onClick={()=>setGraphMetric(k.name==='Выручка'?'revenue':'profit')}>{k.name}</button>:<span>{k.name}</span>}<strong>{k.value}</strong>
+        {(k.name==='Выручка'||k.name.startsWith('Прибыль от продаж'))?<button type="button" className="ozf-kpi-link" onClick={()=>setGraphMetric(k.name==='Выручка'?'revenue':'profit')}>{k.name}</button>:<span>{k.name}</span>}<strong>{k.value}</strong>
       </div>)}
     </div>
-    {profitIsPartial && <p className="ozf-notice" role="status">Операционная прибыль предварительная. {adReferenceOnly || adUnknown ? "Реклама подтверждена не полностью." : "Часть позиций требует проверки исходных данных."}</p>}
+    {profitIsPartial && <p className="ozf-notice" role="status">Прибыль от продаж предварительная. {adReferenceOnly || adUnknown ? "Реклама подтверждена не полностью." : "Часть позиций требует проверки исходных данных."}</p>}
     <details className="ozf-data-details">
       <summary>Подробности о полноте данных и остатках</summary>
     {includeUnallocated&&referenceBySku!==null&&<p className="ozf-notice" role="status" style={{marginTop:8}}>
       Реклама по кампаниям Performance за {data?.from} — {data?.to}: {money(-Math.abs(referenceBySku))}{!data?.ads_covered?' (данные пока неполные)':''}.
       Начисления рекламы Seller за тот же период: {sellerAdGlobal===null||sellerAdvertisingUnconfirmed?'ещё не подтверждены':money(sellerAdGlobal)}.
-      Даты начисления и даты рекламных показов могут отличаться. В операционной прибыли расход Seller остаётся учтён только один раз.
+      Даты начисления и даты рекламных показов могут отличаться. В прибыли от продаж расход Seller остаётся учтён только один раз.
       {Number(data?.ads_unmapped_spend??0)>0&&<> Из расходов Performance {money(-Math.abs(Number(data?.ads_unmapped_spend)))} пока не сопоставлены с артикулами ({data?.ads_unmapped_skus} SKU); эта сумма включена в общий показатель, но не распределена по товарам.</>}
     </p>}
     {missingProfitCount>0&&<p className="ozf-notice" role="status" style={{marginTop:8}}>
@@ -428,7 +428,7 @@ export default function FinancierDetailTable({
                       <td className={moneyTone(item.amount)}>{money(item.amount)}</td>
                     </tr>
                   )}
-                  <tr className="ozf-breakdown-total"><td>Операционная прибыль</td>
+                  <tr className="ozf-breakdown-total"><td>Прибыль от продаж</td>
                     <td>Итог</td><td>—</td><td className={moneyTone(selectedArticle.estimated_result)}>
                     {money(selectedArticle.estimated_result)}</td>
                   </tr>

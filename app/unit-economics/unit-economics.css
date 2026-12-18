@@ -141,3 +141,30 @@
 }
 
 .unit-model-tabs button { inline-size: calc(3ch + 2 * var(--ui-control-padding-x-compact) + 10px); }
+
+/* The workspace already accounts for the top bar. Only the tariff list
+   shrinks to fit. Leave the document scrollable for imports and small screens. */
+.unit-page.tariff-reference { min-height: 0; padding-bottom: 0; }
+.tariff-reference .unit-table-scroller { overflow: auto; }
+@media (min-width: 960px) and (min-height: 660px) {
+  .home-shell:has(.tariff-reference) > .home-main {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    height: 100dvh;
+    min-height: 0;
+  }
+  .home-shell > .home-main > .home-content:has(.tariff-reference),
+  .home-shell .workspace-content--module .tariff-reference,
+  .tariff-reference > .unit-body {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+  }
+  .home-shell > .home-main > .home-content:has(.tariff-reference) { padding-bottom: 12px; }
+  .tariff-reference > :not(.unit-body),
+  .tariff-reference > .unit-body > :not(.unit-table-scroller) { flex: none; }
+  .tariff-reference > .unit-body > .unit-table-scroller { min-height: 110px; flex: 0 1 auto; }
+}

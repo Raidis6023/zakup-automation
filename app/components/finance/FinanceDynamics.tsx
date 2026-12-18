@@ -6,7 +6,7 @@ import {dailyChanges,percentageComposition,type FinanceMetric,type FinancePoint}
 import {prepareFinanceSeries} from './finance-series-cache';
 export {amounts} from './finance-series';
 export type {FinanceMetric} from './finance-series';
-const names={orders:'Заказы',buyouts:'Выкупы',revenue:'Выручка',profit:'Операционная прибыль',marketplace:'Затраты МП',advertising:'Реклама',inbound:'Логистика вход'};
+const names={orders:'Заказы',buyouts:'Выкупы',revenue:'Выручка',profit:'Прибыль от продаж',marketplace:'Затраты МП',advertising:'Реклама',inbound:'Себестоимость + ТК Маяк'};
 const colors={orders:'#3671c8',buyouts:'#8660c0',revenue:'#198275',profit:'#bc6232',advertising:'#ae4178'};
 const metricKeys=['orders','buyouts','revenue','profit','advertising'] as const;
 const structureKeys=['profit','advertising','inbound','marketplace'] as const;
