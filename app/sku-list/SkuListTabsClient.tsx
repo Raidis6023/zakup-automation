@@ -1,6 +1,7 @@
 "use client";
 
 import { TaskLauncher } from "@/app/tasks/TaskComposer";
+import { marketCode, onRead, track } from "@/lib/usage/client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Button from "@/app/ui/Button";
@@ -143,6 +144,28 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo }: {
     });
   }, [activeTab, cards, metrics, searchQuery, statusFilter, sort, descending]);
 
+  const tableRef = useRef<HTMLTableElement>(null);
+  const pendingUsage = useRef<"search" | "market" | "reset" | "status" | null>(null);
+  useEffect(() => {
+    if (tableRef.current && catalog) return onRead(tableRef.current, () => track("sku.list", "read"));
+  }, [catalog]);
+  useEffect(() => {
+    const action = pendingUsage.current;
+    if (!action || !catalog) return;
+    const timer = setTimeout(() => {
+      if (!document.hidden && tableRef.current?.getClientRects().length) {
+        track(action === "search" ? "sku.search" : "sku.filter", action, rows.length ? "result" : "empty",
+          { market: marketCode(activeTab), reason: rows.length ? undefined : "empty" });
+      }
+      pendingUsage.current = null;
+    }, action === "search" ? 650 : 0);
+    return () => clearTimeout(timer);
+  }, [activeTab, statusFilter, searchQuery, rows.length, catalog]);
+  useEffect(() => {
+    if (preview) track("sku.preview", "open", "result", { market: marketCode(activeTab),
+      reason: preview.enot ? undefined : "unlinked" });
+  }, [preview, activeTab]);
+
   async function save(enot: string, change: StatusChange) {
     if (savingRef.current) return;
     savingRef.current = true;
@@ -185,7 +208,7 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo }: {
   }
 
   function statusButton(row: DisplayRow) {
-    return <Button variant="secondary" className="sku-list-status-button" aria-haspopup="dialog"
+    return <Button variant="secondary" className="sku-list-status-button" aria-haspopup="dialog" data-usage="sku.status"
       onClick={() => { setStatusError(""); setStatusProduct(row); }}>
       Статусы и признаки
     </Button>;
@@ -208,7 +231,10 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo }: {
             const id = market.id as typeof activeTab;
             return <button type="button" key={id} aria-pressed={activeTab === id}
               className={`sku-list-tab sku-list-tab--${id === "yandex_market" ? "yandex" : id}${activeTab === id ? " sku-list-tab--active" : ""}`}
-              onClick={() => { setActiveTab(id); setStatusFilter("all"); }}>{market.label}</button>;
+              onClick={() => {
+                if (id !== activeTab || statusFilter !== "all") pendingUsage.current = id === "all" ? "reset" : "market";
+                setActiveTab(id); setStatusFilter("all");
+              }}>{market.label}</button>;
           })}
         </div>
         <div className="sku-list-period-controls">
@@ -220,11 +246,15 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo }: {
         <div className="sku-list-filters">
           <label className="sku-list-search">
             <input className="workspace-search-field" placeholder="Поиск товара" aria-label="Поиск товара в списке артикулов" type="search" autoComplete="off" value={searchQuery}
+              data-usage="sku.search" onInput={event => { pendingUsage.current = event.currentTarget.value.trim() ? "search" : null; }}
               onChange={event => setSearchQuery(event.target.value)} />
           </label>
           <label className="sku-list-filter-status">
-            <select aria-label="Фильтр по статусу товара" value={statusFilter}
-              onChange={event => setStatusFilter(event.target.value as typeof statusFilter)}>
+            <select aria-label="Фильтр по статусу товара" value={statusFilter} data-usage="sku.filter"
+              onChange={event => {
+                pendingUsage.current = event.target.value === "all" ? "reset" : "status";
+                setStatusFilter(event.target.value as typeof statusFilter);
+              }}>
               <option value="all">Все статусы</option>
               {[...localStatuses, ...globalFlags].map(status => <option key={status}>{status}</option>)}
             </select>
@@ -245,7 +275,7 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo }: {
       <div className="sku-list-table-card">
         <div className="sku-list-table-scroll">
           <div className="sku-list-table-inner">
-            <table className="sku-list-table">
+            <table className="sku-list-table" ref={tableRef}>
               <colgroup>
                 <col className="sku-list-col-enot" /><col className="sku-list-col-status" />
                 {activeTab !== "all" && <><col className="sku-list-col-sku" /><col className="sku-list-col-seller" /></>}
@@ -274,7 +304,7 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo }: {
                   <td className="sku-wide">{row.enot ?? "—"}</td>
                   <td className="sku-list-status-cell sku-wide">{statusButton(row)}</td>
                   {activeTab !== "all" && <><td className="sku-wide">{row.cards[0].sku ?? "—"}</td><td className="sku-wide">{row.article}</td></>}
-                  <td><button type="button" className="sku-product-open" aria-haspopup="dialog" onClick={() => setPreview(row)}>
+                  <td><button type="button" className="sku-product-open" aria-haspopup="dialog" data-usage="sku.preview" onClick={() => setPreview(row)}>
                     {productPhoto(row)}<span>{row.name ?? row.article}</span>
                   </button>
                     <div className="sku-compact sku-meta">

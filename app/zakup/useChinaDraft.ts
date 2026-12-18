@@ -3,6 +3,7 @@
 import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { createChinaTransportDraft } from "../actions";
+import { track } from "@/lib/usage/client";
 
 type DraftInput = Omit<Parameters<typeof createChinaTransportDraft>[0], "requestId">;
 
@@ -28,8 +29,10 @@ export function useChinaDraft() {
           router.push("/zakup/order/" + result.orderId);
           return;
         }
+        track("proc.draft", "create", "error", {entry:input.runId?"calculation":"manual",reason:"validation"});
         setError(result.error ?? "Не удалось открыть заказ");
       } catch {
+        track("proc.draft", "create", "error", {entry:input.runId?"calculation":"manual",reason:"network"});
         setError("Не удалось связаться с сервером. Повторите попытку.");
       }
       submitting.current = false;

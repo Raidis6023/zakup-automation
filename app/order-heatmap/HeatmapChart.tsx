@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { currentEntry, marketCode, onRead, operation, track } from "@/lib/usage/client";
 import { maxDays, type Market } from "@/lib/order-heatmap";
 import styles from "./heatmap.module.css";
 import Button from "../ui/Button";
@@ -69,9 +70,20 @@ export default function HeatmapChart({ market, label, articleLabel, source, from
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [requestSource,setRequestSource]=useState<"period"|"article">("period");
+  const allChart = useRef<HTMLDivElement>(null);
+  const detailChart = useRef<HTMLDivElement>(null);
+  const attempt = useRef<{op:string; action:string; started:number; retried:boolean; entry:ReturnType<typeof currentEntry>} | null>(null);
+  const failed = useRef(false);
 
   useEffect(() => {
     const controller = new AbortController();
+    const action = job === 0 ? "read" : requestSource;
+    const op = operation(), entry = currentEntry();
+    const started = performance.now();
+    attempt.current = { op, action, started, entry, retried:failed.current };
+    queueMicrotask(() => {
+      if (!controller.signal.aborted) track("mp.heatmap",action,"start",{op,market:marketCode(market),entry});
+    });
     async function read() {
       try {
         const query = new URLSearchParams({ market, ...selection });
@@ -81,16 +93,40 @@ export default function HeatmapChart({ market, label, articleLabel, source, from
         if (data.overall?.hours?.length !== 24 || data.overall?.cancelled?.length !== 24) {
           throw new Error("Получен неполный почасовой отчёт.");
         }
-        if (!controller.signal.aborted) setResult({ data, selection });
+        if (!controller.signal.aborted) {
+          failed.current=false;
+          setResult({ data, selection });
+        }
       } catch (failure) {
-        if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "Не удалось загрузить заказы.");
+        if (!controller.signal.aborted) {
+          failed.current=true;
+          track("mp.heatmap",action,"error",{op,market:marketCode(market),entry,
+            duration:Math.min(3600000,Math.round(performance.now()-started)),reason:failure instanceof TypeError?"network":"data"});
+          setError(failure instanceof Error ? failure.message : "Не удалось загрузить заказы.");
+        }
       } finally {
         if (!controller.signal.aborted) setLoading(false);
       }
     }
     void read();
     return () => controller.abort();
-  }, [market, selection, job]);
+  }, [market, selection, job, requestSource]);
+
+  useEffect(() => {
+    const info=attempt.current;
+    if (!result || loading || error || result.selection!==selection || !info) return;
+    const detail=info.action==="article";
+    const data=detail?result.data.selected:result.data.overall;
+    const chart=detail?detailChart.current:allChart.current;
+    const duration=Math.min(3600000,Math.round(performance.now()-info.started));
+    const props={op:info.op,entry:info.entry,market:marketCode(market),duration};
+    if(!data || !data.hours.some(n=>n>0)){
+      track("mp.heatmap",info.action,"empty",{...props,reason:"empty"});
+      return;
+    }
+    if(chart)return onRead(chart,()=>track("mp.heatmap",info.action,"result",
+      {...props,reason:info.retried?"retry":undefined}));
+  },[result,selection,market,loading,error]);
 
   function load(next: Selection, source: "period"|"article") {
     setRequestSource(source);
@@ -126,7 +162,7 @@ export default function HeatmapChart({ market, label, articleLabel, source, from
         {requestSource==="period"&&loading&&<p role="status" className={styles.note}>Загружаем заказы и отмены…</p>}
         {requestSource==="period"&&error&&<p role="alert" className={styles.alert}>{error}</p>}
       </form>
-      {result && <HourlyChart title="Все артикулы" data={result.data.overall} selection={result.selection} label={label} />}
+      {result && <div ref={allChart}><HourlyChart title="Все артикулы" data={result.data.overall} selection={result.selection} label={label} /></div>}
       <form className={styles.panel} onSubmit={search}>
         <fieldset className={styles.filters} disabled={loading}>
           <label className={styles.article}>{articleLabel}<input className="workspace-search-field" name="article" type="search" maxLength={160} required /></label>
@@ -135,8 +171,8 @@ export default function HeatmapChart({ market, label, articleLabel, source, from
         {requestSource==="article"&&loading&&<p role="status" className={styles.note}>Загружаем данные артикула…</p>}
         {requestSource==="article"&&error&&<p role="alert" className={styles.alert}>{error}</p>}
       </form>
-      {result?.data.selected && <HourlyChart title={result.selection.article} data={result.data.selected}
-        selection={result.selection} label={label} />}
+      {result?.data.selected && <div ref={detailChart}><HourlyChart title={result.selection.article} data={result.data.selected}
+        selection={result.selection} label={label} /></div>}
     </div>
   );
 }

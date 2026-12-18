@@ -1,9 +1,19 @@
 "use client";
-import {useCallback,useEffect,useMemo,useState} from "react";
+import {useCallback,useEffect,useMemo,useState,useRef} from "react";
+import { onRead,track } from "@/lib/usage/client";
 import WorkspaceCollapsiblePanel from "../WorkspaceCollapsiblePanel";
 type Product={article:string;name:string;quantity:number;activeQuantity:number;orders:string;classification:"new"|"review";masterCode:string|null;productId:string|null};
 type Result={ok?:boolean;rows?:Product[];error?:string;masterCode?:string;proposedCode?:string};
 type Filter="all"|"new"|"review";
+function NewPositionRead({empty,unlinked}:{empty:boolean;unlinked:boolean}){
+ const marker=useRef<HTMLSpanElement>(null);
+ useEffect(()=>{
+  const container=marker.current?.parentElement;
+  if(container)return onRead(container,()=>track("sku.new","read",empty?"empty":"result",
+    {reason:empty?"empty":unlinked?"unlinked":undefined}));
+ },[empty,unlinked]);
+ return <span hidden ref={marker}/>;
+}
 export default function VedNewProductsClient(){
  const [rows,setRows]=useState<Product[]>([]);
  const [filter,setFilter]=useState<Filter>("all");
@@ -62,6 +72,7 @@ export default function VedNewProductsClient(){
   className="sku-new-section"
  >
   <div className="sku-new-content">
+  {!loading&&!error&&<NewPositionRead empty={!rows.length} unlinked={rows.some(r=>!r.masterCode)}/>}
   <div className="sku-new-tabs">
    <button aria-pressed={filter==="all"} type="button" onClick={()=>setFilter("all")}>Все ({rows.length})</button>
    <button aria-pressed={filter==="new"} type="button" onClick={()=>setFilter("new")}>Новые ({newCount})</button>

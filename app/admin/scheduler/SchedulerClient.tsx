@@ -2,6 +2,7 @@
 import {useCallback,useEffect,useRef,useState} from "react";
 import type {ReactNode} from "react";
 import Link from "next/link";
+import { track } from "@/lib/usage/client";
 import {commandAcknowledgement,schedulerControls,stageWait} from "./model.mjs";
 
 type Warning={reports:number;report_day:string|null;offer_id:string|null;row:number|null;kind?:"WB_ADVERTISING_PARTIAL"|"OZON_ADVERTISING_PARTIAL";daily_coverage?:"full"|"billing_verified"|"cpc_verified";cpc_rows?:number;progress_day?:string|null;campaigns_total?:number|null;campaigns_confirmed?:number|null;campaigns_pending?:number|null;campaigns_failed?:number|null;report_id?:string|null;report_from?:string|null;report_to?:string|null;report_wait_minutes?:number|null;billed_campaigns?:number|null;billed_confirmed?:number|null;pending_campaigns?:number|null};
@@ -126,8 +127,9 @@ export default function SchedulerClient(){
       // The regular heartbeat poll owns the live snapshot. Diagnostic evidence
       // is displayed independently and labelled with its requested period.
       setCoverage(payload.coverage);setAdHealth(payload.advertising??null);
+      track("admin.scheduler","diagnose");
       await refresh();
-    }catch{setDiagnosticError("Не удалось проверить покрытие данных.");}finally{setDiagnosticBusy(false);}
+    }catch{track("admin.scheduler","diagnose","error",{reason:"data"});setDiagnosticError("Не удалось проверить покрытие данных.");}finally{setDiagnosticBusy(false);}
   }
   async function command(action:Command,selector=""){
     if(!data||commandLock.current||

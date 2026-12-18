@@ -1,4 +1,5 @@
 "use client";
+import { track } from "@/lib/usage/client";
 
 import { TaskLauncher } from "@/app/tasks/TaskComposer";
 
@@ -3166,6 +3167,7 @@ export default function VedOrderDetailClient(
       caughtError
     ) {
 
+      track("proc.handoff","submit","error",{entry:"manual",reason:caughtError instanceof TypeError?"network":"validation"});
       setHandoffError(
         caughtError instanceof Error
           ? caughtError.message
@@ -4812,7 +4814,7 @@ export default function VedOrderDetailClient(
           )}
           {preparationEditable && (
             <Button variant="secondary" disabled={!handoff?.ready || !chinaLoadReady || sendingHandoff || loadingHandoff}
-              onClick={() => void sendToVed()}>
+              data-usage="proc.handoff" onClick={() => void sendToVed()}>
               {sendingHandoff ? "Передаём…" : "Передать в ВЭД"}
             </Button>
           )}

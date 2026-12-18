@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { usePathname } from "next/navigation";
 
 import WorkspaceShell from "./WorkspaceShell";
+import UsageObserver from "./UsageObserver";
 import WorkspaceFileDrop from "./ui/WorkspaceFileDrop";
 
 // ============================================================
@@ -65,6 +66,7 @@ export default function WorkspaceRouteFrame({
       module={pathname !== "/"}
     >
       {children}
+      <UsageObserver pathname={pathname} />
       <WorkspaceFileDrop key={pathname} />
     </WorkspaceShell>
   );
