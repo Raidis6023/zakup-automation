@@ -23,7 +23,8 @@ export async function withSchedulerV8Receipt<T extends Response>(route:string,re
   const background=advertisingBackgroundRoute(route)&&request.headers.get("X-Panda-Scheduler-Background")==="1";
   await createAdminClient().from("app_audit_events").insert({
    module:"system",action:"sync_terminal_receipt",result:"success",object_type:"system_route",object_id:route,title:"Завершён запрос Планировщика v8",
-   details:{engine_version:8,source:"scheduler",attempt_key:key,target_day:target,state:classified.state,retry_at:retryAt,component:componentResult(body,now,route),...(background?{background:true,daily_invalidated:advertisingDailyInvalidated(route,body,target)}:{}),
+   details:{...(route==="/api/agents/wb-finance-ads-cron"&&typeof body.advertising?.archive_pending==="boolean"?
+      {wb_archive_pending:body.advertising.archive_pending}:{}),engine_version:8,source:"scheduler",attempt_key:key,target_day:target,state:classified.state,retry_at:retryAt,component:componentResult(body,now,route),...(background?{background:true,daily_invalidated:advertisingDailyInvalidated(route,body,target)}:{}),
     ...(route==="/api/agents/ozon-finance-ads"?{retry_scope:body.retry_scope==="history"?"history":"provider"}:{}),...(warning?{warning}:{})}
   }).abortSignal(AbortSignal.timeout(2500));
  }catch{/* No receipt: the affected lane stays isolated until verified. */}

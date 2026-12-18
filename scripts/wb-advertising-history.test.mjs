@@ -1,0 +1,171 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {PGlite} from "@electric-sql/pglite";
+import {advertisingWindowKey} from "../lib/wb/advertising-recovery.mjs";
+import {planHistory,historyChanges,runHistoryBatches,dayMetrics,unverifiedCampaigns,
+  nextHistoryDay,historyDates,selectHistoryWindow} from "../lib/wb/advertising-history.mjs";
+import {wbBackgroundDeadline,wbBackgroundDue} from "../infra/scheduler/status.mjs";
+
+const now=Date.parse("2026-12-18T03:00:00Z");
+const stamp=new Date(now).toISOString();
+const first="2026-11-20",last="2026-12-17";
+const days=Array.from({length:28},(_,i)=>new Date(Date.parse(first)+86400000*i).toISOString().slice(0,10));
+const entry=(day,ids=[1,2],extra={})=>({key:advertisingWindowKey(day,day),updatedAt:stamp,progress:{
+  from:day,to:day,ids,next:ids.length,deferred:ids,attempts:{},excluded:[],stats:{},rows_saved:0,
+  ledger_at:stamp,ledger:{charges:{1:{events:1,amount:15}},events:1,total:15},...extra}});
+const row=(date,advertId=1,spend=15)=>({date,advertId,placement:"search",currency:"RUB",nmId:77,
+  conversionType:"direct",views:12,clicks:2,atbs:1,orders:1,shks:1,sum:spend,sumPrice:90});
+const asState=e=>({sync_key:e.key,stage:"partial",updated_at:e.updatedAt,last_message:JSON.stringify(e.progress)});
+const asWindow=e=>({from:e.progress.from,to:e.progress.to,key:e.key,updatedAt:e.updatedAt});
+
+test("split by campaign AND day, preserve attributed orders, no fake gaps or double counting",()=>{
+  const a=entry(first),b=entry(last);
+  const plan=planHistory([a,b],new Set([1,2]),[],now);
+  assert.deepEqual([plan.from,plan.to,plan.ids],[first,last,[1,2]]);
+  const [x,y]=historyChanges(plan,{rows:[row(first),{...row(first),conversionType:"associated"},row(last,2)]},now);
+  assert.equal(x.rows[0].spend,15);assert.equal(x.rows[0].orders,2);
+  assert.deepEqual(x.progress.deferred,[2]);assert.deepEqual(y.progress.deferred,[1]);
+  assert.equal(y.progress.billing_scope.charged_pending,1);
+  assert.equal(y.progress.stats[1],undefined);
+  assert.deepEqual(a.progress.deferred,[1,2]);
+  const retry=planHistory([x,y],new Set([1,2]),[],now+61000);
+  assert.equal(retry.version,"v3");
+  const [zero,charged]=historyChanges(retry,[{advertId:1,sum:0,days:[]},{advertId:2,sum:0,days:[]}],now+61000);
+  assert.deepEqual(zero.progress.deferred,[]);assert.deepEqual(charged.progress.deferred,[1]);
+  assert.equal(charged.progress.stats[2],15);
+});
+
+test("bad or incomplete responses cannot erase verified metrics, even across retries",()=>{
+  const a=entry(first,[1,2],{stats:{2:9},deferred:[1],rows_saved:10});
+  const plan=planHistory([a],new Set([1,2]),[],now);
+  for(const raw of [null,{}, {rows:[]},{rows:[row(last)]},{rows:[row(first),row(first)]},
+      {rows:[row(first,1,0)]},{rows:[{...row(first),currency:"USD"}]}]){
+    const [change]=historyChanges(plan,raw,now);
+    assert.deepEqual(change.progress.stats,{2:9});
+    assert.equal(change.rows.length,0);
+    assert.deepEqual(change.progress.deferred,[1]);
+    assert.equal(change.progress.rows_saved,10);
+  }
+  assert.equal(dayMetrics({days:[]},first,false,false),null);
+  assert.equal(dayMetrics({sum:25,days:[{date:first,sum:25,apps:[]}]},first,false,false),null);
+  assert.deepEqual(unverifiedCampaigns([1,2],[],a.progress.ledger,{1:0,2:9},new Map([[2,9]])),[1]);
+  assert.deepEqual(unverifiedCampaigns([1,2],[],a.progress.ledger,{1:15,2:9},new Map([[1,15],[2,13]])),[2]);
+  assert.deepEqual(unverifiedCampaigns([1,2],[],a.progress.ledger,{1:15,2:0},new Map([[1,15]])),[]);
+});
+
+test("queue prioritizes unresolved boundary dates even outside the 3-day and 80-day windows",async()=>{
+  const old=entry("2026-10-02",[1],{ledger:null,ledger_check:{reason:"OUTSIDE_WINDOW"},retryAt:new Date(now+3600000).toISOString()});
+  old.updatedAt=new Date(now-7200000).toISOString();
+  const current=entry(last);
+  assert.equal(nextHistoryDay([current,old],now),old.progress.from);
+  const windows=[old,current].map(asWindow);
+  assert.equal(historyDates(windows,new Set([last]),last).length,1);
+  const db={from(){return {select(){return this},in(){return this},eq(){return {data:[asState(old)]}}}}};
+  const chosen=await selectHistoryWindow(db,windows,new Set(),first,last,now);
+  assert.deepEqual(chosen.days,[old.progress.from]);
+  assert.equal(chosen.selected.from,old.progress.from);
+  const route="/api/agents/wb-finance-ads-cron";
+  assert.equal(wbBackgroundDue(route,{state:"complete",wbArchivePending:true,retryAt:stamp},now),true);
+  assert.equal(Date.parse(wbBackgroundDeadline(now,new Date(now+21000).toISOString())),now+21000);
+  assert.equal(Date.parse(wbBackgroundDeadline(now,new Date(now+3600000).toISOString())),now+3600000);
+});
+
+function harness(ids,dates,interval=21000){
+  let time=now,guard={},calls=0;
+  const state=new Map(dates.map(d=>{const e=entry(d,ids);return [e.key,asState(e)]}));
+  const db={
+    from(){return {select(){return this},in(){return this},eq(){return this},get data(){return [...state.values()]},
+      maybeSingle(){return {data:guard}},upsert(value){guard=value;return {}}}},
+    async rpc(name,{p_changes}){
+      assert.equal(name,"wb_save_ad_history");
+      const stamp=new Date(time).toISOString();
+      for(const c of p_changes){
+        assert.equal(state.get(c.key).updated_at,c.updatedAt);
+        state.set(c.key,asState({...c,updatedAt:stamp}));
+      }
+      return {data:stamp};
+    }
+  };
+  const fetchStats=async plan=>{
+    calls++;
+    assert.ok(plan.ids.length<=50);
+    return {body:{rows:plan.ids.flatMap(id=>dates.map(d=>row(d,id)))}};
+  };
+  return {state,db,calls:()=>calls,setGuard:g=>{guard=g},advance:n=>{time+=n},
+    run:(fetch=fetchStats)=>runHistoryBatches({db,days:dates,eligible:new Set(ids),metadata:[],interval,
+      clock:()=>time,deadline:time+155000,fetchStats:fetch,sleep:async n=>{time+=n}})};
+}
+
+test("592 campaigns over 28 days need 12 complete flat reports, including worker restarts",async()=>{
+  const ids=Array.from({length:592},(_,i)=>i+1);
+  const f=harness(ids,days);
+  for(let i=0;i<3;i++){await f.run();f.advance(60000);}
+  assert.equal(f.calls(),12);
+  for(const value of f.state.values()){
+    const cp=JSON.parse(value.last_message);
+    assert.equal(cp.deferred.length,0);assert.equal(cp.rows_saved,592);
+    assert.equal(cp.stats[592],15);assert.equal(value.stage,"partial");
+  }
+});
+
+test("respect global cooldowns and keep failed commits resumable",async()=>{
+  const f=harness([1,2],[first,last]);
+  f.setGuard({last_http_status:429,next_allowed_at:new Date(now+7200000).toISOString()});
+  assert.equal((await f.run()).provider_http_status,429);
+  assert.equal(f.calls(),0);
+  f.advance(7200000);
+  const saved=f.db.rpc;
+  f.db.rpc=async()=>({error:new Error("reset")});
+  await assert.rejects(f.run(),/reset/);
+  assert.equal(JSON.parse([...f.state.values()][0].last_message).deferred.length,2);
+  f.db.rpc=saved;
+  assert.equal((await f.run()).history_confirmed,4);
+  const slow=harness(Array.from({length:80},(_,i)=>i+1),[first,last],3600000);
+  assert.equal((await slow.run()).history_requests,1);
+  assert.equal((await slow.run()).history_requests,0);
+  assert.equal(slow.calls(),1);
+});
+
+test("Postgres: baseline, immutable raw ledger, versioning, rollback, replay and snapshot protection",async()=>{
+  const db=new PGlite();
+  const sql=file=>readFileSync(new URL("../supabase/migrations/"+file,import.meta.url),"utf8");
+  try{
+    await db.exec(`create role anon;create role authenticated;create role service_role bypassrls;
+      create table wb_sync_state(sync_key text primary key,stage text,last_message text,updated_at timestamptz,next_allowed_at timestamptz);
+      grant select,insert,update on wb_sync_state to service_role;`);
+    await db.exec(sql("20261030063827_wb_finance_auxiliary_cache.sql"));
+    const entries=[entry(first),entry(last)];
+    for(const e of entries)await db.query("insert into wb_sync_state values ($1,'partial',$2,$3,null)",[e.key,JSON.stringify(e.progress),stamp]);
+    await db.exec("insert into wb_finance_ad_daily(snapshot_day,campaign_id,nm_id,spend) values ('2026-11-20',1,77,93)");
+    const migration=sql("20261218160000_wb_ad_history.sql");
+    await db.exec(migration);await db.exec(migration);
+    await db.exec("set role service_role");
+    const one=async query=>(await db.query(query)).rows[0];
+    assert.equal((await one("select count(*)::int n from wb_ad_versions")).n,3);
+    await db.exec("insert into wb_ad_ledger_exports values(repeat('a',64),'2026-11-20','2026-11-20','[]')");
+    await assert.rejects(db.exec("delete from wb_ad_ledger_exports"),/permission denied/);
+    const plan=planHistory(entries,new Set([1,2]),[],now);
+    const changes=historyChanges(plan,{rows:[row(first),row(last)]},now);
+    const save=updates=>db.query("select wb_save_ad_history($1::jsonb)",[JSON.stringify(updates)]);
+    const corrupt=structuredClone(changes);
+    corrupt[1].rows[0].nm_id=null;
+    await assert.rejects(save(corrupt),/null value/);
+    assert.equal((await one("select count(*)::int n from wb_sync_state where next_allowed_at is not null")).n,0);
+    await save(changes);
+    assert.equal((await one("select count(*)::int n from wb_finance_ad_daily")).n,2);
+    assert.equal((await one("select spend::int s from wb_finance_ad_daily where snapshot_day='2026-11-20'")).s,93);
+    await assert.rejects(save(changes),/Stale WB/);
+    await db.exec("update wb_finance_ad_daily set spend=0 where snapshot_day='2026-11-20'");
+    assert.equal((await one("select spend::int s from wb_finance_ad_daily where snapshot_day='2026-11-20'")).s,93);
+    await db.exec("update wb_finance_ad_daily set spend=94 where snapshot_day='2026-11-20'");
+    assert.equal((await one("select (previous_value->>'spend')::numeric::int s from wb_ad_versions where reason='UPDATE'")).s,93);
+    assert.equal((await one("select count(*)::int n from wb_finance_ad_snapshots")).n,0);
+    await db.exec("insert into wb_finance_ad_snapshots(snapshot_day) values ('2026-12-17')");
+    const fresh=(await one("select updated_at::text as t from wb_sync_state order by sync_key desc limit 1")).t;
+    await assert.rejects(save([{...changes[1],updatedAt:fresh}]),/Stale WB/);
+    await assert.rejects(db.exec("delete from wb_ad_versions"),/permission denied/);
+    await db.exec("set role authenticated");
+    await assert.rejects(save(changes),/permission denied/);
+  }finally{await db.close();}
+});

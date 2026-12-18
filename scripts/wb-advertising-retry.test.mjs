@@ -4,29 +4,52 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import ts from 'typescript';
 import * as recovery from '../lib/wb/advertising-recovery.mjs';
+import * as history from '../lib/wb/advertising-history.mjs';
 import * as retry from '../lib/wb/advertising-retry.mjs';
 import * as diagnostics from '../infra/scheduler/diagnostics.mjs';
 
 const from='2026-10-30', to='2026-11-26';
 const start=Date.parse('2026-12-04T03:37:00Z');
 const source=readFileSync(new URL('../app/api/agents/wb-finance-aux-sync/route.ts',import.meta.url),'utf8');
-const compiled=ts.transpileModule(source+'\nexport { executeAds };',{
+const compiled=ts.transpileModule(source+'\nexport { executeAds, syncAds };',{
   compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}
 }).outputText;
 
 function workerFixture(ids, replies, accountType=3, listingReply, metadataReply, charges=[]){
   let now=start;
-  const records=new Map(), calls=[], snapshots=[];
-  const db={from(table){
+  const records=new Map(), calls=[], snapshots=[],sku=[],ledgers=[];
+  const db={
+    async rpc(name,{p_changes}){
+      assert.equal(name,"wb_save_ad_history");
+      const stamp=new Date(now).toISOString();
+      for(const ch of p_changes){
+        assert.equal(records.get(ch.key).updated_at,ch.updatedAt);
+        records.set(ch.key,{...records.get(ch.key),last_message:JSON.stringify(ch.progress),updated_at:stamp});
+        sku.push(...ch.rows.map(r=>({...r,snapshot_day:ch.progress.from})));
+      }
+      return {data:stamp};
+    },
+    from(table){
     let key;
+    const tests=[];
+    const rows=()=> (table==="wb_finance_ad_daily"?sku:table==="wb_finance_ad_snapshots"?snapshots:
+      [...records].map(([sync_key,row])=>({...row,sync_key}))).filter(row=>tests.every(test=>test(row)));
     return {
-      select(){return this},eq(_,value){key=value;return this},
+      select(){return this},eq(field,value){if(field==="sync_key")key=value;tests.push(r=>r[field]===value);return this},
+      in(field,values){tests.push(r=>values.includes(r[field]));return this},
+      get data(){return rows()},
       async maybeSingle(){return {data:records.get(key)??null,error:null}},
-      gte(){return this},lte(){return this},order(){return this},
-      async range(){return {data:[],error:null}},
+      gte(field,a){tests.push(r=>r[field]>=a);return this},lte(field,a){tests.push(r=>r[field]<=a);return this},
+      lt(field,a){tests.push(r=>r[field]<a);return this},order(){return this},
+      async range(a,b){return {data:rows().slice(a,b+1),error:null}},
       async upsert(value){
         if(table==='wb_sync_state')records.set(value.sync_key,{...records.get(value.sync_key),...value});
         if(table==='wb_finance_ad_snapshots')snapshots.push(...value);
+        if(table==='wb_finance_ad_daily')for(const r of value){
+          const old=sku.find(s=>s.snapshot_day===r.snapshot_day&&s.campaign_id===r.campaign_id&&s.nm_id===r.nm_id);
+          if(old)Object.assign(old,r);else sku.push(r);
+        }
+        if(table==='wb_ad_ledger_exports')ledgers.push(value);
         return {error:null};
       }
     };
@@ -52,6 +75,8 @@ function workerFixture(ids, replies, accountType=3, listingReply, metadataReply,
   const exports={};
   const imports=name=>{
     if(name==='node:crypto')return {createHash};
+    if(name.endsWith("operation-guard"))return {exclusiveOperation:(_,run)=>run()};
+    if(name.endsWith('advertising-history.mjs'))return history;
     if(name.endsWith('advertising-recovery.mjs'))return recovery;
     if(name.endsWith('advertising-retry.mjs'))return retry;
     if(name.endsWith('diagnostics.mjs'))return diagnostics;
@@ -61,7 +86,8 @@ function workerFixture(ids, replies, accountType=3, listingReply, metadataReply,
   };
   const advance=(callback,ms)=>{now+=ms;queueMicrotask(callback)};
   new Function('exports','require','Date','fetch','setTimeout',compiled)(exports,imports,Clock,fetch,advance);
-  return {records,calls,snapshots, advanceTo:time=>{now=time},
+  return {records,calls,snapshots,sku,ledgers,advanceTo:time=>{now=time},
+    schedule:()=>exports.syncAds(from,to,now+155000,true,true,true),
     run:(key='window',scheduled=true,seedKey,preferV4=false,since=from,ledgerOnly=false)=>exports.executeAds(since,to,now+155000,key,scheduled,seedKey,preferV4,ledgerOnly)};
 }
 const completed=ids=>Response.json(ids.map(advertId=>({advertId,sum:0,days:[]})));
@@ -202,6 +228,8 @@ test('WB verifies adjacent day exports by document identity when posted dates ov
  const cp=JSON.parse(f.records.get("daily").last_message);
  assert.equal(r.billing_ledger_verified,true);
  assert.equal(cp.ledger_check.reason,"MATCHED_BOUNDARY");
+ assert.deepEqual(f.ledgers.map(r=>r.documents),[exact,both,previous]);
+ assert.equal(new Set(f.ledgers.map(r=>r.digest)).size,3);
  assert.equal(cp.ledger.total,370);
  assert.equal(cp.priority_scope.billed_confirmed,2);
  assert.equal(recovery.dailyAdvertisingBillingEvidence(cp,to,start+5000).state,'billing_verified');
@@ -532,4 +560,36 @@ test('a previous unmatched day can be reviewed without sending or consuming full
  assert.equal(cp.ledger.total,250);assert.equal(cp.retry_after_by_campaign[11],start+3600000);
  assert.deepEqual(cp.deferred,[11,12]);assert.equal(cp.rows_saved,2);
  assert.equal(f.calls.length,0);assert.equal(f.snapshots.length,0);
+});
+
+test('scheduled route closes all 28 days only after independent persisted SKU and ledger checks',async()=>{
+ const dates=Array.from({length:28},(_,i)=>new Date(Date.parse(from)+86400000*i).toISOString().slice(0,10));
+ const key=d=>recovery.advertisingWindowKey(d,d);
+ const f=workerFixture([123],(_,call)=>Response.json({rows:(call===1?dates:[from]).map(date=>({advertId:123,nmId:456,date,
+  placement:'search',conversionType:'direct',currency:'RUB',sum:18,views:100,clicks:3,orders:1,
+  atbs:1,shks:1,sumPrice:90}))}));
+ for(const d of dates){
+  const ledger={events:1,total:18,charges:{123:{events:1,amount:18}}};
+  f.records.set(key(d),{stage:'partial',updated_at:new Date(start).toISOString(),
+    last_message:JSON.stringify({from:d,to:d,ids:[123],stats:{},next:1,deferred:[123],excluded:[],
+      ledger_at:new Date(start).toISOString(),ledger,rows_saved:0})});
+ }
+ const response=await f.schedule();
+ assert.equal(response.history_confirmed,28,JSON.stringify(response));
+ assert.equal(f.sku.length,28);assert.equal(f.snapshots.length,0);
+ assert.equal(f.calls.length,1);
+ // A missing stored SKU must quarantine its day even if the checkpoint says OK.
+ const lost=f.sku.find(s=>s.snapshot_day===from);
+ lost.spend=0;
+ for(let i=0;i<28;i++)await f.schedule();
+ assert.equal(f.snapshots.length,27);
+ assert.equal(f.records.get(key(from)).stage,'partial');
+ assert.equal(JSON.parse(f.records.get(key(from)).last_message).missing_reason,'SKU_RECONCILIATION');
+ assert.equal(f.calls.length,1);
+ f.advanceTo(start+61000);
+ await f.schedule();
+ assert.equal(new Set(f.snapshots.map(s=>s.snapshot_day)).size,28);
+ assert.equal(f.calls.length,2);
+ assert.equal(lost.spend,18);
+ assert.equal(f.sku.length,28);
 });

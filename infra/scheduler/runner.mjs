@@ -276,6 +276,8 @@ async function callJob(job, key, attemptKey, background=false) {
       stage.detail=(stage.detail?stage.detail+"; ":"")+(facts.category==="AUTH"?"Отложено: ошибка авторизации":"Отложено: "+policy.unchanged+" попыток без изменения результата");
     }
     if(advertisingBackgroundRoute(route)){
+      if(route==="/api/agents/wb-finance-ads-cron"&&typeof body?.advertising?.archive_pending==="boolean")
+        stage.wbArchivePending=body.advertising.archive_pending;
       if(!preserve)stage.warning=outcome.state==="complete"?promotionWarning(route,body?.warning_reports,body?.report_warning):null;
       if(advertisingBackgroundStage(route,stage)){
         stage.retryAt=advertisingBackgroundDeadline(route,Date.now(),providerRetry,policy?.nextAt);
@@ -360,6 +362,8 @@ async function reconcileUnknown(unknown,now){
         }else if(Date.parse(evidence.retryAt)>now.getTime())report.stages[route].retryAt=evidence.retryAt;
         if(advertisingBackgroundRoute(route)){
           const stage=report.stages[route];
+          if(route==="/api/agents/wb-finance-ads-cron"&&typeof evidence.wbArchivePending==="boolean")
+            stage.wbArchivePending=evidence.wbArchivePending;
           if(!preserve)stage.warning=evidence.state==="complete"?promotionWarning(route,evidence.warning?.reports,evidence.warning):null;
           if(advertisingBackgroundStage(route,stage)){
             stage.retryAt=advertisingBackgroundDeadline(route,now.getTime(),evidence.retryAt);

@@ -42,7 +42,7 @@ function warningText(warning:Warning,target?:string){
   }
   if(warning.kind==="WB_ADVERTISING_PARTIAL"){
     const billing=warning.daily_coverage==="billing_verified"?"Списания за "+day(warning.report_day)+": кампании "+warning.billed_confirmed+"/"+warning.billed_campaigns+"; ":"Статистика за "+day(warning.report_day)+" подтверждена; ";
-    return billing+"неполное покрытие рекламы — "+warning.reports+" дн."+(warning.pending_campaigns!=null?"; ожидают сверки "+warning.pending_campaigns+" камп.":"")+". Фоновая сверка; распределение расходов ожидает полного покрытия.";
+    return billing+"неполное покрытие рекламы — "+warning.reports+" дн."+(warning.pending_campaigns!=null?"; ожидают сверки "+warning.pending_campaigns+" кампаний":"")+". Фоновая сверка; распределение расходов ожидает полного покрытия.";
   }
   const sample=[warning.report_day&&day(warning.report_day),warning.offer_id&&"SKU «"+warning.offer_id+"»",warning.row&&"строка "+warning.row].filter(Boolean).join(" · ");
   const prefix=target&&warning.report_day?(target===warning.report_day?"Есть пропуск за отчётный день. ":"Предупреждения по истории. "):"";
@@ -74,11 +74,16 @@ function AdvertisingHealth({value}:{value:AdHealth}){
   <p>Ozon · {ozon?<>источник — {ozon.source} · в очереди {ozon.selected??"—"} · расходы {ozon.expense??"—"} · товарные кампании {ozon.product??"—"} · просмотрено в каталоге {ozon.scanned??"—"}</>:"нет записи об отборе за этот день"}</p>
   <details><summary>Wildberries · сверка списаний за 28 дней</summary>
    {wildberries?.length?<div className="scheduler-table-scroll"><table><thead><tr>
-   {["Дата","Кампании","Реестр","Строк принято","Отклонено","Приоритет","Фон"].map(k=><th key={k}>{k}</th>)}
+   {["Дата","Кампании","Реестр","Строк принято","Отклонено","Приоритет","Фон","Последний пакет","Ожидают сверки"].map(k=><th key={k}>{k}</th>)}
    </tr></thead><tbody>{wildberries.map(w=><tr key={w.day}>
     <td>{day(w.day)}</td><td>{w.confirmed??"—"} / {w.total??"—"}</td>
     <td>{w.ledger}{w.http?" · HTTP "+w.http:""}{!w.fresh&&w.ledger==="проверен"?" · сохранён ранее":""}</td>
     <td>{w.accepted??"—"} / {w.received??"—"}</td><td>{w.rejected??"—"}</td><td>{w.pending??"—"}</td><td>{w.background??"—"}</td>
+    <td>{w.batch?<>{w.batch.version} · {w.batch.confirmed} из {w.batch.requested}<small>{w.batch.status}</small></>:"—"}</td>
+    <td>{w.complete?"Подтверждено":w.outstanding.length?<details>
+     <summary>{w.outstanding.length} камп. · показать ID</summary>
+     <div style={{maxWidth:260,maxHeight:140,overflow:"auto",whiteSpace:"normal",overflowWrap:"anywhere"}}>{w.outstanding.join(", ")}</div>
+    </details>:"Сверка дня"}{w.excluded>0&&<small>Вне периода — {w.excluded}</small>}{w.conflict&&<small>Расход по артикулам требует сверки</small>}</td>
    </tr>)}</tbody></table></div>:<p>Нет доступных дневных записей</p>}
    <p>Здесь показаны отдельные дневные проверки. Полное покрытие статистики проверяется ниже.</p>
   </details>

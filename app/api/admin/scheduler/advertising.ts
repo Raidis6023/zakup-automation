@@ -27,7 +27,7 @@ function ledgerDescription(d:Record<string,unknown>|undefined,verified:boolean){
 export async function advertisingHealth(day:string){
  const db=createAdminClient();
  // These reads run only in on-demand admin diagnostics. Never return raw
- // ledgers, campaign IDs, signed links, credentials or provider response bodies.
+ // ledgers, signed links, credentials or provider response bodies.
  const ym=async()=>{
   const {data,error}=await db.from("yandex_promotion_jobs").select("*").eq("kind","shows")
    .eq("status","complete").gte("day",recoveryStart).lte("day",day).order("day",{ascending:false}).limit(1000).abortSignal(time());
@@ -50,7 +50,17 @@ export async function advertisingHealth(day:string){
     if(!days.includes(p.from)||p.from!==p.to||row.sync_key!==advertisingWindowKey(p.from,p.to))return [];
     const d=p.ledger_check;
     const verified=dailyAdvertisingBillingEvidence(p,p.from);
-    return [{day:String(p.from),confirmed:size(p.scope?.confirmed),total:size(p.ids?.length),
+    const b=p.history_batch;
+    const batch=b&&["v4","v3"].includes(b.version)&&size(b.confirmed)!==null&&size(b.requested)!==null?
+     {version:String(b.version),confirmed:size(b.confirmed),requested:size(b.requested),
+      status:b.reason==="empty"?"Пустой ответ":b.reason==="invalid"?"Ошибка формата":b.reason==="partial"?"Частично":"Получено"}:null;
+    // Only numeric IDs from this day's catalog, in the admin diagnostic only.
+    const ids:number[]=Array.isArray(p.ids)?p.ids.filter((id:unknown)=>typeof id==="number"&&Number.isSafeInteger(id)&&id>0):[];
+    const unresolved=new Set([...(Array.isArray(p.deferred)?p.deferred:[]),...ids.slice(size(p.next)??0)]);
+    const skip=new Set(Array.isArray(p.excluded)?p.excluded:[]);
+    const outstanding=ids.filter(id=>unresolved.has(id)&&!skip.has(id));
+    return [{day:String(p.from),batch,outstanding,excluded:skip.size,complete:row.stage==="complete",
+     conflict:p.missing_reason==="SKU_RECONCILIATION",confirmed:size(p.scope?.confirmed),total:size(p.ids?.length),
      pending:size(p.priority_scope?.priority_pending),background:size(p.priority_scope?.background_pending),
      ledger:ledgerDescription(d,!!verified),http:size(d?.http),rejected:size(d?.rejected),
      fresh:!!verified,accepted:size(d?.accepted),received:size(d?.received)}];

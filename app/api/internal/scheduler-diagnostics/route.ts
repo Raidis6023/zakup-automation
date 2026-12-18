@@ -52,7 +52,9 @@ export async function POST(request:NextRequest){
       const details=r.data?.length===1?r.data[0].details as Record<string,unknown>:null;
       if(!details||typeof details.state!=="string"||!["complete","failed","waiting"].includes(details.state))return NextResponse.json({ok:true,verified:false,state:null});
       const warning=details.warning as {reports?:number}|undefined;
-      return NextResponse.json({ok:true,verified:true,state:details.state,retryAt:typeof details.retry_at==="string"?details.retry_at:null,component:details.component??null,warning:promotionWarning(route,warning?.reports,warning),...(advertisingBackgroundRoute(route)&&details.background===true?{background:true,daily_invalidated:details.daily_invalidated===true}:{}),
+      return NextResponse.json({ok:true,verified:true,state:details.state,retryAt:typeof details.retry_at==="string"?details.retry_at:null,component:details.component??null,
+        ...(route==="/api/agents/wb-finance-ads-cron"&&typeof details.wb_archive_pending==="boolean"?
+          {wbArchivePending:details.wb_archive_pending}:{}),warning:promotionWarning(route,warning?.reports,warning),...(advertisingBackgroundRoute(route)&&details.background===true?{background:true,daily_invalidated:details.daily_invalidated===true}:{}),
         ...(route==="/api/agents/ozon-finance-ads"?{retry_scope:details.retry_scope==="history"?"history":"provider"}:{})});
     }catch{return NextResponse.json({ok:false},{status:503});}
   }

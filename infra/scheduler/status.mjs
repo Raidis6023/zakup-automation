@@ -295,13 +295,16 @@ export function restoreAdvertisingStage(route,stage){
  if(category==="WB_EMPTY_RESPONSE"||category==="WB_INVALID_RESPONSE")stage.retryPolicy=null;
 }
 export function wbBackgroundStage(route,stage){
- return route===advertisingRoutes[1]&&stage?.state==="complete"&&promotionWarning(route,stage.warning?.reports,stage.warning)?.kind==="WB_ADVERTISING_PARTIAL";
+ return route===advertisingRoutes[1]&&stage?.state==="complete"&&(stage.wbArchivePending===true||promotionWarning(route,stage.warning?.reports,stage.warning)?.kind==="WB_ADVERTISING_PARTIAL");
 }
 export function wbBackgroundDue(route,stage,now){
  return wbBackgroundStage(route,stage)&&Number.isFinite(Date.parse(stage.retryAt))&&Date.parse(stage.retryAt)<=now;
 }
 export function wbBackgroundDeadline(now,...deadlines){
- return maxRetryAt(new Date(now+900000).toISOString(),...deadlines);
+ // Explicit WB deadlines come from the shared fullstats reservation.
+ // Keep the old fallback when no deadline was supplied.
+ const planned=deadlines.some(value=>Date.parse(value)>now);
+ return maxRetryAt(new Date(now+(planned?21000:900000)).toISOString(),...deadlines);
 }
 export function wbDailyInvalidated(body,targetDay){
  return body?.wb_daily_confirmation?.day===targetDay&&body.wb_daily_confirmation.state==="incomplete";
