@@ -1,5 +1,5 @@
--- The site owner enables the pilot from Administration only after informing employees.
 begin;
+-- The site owner enables the pilot from Administration only after informing employees.
 create schema if not exists panda_usage;
 revoke all on schema panda_usage from public, anon, authenticated;
 create table if not exists panda_usage.settings (
