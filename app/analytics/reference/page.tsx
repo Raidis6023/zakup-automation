@@ -6,7 +6,7 @@ export default async function AnalyticsReferencePage({searchParams}: {
   searchParams: Promise<{tab?: string}>;
 }) {
   const {tab} = await searchParams;
-  return <main className="unit-page workspace-ui">
+  return <main className="unit-page workspace-ui tariff-reference">
     <PageHeader title="Справочник" description="Комиссии, логистика и тарифы маркетплейсов."/>
     <TariffTablesClient initialKind={tab === "logistics" ? "logistics" : "commissions"}/>
   </main>;

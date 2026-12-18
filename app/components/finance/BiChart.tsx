@@ -66,7 +66,7 @@ export default function BiChart({points,series,unit='₽',stacked=false,zero=fal
    const bandTop=y(level),bandHeight=Math.max(0,y(start)-bandTop);
    const percentage=chartNumber(raw,"%",false);
    return <g key={s.key}>
-    <title>{s.label} · {percentage}</title>
+    <title>{s.label + " · " + percentage}</title>
     <rect x={barX} y={bandTop} width={cell} height={bandHeight} fill={s.color} stroke="#64748b" strokeOpacity=".34" strokeWidth=".35"/>
     {insidePercent&&bandHeight>=12&&cell>=32&&<text x={barX+cell/2} y={bandTop+bandHeight/2}
       dominantBaseline="central" textAnchor="middle" className="bi-bar-percent">{chartNumber(raw,"%",true)}</text>}

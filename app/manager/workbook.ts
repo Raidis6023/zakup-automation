@@ -12,7 +12,7 @@ const colors = {
 type Tone = keyof typeof colors;
 type Column = [string, Tone, string?, number?];
 const finance: Column[] = [
-  ["Операционная прибыль, ₽", "regular", rub], ["Выручка, ₽", "amount", rub],
+  ["Прибыль от продаж, ₽", "regular", rub], ["Выручка, ₽", "amount", rub],
   ["Реклама, ₽", "ads", rub], ["ДРР", "ads", pct], ["Хранение, ₽", "storage", rub],
   ["Расч. выкупы, шт.", "units", qty],
 ];
@@ -73,7 +73,7 @@ export function buildWorkbook(input: MarketReport[], period: Period, catalog: Re
   line("Период", () => period.from.split("-").reverse().join(".") + " – " + period.to.split("-").reverse().join("."), "regular");
   line("По всем начислениям", () => "", "summary", undefined, true);
   line("Выручка, ₽", g => g.totals.revenue, "amount", rub);
-  line("Операционная прибыль, ₽", g => g.totals.profit, "regular", rub, true);
+  line("Прибыль от продаж, ₽", g => g.totals.profit, "regular", rub, true);
   line("Рентабельность", g => ratio(g.totals.profit, g.totals.revenue), "regular", pct);
   line("Заказы, шт.", g => g.totals.orders, "units", qty);
   line("Расчётные выкупы, шт.", g => g.totals.buyouts, "units", qty);

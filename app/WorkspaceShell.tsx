@@ -1,5 +1,4 @@
 "use client";
-import { ShareToChat } from "./messenger/ShareToChat";
 
 import Link
   from "next/link";
@@ -1226,7 +1225,7 @@ export default function WorkspaceShell({
         >
           <div className="workspace-topbar-path">
             {pathname !== "/" && pathname !== "/admin" && (
-              <><Breadcrumbs items={workspaceBreadcrumbs(pathname, vedOrderSource)} />{pathname.startsWith("/analytics/")&&<ShareToChat label="Аналитика ПАНДЫ"/>}</>
+              <Breadcrumbs items={workspaceBreadcrumbs(pathname, vedOrderSource)} />
             )}
           </div>
           <HomeHeaderActions />

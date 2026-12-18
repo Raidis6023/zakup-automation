@@ -149,3 +149,23 @@
   margin: 0;
   color: var(--ui-feedback-error);
 }
+
+.procurement-draft-actions { display: flex; align-items: center; gap: 10px; }
+.procurement-draft-actions [role="alert"] { color: var(--ui-feedback-error); white-space: normal; }
+.procurement-draft-delete {
+  flex: none;
+  margin-inline-start: auto;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #ef4e4e;
+  cursor: pointer;
+}
+.procurement-draft-delete svg { width: 22px; height: 22px; }
+.procurement-draft-delete:hover { color: #ff5b5b; }
+.procurement-draft-delete:focus-visible { outline: 2px solid currentColor; }
+.procurement-draft-delete:disabled { opacity: .45; cursor: wait; }

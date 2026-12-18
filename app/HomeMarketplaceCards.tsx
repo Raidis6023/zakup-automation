@@ -538,7 +538,7 @@ export default function HomeMarketplaceCards({ metrics }: {
                 <strong>{formatRubles(data.revenue)}</strong>
               </div>
               <div className="home-marketplace-card-metric home-marketplace-card-metric--profit">
-                <span>Операционная прибыль, ₽</span>
+                <span>Прибыль от продаж, ₽</span>
                 <strong>{formatRubles(data.operatingProfit)}</strong>
               </div>
             </div>
