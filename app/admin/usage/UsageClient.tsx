@@ -3,6 +3,7 @@
 import { Fragment, useEffect, useState } from "react";
 import { DateField } from "../../ui/WorkspaceDateFields";
 import { availability,byId,catalog,markets,roles,sources,type Tool } from "@/lib/usage/catalog";
+import { setEnabled } from "@/lib/usage/client";
 import { shift, type UsageReport } from "@/lib/usage/report";
 
 type Data = UsageReport & {production:boolean;today:string;missingSchema?:boolean};
@@ -82,10 +83,65 @@ function Detail({tool:t,row:r}:{tool:Tool;row:Row}){
     <p className="usage-tip">{recommendation}</p>
   </div>;
 }
+const sectionFilters = {all:"Все", popular:"Популярные", unused:"Без посещений", review:"К пересмотру"} as const;
+type Group = keyof typeof sectionFilters;
+const pageNames: Record<string,string> = {
+  "proc.draft":"Сформировать заказ", "proc.handoff":"Карточка заказа закупа", "proc.reference":"Справочник закупа",
+  "ved.accept":"Заказы ВЭД", "unit.tariffs":"Справочник аналитики · тарифы", "mp.sales":"Выгрузка продаж",
+  "mp.repricer_interest":"Репрайсер", "admin.connections":"API", "admin.scheduler":"Ежедневные выгрузки",
+};
+function SectionFilters({data,group,select}:{data:Data;group:Group;select:(group:Group)=>void}) {
+  const list=data.sections;
+  const reliable=list.some(r=>r.valid);
+  return <div className="usage-period usage-right" role="group" aria-label="Востребованность разделов">
+    {(Object.keys(sectionFilters) as Group[]).map(key=>
+      <button key={key} aria-pressed={group===key} onClick={()=>select(key)}>
+        {sectionFilters[key]} · {key==="all"?list.length:reliable?list.filter(r=>r[key]).length:"—"}
+      </button>)}
+  </div>;
+}
+function SectionTable({data,group}:{data:Data;group:Group}) {
+  const list=data.sections;
+  const max=Math.max(1,...list.map(r=>r.visitors??0));
+  const rows=list.filter(r=>group==="all"||r[group]);
+  const reliable=list.some(r=>r.valid);
+  const note=!data.enabled?"Включите сбор в настройках выше. Посещения появятся после первых переходов.":
+    data.coverage!=="ok"?"Пока период неполный или идёт сверка, доступны только фактические показатели.":
+    !reliable?"Для оценки нужна доступная аудитория и подтверждённые посещения.":
+    group==="review"?"Вход видели хотя бы три сотрудника в каждом из двух периодов от 30 дней. До удаления уточните у владельца, нужна ли функция в сезон.":
+    group==="unused"?"Сотрудники видели вход, но за период не открывали раздел и не выполняли в нём действий.":
+    "Популярные разделы входят в тройку лидеров по числу посетителей. Минимум — три человека. При равенстве учитываем всех лидеров.";
+  return <div className="usage-scroll" tabIndex={0} role="region" aria-label="Статистика по разделам">
+      <p className="usage-note">{note}</p>
+      <table className="usage-ranking" aria-label="Посещаемость разделов">
+        <thead><tr>{["Раздел","Оценка","Посетители","Ранее","Открытия","Дней с визитами","Видели вход","Вывод"].map(v=><th key={v}>{v}</th>)}</tr></thead>
+        <tbody>{rows.map(r=>{
+          const t=byId.get(r.id)!;
+          const label=r.review?"К пересмотру":r.popular?"Популярный":r.unused?"Без посещений":
+            !r.valid?"Нет оценки":r.visitors?"Посещают":"Нет оценки";
+          return <tr className="usage-row" key={r.id+r.market}>
+            <td><b>{pageNames[t.id]??t.name}</b><small>{r.market?markets[r.market]:t.section}</small></td>
+            <td><span className="usage-state" data-state={r.review?"review":r.popular?"ok":r.unused?"checking":""}>{label}</span></td>
+            <td><div className="usage-meter"><span aria-hidden><i style={{width:(100*(r.visitors??0)/max)+"%"}}/></span><b>{n(r.visitors)}</b></div></td>
+            <td>{n(r.previous)}</td><td>{n(r.views)}</td><td>{n(r.days)}</td><td>{n(r.seen)}</td>
+            <td>{r.review?"Два периода без действий. Владелец — "+t.owner:r.reason}</td>
+          </tr>;
+        })}{!rows.length&&<tr><td colSpan={8}>{!reliable?"Нет данных для оценки.":group==="review"?"Кандидатов на пересмотр нет.":"Для выбранных условий разделов нет."}</td></tr>}</tbody>
+      </table>
+    </div>;
+}
+function collectionStatus(data: Data) {
+  if(data.missingSchema)return ["Хранилище недоступно","Доступен только каталог"];
+  if(!data.production)return ["Сбор заблокирован","Проверьте настройки сервера"];
+  if(!data.enabled)return data.start?["Сбор остановлен","Запустить снова можно в настройках"]:
+    ["Сбор ещё не запущен","Администратор может включить его после уведомления сотрудников"];
+  return ["Сбор включён", "С "+date(data.start!)+(data.verified?" · Сверка выполнена":" · Ожидается сверка")+
+    (data.coverage==="before"?" · Выбран период до запуска":data.coverage==="gap"?" · Период неполный":"")];
+}
 const confirmText={
-  start:"Подтверждаю, что сотрудники уведомлены о цели и составе сбора, а права и источники данных сверены. Включить пилот?",
+  start:"Подтверждаю, что сотрудники уведомлены о цели и составе сбора, а права и источники данных сверены. Включить сбор?",
   stop:"Остановить сбор? Новые события перестанут приниматься. История сохраняется в пределах срока хранения.",
-  verify:"Подтверждаю, что своды сверены с журналами и права проверены. Пометить пилот как проверенный?",
+  verify:"Подтверждаю, что своды сверены с журналами и права проверены. Подтвердить сверку?",
 };
 const emptyFilters={section:"",role:"",market:"",entry:"",state:"",mode:""};
 export default function UsageClient({today}:{today:string}){
@@ -96,6 +152,8 @@ export default function UsageClient({today}:{today:string}){
   const [error,setError]=useState("");
   const [pending,setPending]=useState(false);
   const [open,setOpen]=useState("");
+  const [view,setView]=useState<"tools"|"sections">("tools");
+  const [group,setGroup]=useState<Group>("all");
   const [pilot,setPilot]=useState(false);
   const [order,setOrder]=useState<"default"|"results"|"failures">("default");
   useEffect(()=>{
@@ -120,10 +178,13 @@ export default function UsageClient({today}:{today:string}){
       const res=await fetch("/api/admin/usage",{method:"POST",headers:{"Content-Type":"application/json"},
         body:JSON.stringify({command,confirmed:true})});
       if(!res.ok)throw Error((await res.json()).error);
+      if(command!=="verify")setEnabled(command==="start");
+      if(command==="start")setFilters({...emptyFilters,from:today,to:today});
       refresh(v=>v+1);
     }catch(e){setError(e instanceof Error?e.message:"Команда не выполнена");setPending(false);}
   }
   const p=data?.period, jobs=data?.scheduled;
+  const [collection,explanation]=data?collectionStatus(data):[];
   const lastMonth=shift(today.slice(0,7)+"-01",-1);
   const rows=(data?.rows??[]).filter(row=>{
     const t=byId.get(row.id)!;
@@ -150,38 +211,48 @@ export default function UsageClient({today}:{today:string}){
             <option value="">{options[k][0]}</option>
             {Object.entries(options[k][1]).map(([key,value])=><option key={key} value={key}>{value}</option>)}
           </select>)}
-        <button className="usage-right" onClick={()=>{setFilters({...emptyFilters,from:shift(today,-29),to:today});setSearch("");setPilot(false);setOrder("default");}}>Сбросить</button>
+        <button className="usage-right" onClick={()=>{setFilters({...emptyFilters,from:shift(today,-29),to:today});setSearch("");setPilot(false);setOrder("default");setGroup("all");}}>Сбросить</button>
       </div>
     </div>
     {error&&<p role="alert" className="usage-panel usage-error">{error}</p>}
     {!error&&!data&&<p role="status" className="usage-panel">Загружаем статистику…</p>}
     {data&&<>
-      {data.missingSchema&&<p role="status" className="usage-panel">Каталог доступен для просмотра. Для запуска сбора администратору базы нужно применить миграцию 20261218123000_panda_tool_usage.sql.</p>}
       <details className="usage-panel usage-config">
-        <summary><b>Сбор данных · {status[data.coverage]}</b>
-          <span>{data.start?"Начало пилота "+date(data.start):"Пилот ещё не запущен"}
-          {data.enabled&&data.missingDays?" · Дней без среза доступа "+data.missingDays:""}</span>
+        <summary><b>{collection}</b><span>{explanation}</span>
           <span className="usage-right">Настройки и методика</span></summary>
+        {data.missingSchema?<p>Администратору базы нужно проверить установку хранилища статистики и доступ к нему.</p>:
+          !data.production?<p>Сбор работает только в рабочей среде при отключённой блокировке PANDA_USAGE_DISABLED.</p>:
+          !data.enabled?<p>Сбор запускает администратор. Сначала сообщите сотрудникам, что измеряется, и проверьте права доступа. После запуска откройте рабочие разделы и обновите отчёт. Посещения за прошлые даты восстановить нельзя.</p>:
+          <p>Полученные события уже учитываются. Сравните результаты с журналами за те же даты, затем подтвердите сверку. Дней без сведений о правах за выбранный период — {n(data.missingDays)}.</p>}
+        <p>«Разделы» показывает открытия страниц и уникальных посетителей. Адреса одного процесса объединены, площадки разделены. В «Инструментах» видны действия и результаты пилота. «Не подключён» означает, что пока не измеряется конечный результат.</p>
+        <p>Пересмотр возможен без фильтров по ролям, режиму, входу и площадке. В двух проверенных периодах от 30 дней вход должны видеть хотя бы три человека в каждом при отсутствии посещений и других действий. Исключаем редкие и критичные функции, заглушки и связанные процессы. Решение остаётся за владельцем раздела.</p>
         <p>Считаем видимые входы, использование команд и подтверждённые результаты. Это помогает обнаружить задержки и недоступные функции. Сотрудники учитываются по псевдонимам. Тексты, содержимое чатов, поисковые фразы и файлы не собираются.</p>
         <p>Первичные события хранятся 90 дней, дневные итоги по псевдонимам — 13 месяцев. Малые группы в срезах скрываются. Прочерк означает отсутствие надёжного замера. Сравнение доступно при двух полностью измеренных периодах. Для графиков учитываются 5 секунд видимости или взаимодействие. Время загрузки измеряется отдельно.</p>
         <p>Сверка с журналами · {data.checked?new Date(data.checked).toLocaleString("ru-RU",{timeZone:"Asia/Krasnoyarsk"}):"—"}
           {data.issues.length>0&&" · Проверьте источники "+data.issues.map(id=>byId.get(id)?.name).join(", ")}</p>
         <div className="usage-toolbar">
-          {!data.production?<span>{data.missingSchema?"Хранилище ещё не установлено.":"Сбор заблокирован для текущей среды."}</span>:data.enabled?<>{!data.verified&&
-            <button disabled={pending||!!data.issues.length} onClick={()=>control("verify")}>Подтвердить сверку</button>}
+          {!data.production?null:data.enabled?<>{!data.verified&&
+            <button disabled={pending||!data.checked||!!data.issues.length} onClick={()=>control("verify")}>Подтвердить сверку</button>}
             <button disabled={pending} onClick={()=>control("stop")}>Остановить сбор</button></>:
-            <button disabled={pending} onClick={()=>control("start")}>Включить пилот после уведомления сотрудников</button>}
+            <button disabled={pending} onClick={()=>control("start")}>Включить сбор после уведомления сотрудников</button>}
         </div>
       </details>
       <section className="usage-panel usage-results">
-        <div className="usage-toolbar"><h2>Инструменты · {rows.length}</h2>
+        <div className="usage-toolbar">
+          <div className="usage-period" role="group" aria-label="Отчёт">
+            <button aria-pressed={view==="tools"} onClick={()=>setView("tools")}>Инструменты · {rows.length}</button>
+            <button aria-pressed={view==="sections"} onClick={()=>setView("sections")}>Разделы · {data.sections.length}</button>
+          </div>
+          {view==="sections"?<SectionFilters data={data} group={group} select={setGroup}/>:<>
           <input type="search" value={search} className="workspace-search-field" aria-label="Найти инструмент" placeholder="Название или код" onChange={e=>setSearch(e.target.value)}/>
           <button aria-pressed={pilot} onClick={()=>setPilot(!pilot)}>Только пилот</button>
           <select className="usage-right" aria-label="Сортировка" value={order} onChange={e=>setOrder(e.target.value as typeof order)}>
             <option value="default">По разделам</option><option value="results">По результатам</option><option value="failures">По ошибкам</option>
           </select>
+          </>}
         </div>
-        <div className="usage-scroll"><table aria-label="Использование инструментов">
+        {view==="sections"?<SectionTable data={data} group={group}/>:
+        <div className="usage-scroll" tabIndex={0} role="region" aria-label="Список инструментов"><table aria-label="Инструменты">
           <thead><tr>{["Инструмент","Сбор","Доступ","Активны","Видели вход","Посетители","Охват","Попытки","Результаты","Ранее","Ошибки","Пусто"].map(v=><th key={v}>{v}</th>)}</tr></thead>
           <tbody>{rows.map(r=>{
             const t=byId.get(r.id)!,expanded=open===r.id;
@@ -197,13 +268,13 @@ export default function UsageClient({today}:{today:string}){
               {expanded&&<tr><td className="usage-expanded" colSpan={12}><Detail tool={t} row={r}/></td></tr>}
             </Fragment>;
           })}{!rows.length&&<tr><td colSpan={12}>Для этих фильтров нет инструментов.</td></tr>}</tbody>
-        </table></div>
+        </table></div>}
       </section>
-      <section className="usage-panel usage-auto">
-        <h2>Надёжность планировщика</h2><span className="usage-muted">Отдельно от сотрудников · только период и площадка</span>
+      <details className="usage-panel usage-config usage-auto">
+        <summary><b>Надёжность планировщика</b><span>Отдельно от сотрудников · только период и площадка</span></summary>
         {jobs?<div className="usage-toolbar"><b>Этапов {n(jobs.runs)}</b><span>Завершено {n(jobs.done)}</span><span>С ошибками {n(jobs.failed)}</span>
           <span>Технических попыток {n(jobs.attempts)}</span></div>:<p>За период нет подтверждённых сведений из журнала очереди.</p>}
-      </section>
+      </details>
     </>}
   </div>;
 }
