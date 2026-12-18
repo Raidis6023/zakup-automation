@@ -1,6 +1,6 @@
 import { recoveryStart, earlierRecoveryEnd, financeDays } from "@/lib/server/november-finance-recovery";
 import { exclusiveOperation } from "@/lib/server/operation-guard";
-import {RECENT_KEY,HISTORY_KEY,advertisingWindowKey,chooseAdvertisingWindow,readSchedulerAdvertisingWindows,chooseSchedulerAdvertisingWindow,advertisingRouteRetryAt,batchSize,missingCampaigns,readAdvertisingCharges,inspectAdvertisingCharges,reconcileAdvertisingDay,dueBillingDay,activityEvidence,classifyMissingStats,advertisingReconciliation,normalizeFlatStats,normalizeCampaignMetadata,confirmedAdvertisingScope,preflightAdvertisingScope,advertisingBillingScope,advertisingPriorityIds,splitAdvertisingPending,focusedAdvertisingRetry} from '@/lib/wb/advertising-recovery.mjs';
+import {RECENT_KEY,HISTORY_KEY,advertisingWindowKey,chooseAdvertisingWindow,readSchedulerAdvertisingWindows,chooseSchedulerAdvertisingWindow,advertisingRouteRetryAt,batchSize,missingCampaigns,readAdvertisingCharges,inspectAdvertisingCharges,reconcileAdvertisingDay,reconcileAdvertisingBoundary,ledgerRetryTime,dueBillingDay,activityEvidence,classifyMissingStats,advertisingReconciliation,normalizeFlatStats,normalizeCampaignMetadata,confirmedAdvertisingScope,preflightAdvertisingScope,advertisingBillingScope,advertisingPriorityIds,splitAdvertisingPending,focusedAdvertisingRetry} from '@/lib/wb/advertising-recovery.mjs';
 import { advertisingRequestInterval, restoreAdvertisingRetry, readyAdvertisingCampaigns, nextAdvertisingRetry, campaignRetryDelay, scheduledRetryBatch, primaryAdvertisingBatch, v8CampaignRetryDelay } from '@/lib/wb/advertising-retry.mjs';
 import { decodeWbStatsResponse,safeStackFrames } from '@/infra/scheduler/diagnostics.mjs';
 import { getIntegrationSecret } from "@/lib/integrations/secrets";
@@ -58,7 +58,7 @@ async function syncOrders(from:string,to:string){
 }
 
 
-async function executeAds(from:string,to:string,deadline:number,key:string,scheduled=false,seedKey?:string,preferV4=false){
+async function executeAds(from:string,to:string,deadline:number,key:string,scheduled=false,seedKey?:string,preferV4=false,ledgerOnly=false){
  const db=createAdminClient(),token=((await getIntegrationSecret("wb_promotion_token"))||'').trim();
  const save=async(stage:string,info:Json,http:number|null=null,nextAllowed=info.retryAt)=>{
   const updatedAt=new Date().toISOString();
@@ -117,7 +117,7 @@ async function executeAds(from:string,to:string,deadline:number,key:string,sched
   let progressAt=continuing?previous.last_progress_at??null:null;
   const refreshAfter=preferV4&&from===to?50*60000:3600000;
   const needsLedger=!ledger||!ledgerAt||!(Date.now()-Date.parse(ledgerAt)<refreshAfter);
-  if(needsLedger&&Date.now()>=ledgerRetry){
+  if(needsLedger&&Date.now()>=(preferV4&&continuing?ledgerRetryTime(previous):ledgerRetry)){
    let http:number|null=null;
    const checkedAt=new Date().toISOString();
    let info:Json={reason:'BUDGET'};
@@ -125,7 +125,7 @@ async function executeAds(from:string,to:string,deadline:number,key:string,sched
     try{
      // Independent account quota for the cost ledger. Keep the guard
      // durable across day switches and across scheduler restarts.
-     const fetchLedger=async(start:string)=>{
+     const fetchLedger=async(start:string,finish=to)=>{
       const rateKey='wb_ad_ledger_rate';
       const guard=await db.from('wb_sync_state').select('next_allowed_at').eq('sync_key',rateKey).maybeSingle();
       if(guard.error)throw guard.error;
@@ -142,7 +142,7 @@ async function executeAds(from:string,to:string,deadline:number,key:string,sched
       const end=Date.now()+interval;
       await reserve(new Date(end).toISOString());
       const u=new URL('https://advert-api.wildberries.ru/adv/v1/upd');
-      u.searchParams.set('from',start);u.searchParams.set('to',to);
+      u.searchParams.set('from',start);u.searchParams.set('to',finish);
       try{return await request(u.toString(),token,undefined,true,12000) as ReturnType<typeof decodeWbStatsResponse>;}
       catch(e){
        const retry=Date.parse((e as {retryAt?:string}).retryAt??'');
@@ -163,9 +163,18 @@ async function executeAds(from:string,to:string,deadline:number,key:string,sched
        const wider=await fetchLedger(shift(from,-1));
        const matched=wider.httpStatus===200&&!wider.invalid&&!wider.empty
         ?reconcileAdvertisingDay(received.body,wider.body,from):null;
-       if(matched){
-        ledger=matched.ledger;ledgerAt=checkedAt;hints=[];info=matched.diagnostic;
-       }else info={...info,reason:'DAY_MISMATCH'};
+       let boundary=null;
+       if(!matched&&wider.httpStatus===200&&!wider.invalid&&!wider.empty&&Date.now()<deadline-66000){
+        const neighbor=shift(from,-1);
+        const earlier=await fetchLedger(neighbor,neighbor);
+        if(earlier.httpStatus===200&&!earlier.invalid&&!earlier.empty){
+         boundary=reconcileAdvertisingBoundary(received.body,wider.body,earlier.body,from);
+        }
+       }
+       const verified=matched??boundary;
+       if(verified?.ledger){
+        ledger=verified.ledger;ledgerAt=checkedAt;hints=[];info=verified.diagnostic;
+       }else info=boundary?.diagnostic??{...info,reason:'DAY_MISMATCH',overlap_received:Array.isArray(wider.body)?wider.body.length:null};
       }
      }
     }catch(error){
@@ -182,6 +191,7 @@ async function executeAds(from:string,to:string,deadline:number,key:string,sched
    }
    ledgerRetry=ledgerAt===checkedAt?0:Math.max(ledgerRetry,Date.now()+Math.max(requestInterval,10*60000));
    ledgerCheck={...info,http,at:checkedAt};
+   if(ledgerAt===checkedAt&&info.reason==='MATCHED_BOUNDARY'&&previous.ledger_check?.reason!=='MATCHED_BOUNDARY')progressAt=checkedAt;
   }
   if(continuing)ids=[...new Set([...previous.ids!,...ids])];else if(ledger)ids.sort((a,b)=>Number(!!ledger?.charges[b])-Number(!!ledger?.charges[a])||a-b);
   let next=continuing?Math.max(0,Math.min(ids.length,Number(previous.next)||0)):0;
@@ -311,6 +321,11 @@ async function executeAds(from:string,to:string,deadline:number,key:string,sched
    if(batch.length>missing.length)progressAt=new Date().toISOString();
    pages++;
   };
+  if(ledgerOnly){
+   // Keep all per-campaign cooldowns; the follow-up never issues fullstats.
+   await checkpoint();
+   return {ok:true,status:'waiting',...priorityFacts()};
+  }
   // Classify the entire unresolved scope before spending fullstats slots.
   // Read terminal timestamps even for IDs whose statistics are cooling down.
   // The metadata endpoint has its own quota; only use this scan on fast tokens.
@@ -534,15 +549,26 @@ async function syncAds(from:string,to:string,deadline:number,scheduled=false,pre
    ]);
    if(saved.error)throw saved.error;
    const covered=new Set((saved.data??[]).map(r=>r.snapshot_day));
-   let priorityDay=null;
+   let priorityDay=null,adjacentDay=null;
    if(preferV4){
     const keys=days(shift(to,-2),to).map(d=>advertisingWindowKey(d,d));
     const recent=await db.from('wb_sync_state').select('sync_key,stage,last_message').in('sync_key',keys);
     if(recent.error)throw recent.error;
     priorityDay=dueBillingDay(recent.data??[],to,covered,Date.now());
+    if(priorityDay?.from===to){
+     const other=dueBillingDay(recent.data??[],to,new Set([...covered,to]),Date.now());
+     if(other?.from===shift(to,-1))adjacentDay=other;
+    }
    }
    const selected=priorityDay??chooseSchedulerAdvertisingWindow(from,to,covered,windows,Date.now(),!background,preferV4);
    const result=await executeAds(selected.from,selected.to,deadline,selected.key,true,'seedKey' in selected?selected.seedKey:undefined,preferV4);
+   // Once yesterday is verified the worker moves to the slower history
+   // lane. If the preceding ledger was also due, verify it in the same lock
+   // while there is still request budget. Do not replay campaigns.
+   if(adjacentDay&&result.ok&&'billing_ledger_verified' in result&&result.billing_ledger_verified&&
+    !('provider_http_status' in result&&result.provider_http_status===429)&&Date.now()<deadline-100000){
+    await executeAds(adjacentDay.from,adjacentDay.to,deadline,adjacentDay.key,true,undefined,true,true);
+   }
    const retryAt=advertisingRouteRetryAt(selected,result,from,to,covered,windows,Date.now(),!background,preferV4?60000:900000,preferV4);
    return {...result,...(retryAt?{retryAt}:{}),retry_scope:result.provider_http_status===429||result.diagnostic_code==='RATE_LIMIT'?'provider':'window',report_from:selected.from,report_to:selected.to};
   }

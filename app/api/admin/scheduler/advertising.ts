@@ -8,11 +8,22 @@ import {shiftDay} from "@/app/admin/scheduler/model.mjs";
 const time=()=>AbortSignal.timeout(3500);
 const size=(v:unknown)=>typeof v==="number"&&Number.isSafeInteger(v)&&v>=0?v:null;
 const reasons:Record<string,string>={
- OK:"проверен",MATCHED_DAY:"подтверждён двумя запросами",DAY_MISMATCH:"не совпали списания за день",INVALID_BODY:"некорректный ответ",EMPTY_BODY:"пустой ответ",BUDGET:"отложен до следующего запуска",
+ OK:"проверен",MATCHED_DAY:"подтверждён двумя запросами",MATCHED_BOUNDARY:"сверено три запроса",DAY_MISMATCH:"не совпали списания за день",INVALID_BODY:"некорректный ответ",EMPTY_BODY:"пустой ответ",BUDGET:"отложен до следующего запуска",
  MISSING_TIME:"нет времени списания",INVALID_TIME:"неверная дата",DUPLICATE:"дубликат",
  OUTSIDE_WINDOW:"дата вне периода",INVALID_DOCUMENT:"неверный номер документа",INVALID_ROW:"ошибка в строке",
  HTTP:"ошибка API",TIMEOUT:"тайм-аут",NETWORK:"ошибка сети"
 };
+function ledgerDescription(d:Record<string,unknown>|undefined,verified:boolean){
+ const code=typeof d?.reason==="string"?d.reason:"";
+ if(!d||!Object.hasOwn(reasons,code))return verified?"проверен":"нет диагностики";
+ const title=reasons[code];
+ if(code==="MATCHED_DAY")return title+" · вне даты "+(size(d.outside)??"—");
+ if(code==="MATCHED_BOUNDARY")return title+" · вне даты "+(size(d.outside)??"—")+
+  " · на эту дату в соседнем отчёте "+(size(d.previous_posted_today)??"—");
+ if(code==="DAY_MISMATCH"&&size(d.previous_received)!==null)return title+
+  " · пропущено "+size(d.missing_documents)+" · лишних "+size(d.extra_documents)+" · спорных "+size(d.invalid_documents);
+ return title;
+}
 export async function advertisingHealth(day:string){
  const db=createAdminClient();
  // These reads run only in on-demand admin diagnostics. Never return raw
@@ -38,11 +49,10 @@ export async function advertisingHealth(day:string){
     const p=JSON.parse(row.last_message);
     if(!days.includes(p.from)||p.from!==p.to||row.sync_key!==advertisingWindowKey(p.from,p.to))return [];
     const d=p.ledger_check;
-    const reason=typeof d?.reason==="string"&&Object.hasOwn(reasons,d.reason)?reasons[d.reason]:null;
     const verified=dailyAdvertisingBillingEvidence(p,p.from);
     return [{day:String(p.from),confirmed:size(p.scope?.confirmed),total:size(p.ids?.length),
      pending:size(p.priority_scope?.priority_pending),background:size(p.priority_scope?.background_pending),
-     ledger:reason?(reason+(d.reason==="MATCHED_DAY"?" · вне даты "+(size(d.outside)??"—"):"")):(verified?"проверен":"нет диагностики"),http:size(d?.http),rejected:size(d?.rejected),
+     ledger:ledgerDescription(d,!!verified),http:size(d?.http),rejected:size(d?.rejected),
      fresh:!!verified,accepted:size(d?.accepted),received:size(d?.received)}];
    }catch{return [];}
   }).sort((a,b)=>b.day.localeCompare(a.day));

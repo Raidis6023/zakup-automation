@@ -61,11 +61,15 @@ export function safeDiagnosticContext(x){
     stack:Array.isArray(v.stack)?v.stack.filter(s=>typeof s==="string"&&/^(?:\.next\/server\/|app\/|lib\/)[a-zA-Z0-9_./[\]-]{1,160}:\d+:\d+$/.test(s)).slice(0,15):[]};
 }
 function safeLedgerCheck(v){
- const allowed=["OK","HTTP","NETWORK","TIMEOUT","BUDGET","INVALID_BODY","EMPTY_BODY","MISSING_TIME","INVALID_ROW","INVALID_TIME","INVALID_DOCUMENT","OUTSIDE_WINDOW","DUPLICATE","MATCHED_DAY","DAY_MISMATCH"];
+ const allowed=["OK","HTTP","NETWORK","TIMEOUT","BUDGET","INVALID_BODY","EMPTY_BODY","MISSING_TIME","INVALID_ROW","INVALID_TIME","INVALID_DOCUMENT","OUTSIDE_WINDOW","DUPLICATE","MATCHED_DAY","MATCHED_BOUNDARY","DAY_MISMATCH"];
  if(!v||!allowed.includes(v.reason))return null;
  const number=n=>Number.isSafeInteger(n)&&n>=0?n:null;
  return {reason:v.reason,http:number(v.http),received:number(v.received),accepted:number(v.accepted),
   rejected:number(v.rejected),outside:number(v.outside),overlap_received:number(v.overlap_received),accepted_total:Number.isFinite(v.accepted_total)?v.accepted_total:null,
+  previous_received:number(v.previous_received),previous_posted_today:number(v.previous_posted_today),
+  earlier:number(v.earlier),later:number(v.later),invalid_documents:number(v.invalid_documents),
+  missing_documents:number(v.missing_documents),extra_documents:number(v.extra_documents),
+  outside_total:Number.isFinite(v.outside_total)?v.outside_total:null,
   reasons:Object.fromEntries(allowed.filter(k=>number(v.reasons?.[k])).map(k=>[k,v.reasons[k]])),
   at:typeof v.at==="string"&&Number.isFinite(Date.parse(v.at))?new Date(v.at).toISOString():null};
 }
