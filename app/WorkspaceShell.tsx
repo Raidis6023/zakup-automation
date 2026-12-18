@@ -1007,9 +1007,9 @@ export default function WorkspaceShell({
                 <Link href="/manager" prefetch={false} className={navClass("manager")}
                   onClick={event => handleNavClick(event, "manager")}
                   aria-current={isNavActive("manager") ? "page" : undefined}
-                  aria-label="Руководитель" title="Руководитель">
+                  aria-label="Руководство" title="Руководство">
                   <span className="home-brand-icon"><EmeraldSidebarIcon kind="finance" /></span>
-                  <span className="home-workspace-label">Руководитель</span>
+                  <span className="home-workspace-label">Руководство</span>
                 </Link>
 
                 <div className="home-ved-nav-group">

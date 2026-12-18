@@ -1,5 +1,6 @@
 "use client";
 
+import { clearReportView } from "./manager/report-session";
 import WorkspaceSearch from "./ui/WorkspaceSearch";
 
 import Link
@@ -2582,6 +2583,7 @@ export default function HomeHeaderActions() {
       }
 
 
+      clearReportView();
       setOpenPanel(
         null
       );

@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { DateField } from "../ui/WorkspaceDateFields";
 import { dailyChanges, type FinanceMetric, type FinancePoint } from "../components/finance/finance-series";
 import { prepareFinanceSeries } from "../components/finance/finance-series-cache";
@@ -7,20 +7,23 @@ import { loadReport } from "./markets";
 import { markets, labels, byDay, dayCount, shift, previous, total, products, type Market, type MarketReport, type Period } from "./report";
 import Chart, { metrics } from "./Chart";
 import Products from "./Products";
+import { readReportView, saveReportView, type Catalog, type Snapshot, type TableView } from "./report-session";
 
-type Props = { names: Record<string, string>; yesterday: string; catalogIncomplete: boolean };
-type Snapshot = {
-  key: string; period: Period; reports: MarketReport[]; points: FinancePoint[] | null;
-  old?: ReturnType<typeof total>;
-  partial?: boolean;
-};
+type Props = { scope: string; yesterday: string };
 
-async function dailyOzon({ from, to }: Period, signal: AbortSignal, attempt: number) {
+async function loadCatalog(signal: AbortSignal): Promise<Catalog> {
+  const response = await fetch("/api/manager/catalog", { signal, cache: "no-store" }).catch(() => null);
+  if (response?.status === 403 || response?.status === 401) throw new Error("Нет доступа к справочнику.");
+  if (!response?.ok) return { names: {}, catalogIncomplete: true };
+  return response.json();
+}
+
+async function dailyOzon({ from, to }: Period, signal: AbortSignal, revision: string) {
   const points: FinancePoint[] = [];
   for (let start = from; start <= to; start = shift(start, 7)) {
     signal.throwIfAborted();
     const end = shift(start, 6);
-    const days = await prepareFinanceSeries("ozon", start, end < to ? end : to, "manager-" + attempt);
+    const days = await prepareFinanceSeries("ozon", start, end < to ? end : to, "manager-" + revision);
     points.push(...dailyChanges(days, "ozon"));
   }
   return points;
@@ -30,12 +33,12 @@ function toggle(active: Market[], market: Market) {
   return markets.filter(m => m === market ? !active.includes(m) : active.includes(m));
 }
 function change(value: number | null, base: number | null | undefined) {
-  if (value == null || !base) return "Нет сравнения";
+  if (value == null || !base) return null;
   const delta = (value - base) / Math.abs(base);
   return delta.toLocaleString("ru-RU", { style: "percent", signDisplay: "exceptZero", maximumFractionDigits: 1 }) + " к предыдущему периоду";
 }
 
-function Download({ reports, period, catalog, disabled }: { disabled: boolean; reports: MarketReport[]; period: Period; catalog: Props["names"] }) {
+function Download({ reports, period, catalog, disabled }: { disabled: boolean; reports: MarketReport[]; period: Period; catalog: Catalog["names"] }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [selected, setSelected] = useState<Market[]>([]);
   const [busy, setBusy] = useState(false);
@@ -56,7 +59,7 @@ function Download({ reports, period, catalog, disabled }: { disabled: boolean; r
       setSelected(reports.map(r => r.market));
       setError("");
       dialog.current?.showModal();
-    }}>Скачать финрез XLSX</button>
+    }}>Скачать</button>
     <dialog ref={dialog} className="mgr-export" aria-label="Выгрузка финансового результата"
       onCancel={e => { if (busy) e.preventDefault(); }}>
       <h2>Площадки для выгрузки</h2>
@@ -75,14 +78,18 @@ function Download({ reports, period, catalog, disabled }: { disabled: boolean; r
   </>;
 }
 
-export default function Manager({ names: catalog, yesterday, catalogIncomplete }: Props) {
-  const [active, setActive] = useState<Market[]>([...markets]);
-  const [from, setFrom] = useState(shift(yesterday, -6));
-  const [to, setTo] = useState(yesterday);
-  const [selected, setSelected] = useState<FinanceMetric[]>(["orders", "buyouts"]);
-  const [attempt, setAttempt] = useState(0);
-  const [longRange, setLongRange] = useState("");
-  const [current, setCurrent] = useState<Snapshot>();
+export default function Manager({ scope, yesterday }: Props) {
+  const [initial] = useState(() => readReportView(scope));
+  const resumed = initial?.snapshot;
+  const [active, setActive] = useState<Market[]>(() => resumed?.reports.map(r => r.market) ?? [...markets]);
+  const [from, setFrom] = useState(resumed?.period.from ?? shift(yesterday, -6));
+  const [to, setTo] = useState(resumed?.period.to ?? yesterday);
+  const [selected, setSelected] = useState<FinanceMetric[]>(initial?.selected ?? ["orders", "buyouts"]);
+  const [stack, setStack] = useState(initial?.stack ?? false);
+  const [table, setTable] = useState<TableView>(initial?.table ?? { abc: false, query: "", sort: { col: 5, dir: -1 } });
+  const [attempt, setAttempt] = useState(resumed?.attempt ?? 0);
+  const [longRange, setLongRange] = useState(resumed?.points ? [from, to, ...active].join(":") : "");
+  const [current, setCurrent] = useState<Snapshot | undefined>(resumed);
   const [failure, setFailure] = useState<{ key: string; message: string }>();
   const period = useMemo(() => ({ from, to }), [from, to]);
   const invalid = !active.length ? "Выберите хотя бы одну площадку."
@@ -96,18 +103,28 @@ export default function Manager({ names: catalog, yesterday, catalogIncomplete }
   const stale = !!current && current.key !== key;
 
   useEffect(() => {
-    if (invalid) return;
+    if (current && !stale && !invalid && !error) {
+      saveReportView(scope, { snapshot: current, selected, stack, table });
+    }
+  }, [current, stale, invalid, error, scope, selected, stack, table]);
+
+  // Updating the optional comparison must not restart or cancel the request.
+  const getCurrent = useEffectEvent(() => current);
+  useEffect(() => {
+    const existing = getCurrent();
+    if (invalid || (existing?.key === key && !existing.partial)) return;
     const controller = new AbortController();
     const { signal } = controller;
     async function load() {
       // Commit all sections together. A partial response must never replace a
       // complete report or mix dates between the chart, table and workbook.
       try {
-        const [results, ozon] = await Promise.all([
+        const [results, ozon, catalog] = await Promise.all([
           Promise.allSettled(active.map(market => loadReport(market, period, signal))),
           active.includes("ozon") && !deferred
-            ? dailyOzon(period, signal, attempt).catch(() => null)
+            ? dailyOzon(period, signal, scope + "-" + attempt).catch(() => null)
             : undefined,
+          existing && !existing.catalog.catalogIncomplete ? existing.catalog : loadCatalog(signal),
         ]);
         if (signal.aborted) return;
         const reports: MarketReport[] = [];
@@ -125,12 +142,12 @@ export default function Manager({ names: catalog, yesterday, catalogIncomplete }
           // On a first visit, keep the successfully loaded products available.
           // During a refresh the entire previous snapshot stays mounted.
           if (reports.length) setCurrent(previous => previous ?? {
-            key, period, reports, points: [], partial: errors.length > 0,
+            key, period, reports, catalog, attempt, points: [], partial: errors.length > 0,
           });
           throw new Error(errors.join(" ") || "Не удалось загрузить график Озона.");
         }
         const points = deferred ? null : byDay(reports.map(r => r.daily), period);
-        const snapshot = { key, period, reports, points };
+        const snapshot = { key, period, reports, catalog, attempt, points };
         setCurrent(snapshot);
         setFailure(undefined);
         if (reports.some(r => r.warnings.length)) return;
@@ -148,9 +165,10 @@ export default function Manager({ names: catalog, yesterday, catalogIncomplete }
     }
     const timer = setTimeout(load, 250);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [active, period, invalid, key, deferred, attempt]);
+  }, [active, period, invalid, key, deferred, attempt, scope]);
 
-  const rows = useMemo(() => products(current?.reports ?? [], catalog), [current?.reports, catalog]);
+  const catalog = current?.catalog.names;
+  const rows = useMemo(() => products(current?.reports ?? [], catalog ?? {}), [current?.reports, catalog]);
   const figures = total(current?.reports.map(r => r.totals) ?? []);
   return <div className="ozf-layout mgr-container">
     <section className="ozf-panel mgr-results" aria-label="Сводка">
@@ -163,29 +181,32 @@ export default function Manager({ names: catalog, yesterday, catalogIncomplete }
           <DateField value={to} aria-label="Конец периода" onChange={e => setTo(e.target.value)} min={from} max={yesterday}/>
           {loading && current && <span className="mgr-loading" role="status">Обновляем данные…</span>}
         </div>
-        {current && <Download key={current.key} reports={current.reports} period={current.period} catalog={catalog} disabled={stale}/>}
+        {current && <Download key={current.key} reports={current.reports} period={current.period} catalog={current.catalog.names} disabled={stale}/>}
       </div>
       {invalid ? <p role="status">{invalid}</p> : error ? <p role="alert" className="ozf-error">
         {error} <button className="ozf-btn" onClick={() => setAttempt(v => v + 1)}>Повторить</button>
       </p> : !current && <p role="status">Формируем сводку…</p>}
       {stale && !loading && <p role="status">Показаны прежние данные за {current.period.from.split("-").reverse().join(".")} — {current.period.to.split("-").reverse().join(".")} ({current.reports.map(r => names[r.market]).join(", ")}).</p>}
-      {catalogIncomplete && <p>Справочник Озона доступен не полностью. Для части строк показаны названия площадок.</p>}
+      {current?.catalog.catalogIncomplete && <p>Справочник Озона доступен не полностью. Для части строк показаны названия площадок.</p>}
       {current?.partial && <p role="status">В таблице только загруженные площадки — {current.reports.map(r => names[r.market]).join(", ")}.</p>}
       {current && !current.partial && <div className="mgr-kpis" role="group" aria-label="Показатели на графике">
-        {metrics.map(m => <button className="mgr-choice" key={m.key} aria-pressed={selected.includes(m.key)}
-          onClick={() => setSelected(old => old.includes(m.key) ? old.filter(x => x !== m.key) : [...old, m.key])}>
-          {m.label}
-          <strong>{figures[m.key] == null ? "—" :
-            figures[m.key]?.toLocaleString("ru-RU", { maximumFractionDigits: 0 }) + " " + m.unit}</strong>
-          <small>{change(figures[m.key], current.old?.[m.key])}</small>
-        </button>)}
+        {metrics.map(m => {
+          const comparison = change(figures[m.key], current.old?.[m.key]);
+          return <button className="mgr-choice" key={m.key} aria-pressed={selected.includes(m.key)}
+            onClick={() => setSelected(old => old.includes(m.key) ? old.filter(x => x !== m.key) : [...old, m.key])}>
+            {m.label}
+            <strong>{figures[m.key] == null ? "—" :
+              figures[m.key]?.toLocaleString("ru-RU", { maximumFractionDigits: 0 }) + " " + m.unit}</strong>
+            {comparison && <small>{comparison}</small>}
+          </button>;
+        })}
       </div>}
     </section>
     {current && <>
       {!current.partial && <Chart selected={selected} period={current.period} points={current.points} busy={stale}
-        loadLong={() => setLongRange(rangeKey)} />}
+        stack={stack} setStack={setStack} loadLong={() => setLongRange(rangeKey)} />}
       <section className="ozf-panel mgr-products" aria-label="Детализация по товарам">
-        <Products rows={rows} />
+        <Products rows={rows} view={table} onChange={setTable} />
       </section>
     </>}
   </div>;

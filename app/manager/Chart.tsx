@@ -1,5 +1,4 @@
 "use client";
-import { useState } from "react";
 import BiChart from "../components/finance/BiChart";
 import { ChartSwitch } from "../components/finance/FinancePanel";
 import { percentageComposition, type FinancePoint, type FinanceMetric } from "../components/finance/finance-series";
@@ -25,11 +24,11 @@ type Props = {
   selected: FinanceMetric[];
   loadLong: () => void;
   busy: boolean;
+  stack: boolean;
+  setStack: (value: boolean) => void;
 };
 
-export default function Chart({ points, period, selected, loadLong, busy }: Props) {
-  const [stack, setStack] = useState(false);
-  const [zero, setZero] = useState(false);
+export default function Chart({ points, period, selected, loadLong, busy, stack, setStack }: Props) {
   const lines = metrics.filter(m => selected.includes(m.key));
   const series = stack ? [...structure] : lines;
   const data = (points ?? []).map(p => ({
@@ -42,13 +41,11 @@ export default function Chart({ points, period, selected, loadLong, busy }: Prop
       <div className="bi-legend">{series.map(s =>
         <span key={s.key}><i style={{ background: s.color }} aria-hidden="true"/>{s.label}</span>
       )}</div>
-      {!stack && <button className="ozf-btn" aria-pressed={zero} onClick={() => setZero(!zero)}>
-        {zero ? "Шкала от нуля" : "Автомасштаб"}</button>}
     </div>
     {points === null ? <button className="ozf-btn" disabled={busy} onClick={loadLong}>Загрузить график за {dayCount(period)} дн.</button>
       : !series.length ? <p>Выберите показатели на плашках выше.</p>
       : !available ? <p>Недостаточно данных для графика по выбранным площадкам.</p>
       : <BiChart points={data} series={series} stacked={stack} insidePercent={stack} lineOnly={!stack}
-          zero={zero} unit={stack ? "%" : lines[0]?.unit} label={stack ? "Доли затрат и прибыли по дням" : "Показатели по дням"} />}
+          fit unit={stack ? "%" : lines[0]?.unit} label={stack ? "Доли затрат и прибыли по дням" : "Показатели по дням"} />}
   </section>;
 }

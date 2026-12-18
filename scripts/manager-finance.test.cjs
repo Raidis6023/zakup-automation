@@ -52,6 +52,25 @@ test("ЕНОТ, перевод копеек, ДРР от общей выручк
   assert.equal(products(reports.slice(1),{"00123":"Справочник"})[0].name,"Справочник");
   assert.equal(ratio(1,0),null);
 });
+
+test("Возврат в Руководство сохраняет только готовую сводку текущего сеанса", () => {
+  const { readReportView, saveReportView, clearReportView } = require("../app/manager/report-session");
+  const view = {
+    snapshot: { reports: sample(), period, points: [], catalog: { names: {}, catalogIncomplete: false } },
+    table: { abc: true, query: "Товар", sort: { col: 7, dir: 1 } },
+    selected: ["revenue", "orders"], stack: true,
+  };
+  saveReportView("a", view);
+  assert.equal(readReportView("a"), view);
+  assert.equal(readReportView("b"), undefined);
+  saveReportView("a", { ...view, snapshot: { ...view.snapshot, partial: true } });
+  saveReportView("a", { ...view, snapshot: { ...view.snapshot, reports: [] } });
+  assert.equal(readReportView("a"), view);
+  saveReportView("b", view);
+  assert.equal(readReportView("a"), undefined);
+  clearReportView();
+  assert.equal(readReportView("b"), undefined);
+});
 test("Раздельные ABC по площадкам и непривязанные товары",()=>{
   const reports=sample();
   for(const report of reports){

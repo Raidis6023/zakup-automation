@@ -1,3 +1,4 @@
+.home-shell[data-accent-area] .ozf-page.manager-page { width: 100%; box-sizing: border-box; margin-inline: 0; padding-bottom: 0; }
 .manager-page .mgr-container { container-type: inline-size; min-width: 0; }
 .manager-page .mgr-bar {
   display: flex;
@@ -26,8 +27,17 @@
   max-width: 100%;
 }
 .manager-page .mgr-choice { cursor: pointer; font-weight: 600; transition: background-color .14s, border-color .14s; }
-.manager-page .mgr-kpis button { text-align: left; min-width: 0; overflow-wrap: anywhere; padding: 13px 16px; border-radius: var(--ui-surface-radius, 12px); }
-.manager-page .mgr-kpis strong { display: block; margin-block: 5px 2px; font-size: clamp(16px, 1.6cqw, 21px); }
+.manager-page .mgr-kpis button { text-align: left; min-width: 0; overflow-wrap: anywhere; padding: 10px 14px; border-radius: var(--ui-surface-radius, 12px); }
+.manager-page .mgr-kpis strong {
+  display: block;
+  margin-top: 4px;
+  font-size: clamp(16px, 1.6cqw, 21px);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  font-synthesis: none;
+  letter-spacing: .015em;
+  line-height: 1.25;
+}
 .manager-page .mgr-kpis small { font-size: 11px; font-weight: 400; color: var(--ws-text-secondary); }
 .manager-page .mgr-choice:hover { border-color: var(--button); }
 .manager-page .mgr-choice[aria-pressed=true], .manager-page .ozf-btn[aria-pressed=true] {
@@ -62,9 +72,8 @@
 .manager-page .mgr-scroll :is(th,td):nth-child(-n+5) { text-align: left; white-space: normal; overflow-wrap: anywhere; }
 .manager-page .mgr-scroll th:nth-child(-n+5) > button { padding-inline-start: 10px; }
 .manager-page .mgr-scroll th:nth-child(n+6):nth-child(-n+11) > button { padding-inline-end: 10px; }
-.manager-page .mgr-scroll tfoot td:not(:first-child) { text-align: right; }
 .manager-page .mgr-scroll :is(th,td):nth-child(n+12) { text-align: center; padding-inline: 2px; }
-.manager-page .mgr-scroll th, .manager-page .mgr-scroll tfoot td {
+.manager-page .mgr-scroll th {
   position: sticky;
   z-index: 1;
   background: var(--panda-table-heading, var(--ws-surface));
@@ -86,7 +95,6 @@
 .manager-page .mgr-scroll th:not([aria-sort=none]), .manager-page .mgr-scroll tbody td:nth-child(5) { font-weight: 650; }
 .manager-page .mgr-scroll tbody tr:hover { background: var(--ws-surface-hover); }
 .manager-page .mgr-scroll :is(.ozf-good, .ozf-bad) { background: none !important; }
-.manager-page .mgr-scroll tfoot td { bottom: 0; font-weight: 650; border-bottom: none; border-top: 2px solid var(--button); }
 .manager-page .mgr-rank {
   display: inline-grid;
   vertical-align: middle;
@@ -148,11 +156,13 @@
 }
 .mgr-chart-bar .bi-legend { justify-content: center; margin: 0; gap: 6px 16px; }
 .mgr-chart-bar .bi-legend i { width: 9px; height: 9px; }
-.mgr-chart-bar > .ozf-btn { justify-self: end; }
+.manager-page .bi-chart-viewport { height: clamp(176px, 26dvh, 340px); overflow: visible; }
+.manager-page .bi-tooltip { box-sizing: border-box; width: 226px; min-width: 0; max-width: calc(100% - 16px); padding: 8px; }
+.manager-page .bi-tooltip > div { gap: 6px; margin-top: 5px; }
 .home-shell[data-accent-area] .manager-page .mgr-products > .ozf-section-tools { margin-top: 0; }
 .mgr-products input.workspace-search-field { width: 246px; max-width: 100%; box-sizing: border-box; }
 @container (max-width: 760px) {
-  .manager-page .mgr-chart-bar { grid-template-columns: minmax(0, 1fr) auto; }
+  .manager-page .mgr-chart-bar { grid-template-columns: minmax(0, 1fr); }
   .mgr-chart-bar .bi-legend { grid-area: 2 / 1 / 3 / -1; }
 }
 @container (max-width: 1000px) {
@@ -166,7 +176,7 @@
   .manager-page .mgr-scroll :is(th,td) { padding-inline: 3px; }
   .manager-page .mgr-kpis button { padding: 10px; }
 }
-@container (max-width: 940px) {
+@container (max-width: 760px) {
   .manager-page .mgr-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @container (max-width: 590px) {
@@ -176,4 +186,46 @@
   .manager-page .mgr-choice { padding-inline: 7px; }
   .manager-page .mgr-kpis strong { overflow-wrap: anywhere; }
   .manager-page .mgr-end { margin-inline-start: 0; }
+}
+
+/* Keep the chart and controls in view. Only the product list needs to scroll. */
+@media (min-width: 1100px) and (min-height: 640px) {
+  .home-shell:has(.manager-page) > .home-main {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    height: 100dvh;
+    min-height: 0;
+  }
+  .home-shell:has(.manager-page) > .home-main > .home-content,
+  .manager-page,
+  .home-shell[data-accent-area] .manager-page .ozf-layout.mgr-container,
+  .manager-page .mgr-products {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    min-width: 0;
+  }
+  .home-shell:has(.manager-page) > .home-main > .home-content { padding-bottom: 12px; }
+  .manager-page > .workspace-page-header,
+  .manager-page .mgr-results,
+  .manager-page .mgr-chart,
+  .manager-page .mgr-products > .ozf-section-tools { flex: none; }
+  .manager-page .mgr-scroll { flex: 1 1 0; min-height: 86px; max-height: none; }
+  .manager-page .mgr-scroll table { min-width: 0; }
+  .manager-page .mgr-scroll :is(th, td) { white-space: normal; overflow-wrap: anywhere; }
+}
+@media (min-width: 1100px) and (max-height: 920px) {
+  .manager-page .mgr-container { --ui-surface-section-padding: 10px; --ui-surface-grid-gap: 8px; }
+  .home-shell[data-accent-area] .manager-page .mgr-container .ozf-panel { padding-block: 8px !important; }
+  .home-shell[data-accent-area] .manager-page .workspace-page-header {
+    min-height: 68px !important;
+    height: 68px !important;
+    margin-bottom: 8px !important;
+  }
+  .manager-page .mgr-chart-bar { margin-bottom: 2px; }
+  .manager-page .bi-chart-viewport { margin-top: 2px; height: clamp(148px, 23dvh, 202px); }
+  .manager-page .mgr-kpis small { line-height: 1.1; display: block; }
+  .manager-page .mgr-kpis button { padding: 6px 9px; }
 }
