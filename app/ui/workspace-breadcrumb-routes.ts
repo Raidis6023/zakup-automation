@@ -13,7 +13,6 @@ type RouteSpec = {
  */
 const routes: Record<string, RouteSpec> = {
   "/sku-list": { label: "Список артикулов" },
-  "/manager": { label: "Руководство" },
   "/zakup": { label: "Закуп" },
   "/zakup/order": { label: "Сформировать заказ", parent: "/zakup" },
   "/zakup/reference": { label: "Справочник", parent: "/zakup" },
@@ -178,6 +177,13 @@ export function workspaceBreadcrumbs(
     return [...chain, ...parents];
   }
 
+  if (path === "/manager") {
+    return [
+      { label: "Главная", href: "/" },
+      { label: "Руководство", href: path },
+      { label: "Финансы", href: path },
+    ];
+  }
   if (path === "/zakup") {
     return [
       { label: "Главная", href: "/" },

@@ -100,6 +100,14 @@ assert.deepEqual(crumbs.workspaceBreadcrumbs("/ozon/financier/settings").map(c=>
 assert.doesNotMatch(shell,/const salesHref = marketplaceHref\(market, "sales"\)/);
 assert.match(shell,/<button type="button" data-marketplace=\{market\} data-marketplace-toggle="true"/);
 assert.match(shell,/\[market\]: !\(previous\[market\] \?\? active\)/);
+assert.deepEqual(crumbs.workspaceBreadcrumbs("/manager").map(c=>c.label),["Главная","Руководство","Финансы"]);
+const managerButton=shell.match(/<button type="button" className=\{navClass\("manager"\)\}[\s\S]*?<\/button>/)?.[0] ?? "";
+assert.match(managerButton,/aria-controls="workspace-manager-subnav"[\s\S]*?manager: !managerExpanded/);
+assert.match(managerButton,/<EmeraldSidebarIcon kind="briefcase"/);
+assert.doesNotMatch(managerButton,/handleNavClick|router\.|href=/);
+assert.match(shell,/<nav id="workspace-manager-subnav"[\s\S]*?<Link href="\/manager" prefetch=\{false\} title="Финансы"/);
+assert.match(read("app/zakup/ZakupCalculationInfo.tsx"),/<ButtonLink href="\/zakup\/reference\?tab=rules" variant="secondary"/);
+assert.doesNotMatch(read("app/manager/manager.css"),/\.home-shell:has\(\.manager-page\)\s*>\s*\.home-main/);
 assert.match(shell,/marketplaceSectionForPath\(market, pathname\)/);
 assert.match(read("app/EmeraldSidebarIcon.tsx"),/kind === "sales" \? "₽" : "¥"/);
 assert.match(read("app/ozon/supplies/page.tsx"),/<OzonFboSupplyClient/);

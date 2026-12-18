@@ -48,7 +48,7 @@ import {
 } from "./WorkspaceNavIcons";
 
 import EmeraldSidebarIcon from "./EmeraldSidebarIcon";
-import { MARKETPLACES, marketplaceSections, marketplaceSectionForPath, marketplaceHref, type MarketplaceNavKey } from "./ui/marketplace-navigation";
+import { MARKETPLACES, marketplaceSections, marketplaceSectionForPath, marketplaceHref, type MarketplaceNavKey, type MarketplaceSlug } from "./ui/marketplace-navigation";
 
 import "./home.css";
 import "./workspace-shell.css";
@@ -224,7 +224,8 @@ export default function WorkspaceShell({
     requestAnimationFrame(() => logoButton.current?.focus());
   }
 
-  const [marketplaceMenus, setMarketplaceMenus] = useState<Partial<Record<"ozon" | "wildberries" | "yandex-market", boolean>>>({});
+  const [sectionMenus, setSectionMenus] = useState<Partial<Record<MarketplaceSlug | "manager", boolean>>>({});
+  const managerExpanded = sectionMenus.manager ?? pathname === "/manager";
   const [vedMenuExpanded, setVedMenuExpanded] = useState(false);
   const [procurementMenu, setProcurementMenu] = useState<boolean | null>(null);
   const [analyticsMenu, setAnalyticsMenu] = useState<boolean | null>(null);
@@ -304,10 +305,11 @@ export default function WorkspaceShell({
     if (procurementPage) setProcurementMenu(true);
   }, [pathname, procurementPage]);
 
-  // A deep link or browser history navigation should reveal its marketplace menu.
+  // Opening a report directly or via browser history reveals its group.
   useEffect(() => {
     const market = MARKETPLACES.find(({ slug }) => pathname === "/" + slug || pathname.startsWith("/" + slug + "/"));
-    if (market) setMarketplaceMenus(previous => previous[market.slug] ? previous : ({ ...previous, [market.slug]: true }));
+    const group = pathname === "/manager" ? "manager" : market?.slug;
+    if (group) setSectionMenus(previous => previous[group] ? previous : ({ ...previous, [group]: true }));
   }, [pathname]);
 
   useEffect(() => {
@@ -1004,13 +1006,36 @@ export default function WorkspaceShell({
                 </div>
 
 
-                <Link href="/manager" prefetch={false} className={navClass("manager")}
-                  onClick={event => handleNavClick(event, "manager")}
-                  aria-current={isNavActive("manager") ? "page" : undefined}
-                  aria-label="Руководство" title="Руководство">
-                  <span className="home-brand-icon"><EmeraldSidebarIcon kind="finance" /></span>
-                  <span className="home-workspace-label">Руководство</span>
-                </Link>
+                <div className="home-ved-nav-group">
+                  <div className="home-ved-nav-parent">
+                    <button type="button" className={navClass("manager")} data-sidebar-disclosure={managerExpanded}
+                      aria-label="Руководство" title="Руководство" aria-expanded={managerExpanded}
+                      aria-controls="workspace-manager-subnav"
+                      onClick={event => {
+                        if (event.currentTarget.closest(".home-shell--sidebar-collapsed") &&
+                            window.matchMedia("(min-width: 801px)").matches) return;
+                        setSectionMenus(previous => ({ ...previous, manager: !managerExpanded }));
+                      }}>
+                      <span className="home-brand-icon"><EmeraldSidebarIcon kind="briefcase" /></span>
+                      <span className="home-workspace-label">Руководство</span>
+                      <span className="home-ved-nav-toggle home-marketplace-chevron" aria-hidden="true">
+                        <svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg>
+                      </span>
+                    </button>
+                  </div>
+                  <nav id="workspace-manager-subnav" aria-label="Подразделы руководства"
+                    className={`home-ved-subnav${managerExpanded ? "" : " home-ved-subnav--hidden"}`}>
+                    <Link href="/manager" prefetch={false} title="Финансы"
+                      aria-current={isNavActive("manager") ? "page" : undefined}
+                      onClick={event => {
+                        if (rawPathname !== "/manager") handleNavClick(event, "manager");
+                      }}
+                      className={`home-ved-subnav-link${isNavActive("manager") ? " home-ved-subnav-link--active" : ""}`}>
+                      <span className="home-ved-subnav-icon home-brand-icon"><EmeraldSidebarIcon kind="finance" /></span>
+                      <span className="home-ved-subnav-label">Финансы</span>
+                    </Link>
+                  </nav>
+                </div>
 
                 <div className="home-ved-nav-group">
                   <div className="home-ved-nav-parent">
@@ -1046,7 +1071,7 @@ export default function WorkspaceShell({
 
                 {MARKETPLACES.map(({slug: market, label, icon}) => {
                   const active = isNavActive(market);
-                  const expanded = marketplaceMenus[market] ?? active;
+                  const expanded = sectionMenus[market] ?? active;
                   const sections = marketplaceSections(market);
                   const activeSection = marketplaceSectionForPath(market, pathname);
                   return (
@@ -1057,7 +1082,7 @@ export default function WorkspaceShell({
                           onClick={event => {
                             const narrow = window.matchMedia("(min-width: 801px)").matches &&
                               Boolean(event.currentTarget.closest(".home-shell--sidebar-collapsed"));
-                            if (!narrow) setMarketplaceMenus(previous => ({ ...previous, [market]: !(previous[market] ?? active) }));
+                            if (!narrow) setSectionMenus(previous => ({ ...previous, [market]: !(previous[market] ?? active) }));
                           }}
                           className={navClass(market)}
                           aria-label={label} title={label}
@@ -1079,7 +1104,7 @@ export default function WorkspaceShell({
                           return (
                             <Link key={section.path} href={href} aria-current={current ? "page" : undefined}
                               onClick={event => {
-                                setMarketplaceMenus(previous => ({ ...previous, [market]: true }));
+                                setSectionMenus(previous => ({ ...previous, [market]: true }));
                                 if (rawPathname !== href) handleNavClick(event, key);
                               }}
                               title={section.label}
