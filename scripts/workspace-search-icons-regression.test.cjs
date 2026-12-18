@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const read = file => fs.readFileSync(path.join(__dirname,"..",file),"utf8");
 const searchFiles = [
+  "app/manager/Products.tsx",
   "app/sku-list/SkuListTabsClient.tsx",
   "app/ved/registry/VedRegistryTable.tsx",
   "app/stocks/StocksClient.tsx",

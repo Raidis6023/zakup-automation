@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import BiChart from "../components/finance/BiChart";
+import { FinanceChartPanel } from "../components/finance/FinancePanel";
 import { dailyChanges, percentageComposition, type FinancePoint, type FinanceMetric } from "../components/finance/finance-series";
 import { prepareFinanceSeries } from "../components/finance/finance-series-cache";
 import { byDay, dayCount, shift, type MarketReport, type Period } from "./report";
@@ -60,17 +61,19 @@ export default function Chart({ reports, period, selected, revision }: Props) {
   }));
   const gaps = data.some(p => series.some(s => p.values[s.key] == null));
   const available = data.some(p => series.some(s => p.values[s.key] != null));
-  return <section className="ozf-dynamics mgr-chart">
-    <div className="mgr-bar">
-      <div className="bi-switches" role="group" aria-label="Вид графика">
-        <button aria-pressed={!stack} onClick={() => setStack(false)}>Показатели</button>
-        <button aria-pressed={stack} onClick={() => setStack(true)}>Структура, %</button>
-      </div>
-      {stack && <h3>Структура затрат и результата</h3>}
-      <div className="bi-legend">{series.map(s => <span key={s.key}><i style={{ background: s.color }}/>{s.label}</span>)}</div>
-      {!stack && <button className="ozf-btn mgr-end" aria-pressed={zero} onClick={() => setZero(!zero)}>
-        {zero ? "Шкала от нуля" : "Автомасштаб"}</button>}
-    </div>
+  const notes: string[] = [];
+  if (available && !deferred && !error) {
+    if (gaps || points?.some(p => p.provisional)) {
+      notes.push(stack ? "Доли рассчитаны по известным статьям затрат и прибыли." :
+        "Данные предварительные. Пропуски на графике означают, что данных нет.");
+    }
+    if (!stack && selected.includes("advertising")) {
+      notes.push("На графике показаны расходы кампаний по дням. Начисления по товарам могут отличаться.");
+    }
+  }
+  return <FinanceChartPanel stacked={stack} onSwitch={setStack} series={series} note={notes.join(" ") || undefined}
+    controls={<button className="ozf-btn" aria-pressed={zero} onClick={() => setZero(!zero)}>
+      {zero ? "Шкала от нуля" : "Автомасштаб"}</button>}>
     {deferred ? <button className="ozf-btn" onClick={() => setAllowLong(true)}>Загрузить график за {dayCount(period)} дн.</button>
       : error ? <p role="alert">Не удалось получить динамику. <button className="ozf-btn" onClick={() => {
         setError(false); setAttempt(a => a + 1);
@@ -78,13 +81,7 @@ export default function Chart({ reports, period, selected, revision }: Props) {
       : !series.length ? <p>Выберите показатели на плашках выше.</p>
       : !points ? <div className="bi-skeleton" role="status">Загружаем динамику…</div>
       : !available ? <p>Недостаточно данных для графика по выбранным площадкам.</p>
-      : <>
-        {(gaps || points.some(p => p.provisional)) && <p className="bi-note">
-          {stack ? "Доли рассчитаны по известным статьям затрат и прибыли." : "Данные предварительные. Пропуски на графике означают, что данных нет."}
-        </p>}
-        {!stack && selected.includes("advertising") && <p className="bi-note">На графике показаны расходы кампаний по дням. Начисления по товарам могут отличаться.</p>}
-        <BiChart points={data} series={series} stacked={stack} insidePercent={stack} lineOnly={!stack}
-          zero={zero} unit={stack ? "%" : lines[0]?.unit} label={stack ? "Доли затрат и прибыли по дням" : "Показатели по дням"} />
-      </>}
-  </section>;
+      : <BiChart points={data} series={series} stacked={stack} insidePercent={stack} lineOnly={!stack}
+          zero={zero} unit={stack ? "%" : lines[0]?.unit} label={stack ? "Доли затрат и прибыли по дням" : "Показатели по дням"} />}
+  </FinanceChartPanel>;
 }

@@ -1,5 +1,6 @@
 "use client";
 import FinanceDynamics,{type FinanceMetric} from '../../components/finance/FinanceDynamics';
+import FinancePanel from '../../components/finance/FinancePanel';
 import CostPerUnitComparison from '../../components/finance/CostPerUnitComparison';
 import CopyArticle from '../../components/finance/CopyArticle';
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -286,11 +287,12 @@ export default function FinancierDetailTable({
     const ad=advertising(r),drr=adShare(r),hold=storage(r);
     return {ad,drr,hold,roas:ad&&r.estimated_result!=null?r.estimated_result/Math.abs(ad):null};
   }
-  return <div className="ozf-panel ozf-financial-summary" id="ozf-items">
-    <div className="ozf-section-heading"><div>
-      <h2>Результаты по артикулам</h2>
-      
-    </div><div className="ozf-toolbar"><button type="button" className="ozf-btn" onClick={()=>void exportFinancialResult()}>Скачать финрез XLSX</button><button type="button" className="ozf-btn" onClick={()=>void exportMissingData()}>Недостающие данные XLSX · {missingData.length}</button><a href="#ozf-unallocated" className="ozf-btn ozf-jump" onClick={()=>{const panel=document.getElementById("ozf-unallocated");if(panel instanceof HTMLDetailsElement)panel.open=true;}}>Нераспределённые расходы ↓</a></div></div>
+  return <>
+    <FinancePanel kind="summary" id="ozf-items" actions={<>
+      <button type="button" className="ozf-btn" onClick={()=>void exportFinancialResult()}>Скачать финрез XLSX</button>
+      <button type="button" className="ozf-btn" onClick={()=>void exportMissingData()}>Недостающие данные XLSX · {missingData.length}</button>
+      <a href="#ozf-unallocated" className="ozf-btn ozf-jump" onClick={()=>{const panel=document.getElementById("ozf-unallocated");if(panel instanceof HTMLDetailsElement)panel.open=true;}}>Нераспределённые расходы ↓</a>
+    </>}>
     <div className="ozf-kpi-grid">{kpis.map(k=>
       <div key={k.name} className={"ozf-kpi "+k.tone}>
         {(k.name==='Выручка'||k.name.startsWith('Операционная прибыль'))?<button type="button" className="ozf-kpi-link" onClick={()=>setGraphMetric(k.name==='Выручка'?'revenue':'profit')}>{k.name}</button>:<span>{k.name}</span>}<strong>{k.value}</strong>
@@ -324,8 +326,11 @@ export default function FinancierDetailTable({
       {' '}Остатки собственных складов не обновляются вместе с остатками маркетплейса.
     </p>}
     </details>
-    <FinanceDynamics key={graphMetric} marketplace="ozon" revision={data?.cache_updated_at??''} from={data?.from??''} to={data?.to??''} offers={includeUnallocated?undefined:rows.map(r=>r.offer_id)} selected={graphMetric} expectedProfit={profitIsPartial?null:operatingProfit}/><div className="ozf-section-tools">
-      <input className="workspace-search-field" aria-label="Поиск товаров" value={search}
+    </FinancePanel>
+    <FinanceDynamics overview key={graphMetric} marketplace="ozon" revision={data?.cache_updated_at??''} from={data?.from??''} to={data?.to??''} offers={includeUnallocated?undefined:rows.map(r=>r.offer_id)} selected={graphMetric} expectedProfit={profitIsPartial?null:operatingProfit}/>
+    <FinancePanel kind="products">
+    <div className="ozf-section-tools">
+      <input className="workspace-search-field" placeholder="ЕНОТ, товар или КМ" aria-label="Поиск товаров" value={search}
         onChange={e=>setSearch(e.target.value)} />
       <span>Сортировка: {defs.find(d=>d[0]===sort.key)?.[1]} {sort.dir===-1?"↓":"↑"}</span>
     </div>
@@ -441,6 +446,6 @@ export default function FinancierDetailTable({
         {" "} = <strong className={moneyTone(operatingProfit)}>{money(operatingProfit)}</strong>.
       </>:<>. Общие начисления без привязки к КМ не включены в результат конкретного менеджера.</>}
     </div>
-
-  </div>;
+    </FinancePanel>
+  </>;
 }

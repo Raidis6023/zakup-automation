@@ -59,8 +59,8 @@ export default function Products({ rows }: { rows: Product[] }) {
   const t = total(filtered);
   const values = [t.profit, t.revenue, t.advertising, ratio(t.advertising, t.revenue), t.storage, t.buyouts];
   return <>
-    <div className="mgr-bar">
-      <input type="search" value={query} onChange={e => setQuery(e.target.value)}
+    <div className="ozf-section-tools">
+      <input className="workspace-search-field" type="search" value={query} onChange={e => setQuery(e.target.value)}
         placeholder="ЕНОТ, товар или КМ" aria-label="Поиск по товарам" />
       <button className="ozf-btn mgr-end" aria-pressed={abc} onClick={() => {
         setAbc(!abc);
