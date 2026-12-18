@@ -1,5 +1,6 @@
 export type Quote = { id: number; name: string; text: string };
-export type Draft = { body: string; quote: Quote | null };
+export type Mention = {id:string; name:string; offset:number};
+export type Draft = { body: string; quote: Quote | null; mentions?:Mention[] };
 
 const empty: Draft = { body: "", quote: null };
 
@@ -10,6 +11,7 @@ export function readDraft(key: string): Draft {
     const quote = value.quote;
     return {
       body: value.body.slice(0, 4000),
+      mentions:Array.isArray(value.mentions)?value.mentions.filter((m:Mention)=>m&&typeof m.name==="string"&&Number.isInteger(m.offset)&&typeof m.id==="string"):[],
       quote: quote && Number.isSafeInteger(quote.id) && quote.id > 0
         && typeof quote.name === "string" && typeof quote.text === "string"
         ? { id: quote.id, name: quote.name.slice(0, 200), text: quote.text.slice(0, 180) } : null,

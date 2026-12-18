@@ -40,9 +40,9 @@ export type Glyph = keyof typeof icons | "more";
 export function ChatIcon({ name }: { name: Glyph }) {
   if (name === "more") {
     return <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
-      <circle cx="12" cy="4.5" r="2.1" />
+      <circle cx="4.5" cy="12" r="2.1" />
       <circle cx="12" cy="12" r="2.1" />
-      <circle cx="12" cy="19.5" r="2.1" />
+      <circle cx="19.5" cy="12" r="2.1" />
     </svg>;
   }
   return (

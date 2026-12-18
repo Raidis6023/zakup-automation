@@ -15,14 +15,14 @@ type Context={client:Client;user:string;chat:string;people:Person[]};
 type Source={id:number;body:string;file_name?:string|null};
 type Quote={author:string;created:string;body:string};
 type Post=Quote & {id:number;options?:string[];choice?:number;votes?:Record<number,number>};
-type Page={quote:Quote|null;posts:Post[]};
+type Page={quote:Quote|null;posts:Post[];first_unread?:number};
 type RelatedTask={id:string;number:number;status:Stage};
 const time=(date:string)=>new Date(date).toLocaleTimeString("ru-RU",{hour:"2-digit",minute:"2-digit"});
 const replies=(n:number)=>n+" "+(n%100>=11&&n%100<=14?"ответов":n%10===1?"ответ":n%10>=2&&n%10<=4?"ответа":"ответов");
 const event="panda-topics";
 const refresh=()=>window.dispatchEvent(new Event(event));
 
-export function useTopics(client:Client,chat:string){
+export function useTopics(client:Client,chat:string,user?:string){
   const [topics,set]=useState<Topic[]>();
   const [error,fail]=useState("");
   useEffect(()=>{
@@ -34,7 +34,16 @@ export function useTopics(client:Client,chat:string){
       const abort=request=new AbortController();
       try{
         const data=await discussion<Topic[]>(client,"list",{chat},abort.signal);
-        if(!abort.signal.aborted){set(data);fail("")}
+        if(!abort.signal.aborted){
+          set(data);fail("");
+          if(user)try{
+            const prefix="panda-topic:"+user+":"+chat+":";
+            const allowed=new Set(data.map(t=>prefix+t.id));
+            for(const key of Object.keys(sessionStorage)){
+              if(key.startsWith(prefix)&&!allowed.has(key))sessionStorage.removeItem(key);
+            }
+          }catch{/* storage disabled */}
+        }
       }catch(e){if(!abort.signal.aborted)fail(failure(e))}
     }
     void load();
@@ -42,7 +51,7 @@ export function useTopics(client:Client,chat:string){
     window.addEventListener("focus",load);
     window.addEventListener(event,load);
     return ()=>{request?.abort();clearInterval(timer);window.removeEventListener("focus",load);window.removeEventListener(event,load)};
-  },[client,chat]);
+  },[client,chat,user]);
   return {topics:topics??[],loading:!topics&&!error,error};
 }
 
@@ -55,15 +64,15 @@ function Stack({client,people,ids}:{client:Client;people:Person[];ids:string[]})
   </span>;
 }
 
-export function TopicEntry({items,open,create,client,people}:{
-  items:Topic[];open:(id:string)=>void;create:()=>void;client:Client;people:Person[];
+export function TopicEntry({items,open,client,people}:{
+  items:Topic[];open:(id:string)=>void;client:Client;people:Person[];
 }){
   return items.length?<>{items.map(t=>
     <button type="button" key={t.id} title={t.title} className={s.topicLink} data-linked="true" onClick={()=>open(t.id)}>
       <Stack client={client} people={people} ids={t.members}/><ChatIcon name="lock"/>
       {t.result?"Решение":t.count?replies(t.count):"В обсуждение"}
       {!!t.unread&&<b>{t.unread}</b>}<span>›</span>
-    </button>)}</>:<button type="button" className={s.topicLink} onClick={create}><ChatIcon name="threads"/>Обсудить</button>;
+  </button>)}</>:null;
 }
 
 export function TopicList({client,chat,open}:{client:Client;chat:string;open:(id:string)=>void}){
@@ -143,7 +152,16 @@ function TopicForm({mode,topic,close,submit,busy,error}:{
 export function DiscussionPane({client,chat,user,people,topic,wide,expand,close,jump}:Context & {
   topic:Topic;wide:boolean;expand:()=>void;close:()=>void;jump:()=>void;
 }){
-  const [mode,M]=useState(""),[draft,D]=useState(""),[error,fail]=useState("");
+  const draftKey="panda-topic:"+user+":"+chat+":"+topic.id;
+  const [mode,M]=useState(""),[draft,setDraft]=useState(()=>{try{return sessionStorage.getItem(draftKey)||""}catch{return ""}}),[error,fail]=useState("");
+  function D(value:string){
+    setDraft(value);
+    try{if(value)sessionStorage.setItem(draftKey,value);else sessionStorage.removeItem(draftKey)}catch{/* tab only */}
+  }
+  const sentViews=useRef(new Set<number>());
+  const firstPage=useRef(true);
+  const input=useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(()=>{input.current?.focus({preventScroll:true})},[]);
   const [busy,wait]=useState(false),[page,P]=useState<Page>(),[tasks,A]=useState<RelatedTask[]>([]);
   const [version,bump]=useState(0),[older,more]=useState(false);
   const scroller=useRef<HTMLDivElement>(null);
@@ -162,7 +180,17 @@ export function DiscussionPane({client,chat,user,people,topic,wide,expand,close,
       if(document.hidden||loading)return;
       loading=true;
       try{
-        const data=await discussion<Page>(client,"view",{chat,topic:id,read:document.hasFocus()},abort.signal);
+        const data=await discussion<Page>(client,"view",{chat,topic:id},abort.signal);
+        // Load the intervening pages without sending any receipts.
+        let pageSize=data.posts.length;
+        while(firstPage.current && data.first_unread && data.posts[0]?.id>data.first_unread && !abort.signal.aborted){
+          const cursor=data.posts[0].id;
+          const earlier=await discussion<Page>(client,"view",{chat,topic:id,post:cursor},abort.signal);
+          pageSize=earlier.posts.length;
+          if(!pageSize || earlier.posts[0].id>=cursor)break;
+          data.posts.unshift(...earlier.posts);
+        }
+        if(!abort.signal.aborted&&firstPage.current){firstPage.current=false;more(pageSize===100)}
         if(abort.signal.aborted)return;
         P(prev=>{
           if(!prev||!data.posts.length)return data;
@@ -171,9 +199,7 @@ export function DiscussionPane({client,chat,user,people,topic,wide,expand,close,
           return {...data,posts:head.concat(data.posts)};
         });
         if(data.posts.length<100)more(false);
-        else if(!scroller.current?.querySelector("article"))more(true);
-        if(unread&&document.hasFocus())refresh();
-      }catch(e){if(!abort.signal.aborted){P(undefined);fail(failure(e));refresh()}}
+      }catch(e){if(!abort.signal.aborted){if((e as {code?:string}).code==="42501"){D("");P(undefined)} fail(failure(e));refresh()}}
       finally{loading=false}
     }
     void load();
@@ -181,6 +207,30 @@ export function DiscussionPane({client,chat,user,people,topic,wide,expand,close,
     window.addEventListener("focus",load);
     return ()=>{abort.abort();clearInterval(timer);window.removeEventListener("focus",load)};
   },[client,chat,id,version,unread,topic.updated]);
+  // Focus alone is not a receipt. Only acknowledge actual visible posts.
+  useEffect(()=>{
+    const el=scroller.current;
+    if(!el||!page||!unread)return;
+    let busy=false;
+    const check=async()=>{
+      if(busy||document.hidden||!document.hasFocus()||document.querySelector("dialog[open]"))return;
+      const bounds=el.getBoundingClientRect();
+      if(!bounds.height||!bounds.width)return;
+      const visible=Array.from(el.querySelectorAll<HTMLElement>("[data-post]")).filter(node=>{
+        const row=node.getBoundingClientRect();
+        return Math.min(bounds.bottom,row.bottom,window.innerHeight)-Math.max(bounds.top,row.top,0)>=Math.min(32,row.height)&&row.height>0;
+      }).map(node=>Number(node.dataset.post)).filter(post=>!sentViews.current.has(post)).slice(0,100);
+      if(!visible.length&&page.posts.length)return;
+      busy=true;
+      try{
+        await discussion(client,"view",{chat,topic:id,visible});
+        visible.forEach(post=>sentViews.current.add(post));
+        refresh();
+      }catch{/* retry only while still visible */}finally{busy=false}
+    };
+    const timer=setInterval(check,850);
+    return ()=>clearInterval(timer);
+  },[client,chat,id,unread,page]);
   useEffect(()=>{
     const abort=new AbortController();
     async function load(){
@@ -197,7 +247,11 @@ export function DiscussionPane({client,chat,user,people,topic,wide,expand,close,
     const el=scroller.current;
     if(!el)return;
     if(anchor.current){el.scrollTop+=el.scrollHeight-anchor.current;anchor.current=0}
-    else if(follow.current)el.scrollTop=el.scrollHeight;
+    else if(follow.current){
+      const target=page?.first_unread&&el.querySelector<HTMLElement>('[data-post="'+page.first_unread+'"]');
+      if(target && !sentViews.current.size){el.scrollTop+=target.getBoundingClientRect().top-el.getBoundingClientRect().top-10}
+      else el.scrollTop=el.scrollHeight;
+    }
   },[first,last,topic.result]);
   async function earlier(){
     wait(true);
@@ -240,9 +294,9 @@ export function DiscussionPane({client,chat,user,people,topic,wide,expand,close,
         <EmojiText text={page.quote.body}/>
       </button>:<small>{page?"Исходное сообщение недоступно":error||"Загрузка…"}</small>}
       {topic.path&&<a href={topic.path} className={s.topicObject}><ChatIcon name="link"/>{topic.object} ↗</a>}
-      {older&&<button disabled={busy} onClick={earlier}>Показать предыдущие ответы</button>}
+      {older&&<button disabled={busy} onClick={earlier}>{page?.first_unread&&first&&page.first_unread<first?"Выше есть непрочитанные · Загрузить ответы":"Показать предыдущие ответы"}</button>}
       {page&&!page.posts.length&&<small>Обсуждение открыто. Ответы видны только участникам этой ветки.</small>}
-      {page?.posts.map(p=><article key={p.id} className={s.topicPost}>
+      {page?.posts.map(p=><article key={p.id} data-post={p.id} className={s.topicPost}>
         <Avatar name={name(p.author)} path={person(p.author)?.avatar} client={client}/>
         <div><strong>{name(p.author)}</strong><time title={new Date(p.created).toLocaleString("ru-RU")}>{time(p.created)}</time>
           <div><MessageText large={null} text={p.body}/></div>
@@ -265,8 +319,8 @@ export function DiscussionPane({client,chat,user,people,topic,wide,expand,close,
       <button onClick={()=>M("task")}><ChatIcon name="task"/>Создать задачу</button>
     </footer>
     {!topic.result&&<form className={s.topicCompose} onSubmit={e=>{e.preventDefault();if(draft.trim())void act("reply",{value:draft})}}>
-      <ChatIcon name="lock"/>
-      <textarea rows={1} maxLength={4000} disabled={busy} value={draft} placeholder="Ответить в обсуждении"
+        <strong className={s.recipient}><ChatIcon name="lock"/> Только ветка · {topic.members.length} чел.</strong>
+      <textarea ref={input} rows={1} maxLength={4000} disabled={busy} value={draft} placeholder="Ответить в обсуждении"
         onChange={e=>D(e.target.value)} onKeyDown={e=>{
           if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();e.currentTarget.form?.requestSubmit()}
         }}/>

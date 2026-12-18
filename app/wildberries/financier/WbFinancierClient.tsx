@@ -13,7 +13,7 @@ import {downloadFinanceWorkbook} from "../../components/finance/export-xlsx";
 import { Fragment, useEffect, useMemo, useState } from "react";
 type Row={nm_id:string;article:string;name:string;master_code:string|null;manager:string;realization:number;gross_retail:number;to_transfer:number;delivery:number;storage_in_report:number|null;acceptance:number;penalty:number;deduction:number;rows:number;sales_units:number;return_units:number;buyouts:number;cogs:number|null;mayak_expense:number|null;preliminary_result:number|null;allocated_ad:number|null;allocated_storage:number|null;missing_rates:string[];cost_rub:number|null;mayak_rub:number|null;order_count:number;cancel_count:number;external_storage:number|null;operations:Record<string,{amount:number;count:number;realization:number;delivery:number;storage:number;penalty:number;deduction:number}>};
 type Ad={nm_id:number;date:string;campaign_id:number;spend:number;views:number;clicks:number;orders:number;sum_price:number;atbs:number};
-type Data={finance_identity_audit?:{rows:number;duplicates:number;unidentified:number};finance_missing_days?:string[];finance_covered_days?:number;daily:Array<{day:string;finance_complete?:boolean;ad_complete?:boolean;booked_advertising?:number|null;orders_total?:number|null;orders_by_nm?:Record<string,number>;rows:Array<{nm_id:string;revenue:number;profit:number|null;orders:number;buyouts:number;cogs?:number|null;mayak?:number|null}>}>;ok:boolean;from:string;to:string;financial_rows:number;rows:Row[];cache?:{status:string;rowsSaved:number};ads:{items:Ad[];campaigns:number;coverage:string;warning:string|null};orders?:{rows:number;coverage:string};storage?:{rows:number;coverage:string};coverage:Record<string,string>;notice:string;promotion_actual:number;advertising_booked?:number|null;other_deductions:number;unallocated_financial:number;pending_allocation?:{advertising:number;storage:number};attributed?:{advertising:number;storage:number;storage_method:string};ad_sync?:{stage:string;last_error:string|null;processed:number;total:number;updated_at:string|null};unallocated?:Array<{name:string;amount:number;daily:Array<{date:string;amount:number;count:number}>}>};
+type Data={ad_allocation?:"confirmed"|"provisional"|"pending";allocation_version_saved?:boolean;finance_identity_audit?:{rows:number;duplicates:number;unidentified:number};finance_missing_days?:string[];finance_covered_days?:number;daily:Array<{day:string;finance_complete?:boolean;ad_complete?:boolean;booked_advertising?:number|null;orders_total?:number|null;orders_by_nm?:Record<string,number>;rows:Array<{nm_id:string;revenue:number;profit:number|null;orders:number;buyouts:number;cogs?:number|null;mayak?:number|null}>}>;ok:boolean;from:string;to:string;financial_rows:number;rows:Row[];cache?:{status:string;rowsSaved:number};ads:{items:Ad[];campaigns:number;coverage:string;warning:string|null};orders?:{rows:number;coverage:string};storage?:{rows:number;coverage:string};coverage:Record<string,string>;notice:string;promotion_actual:number;advertising_booked?:number|null;other_deductions:number;unallocated_financial:number;pending_allocation?:{advertising:number;storage:number};attributed?:{advertising:number;storage:number;storage_method:string};ad_sync?:{stage:string;last_error:string|null;processed:number;total:number;updated_at:string|null};unallocated?:Array<{name:string;amount:number;daily:Array<{date:string;amount:number;count:number}>}>};
 export type WbFinanceReport = Data;
 const qty=(v:number)=>new Intl.NumberFormat("ru-RU",{maximumFractionDigits:0}).format(v);
 function AdvertisingReconciliation({data}:{data:Data}){
@@ -73,6 +73,27 @@ const [data,setData]=useState<Data|null>(null),[error,setError]=useState(""),[bu
 const [sort,setSort]=useState<{key:string;dir:1|-1}>({key:"profit",dir:-1});
 const [validFrom,setValidFrom]=useState<string>(FINANCE_TARIFF_EFFECTIVE_FROM),[costInput,setCostInput]=useState(""),[mayakInput,setMayakInput]=useState(""),[savingRates,setSavingRates]=useState(false);
 const [managerInput,setManagerInput]=useState(''),[managerSaving,setManagerSaving]=useState(false),[historyBusy,setHistoryBusy]=useState(false),[adsSyncing,setAdsSyncing]=useState(false);
+// Re-read the cache only. Never trigger a marketplace import on this timer.
+useEffect(()=>{
+ if(!data||data.ads.coverage==='cached_complete'||busy||syncing||adsSyncing||blocked||data.from!==from||data.to!==to)return;
+ const controller=new AbortController();
+ let reading=false;
+ const id=setInterval(async()=>{
+  if(document.hidden||reading)return;
+  reading=true;
+  try{
+   const q=new URLSearchParams({from,to});
+   const response=await fetch('/api/agents/wb-finance?'+q,{cache:'no-store',signal:controller.signal});
+   if(!response.ok)return;
+   const updated:Data=await response.json();
+   if(controller.signal.aborted||!updated.ok||updated.from!==from||updated.to!==to)return;
+   reportCache.set(q.toString(),{at:Date.now(),data:updated});
+   setData(updated);
+  }catch{/* A transient refresh failure must not erase a visible report. */}
+  finally{reading=false}
+ },90000);
+ return ()=>{clearInterval(id);controller.abort()};
+},[data,busy,syncing,adsSyncing,blocked,from,to]);
 async function load(refresh=false){if(blocked)return;setBusy(true);setError("");try{
 const q=new URLSearchParams({from,to});const cached=reportCache.get(q.toString());if(!refresh&&cached&&Date.now()-cached.at<(cached.data.ads.coverage==='cached_complete'?30*60000:60000)){setData(cached.data);setSelected('');return;}const r=await fetch("/api/agents/wb-finance?"+q,{cache:"no-store"});
 const obj=await r.json();if(r.status===429&&obj.retryAt)setRetryAt(obj.retryAt);if(!r.ok||!obj.ok)throw new Error(obj.error??"Ошибка загрузки");setRetryAt("");reportCache.set(q.toString(),{at:Date.now(),data:obj});setData(obj);setSelected("");
@@ -134,7 +155,7 @@ const display=(r:Row,k:Key)=>{
 };
 const totalFor=(k:Key):number|null=>{
  if(k==='profit')return allRatesFilled?profitTotal:null;
- if(k==='advertising')return filter.trim()?data?.ads.coverage==="cached_complete"?sum(r=>r.allocated_ad??0):null:data?.advertising_booked??null;
+ if(k==='advertising')return filter.trim()?rows.every(r=>r.allocated_ad!=null)?sum(r=>r.allocated_ad!):null:data?.advertising_booked??null;
  if(k==='adStats'){
   const selected=filter.trim()?new Set(rows.map(r=>r.nm_id)):null;
   const items=data?.ads.items.filter(a=>!selected||selected.has(String(a.nm_id)));
@@ -186,7 +207,7 @@ function exportFinancialResult(){
  return downloadFinanceWorkbook(`WB_финрез_${from}_${to}.xlsx`,[
   {name:"Финансовый результат",rows:exportRows.map(r=>{const ad=adsByNm.get(r.nm_id)?.spend??null;return {
    "Код товара":r.master_code,"КМ":r.manager,"Артикул":r.article,"nmId":r.nm_id,"Товар":r.name,
-   "Прибыль от продаж, ₽":r.preliminary_result,"Выручка, ₽":r.gross_retail,"Реклама, ₽":r.allocated_ad,"Хранение, ₽":r.allocated_storage,
+   "Прибыль от продаж, ₽":r.preliminary_result,"Выручка, ₽":r.gross_retail,"Реклама, ₽":r.allocated_ad,"Распределение рекламы":data?.ad_allocation==="provisional"?"Предварительное":adCovered?"После сверки":"Ожидает данных","Хранение, ₽":r.allocated_storage,
    "Логистика, ₽":r.delivery,
    "Приёмка, ₽":r.acceptance,"Штрафы, ₽":r.penalty,"Продвижение/удержания, ₽":r.deduction,"Реклама по артикулам (справочно), ₽":ad,
    "Заказы, шт":r.order_count,"Отмены, шт":r.cancel_count,"Выкупы, шт":r.buyouts,
@@ -238,9 +259,11 @@ return <div className="ozf-layout">
 {(data.cache?.status!=="complete"||Boolean(data.finance_missing_days?.length))&&<p className="ozf-error" role="alert">НЕПОЛНАЯ ФИНАНСОВАЯ ИСТОРИЯ: отчёт WB ещё не отдал операции за {data.finance_missing_days?.slice(0,7).join(', ')||'указанные дни'}. Сохранено {data.cache?.rowsSaved?.toLocaleString("ru-RU")??"?"} строк. Финансовые итоги предварительные и не пригодны для решений.</p>}
 {data.finance_identity_audit&&<p className={data.finance_identity_audit.duplicates||data.finance_identity_audit.unidentified?"ozf-error":"ozf-notice"}>Проверка идентификаторов финансовых операций: {data.finance_identity_audit.rows.toLocaleString("ru-RU")} строк, повторов {data.finance_identity_audit.duplicates.toLocaleString("ru-RU")}, без проверяемого ID {data.finance_identity_audit.unidentified.toLocaleString("ru-RU")}. {data.finance_identity_audit.duplicates||data.finance_identity_audit.unidentified?"Исторические данные требуют сверки; суммы автоматически не изменены.":"Проверка не заменяет сверку с отчётом из кабинета WB."}</p>}
 <p className="ozf-notice" style={{marginTop:16}}>Покрытие: финансы — <b>{data.coverage.finance}</b>, заказы — <b>{data.coverage.orders}</b>, реклама — <b>{data.coverage.advertising}</b>, хранение — <b>{data.coverage.paid_storage}</b>. Неполные разделы не подменяются нулями. {data.ads.warning}</p>
-<p className="ozf-notice">Все расходы WB учитываются в финансовом результате один раз. Хранение и продвижение распределяются по артикулам при наличии подтверждённой детализации.</p>
+<p className="ozf-notice">Удержания за продвижение учтены один раз. Суммы кампаний определяют доли товаров.</p>
+{data.ad_allocation==="provisional"&&<p role="status" className="ozf-notice"><b>Предварительное распределение рекламы.</b> Использованы известные расходы кампаний. После сверки доли пересчитаются автоматически. Прочерк означает, что доля ещё неизвестна.</p>}
+{data.allocation_version_saved===false&&<p role="alert">Версию распределения не удалось сохранить. Предыдущие версии остаются в журнале.</p>}
  {(Boolean(data.pending_allocation?.advertising)||Boolean(data.pending_allocation?.storage))&&<p className="ozf-error">Уже включены в общий финансовый результат, но ожидают распределения по артикулам: реклама {money(data.pending_allocation?.advertising??0)} ₽, хранение {money(data.pending_allocation?.storage??0)} ₽.</p>}
-<p className="ozf-notice">Артикулов с недостающими ставками: <b>{missingRateArticles}</b>. {allRatesFilled?<>Предварительный итог за выбранный период (с нераспределёнными расходами): <b>{money(profitTotal)} ₽</b>. Рекламные расходы учитываются в итоговой сумме один раз.</>:<>После заполнения ставок по всем артикулам здесь появится предварительный итог.</>}</p>
+<p className="ozf-notice">Без расчёта прибыли — <b>{rows.filter(r=>r.preliminary_result===null).length}</b>. Со ставками или привязками для проверки — {missingRateArticles}. {allRatesFilled?<>Предварительный итог за выбранный период (с нераспределёнными расходами): <b>{money(profitTotal)} ₽</b>. Рекламные расходы учитываются в итоговой сумме один раз.</>:<>После заполнения ставок по всем артикулам здесь появится предварительный итог.</>}</p>
 <AdvertisingReconciliation data={data}/>
  </FinancePanel>
  <FinanceDynamics overview marketplace="wb" from={data.from} to={data.to} provided={wholeSeries} selected="revenue" expectedProfit={allRatesFilled?profitTotal:null}>

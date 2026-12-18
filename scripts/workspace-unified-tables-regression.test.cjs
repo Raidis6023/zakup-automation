@@ -633,7 +633,9 @@ assert.equal(photoRequest[14],"4");
 assert.equal(chatAttachments.isDocumentAttachmentPath("chat/sender/"+documentRequest),true);
 assert.equal(chatAttachments.isDocumentAttachmentPath("chat/sender/"+photoRequest),false);
 assert.equal(chatAttachments.isDocumentAttachmentPath("chat/sender/"+documentRequest+".png"),false);
-assert.match(messenger,/client\.rpc\("workspace_chat_send_everyday"/);
+assert.match(messenger,/client\.rpc\("workspace_messenger_hub",\{p_op:"send",p_args:\{[\s\S]*?request:message\.request[\s\S]*?filename:message\.attachment\?\.file\.name/);
+assert.match(read("supabase/migrations/20261218170500_messenger_delivery_and_reads.sql"),
+  /elsif op='send' then\s+data:=public\.workspace_chat_send_everyday\(cid,request_arg,val,args->>'filename'/);
 assert.doesNotMatch(messenger,/workspace_chat_send_document/);
 assert.equal(chatAttachments.chatAttachmentKind("report.png", "chat/sender/" + documentRequest), "file");
 assert.equal(chatAttachments.chatAttachmentKind("photo.png", "chat/sender/" + photoRequest), "photo");

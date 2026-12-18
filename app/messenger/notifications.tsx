@@ -16,6 +16,8 @@ type UnreadChat = {
   latest: number;
   preview?: string;
   muted: boolean;
+  notify_id?: number|null;
+  batch?:number;
 };
 type Unread = { user_id: string; chats: UnreadChat[] };
 
@@ -102,13 +104,13 @@ export function MessengerDesktopToggle({ userId }: { userId: string }) {
 function notifyDesktop(userId: string, chat: UnreadChat) {
   if ((!document.hidden && document.hasFocus()) || !desktopEnabled(userId)) return;
   try {
-    const notice = new Notification(chat.preview ? chat.title : "Новое сообщение в ПАНДЕ", {
+    const notice = new Notification(chat.batch?"Новые сообщения · "+chat.batch+" чатов":chat.preview ? chat.title : "Новое сообщение в ПАНДЕ", {
       body: chat.preview,
       tag: "panda-messenger:" + chat.id,
     });
     notice.onclick = () => {
       window.focus();
-      window.location.assign("/messenger?chat=" + chat.id);
+      window.location.assign(chat.batch?"/messenger?filter=unread":"/messenger?chat="+chat.id);
       notice.close();
     };
   } catch {
@@ -182,25 +184,16 @@ export function useMessengerNotifications(pathname: string) {
               if (status === "SUBSCRIBED") refresh();
             });
         }
-        const fresh =
-          sameUser &&
-          chats.find(
-            (chat) =>
-              !chat.muted &&
-              chat.latest > (seen.get(chat.id) ?? 0) &&
-              !(
-                !document.hidden &&
-                document.hasFocus() &&
-                currentPath.current === "/messenger" &&
-                active.current === chat.id
-              ),
-          );
-        if (fresh) {
-          const safe = { ...fresh, preview: undefined };
+        const fresh = sameUser ? chats.filter(chat=>!chat.muted &&
+          (chat.notify_id??chat.latest)>(seen.get(chat.id)??0) &&
+          (document.hidden || !document.hasFocus() || currentPath.current!=="/messenger" || active.current!==chat.id)
+        ) : [];
+        if(fresh.length){
+          const safe={...fresh[0],preview:undefined,batch:fresh.length>1?fresh.length:undefined};
           setToast(safe);
-          notifyDesktop(user_id, safe);
+          notifyDesktop(user_id,safe);
         }
-        for (const chat of chats) seen.set(chat.id, Math.max(seen.get(chat.id) ?? 0, chat.latest));
+        for(const chat of chats)seen.set(chat.id,Math.max(seen.get(chat.id)??0,chat.latest));
         setUnread(chats.reduce((total, chat) => total + chat.count, 0));
       } finally {
         busy = false;
@@ -238,9 +231,9 @@ export function MessengerToast({ toast, dismiss }: { toast: UnreadChat | null; d
   if (!toast) return null;
   return (
     <aside className={styles.toast} aria-label="Оповещение мессенджера">
-      <Link href={"/messenger?chat=" + toast.id} onClick={dismiss}>
+      <Link href={toast.batch?"/messenger?filter=unread":"/messenger?chat="+toast.id} onClick={dismiss}>
         <strong>{toast.preview ? toast.title : "Новое сообщение"}</strong>
-        <span>{toast.preview || toast.title}</span>
+        <span>{toast.batch?"Новые сообщения в чатах · "+toast.batch:toast.preview||toast.title}</span>
       </Link>
       <button type="button" onClick={dismiss} aria-label="Закрыть оповещение">
         ×

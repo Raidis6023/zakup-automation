@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Avatar } from "./appearance";
 import { ChatIcon } from "./ChatIcon";
 import { groupPhotoBucket, prepareGroupPhoto } from "./groupPhoto";
-import { hub, Modal, MessageMenu, MenuRow, SearchPanel, signal, status, usePeople, type ChatInfo, type Client, type Person } from "./Hub";
+import { hub, notificationLabel, Modal, MessageMenu, MenuRow, SearchPanel, signal, status, usePeople, type ChatInfo, type Client, type Person } from "./Hub";
 import type { Point } from "./chatInteractions";
 import s from "./messenger.module.css";
 
@@ -42,8 +42,8 @@ async function change(client:Client,chat:string,op:string,fields:Record<string,u
   if(error)throw error;
 }
 
-export function ChatOptions({chat,client,chats,point,close,open,done}:Base & {
-  chats:ChatInfo[];point:Point;close:()=>void;open:(chat:string,id?:number)=>void;done:(gone:boolean)=>void;
+export function ChatOptions({inProfile,chat,client,chats,point,close,open,done}:Base & {
+  inProfile?:boolean;  chats:ChatInfo[];point:Point;close:()=>void;open:(chat:string,id?:number)=>void;done:(gone:boolean)=>void;
 }) {
   const [mode,set]=useState("");
   const [user,pick]=useState("");
@@ -54,7 +54,7 @@ export function ChatOptions({chat,client,chats,point,close,open,done}:Base & {
   if(mode==="search")return <SearchPanel client={client} chat={chat.id} chats={chats} people={people} close={close} open={(id,m)=>{close();open(id,m)}}/>;
   if(!mode)return <MessageMenu label="Действия с чатом" point={point} close={close}>
     <div className={s.menuRows}>
-      <MenuRow icon="search" action={()=>set("search")}>Найти в переписке</MenuRow>
+      {!inProfile&&<MenuRow icon="search" action={()=>set("search")}>Найти в переписке</MenuRow>}
       <MenuRow icon="pin" action={()=>run(async()=>{
         const {error}=await client.rpc("workspace_chat_set_pin",{p_chat:chat.id,p_pinned:!chat.pinned_at});
         if(error)throw error;
@@ -62,7 +62,7 @@ export function ChatOptions({chat,client,chats,point,close,open,done}:Base & {
       })}>{chat.pinned_at?"Открепить чат":"Закрепить чат"}</MenuRow>
       <MenuRow icon="clear" action={()=>set("clear")}>{labels.clear}</MenuRow>
       <hr/>
-      {group?<><MenuRow icon="exit" danger action={()=>set(chat.owner&&chat.member_count===1?"delete":"leave")}>{labels.leave}</MenuRow>
+      {group?<>{(!chat.owner||chat.member_count!==1)&&<MenuRow icon="exit" danger action={()=>set("leave")}>{chat.owner?"Передать права и выйти":labels.leave}</MenuRow>}
         {chat.owner&&<MenuRow icon="trash" danger action={()=>set("delete")}>{labels.delete}</MenuRow>}</>:
         <MenuRow icon="trash" danger action={()=>set("hide")}>{labels.hide}</MenuRow>}
       {notice}
@@ -92,9 +92,10 @@ export function Sound({client,chat,point,close}:Base & {point:Point;close:()=>vo
   const {run,notice}=useAction();
   return <MessageMenu label="Уведомления чата" point={point} close={close}>
     <div className={s.menuRows}>
+      <small>Сейчас · {notificationLabel(chat)}</small>
       {Object.entries({all:"Все сообщения",mentions:"Только упоминания",hour:"Без звука на час",day:"Без звука на сутки",off:"Отключить звук"}).map(([value,label])=>
         <MenuRow key={value} icon={value==="all"?"bell":value==="mentions"?"chat":"mute"}
-          action={()=>run(async()=>{await hub(client,"alerts",{chat:chat.id,value});close()})}>{label}</MenuRow>)}
+          action={()=>run(async()=>{await hub(client,"alerts",{chat:chat.id,value});close()})}>{label}{(value===(chat.muted?"off":chat.silence_until&&Date.parse(chat.silence_until)>Date.now()?"temporary":chat.mentions_only?"mentions":"all"))&&" ✓"}</MenuRow>)}
       {notice}
     </div>
   </MessageMenu>;

@@ -4,7 +4,7 @@ import { DateField } from "../ui/WorkspaceDateFields";
 import { dailyChanges, type FinanceMetric, type FinancePoint } from "../components/finance/finance-series";
 import { prepareFinanceSeries } from "../components/finance/finance-series-cache";
 import { loadReport } from "./markets";
-import { markets, labels, byDay, dayCount, shift, previous, total, products, type Market, type MarketReport, type Period } from "./report";
+import { markets, labels, byDay, dayCount, shift, previous, total, profitCoverage, comparable, products, type Market, type MarketReport, type Period } from "./report";
 import Chart, { metrics } from "./Chart";
 import Products from "./Products";
 import { readReportView, saveReportView, type Catalog, type Snapshot, type TableView } from "./report-session";
@@ -24,7 +24,12 @@ async function dailyOzon({ from, to }: Period, signal: AbortSignal, revision: st
     signal.throwIfAborted();
     const end = shift(start, 6);
     const days = await prepareFinanceSeries("ozon", start, end < to ? end : to, "manager-" + revision);
-    points.push(...dailyChanges(days, "ozon"));
+    points.push(...dailyChanges(days, "ozon").map((point,i)=>{
+      const report=days[i].report;
+      const ad=report.advertising?.finance_total;
+      const advertising=report.missing_days?.length || ad==null?null:Math.abs(ad);
+      return {...point,v:{...point.v,advertising},composition:{...(point.composition??point.v),advertising}};
+    }));
   }
   return points;
 }
@@ -74,6 +79,44 @@ function Download({ reports, period, catalog, disabled }: { disabled: boolean; r
         <button className="ozf-btn ozf-primary mgr-end" onClick={download} disabled={busy || disabled || !selected.length}>
           {busy ? "Формируем…" : "Скачать XLSX"}</button>
       </div>
+    </dialog>
+  </>;
+}
+
+const rub=(v:number|null|undefined)=>v==null?"—":v.toLocaleString("ru-RU",{maximumFractionDigits:2})+" ₽";
+const financePaths={ozon:"ozon",wb:"wildberries",yandex:"yandex-market"};
+function ReportDetails({reports}:{reports:MarketReport[]}) {
+  const [query,search]=useState("");
+  const [scope,choose]=useState("");
+  const gaps=reports.flatMap(r=>r.items.filter(i=>i.profit==null));
+  const popup=useRef<HTMLDialogElement>(null);
+  const visible=gaps.filter(i=>(!scope||scope===i.market)&&
+    [i.article,i.name,i.code,i.details["Артикул ВБ"],...i.gaps].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
+  return <>
+    <button className="ozf-btn" onClick={()=>popup.current?.showModal()}>Полнота данных · Без расчёта прибыли {gaps.length}</button>
+    <dialog className="mgr-export mgr-check" ref={popup} aria-label="Полнота данных">
+      <div className="mgr-bar"><h2>Прибыль и реклама по площадкам</h2>
+        <button className="ozf-btn mgr-end" onClick={()=>popup.current?.close()}>Закрыть</button>
+      </div>
+    <div className="mgr-sources">{reports.map(r=><section key={r.market}>
+      <strong>{names[r.market]}</strong>
+      <div>{r.adBasis} · {rub(r.totals.advertising)}</div>
+      {r.campaignSpend!=null&&<div>{r.market==="ozon"?"Performance":"Кампании"} · {rub(r.campaignSpend)} (справочно)</div>}
+      {!!r.pendingAds&&<div>Ожидает распределения · {rub(r.pendingAds)}</div>}
+      <div>Прибыль рассчитана по {r.items.filter(i=>i.profit!=null).length} из {r.items.length} строк</div>
+      <div>Общие корректировки · {rub(r.adjustment)}</div>
+      {r.warnings.map(w=><div className="mgr-caution" key={w}>{w}</div>)}
+      <a href={"/financier/"+financePaths[r.market]}>Открыть финансы</a>
+    </section>)}</div>
+    {gaps.length>0&&<>
+      <div className="mgr-bar"><input aria-label="Поиск по пропускам" value={query} onChange={e=>search(e.target.value)} placeholder="Артикул, ЕНОТ или причина"/>
+      <select aria-label="Площадка с пропусками" value={scope} onChange={e=>choose(e.target.value)}><option value="">Все площадки</option>
+        {reports.map(r=><option key={r.market} value={r.market}>{names[r.market]}</option>)}</select> Строк · {visible.length}</div>
+      <div className="mgr-missing">{visible.map((r,i)=><div key={r.market+i}>
+        <b>{names[r.market]} · {r.code||"Без ЕНОТ"} · {r.article} {r.details["Артикул ВБ"]}</b>
+        <span>{r.gaps.join(" · ")||"Требуется проверка финансовых данных"}</span>
+      </div>)}</div>
+    </>}
     </dialog>
   </>;
 }
@@ -150,11 +193,11 @@ export default function Manager({ scope, yesterday }: Props) {
         const snapshot = { key, period, reports, catalog, attempt, points };
         setCurrent(snapshot);
         setFailure(undefined);
-        if (reports.some(r => r.warnings.length)) return;
+        if (!reports.length) return;
         try {
           const old = await Promise.all(active.map(m => loadReport(m, previous(period), signal)));
-          if (!signal.aborted && !old.some(r => r.warnings.length)) {
-            setCurrent({ ...snapshot, old: total(old.map(r => r.totals)) });
+          if (!signal.aborted) {
+            setCurrent({ ...snapshot, old: comparable(reports,old) });
           }
         } catch { /* Comparison is optional. */ }
       } catch (cause) {
@@ -169,6 +212,13 @@ export default function Manager({ scope, yesterday }: Props) {
 
   const catalog = current?.catalog.names;
   const rows = useMemo(() => products(current?.reports ?? [], catalog ?? {}), [current?.reports, catalog]);
+  const waitingWB=current?.reports.some(r=>r.market==="wb"&&r.allocation && r.allocation!=="confirmed");
+  useEffect(()=>{
+    if(!waitingWB||invalid||stale)return;
+    const timer=setInterval(()=>{if(!document.hidden)setAttempt(v=>v+1)},90000);
+    return ()=>clearInterval(timer);
+  },[waitingWB,invalid,stale]);
+  const coverage=profitCoverage(current?.reports??[]);
   const figures = total(current?.reports.map(r => r.totals) ?? []);
   return <div className="ozf-layout mgr-container">
     <section className="ozf-panel mgr-results" aria-label="Сводка">
@@ -194,12 +244,25 @@ export default function Manager({ scope, yesterday }: Props) {
           const comparison = change(figures[m.key], current.old?.[m.key]);
           return <button className="mgr-choice" key={m.key} aria-pressed={selected.includes(m.key)}
             onClick={() => setSelected(old => old.includes(m.key) ? old.filter(x => x !== m.key) : [...old, m.key])}>
-            {m.label}
-            <strong>{figures[m.key] == null ? "—" :
-              figures[m.key]?.toLocaleString("ru-RU", { maximumFractionDigits: 0 }) + " " + m.unit}</strong>
-            {comparison && <small>{comparison}</small>}
+          {m.key==="advertising"?"Реклама · начисления":m.label}
+          {m.key==="profit"&&figures.profit==null?<><strong>{rub(coverage.partial)}</strong>
+            <small>{coverage.partial==null?"Неполные данные":"Предварительно"} · {coverage.known} из {coverage.count} строк</small></>:<>
+          <strong>{figures[m.key] == null ? "—" :
+            figures[m.key]?.toLocaleString("ru-RU", { maximumFractionDigits: 0 }) + " " + m.unit}</strong>
+            {comparison && <small>{comparison}</small>}</>}
+            {m.key==="advertising"&&(figures.advertising==null
+              ? <small>Нет полных начислений · {current.reports.filter(r=>r.totals.advertising==null).map(r=>names[r.market]).join(", ")}</small>
+              : current.reports.some(r=>r.allocation==="provisional")
+                ? <small>Доли товаров WB предварительные</small>
+                : current.reports.some(r=>r.incomparable?.includes("advertising"))&&<small>Есть предварительные данные</small>)}
           </button>;
         })}
+      </div>}
+      {current&&!current.partial&&<div className="mgr-bar mgr-health">
+        <ReportDetails reports={current.reports}/>
+         {figures.profit==null&&coverage.partial!=null
+          ? <span>Учтены рассчитанные строки и общие корректировки. Итог может измениться.</span>
+          : current.reports.some(r=>r.warnings.length>0)&&<span>Есть пропуски в данных площадок</span>}
       </div>}
     </section>
     {current && <>

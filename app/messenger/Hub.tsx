@@ -1,9 +1,10 @@
 "use client";
-import { useRef, useState, useEffect, useLayoutEffect, type ReactNode } from "react";
+import { createContext, useContext, useRef, useState, useEffect, useLayoutEffect, type ReactNode } from "react";
 import type { createClient } from "@/lib/supabase/client";
 import { MessageText } from "./Emoji";
 import { messengerChanged } from "./notifications";
-import { bucket, createMessageRequestId, uploadAttachment } from "./attachment";
+import { bucket, createMessageRequestId } from "./attachment";
+import { Avatar } from "./appearance";
 import s from "./messenger.module.css";
 import { ChatIcon, type Glyph } from "./ChatIcon";
 import { reactions, type Point } from "./chatInteractions";
@@ -36,8 +37,10 @@ export type ChatInfo = {
   muted?: boolean;
   pin?: { id: number; text: string };
   unread: number;
+  receipt?:"sent"|"delivered"|"read";
 };
 export type Extra = {
+  forwarded?:string;
   edited?: string;
   removed?: string;
   root?: number;
@@ -264,6 +267,12 @@ export function MediaThumb({ client, item }: { client: Client; item: Hit }) {
     </span>
   );
 }
+export type SearchReturn = {
+  chat?:string; q:string; kind:string; from:string; to:string; user:string; scope:string;
+  hit:number; count:number; destination:string;
+};
+export const SearchNavigation = createContext<((search:SearchReturn)=>void)|null>(null);
+
 export function SearchPanel({
   client,
   chats,
@@ -273,6 +282,7 @@ export function SearchPanel({
   initial = "",
   query = "",
   people = [],
+  restore,
 }: Props & {
   chats: ChatInfo[];
   chat?: string;
@@ -280,24 +290,35 @@ export function SearchPanel({
   initial?: string;
   query?: string;
   people?: Person[];
+  restore?:SearchReturn;
 }) {
-  const [q, Q] = useState(query),
-    [kind, K] = useState(initial),
-    [user, U] = useState(""),
-    [from, F] = useState(""),
-    [to, T] = useState(""),
-    [scope, S] = useState(chat || "");
+  const navigate=useContext(SearchNavigation);
+  const restoreOnce=useRef(restore);
+  const [q, Q] = useState(restore?.q??query),
+    [kind, K] = useState(restore?.kind??initial),
+    [user, U] = useState(restore?.user??""),
+    [from, F] = useState(restore?.from??""),
+    [to, T] = useState(restore?.to??""),
+    [scope, S] = useState(restore?.scope??chat??"");
   const [items, set] = useState<Hit[]>([]),
     [loading, L] = useState(true),
     [error, E] = useState(false),
     [more, M] = useState(false);
   const [users, usersSet] = useState<{ id: string; name: string }[]>(people);
   useEffect(() => {
-    if (chat) return;
-    void Promise.resolve(client.rpc("workspace_chat_directory")).then(({ data }) => {
-      if (data) usersSet(data);
-    });
-  }, [chat, client]);
+    if(chat && people.length)return;
+    const abort=new AbortController();
+    if(chat){
+      void hub<Person[]>(client,"people",{chat},abort.signal).then(data=>{
+        if(!abort.signal.aborted)usersSet(data);
+      }).catch(()=>{});
+    } else {
+      void Promise.resolve(client.rpc("workspace_chat_directory")).then(({ data }) => {
+        if(data&&!abort.signal.aborted)usersSet(data);
+      });
+    }
+    return ()=>abort.abort();
+  }, [chat, client, people.length]);
   const args = JSON.stringify({
     chat: scope || undefined,
     q,
@@ -314,10 +335,22 @@ export function SearchPanel({
       L(true);
       E(false);
       try {
-        const hits = await hub<Hit[]>(client, "search", { ...JSON.parse(args), id }, abort.signal);
+        const anchor=restoreOnce.current;
+        let page = await hub<Hit[]>(client, "search", { ...JSON.parse(args), id }, abort.signal);
+        const hits = [...page];
+        while(anchor && page.length===60 && hits.length<anchor.count && !hits.some(x=>x.id===anchor.hit)) {
+          page=await hub<Hit[]>(client,"search",{...JSON.parse(args),id:page[59].id},abort.signal);
+          hits.push(...page);
+        }
         if (abort.signal.aborted) return;
         set((prev) => (id ? [...prev, ...hits] : hits));
-        M(hits.length === 60);
+        M(page.length === 60);
+        if(anchor){
+          restoreOnce.current=undefined;
+          requestAnimationFrame(()=>{
+            if(!abort.signal.aborted)document.querySelector<HTMLButtonElement>(`dialog[open] [data-hit="${anchor.hit}"]`)?.focus();
+          });
+        }
       } catch {
         if (!abort.signal.aborted) E(true);
       } finally {
@@ -330,6 +363,7 @@ export function SearchPanel({
     };
   }, [args, cursor, client]);
   function reset() {
+    restoreOnce.current=undefined;
     C(null);
     L(true);
     set([]);
@@ -422,9 +456,11 @@ export function SearchPanel({
           <button
             className={s.hit}
             key={m.id}
+            data-hit={m.id}
             onClick={() => {
               close();
-              open(m.chat_id, m.id);
+              if(navigate)navigate({chat,q,kind,from,to,user,scope,hit:m.id,count:items.length,destination:m.chat_id});
+              else open(m.chat_id,m.id);
             }}
           >
             {kind === "media" && <MediaThumb client={client} item={m} />}
@@ -647,8 +683,7 @@ export function MessageOptions({
 }) {
   const { run, notice, busy } = useAction(close);
   const [mode, set] = useState(""),
-    [value, V] = useState(m.body),
-    [dest, A] = useState("");
+    [value, V] = useState(m.body);
   const [expanded, expand] = useState(false);
   const [recent] = useState(()=>recentReactions(user));
   const [versions, H] = useState<{ body: string; changed: string }[]>([]);
@@ -659,34 +694,7 @@ export function MessageOptions({
       await hub(client, op, { ...args, ...fields });
       changed(patch);
     });
-  async function forward() {
-    const request = createMessageRequestId(!!m.file_as_document);
-    if (m.file_path && m.file_name) {
-      const { data, error } = await client.storage.from(bucket).download(m.file_path);
-      if (!data || error) throw error;
-      const {
-        data: { user },
-      } = await client.auth.getUser();
-      if (!user) throw Error();
-      await uploadAttachment(
-        client,
-        dest + "/" + user.id + "/" + request,
-        new File([data], m.file_name),
-        () => {},
-      );
-    }
-    await hub(client, "send", {
-      chat: dest,
-      request,
-      value: m.sticker
-        ? ""
-        : m.body.length + m.sender_name.length + 16 > 4000
-          ? m.body
-          : "Переслано · " + m.sender_name + "\n" + m.body,
-      filename: m.file_name,
-      sticker: m.sticker,
-    });
-  }
+  if(mode==="forward")return <ForwardPanel client={client} source={c.id} items={[m]} user={user} chats={chats} close={close}/>;
   if (!mode)
     return (
       <MessageMenu point={point} close={close}>
@@ -706,7 +714,7 @@ export function MessageOptions({
               <ReactionArt emoji={emoji} />
             </button>
           ))}
-          <button aria-label="Все реакции" aria-expanded={expanded} onClick={() => expand(!expanded)}>
+          <button aria-label={expanded?"Назад к действиям":"Все реакции"} aria-expanded={expanded} onClick={() => expand(!expanded)}>
             <ChatIcon name="down" />
           </button>
         </div>
@@ -719,7 +727,7 @@ export function MessageOptions({
                 onClick={()=>{react(emoji);close()}}><ReactionArt emoji={emoji}/></button>)}
             </section>)}
         </div>}
-        <div className={s.menuRows}>
+        {!expanded&&<div className={s.menuRows}>
           {notice}
           {!readOnly && (
             <MenuRow icon="reply" action={reply}>
@@ -797,7 +805,7 @@ export function MessageOptions({
           <MenuRow icon="trash" danger action={() => set("delete")}>
             Удалить
           </MenuRow>
-        </div>
+        </div>}
       </MessageMenu>
     );
   return (
@@ -889,21 +897,6 @@ export function MessageOptions({
           <small id="delete-scope">{own ? "Текст, вложения и история правок исчезнут из чата у всех." : "Удалить сообщение у всех может только автор."}</small>
         </div>
       )}
-      {mode === "forward" && (
-        <>
-          <select aria-label="Кому переслать" value={dest} onChange={(e) => A(e.target.value)}>
-            <option value="">Выберите чат</option>
-            {chats.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.title}
-              </option>
-            ))}
-          </select>
-          <button disabled={busy || !dest} onClick={() => run(forward)}>
-            Переслать в выбранный чат
-          </button>
-        </>
-      )}
     </Modal>
   );
 }
@@ -912,16 +905,18 @@ export function Schedule({
   chat,
   body,
   close,
-  done,
-}: Props & { chat: string; body: string; done: () => void }) {
-  const [now] = useState(Date.now);
+  done, mentions,
+}: Props & { chat: string; body: string; mentions?:unknown; done: () => void }) {
+  const [now,updateNow]=useState(Date.now);
+  const [request]=useState(()=>crypto.randomUUID());
+  useEffect(()=>{const timer=setInterval(()=>updateNow(Date.now()),1000);return ()=>clearInterval(timer)},[]);
   const [due, D] = useState(future);
   const { run, busy, notice } = useAction(close);
   return (
     <Modal title="Отложенная отправка" close={close}>
       <div className={s.excerpt}>{body}</div>
       <label>
-        Дата и время на этом устройстве
+        Дата и время · {Intl.DateTimeFormat().resolvedOptions().timeZone}
         <input type="datetime-local" value={due} onChange={(e) => D(e.target.value)} />
       </label>
       {notice}
@@ -929,11 +924,12 @@ export function Schedule({
         disabled={busy || !due || Date.parse(due) <= now}
         onClick={() =>
           run(async () => {
-            await hub(client, "schedule", {
+            if(!(Date.parse(due)>Date.now()))throw new Error("Выберите будущее время");
+              await hub(client, "schedule", {
               chat,
               value: body,
               due: new Date(due).toISOString(),
-              request: crypto.randomUUID(),
+              request, mentions,
             });
             done();
           })
@@ -943,6 +939,95 @@ export function Schedule({
       </button>
     </Modal>
   );
+}
+
+export function notificationLabel(chat:ChatInfo,now=Date.now()){
+  if(chat.muted)return "Без звука";
+  if(chat.silence_until&&Date.parse(chat.silence_until)>now)return "Без звука до "+stamp(chat.silence_until);
+  return chat.mentions_only?"Только упоминания":"Все сообщения";
+}
+
+export function ForwardPanel({items,source,client,chats,user,close,done}:Props&{
+  source:string;items:Item[];chats:ChatInfo[];user:string;done?:()=>void
+}){
+  const [dest,choose]=useState(""),[term,filter]=useState(""),[sent,count]=useState(0);
+  const {run,busy,notice}=useAction(close);
+  const batch=useRef(new Map<string,string>());
+  const target=chats.find(c=>c.id===dest);
+  async function send(){
+    if(!target||!items.length)return;
+    let n=0;
+    for(const item of [...items].sort((a,b)=>a.id-b.id)){
+      const key=dest+":"+item.id;
+      const request=batch.current.get(key)??createMessageRequestId(!!item.file_as_document);
+      batch.current.set(key,request);
+      if(item.file_path){
+        // Storage performs a server-side copy under the signed-in user's policies.
+        const storage=client.storage.from(bucket),path=dest+"/"+user+"/"+request;
+        const {error}=await storage.copy(item.file_path,path);
+        if(error && !("status" in error && Number(error.status)===409) &&
+          !("statusCode" in error && Number(error.statusCode)===409))throw error;
+      }
+      await hub(client,"forward",{source,id:item.id,chat:dest,request});
+      count(++n);
+    }
+    done?.();
+  }
+  return <Modal title={"Переслать · "+items.length} close={()=>{if(!busy)close()}}>
+    <input type="search" aria-label="Найти получателя" placeholder="Найти чат или заказ" value={term} disabled={busy||sent>0} onChange={e=>filter(e.target.value)}/>
+    <div className={s.recipientList}>{chats.filter(c=>[c.title,c.order_ref].join(" ").toLowerCase().includes(term.trim().toLowerCase())).map(c=>
+      <button type="button" disabled={busy||sent>0} key={c.id} aria-pressed={c.id===dest} onClick={()=>choose(c.id)}>
+        <Avatar client={client} name={c.title} path={c.avatar_path} symbol={c.group_avatar}/>
+        <span>{c.title}<small>{c.is_group?"Группа · "+c.member_count:"Личный чат"} {c.order_ref}</small></span>
+      </button>)}</div>
+    {target&&<p>Получатель · <b>{target.title}</b></p>}
+    {notice}{sent>0&&<small>Переслано {sent} из {items.length}</small>}
+    <button type="button" disabled={!target||busy||!items.length} onClick={()=>void run(send)}>Переслать в выбранный чат</button>
+  </Modal>
+}
+
+type Entry={request:string;chat?:string;due?:string;body:string};
+export function ScheduledList({client,chat,version}:{client:Client;chat:string;version:number}){
+  const [items,set]=useState<Entry[]>([]),[open,show]=useState(false),[failed,fail]=useState(false);
+  const [dates,change]=useState<Record<string,string>>({});
+  const {busy,run,notice}=useAction(()=>{});
+  useEffect(()=>{
+    const abort=new AbortController();
+    const load=async()=>{
+      if(document.hidden)return;
+      try{
+        const entries=await hub<Entry[]>(client,'queue',{chat},abort.signal);
+        if(!abort.signal.aborted){set(entries.filter(e=>e.chat===chat));fail(false)}
+      }catch{if(!abort.signal.aborted)fail(true)}
+    };
+    void load();
+    const id=setInterval(load,30000);
+    window.addEventListener('focus',load);
+    return ()=>{abort.abort();clearInterval(id);window.removeEventListener('focus',load)};
+  },[client,chat,version,open]);
+  function update(item:Entry,date?:string){
+    void run(async()=>{
+      if(!date&&!window.confirm("Отменить отправку этого сообщения?"))return;
+      const due=date?new Date(date).toISOString():undefined;
+      await hub(client,date?"reschedule":"unqueue",{chat,request:item.request,due});
+      set(prev=>prev.flatMap(e=>e.request!==item.request?[e]:due?[{...e,due}]:[]));
+    },false)
+  }
+  return <>
+    {(items.length>0||failed)&&<button className={s.pinnedStrip} type="button" onClick={()=>show(true)}>{failed?"Проверить отложенные сообщения":"Запланировано · "+items.length}</button>}
+    {open&&<Modal title="Запланированные сообщения" close={()=>show(false)}>
+      {notice}
+      <small>Местное время · {Intl.DateTimeFormat().resolvedOptions().timeZone}</small>
+      {failed?<p role="alert">Не удалось обновить список</p>:!items.length&&<p>Нет запланированных сообщений</p>}
+      {items.map(e=><section key={e.request} className={s.scheduled}>
+        <strong>{e.due?new Date(e.due).toLocaleString("ru-RU",{dateStyle:"short",timeStyle:"long"}):"Отправка приостановлена"}</strong>
+        <p>{e.body}</p>
+        <input aria-label="Новое местное время" type="datetime-local" value={dates[e.request]||""} onChange={a=>change({...dates,[e.request]:a.target.value})}/>
+        <button disabled={busy||!(Date.parse(dates[e.request])>Date.now())} onClick={()=>update(e,dates[e.request])}>Изменить время</button>
+        <button disabled={busy} onClick={()=>update(e)}>Отменить отправку</button>
+      </section>)}
+    </Modal>}
+  </>
 }
 export function Notebook({ client, chats, close }: Props & { chats: ChatInfo[] }) {
   type Entry = { request: string; chat?: string; due?: string; body: string; created: string; tag?: string };

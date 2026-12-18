@@ -47,7 +47,7 @@ test("ЕНОТ, перевод копеек, ДРР от общей выручк
   assert.equal(p.revenue,400);
   assert.equal(p.storage,7);
   assert.equal(p.buyouts,11);
-  assert.equal(ratio(p.advertising,p.revenue),.075);
+  assert.equal(ratio(p.advertising,p.revenue),.10);
   assert.equal(total(reports.map(r=>r.totals)).profit,110);
   assert.equal(products(reports.slice(1),{"00123":"Справочник"})[0].name,"Справочник");
   assert.equal(ratio(1,0),null);
@@ -118,4 +118,90 @@ test("Все семь выборок XLSX, порядок листов, числ
       assert.equal(sheet.getCell("H2").fill.fgColor.argb,"FFB8CCE4");
     }
   }
+});
+test("WB: доли распределяют только общую часть, сумма и прибыль сохраняются",()=>{
+  const {promotionAllocation}=require("../lib/wb/invoice-allocation");
+  const items=[{nm_id:1,spend:1},{nm_id:2,spend:2}];
+  for(const complete of [false,true]){
+    const ads=promotionAllocation(101.02,items,new Map([["1",5]]),complete,true);
+    assert.equal(ads.state,complete?"confirmed":"provisional");
+    assert.equal(ads.attributed("1"),38.67);
+    assert.equal(ads.attributed("2"),67.35);
+    assert.equal(ads.attributed("3"),complete?0:null);
+    const invoice=106.02;
+    const rows=[1,2].map(n=>({nm_id:String(n),gross_retail:500,preliminary_result:500-(n===1?5:0)-ads.split.get(String(n)),allocated_ad:ads.attributed(String(n)),missing_rates:[]}));
+    const report=wbReport({daily:[],rows,advertising_booked:invoice,ads:{coverage:complete?"cached_complete":"cached_partial",items},unallocated_financial:0,storage:{coverage:"cached_complete"}});
+    assert.equal(report.totals.advertising,invoice);
+    assert.equal(report.totals.profit,893.98);
+  }
+  assert.equal(promotionAllocation(5,[],new Map(),false,true).state,"pending");
+  assert.equal(promotionAllocation(5,items,new Map(),false,false).split.size,0);
+  for(let i=1;i<=150;i++){
+    const split=promotionAllocation(i/100,items,new Map(),true,true).split;
+    assert.equal([...split.values()].reduce((a,v)=>a+Math.round(v*100),0),i);
+  }
+});
+test("Разделяем оперативные расходы и начисления, изолируем неполную прибыль",()=>{
+  const reports=sample();
+  assert.equal(reports[0].campaignSpend,10);
+  assert.equal(reports[0].totals.advertising,20);
+  const {profitCoverage,comparable}=require("../app/manager/report");
+  reports[1].items.push({...reports[1].items[0],profit:null});
+  reports[1].incomparable=["profit"];
+  assert.deepEqual(profitCoverage(reports),{count:4,known:3,partial:110});
+  assert.equal(comparable(reports,reports).profit,null);
+  assert.equal(comparable(reports,reports).revenue,400);
+});
+
+test("WB: сверка без открытого браузера, повторы и неизменность версий",async()=>{
+  const { PGlite } = require("@electric-sql/pglite");
+  const {promotionAllocation}=require("../lib/wb/invoice-allocation");
+  const {invoiceVersion,reconcileInvoices}=require("../lib/wb/invoice-versions");
+  const db=new PGlite();
+  try{
+    await db.exec(`create role anon; create role authenticated; create role service_role;
+      create table public.wb_finance_ad_daily(snapshot_day date,nm_id bigint,spend numeric(18,2));
+      create table public.wb_finance_ad_snapshots(snapshot_day date primary key);
+      grant select on public.wb_finance_ad_daily,public.wb_finance_ad_snapshots to service_role;
+      alter role service_role bypassrls;
+      insert into wb_finance_ad_daily values ('2026-12-16',1,2.25);
+      insert into wb_finance_ad_snapshots values ('2026-12-16');`);
+    const sql=fs.readFileSync("supabase/migrations/20261218170000_wb_invoice_allocations.sql","utf8");
+    await db.exec(sql);
+    await db.exec(sql);
+    await db.exec("set role service_role");
+    const from="2026-12-16",to="2026-12-17";
+    const client={
+      rpc:async (name,args)=>({data:(await db.query("select * from public."+name+"($1,$2)",[args.p_from,args.p_to])).rows}),
+      from:()=>({upsert:async rows=>{
+        for(const row of rows)await db.query(
+          "insert into wb_invoice_allocations("+Object.keys(row).join(",")+") values ("+
+          Object.keys(row).map((_,i)=>"$"+(i+1)).join(",")+") on conflict(digest) do nothing",Object.values(row));
+        return {};
+      }}),
+    };
+    const direct=new Map([["3",5]]);
+    const alloc=promotionAllocation(100,[{nm_id:1,spend:2.25}],direct,false,true);
+    const v=invoiceVersion(from,to,105,100,direct,alloc);
+    await client.from().upsert([v]);
+    await reconcileInvoices(client,from,to);
+    const versions=async()=>(await db.query("select * from wb_invoice_allocations order by created_at")).rows;
+    assert.equal((await versions()).length,1);
+    await db.exec(`reset role;insert into wb_finance_ad_daily values ('2026-12-17',2,6.75);
+      insert into wb_finance_ad_snapshots values ('2026-12-17');set role service_role;`);
+    await reconcileInvoices(client,to,to);
+    await reconcileInvoices(client,to,to);
+    const list=await versions();
+    assert.equal(list.length,2);
+    assert.equal(list[0].state,"provisional");
+    assert.deepEqual(list[0].split_cents,{"1":10000});
+    assert.equal(list[1].state,"confirmed");
+    assert.deepEqual(list[1].split_cents,{"1":2500,"2":7500});
+    assert.deepEqual(list[1].direct_cents,{"3":500});
+    assert.equal(list[0].booked_cents,list[1].booked_cents);
+    await assert.rejects(db.exec("update wb_invoice_allocations set booked_cents=0"));
+    await assert.rejects(db.exec("delete from wb_invoice_allocations"));
+    await db.exec("reset role;set role authenticated");
+    await assert.rejects(db.exec("select * from public.wb_invoice_rechecks('2026-12-16','2026-12-17')"));
+  }finally{await db.close()}
 });

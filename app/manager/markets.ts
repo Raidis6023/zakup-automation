@@ -1,7 +1,6 @@
 import type { OzonFinanceReport, FinancialRow } from "../ozon/financier/FinancierDetailTable";
 import type { WbFinanceReport } from "../wildberries/financier/WbFinancierClient";
 import type { readFinance } from "../../lib/yandex/finance-cache";
-import { advertisingDisplay } from "../../lib/ozon/advertising-presentation";
 import { wbDailyPoints } from "../components/finance/finance-series";
 import { sum, total, type Amount, type Item, type MarketReport, type Market, type Period } from "./report";
 
@@ -22,7 +21,7 @@ export function ozonReport(data: Ozon): MarketReport {
   const items = data.rows.map((r): Item => {
     const details: Item["details"] = {
       "Начисления Ozon, ₽": r.ozon_amount, "Упаковка FBS, ₽": r.packing_expense ?? null,
-      "Реклама Seller, ₽": r.advertising_amount, "В пути, шт.": r.in_transit,
+      "Реклама Seller, ₽": r.advertising_amount, "Performance, ₽ (справочно)":r.performance_ad_expense, "В пути, шт.": r.in_transit,
       "Выручка с товарами в пути, ₽": r.transit_revenue, "Остатки МП": r.ozon_stock,
       "Остатки ОХ": r.ox_stock, "Остатки основной": r.main_stock, "Кросс-докинг, шт.": r.in_crossdock,
       "В пути из Китая": r.in_china,
@@ -35,7 +34,7 @@ export function ozonReport(data: Ozon): MarketReport {
     return {
       market: "ozon", code: r.master_code, manager: r.manager, name: r.name, article: r.offer_id,
       revenue: r.revenue, profit: r.estimated_result, orders: r.order_count, buyouts: r.buyout_units,
-      advertising: expense(advertisingDisplay(r.advertising_amount, r.performance_ad_expense, !!data.ads_covered).amount),
+      advertising: data.missing_days.length ? null : expense(r.advertising_amount),
       storage: data.missing_days.length ? null : storage(r.details),
       cancellations: r.cancelled_units, cost: r.cogs, costUnit: r.unit_cost, mayak: r.mayak_expense,
       mayakUnit: r.mayak_unit, gaps: r.data_gaps, details,
@@ -44,18 +43,18 @@ export function ozonReport(data: Ozon): MarketReport {
   const totals = total(items);
   totals.profit = sum([totals.profit, data.unallocated_amount]);
   totals.storage = sum([totals.storage, storage(data.unallocated_details ?? [])]);
-  const ad = advertisingDisplay(data.advertising?.finance_total ?? null,
-    data.advertising?.partial_performance_total ?? data.ads_partial_spend ?? null, !!data.ads_covered);
-  totals.advertising = expense(ad.amount);
-  if (ad.amount && !data.advertising?.finance_total) warnings.push("Реклама ещё не отражена в начислениях Seller.");
+  const campaignSpend = expense(data.advertising?.partial_performance_total ?? data.ads_partial_spend ?? null);
+  totals.advertising = data.missing_days.length ? null : expense(data.advertising?.finance_total ?? null);
+  if (campaignSpend && !totals.advertising) warnings.push("Реклама ещё не отражена в начислениях Seller.");
   if (data.missing_days.length) totals.profit = null;
-  return { market: "ozon", items, totals, adjustment: data.unallocated_amount, warnings, daily: [] };
+  return { market: "ozon", items, totals, campaignSpend, adBasis:"Начисления Seller", incomparable:data.missing_days.length?["revenue","profit","advertising","buyouts"]:[], adjustment: data.unallocated_amount, warnings, daily: [] };
 }
 
 export function wbReport(data: WbFinanceReport): MarketReport {
   const warnings: string[] = [];
   if (data.finance_missing_days?.length) warnings.push("Нет отчёта за часть периода (" + data.finance_missing_days.length + " дн.).");
-  if (data.ads.coverage !== "cached_complete") warnings.push("Реклама загружена не за все дни.");
+  if (data.ads.coverage !== "cached_complete") warnings.push(data.ad_allocation==="provisional"?"Распределение по товарам предварительное.":"Кампании загружены не за все дни.");
+  if (data.allocation_version_saved===false) warnings.push("Не удалось записать версию распределения WB.");
   if (data.storage?.coverage !== "cached_complete") warnings.push("Хранение загружено не за все дни.");
   if (data.pending_allocation?.advertising || data.pending_allocation?.storage) warnings.push("Часть расходов ожидает распределения.");
   const items = data.rows.filter(r => r.nm_id !== "unallocated").map((r): Item => ({
@@ -64,7 +63,7 @@ export function wbReport(data: WbFinanceReport): MarketReport {
     buyouts: r.buyouts, advertising: r.allocated_ad, storage: r.allocated_storage, cancellations: r.cancel_count,
     cost: r.cogs, costUnit: r.cost_rub, mayak: r.mayak_expense, mayakUnit: r.mayak_rub, gaps: r.missing_rates,
     details: {
-      "Артикул ВБ": r.nm_id, "Продажи, шт.": r.sales_units, "Возвраты, шт.": r.return_units,
+      "Артикул ВБ": r.nm_id, "Распределение рекламы": data.ad_allocation==="provisional"?"Предварительное":data.ad_allocation==="confirmed"?"После сверки":"Ожидает данных", "Продажи, шт.": r.sales_units, "Возвраты, шт.": r.return_units,
       "Реализация, ₽": r.realization, "К перечислению, ₽": r.to_transfer, "Логистика, ₽": r.delivery,
       "Приёмка, ₽": r.acceptance, "Штрафы, ₽": r.penalty, "Удержания, ₽": r.deduction,
       "Хранение в отчёте, ₽": r.storage_in_report, "Хранение по артикулу, ₽": r.external_storage,
@@ -73,9 +72,17 @@ export function wbReport(data: WbFinanceReport): MarketReport {
   const totals = total(items);
   totals.profit = data.finance_missing_days?.length ? null : sum([totals.profit, data.unallocated_financial]);
   if (data.orders) totals.orders = data.orders.coverage === "not_loaded" ? null : data.orders.rows;
-  if (data.ads.coverage === "cached_complete" && data.attributed) totals.advertising = data.attributed.advertising;
-  return { market: "wb", items, totals, adjustment: data.unallocated_financial, warnings,
-    daily: wbDailyPoints(data.daily, data.ads.items) };
+  totals.advertising=data.advertising_booked===undefined
+    ? (data.ads.coverage==="cached_complete" ? data.attributed?.advertising ?? totals.advertising : null)
+    : data.advertising_booked;
+  const incomparable:NonNullable<MarketReport["incomparable"]>=[];
+  if(data.finance_missing_days?.length) incomparable.push("revenue","buyouts","profit","advertising");
+  if(data.orders?.coverage!=="cached_complete") incomparable.push("orders");
+  if(data.ads.coverage!=="cached_complete" || data.storage?.coverage!=="cached_complete") incomparable.push("profit");
+  return { market:"wb",items,totals,adjustment:data.unallocated_financial,warnings,incomparable,
+    campaignSpend:sum(data.ads.items.map(a=>a.spend)),adBasis:"Удержания WB",pendingAds:data.pending_allocation?.advertising,
+    allocation:data.ad_allocation,
+    daily:wbDailyPoints(data.daily,data.ads.items).map(p=>({...p,v:{...p.v,advertising:p.composition?.advertising??null}})) };
 }
 
 export function yandexReport(data: Yandex): MarketReport {
@@ -109,7 +116,7 @@ export function yandexReport(data: Yandex): MarketReport {
     return { day: d.day, v, provisional: d.compositionPartial,
       composition: c ? { ...v, revenue: rubles(c.income), profit: rubles(c.profit), advertising: rubles(c.advertising) } : undefined };
   });
-  return { market: "yandex", items, totals, warnings, daily, adjustment: -t.common / 100 };
+  return { market: "yandex", items, totals, warnings, daily, adBasis:"По дате услуги", incomparable:data.advertisingPartial.total?["advertising","profit"]:[], adjustment: -t.common / 100 };
 }
 
 export async function loadReport(market: Market, range: Period, signal?: AbortSignal): Promise<MarketReport> {

@@ -3,7 +3,7 @@ import { useState, useEffect } from "react";
 import { Avatar } from "./appearance";
 import { ChatIcon } from "./ChatIcon";
 import {
-  hub,
+  hub, notificationLabel,
   SearchPanel,
   Modal,
   MediaThumb,
@@ -185,7 +185,11 @@ export function ChatProfile({
   const [kind, show] = useState<Tab>(chat.is_group?"roster":"media");
   const [sound,S]=useState<Point>();
   const [edit,E]=useState(false);
-  const [now] = useState(Date.now);
+  const [now,clock] = useState(Date.now);
+  useEffect(()=>{const timer=setInterval(()=>clock(Date.now()),30000);return ()=>clearInterval(timer)},[]);
+  const tabs=(Object.keys(categories) as Tab[]).filter(k=>chat.is_group?k!=="common":k!=="roster"&&k!=="topics");
+  const primary=tabs.filter(k=>!["voice","pins","saved","links"].includes(k));
+  const extra=tabs.filter(k=>!primary.includes(k));
   const muted = chat.muted || !!(chat.silence_until && Date.parse(chat.silence_until) > now);
   const [search,F]=useState<Point>();
   return (
@@ -206,10 +210,10 @@ export function ChatProfile({
           <button
             onClick={e=>S(below(e.currentTarget))}
             aria-pressed={!muted}
-            title="Настроить уведомления"
+            title={notificationLabel(chat,now)}
           >
             <ChatIcon name={muted ? "mute" : "bell"} />
-            {muted ? "Без звука" : "Звук"}
+            {muted ? "Без звука" : chat.mentions_only?"Только @":"Звук"}
           </button>
           <button onClick={e=>F(below(e.currentTarget))}><ChatIcon name="search"/>Найти</button>
           {chat.is_group&&(chat.owner||chat.moderator) && (
@@ -228,14 +232,25 @@ export function ChatProfile({
         {search&&<SearchPanel client={client} chat={chat.id} chats={chats} people={people} close={()=>F(undefined)} open={open}/>}
       </div>
       <div className={s.attachments}>
-        <div role="tablist" aria-label="Вложения" className={s.tabs}>
-          {(Object.keys(categories) as Tab[])
-            .filter((k) => chat.is_group ? k !== "common" : k !== "topics" && k !== "roster")
-            .map((k) => (
-              <button role="tab" key={k} aria-selected={kind === k} onClick={() => show(k)}>
-                {categories[k]}
-              </button>
-            ))}
+        <div className={s.libraryTabs}>
+          <div role="tablist" aria-label="Вложения" className={s.tabs} onKeyDown={e=>{
+            const keys=["Home","End","ArrowLeft","ArrowRight"];
+            if(!keys.includes(e.key))return;
+            e.preventDefault();
+            const current=primary.indexOf(kind);
+            const index=e.key==="Home"?0:e.key==="End"?primary.length-1:
+              (current+(e.key==="ArrowLeft"?-1:1)+primary.length)%primary.length;
+            show(primary[index]);
+            e.currentTarget.querySelectorAll("button")[index]?.focus();
+          }}>
+            {primary.map((k,i)=><button role="tab" key={k} aria-selected={kind===k}
+              tabIndex={kind===k||(!primary.includes(kind)&&!i)?0:-1}
+              onClick={()=>show(k)}>{categories[k]}</button>)}
+          </div>
+          <select aria-label="Дополнительные разделы профиля" value={extra.includes(kind)?kind:""} onChange={e=>show(e.target.value as Tab)}>
+            <option disabled value="">Другие</option>
+            {extra.map(k=><option key={k} value={k}>{categories[k]}</option>)}
+          </select>
         </div>
         {kind==="roster"?<Roster client={client} chat={chat} people={people} user={user}/>:
          kind==="topics"?<TopicList client={client} chat={chat.id} open={id=>open(chat.id,undefined,id)}/>:

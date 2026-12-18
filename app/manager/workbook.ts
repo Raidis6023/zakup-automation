@@ -1,5 +1,5 @@
 import ExcelJS from "exceljs";
-import { identity, labels, markets, products, ratio, sum, total, type Figures, type MarketReport, type Period } from "./report";
+import { identity, labels, markets, products, ratio, sum, total, profitCoverage, type Figures, type MarketReport, type Period } from "./report";
 
 type Value = string | number | null | undefined;
 const rub = '#,##0.00;[Red](#,##0.00);0.00';
@@ -77,7 +77,7 @@ export function buildWorkbook(input: MarketReport[], period: Period, catalog: Re
   line("Рентабельность", g => ratio(g.totals.profit, g.totals.revenue), "regular", pct);
   line("Заказы, шт.", g => g.totals.orders, "units", qty);
   line("Расчётные выкупы, шт.", g => g.totals.buyouts, "units", qty);
-  line("Реклама, ₽", g => g.totals.advertising, "ads", rub);
+  line("Реклама по начислениям, ₽", g => g.totals.advertising, "ads", rub);
   line("ДРР", g => ratio(g.totals.advertising, g.totals.revenue), "ads", pct);
   line("Хранение, ₽", g => g.totals.storage, "storage", rub);
   line("Результаты по товарам", () => "", "summary", undefined, true);
@@ -88,6 +88,9 @@ export function buildWorkbook(input: MarketReport[], period: Period, catalog: Re
   line("ТК Маяк, ₽", g => sum(g.items.map(r => r.mayak)), "cost", rub);
   line("Артикулы без ЕНОТа", g => g.items.filter(r => !r.code).length, "regular", qty);
   line("Артикулы без расчёта прибыли", g => g.items.filter(r => r.profit == null).length, "regular", qty);
+  line("Прибыль по известным строкам с корректировками, ₽ (предв.)",g=>profitCoverage(g.market?reports.filter(r=>r.market===g.market):reports).partial,"regular",rub);
+  line("Источник рекламы",g=>g.market?reports.find(r=>r.market===g.market)?.adBasis:"Начисления","summary");
+  line("Кампании, справочно (не вычитать), ₽",g=>g.market?reports.find(r=>r.market===g.market)?.campaignSpend:null,"ads",rub);
   const status = line("Полнота данных", g => g.warnings.length ? g.market ? g.warnings.join(" ") : "Предварительно" : "Без предупреждений", "summary");
   status.height = Math.min(400, 25 + 15 * Math.ceil(Math.max(...reports.map(r => r.warnings.join(" ").length)) / 21));
   status.alignment = { vertical: "middle", wrapText: true };

@@ -18,6 +18,7 @@ const compiled=ts.transpileModule(source+'\nexport { executeAds, syncAds };',{
 function workerFixture(ids, replies, accountType=3, listingReply, metadataReply, charges=[]){
   let now=start;
   const records=new Map(), calls=[], snapshots=[],sku=[],ledgers=[];
+  const recalculated=[];
   const db={
     async rpc(name,{p_changes}){
       assert.equal(name,"wb_save_ad_history");
@@ -80,13 +81,16 @@ function workerFixture(ids, replies, accountType=3, listingReply, metadataReply,
     if(name.endsWith('advertising-recovery.mjs'))return recovery;
     if(name.endsWith('advertising-retry.mjs'))return retry;
     if(name.endsWith('diagnostics.mjs'))return diagnostics;
+    if(name.endsWith("invoice-versions"))return {reconcileInvoices:async(client,from,to)=>{
+      if(client===db&&snapshots.some(row=>row.snapshot_day===to))recalculated.push([from,to]);
+    }};
     if(name.endsWith('supabase/admin'))return {createAdminClient:()=>db};
     if(name.endsWith('integrations/secrets'))return {getIntegrationSecret:async()=>token};
     return {};
   };
   const advance=(callback,ms)=>{now+=ms;queueMicrotask(callback)};
   new Function('exports','require','Date','fetch','setTimeout',compiled)(exports,imports,Clock,fetch,advance);
-  return {records,calls,snapshots,sku,ledgers,advanceTo:time=>{now=time},
+  return {records,calls,recalculated,snapshots,sku,ledgers,advanceTo:time=>{now=time},
     schedule:()=>exports.syncAds(from,to,now+155000,true,true,true),
     run:(key='window',scheduled=true,seedKey,preferV4=false,since=from,ledgerOnly=false)=>exports.executeAds(since,to,now+155000,key,scheduled,seedKey,preferV4,ledgerOnly)};
 }
@@ -583,12 +587,15 @@ test('scheduled route closes all 28 days only after independent persisted SKU an
  lost.spend=0;
  for(let i=0;i<28;i++)await f.schedule();
  assert.equal(f.snapshots.length,27);
+  assert.equal(f.recalculated.length,27);
+  assert.ok(!f.recalculated.some(([day])=>day===from));
  assert.equal(f.records.get(key(from)).stage,'partial');
  assert.equal(JSON.parse(f.records.get(key(from)).last_message).missing_reason,'SKU_RECONCILIATION');
  assert.equal(f.calls.length,1);
  f.advanceTo(start+61000);
  await f.schedule();
  assert.equal(new Set(f.snapshots.map(s=>s.snapshot_day)).size,28);
+  assert.deepEqual(f.recalculated.map(([day])=>day).sort(),dates);
  assert.equal(f.calls.length,2);
  assert.equal(lost.spend,18);
  assert.equal(f.sku.length,28);

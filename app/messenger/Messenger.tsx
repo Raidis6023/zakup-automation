@@ -4,7 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { Modal, MessageOptions, SearchPanel, Schedule, ThreadPanel, defaults, hub, kinds, status, usePeople, type ChatInfo, type Extra, type Preferences } from "./Hub";
-import { Recorder, Voice } from "./Voice";
+import { Voice } from "./Voice";
 import { orderNumber } from "./discussion";
 import { MessageTask } from "../tasks/TasksBoard";
 import CloseButton from "../ui/CloseButton";
@@ -59,7 +59,8 @@ type Message = Extra & {
   quote?: Quote | null;
   reactions?: Reaction[];
 };
-type Outgoing = { album?: string; rest?: Outgoing[]; request: string; body: string; attachment: DraftAttachment | null; sticker: StickerId | null; quote: Quote | null };
+import { addresses, listenOutbox, moveMentions, outstanding, remember, type Outgoing } from "./delivery";
+import { SearchNavigation, type SearchReturn, ScheduledList, ForwardPanel, notificationLabel } from "./Hub";
 type Reader = { last_read: number; joined_after: number };
 type Thread = { messages: Message[]; readers: Reader[]; first_unread: number | null; last_read: number; has_older: boolean; has_newer: boolean };
 type PageOptions = { before?: number; after?: number; target?: number; open?: boolean };
@@ -114,7 +115,8 @@ function QuoteCard({ quote, onJump }: { quote: Quote; onJump: (id: number) => vo
   </button>;
 }
 
-function Conversation({ chats, prefs, onQuick, detailsOpen, setDetailsOpen, openChat, onOptions, chat, userId, client, savedFile, savedDraft, onDraftChange, onFileChange, onBack, onChanged }: {
+function Conversation({ returnToResults, chats, prefs, onQuick, detailsOpen, setDetailsOpen, openChat, onOptions, chat, userId, client, savedFile, savedDraft, onDraftChange, onFileChange, onBack, onChanged }: {
+  returnToResults?:()=>void;
   chats:Chat[]; prefs:Preferences; onQuick:(emoji:string)=>void; detailsOpen:boolean; setDetailsOpen:(value:boolean)=>void; openChat:(id:string,message?:number,topic?:string)=>void; onOptions:(point:Point)=>void; chat: Chat; userId: string; client: Client; savedFile?: DraftAttachment[]; savedDraft?: Draft;
   onDraftChange: (draft: Draft) => void; onFileChange: (file: DraftAttachment[]) => void;
   onBack: () => void; onChanged: () => void;
@@ -122,6 +124,8 @@ function Conversation({ chats, prefs, onQuick, detailsOpen, setDetailsOpen, open
   const [menu,setMenu]=useState<Message|null>(null);
   const [point,anchor]=useState<Point>({x:0,y:0});
   const [selection,select]=useState<number[]>([]);
+  const [forwarding,forward]=useState(false);
+  const [queueVersion,refreshQueue]=useState(0);
   const [mention,matchMention]=useState<ReturnType<typeof mentionAt>>(null);
   const [highlight,focusMention]=useState(0);
   const [resume]=useState(()=>chat.manual?chat.resume:undefined);
@@ -129,7 +133,6 @@ function Conversation({ chats, prefs, onQuick, detailsOpen, setDetailsOpen, open
   function showMenu(message:Message,position:Point){anchor(position);setMenu(message)}
   function toggleSelected(id:number){select(prev=>prev.includes(id)?prev.filter(x=>x!==id):[...prev,id])}
   const [formatting, showFormat]=useState(false);
-  const [recording, record]=useState(false);
   const [schedule, plan]=useState(false);
   const moreFiles=savedFile?.slice(1)??[];
   const people=usePeople(client,chat.id);
@@ -150,14 +153,17 @@ function Conversation({ chats, prefs, onQuick, detailsOpen, setDetailsOpen, open
   const wallpaper = useChatWallpaper(userId);
   const [messages, setMessages] = useState<Message[]>([]);
   const [readers, setReaders] = useState<Reader[]>([]);
-  const [outgoing, setOutgoing] = useState<Outgoing | null>(null);
+  const outboxKey="panda-outgoing:"+userId+":"+chat.id;
+  const [outgoing,displayOutgoing]=useState<Outgoing|null>(()=>outstanding(outboxKey));
+  const setOutgoing=(item:Outgoing|null)=>{remember(outboxKey,item);displayOutgoing(item)};
+  useEffect(()=>listenOutbox(outboxKey,displayOutgoing),[outboxKey]);
   const [progress, setProgress] = useState<number | null>(null);
   const [expressions, setExpressions] = useState(false);
   const topicId=useSearchParams().get("topic");
   const [creatingTopic,createTopic]=useState<Message>();
   const [browseTopics,browse]=useState(false);
   const [wideTopic,widen]=useState(false);
-  const {topics,loading:loadingTopics,error:topicError}=useTopics(client,chat.is_group?chat.id:"");
+  const {topics,loading:loadingTopics,error:topicError}=useTopics(client,chat.is_group?chat.id:"",userId);
   const activeTopic=topics.find(t=>t.id===topicId);
   const fresh=topics.reduce((count,t)=>count+t.unread,0);
   function showTopic(id:string){browse(false);widen(false);openChat(chat.id,undefined,id)}
@@ -168,11 +174,14 @@ function Conversation({ chats, prefs, onQuick, detailsOpen, setDetailsOpen, open
     matchMention(found);focusMention(0);
     if(found)setExpressions(false)
   }
-  function pickMention(name:string){
+  function pickMention(person:typeof peers[number]){
+    const name=person.name;
     if(!mention)return;
     const inserted=insertMention(body,mention.start,mention.end,name);
     if(inserted.text.length>4000){setActionError("Сообщение не может быть длиннее 4000 символов.");return}
-    changeDraft({body:inserted.text,quote});matchMention(null);
+    const mentions=moveMentions(body,inserted.text,draft.mentions);
+    mentions.push({id:person.id,name:name.trim(),offset:mention.start});
+    changeDraft({body:inserted.text,quote,mentions});matchMention(null);
     requestAnimationFrame(()=>{textarea.current?.focus();textarea.current?.setSelectionRange(inserted.caret,inserted.caret)});
   }
   useLayoutEffect(()=>{
@@ -197,14 +206,24 @@ function Conversation({ chats, prefs, onQuick, detailsOpen, setDetailsOpen, open
   const { body, quote } = draft;
   function changeDraft(next: Draft) {
     if(!next.body)matchMention(null);
+    if(!next.mentions)next={...next,mentions:moveMentions(body,next.body,draft.mentions)};
     onDraftChange(next);
     setDraft(next);
     saveDraft(draftKey, next);
   }
-  function changeFile(next: DraftAttachment | null) {
-    onFileChange(next?[next]:[]);
+  function changeFile(next:DraftAttachment|null){
+    if(next)attachMany([next.file],next.asDocument);
+    else onFileChange([]);
   }
   const [sending, setSending] = useState(false);
+  useEffect(()=>{
+    if(sending||!outgoing||!messages.some(m=>m.sender_id===userId&&m.request_id===outgoing.request))return;
+    // The server may have accepted a message just before the connection dropped.
+    if(outstanding(outboxKey)?.request!==outgoing.request)return;
+    const [next,...rest]=outgoing.rest??[];
+    remember(outboxKey,next?{...next,rest}:null);
+    setActionError("");
+  },[outboxKey,userId,messages,outgoing,sending]);
   const [downloading, setDownloading] = useState<number | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -212,6 +231,31 @@ function Conversation({ chats, prefs, onQuick, detailsOpen, setDetailsOpen, open
   const textarea = useRef<HTMLTextAreaElement>(null);
   const alreadyUploaded = useRef<string | null>(null);
   const scrolledToEnd = useRef(true);
+  const previousSize=useRef({width:0,height:0});
+  const visibleAnchor=useRef<{row:HTMLElement;offset:number}|null>(null);
+  const emojiTrigger=useRef<HTMLButtonElement>(null);
+  const formatTrigger=useRef<HTMLButtonElement>(null);
+  function rememberAnchor(viewport:HTMLElement){
+    const top=viewport.getBoundingClientRect().top;
+    const row=Array.from(viewport.querySelectorAll<HTMLElement>("[data-message]"))
+      .find(item=>item.getBoundingClientRect().bottom>top+4);
+    visibleAnchor.current=row?{row,offset:row.getBoundingClientRect().top-top}:null;
+  }
+  useEffect(()=>{
+    function escape(e:KeyboardEvent){
+      if(e.key!=="Escape"||document.querySelector("dialog[open]"))return;
+      if(mention)matchMention(null);
+      else if(expressions)setExpressions(false);
+      else if(formatting)showFormat(false);
+      else if(selection.length)select([]);
+      else if(quote)changeDraft({body,quote:null});
+      else return;
+      e.stopPropagation();e.preventDefault();
+      (expressions?emojiTrigger:formatting?formatTrigger:textarea).current?.focus({preventScroll:true});
+    }
+    document.addEventListener("keydown",escape);
+    return ()=>document.removeEventListener("keydown",escape);
+  });
   const lastRead = useRef(0);
   const marking = useRef(false);
   const initialPage = useRef(true);
@@ -234,7 +278,7 @@ function Conversation({ chats, prefs, onQuick, detailsOpen, setDetailsOpen, open
   const markLatest = useCallback(() => {
     const id = latestShown.current;
     if (!list.current?.getClientRects().length || files || historic.current || !scrolledToEnd.current || !id || id <= lastRead.current
-      || marking.current || document.hidden || !document.hasFocus()) return;
+      || marking.current || document.hidden || !document.hasFocus() || document.querySelector("dialog[open]")) return;
     marking.current = true;
     void Promise.resolve(client.rpc("workspace_chat_mark_read", { p_chat: chat.id, p_message: id })).then(result => {
       if (!result.error) {
@@ -361,7 +405,12 @@ function Conversation({ chats, prefs, onQuick, detailsOpen, setDetailsOpen, open
     const thread = threadContent.current;
     if (files || !viewport || !thread) return;
     const observer = new ResizeObserver(() => {
+      previousSize.current={width:viewport.clientWidth,height:viewport.clientHeight};
       if (scrolledToEnd.current && !historic.current) viewport.scrollTop = viewport.scrollHeight;
+      else if(viewport.clientHeight && visibleAnchor.current?.row.isConnected){
+        const {row,offset}=visibleAnchor.current;
+        viewport.scrollTop+=row.getBoundingClientRect().top-viewport.getBoundingClientRect().top-offset;
+      }
     });
     observer.observe(viewport);
     observer.observe(thread);
@@ -460,10 +509,17 @@ function Conversation({ chats, prefs, onQuick, detailsOpen, setDetailsOpen, open
 
   function attachMany(values:File[],asDocument:boolean){
     if(!values.length||sending)return;
-    if(values.length>10||values.some(f=>f.size>attachmentLimit||f.name.length>255||(!asDocument&&attachmentKind(f.name)!=="photo"))){
-      setActionError("До 10 файлов по 200 МБ. Для документов используйте «Как файл».");return;
+    const next=[...(savedFile??[])];
+    const skipped:string[]=[];
+    for(const f of values){
+      const reason=next.length>=10?"лимит 10 файлов":f.size>attachmentLimit?"больше 200 МБ":
+        f.name.length>255?"длинное имя":!asDocument&&attachmentKind(f.name)!=="photo"?"выберите «Как файл»":
+        next.some(a=>a.file.name===f.name&&a.file.size===f.size&&a.file.lastModified===f.lastModified)?"уже добавлен":"";
+      if(reason)skipped.push(f.name+" · "+reason);
+      else next.push({file:f,asDocument});
     }
-    setActionError("");onFileChange(values.map(file=>({file,asDocument})));
+    setActionError(skipped.join(" / "));
+    onFileChange(next);
     requestAnimationFrame(()=>textarea.current?.focus());
   }
 
@@ -509,12 +565,12 @@ function Conversation({ chats, prefs, onQuick, detailsOpen, setDetailsOpen, open
         await uploadAttachment(client, path, message.attachment.file, setProgress);
         alreadyUploaded.current = message.request;
       }
-      const result = message.album ? await client.rpc("workspace_messenger_hub",{p_op:"send",p_args:{
-        chat:chat.id,request:message.request,value:message.body,filename:message.attachment?.file.name,album:message.album,reply:message.quote?.id
-      }}) : await client.rpc("workspace_chat_send_everyday", {
-        p_chat: chat.id, p_request: message.request, p_body: message.body,
-        p_file_name: message.attachment?.file.name ?? null, p_sticker: message.sticker, p_reply: message.quote?.id ?? null,
-      });
+      if(message.needs)throw new Error("missing file");
+      const result=await client.rpc("workspace_messenger_hub",{p_op:"send",p_args:{
+        chat:chat.id,request:message.request,value:message.body,filename:message.attachment?.file.name,
+        album:message.album,sticker:message.sticker,reply:message.quote?.id,
+        mentions:addresses(message.body,message.mentions)
+      }});
       if (result.error || !result.data) throw result.error;
       const accepted = {
         ...(result.data as Message),
@@ -526,7 +582,7 @@ function Conversation({ chats, prefs, onQuick, detailsOpen, setDetailsOpen, open
         ? previous : mergeMessages(previous, [accepted]));
       alreadyUploaded.current = null;
       const [next,...rest]=message.rest??[];
-      if(next){const tail={...next,rest};setOutgoing(tail);await deliver(tail);return}
+      if(next){const tail={...next,rest};setOutgoing(tail);if(!tail.needs)await deliver(tail);return}
       setOutgoing(null);
       onChanged();
     } catch (error) {
@@ -541,13 +597,14 @@ function Conversation({ chats, prefs, onQuick, detailsOpen, setDetailsOpen, open
   }
 
   function send(sticker: StickerId | null = null) {
-    if (readOnly || outgoing || (!sticker && !body.trim() && !file)) return;
+    if (readOnly || outgoing || outstanding(outboxKey) || (!sticker && !body.trim() && !file)) return;
     const attachment = sticker ? null : file;
     const album=attachment&&moreFiles.length?crypto.randomUUID():undefined;
     const message:Outgoing = {
       album,rest:album?moreFiles.map(item=>({album,request:createMessageRequestId(item.asDocument),attachment:item,body:"",sticker:null,quote:null})):undefined,
       request: createMessageRequestId(attachment?.asDocument === true), sticker,
       body: sticker ? "" : body.trim(), attachment, quote,
+      mentions: sticker?[]:moveMentions(body.trimStart(),body.trim(),(draft.mentions??[]).map(x=>({...x,offset:x.offset-body.length+body.trimStart().length}))),
     };
     if (!historic.current) setPosition(true);
     setOutgoing(message);
@@ -608,8 +665,9 @@ function Conversation({ chats, prefs, onQuick, detailsOpen, setDetailsOpen, open
       onDragEnd={() => setDropZone(null)} data-details={false} aria-label={chat.title}>
       {taskMessage && <MessageTask source={{ chat: chat.id, message: taskMessage.id,
         order: orderNumber(taskMessage.body) ?? orderNumber(chat.title) }} onClose={() => setTaskMessage(null)} />}
-      {recording&&<Recorder close={()=>record(false)} pulse={()=>pulse(true)} attach={f=>attach(f,true)} />}
-      {schedule&&<Schedule client={client} chat={chat.id} body={body} close={()=>plan(false)} done={()=>changeDraft({body:"",quote:null})}/>}
+        {forwarding&&<ForwardPanel client={client} chats={chats} source={chat.id} user={userId}
+          items={messages.filter(m=>selection.includes(m.id)&&!m.removed)} close={()=>forward(false)} done={()=>select([])}/>}
+        {schedule&&<Schedule client={client} chat={chat.id} body={body} mentions={addresses(body,draft.mentions)} close={()=>plan(false)} done={()=>{changeDraft({body:"",quote:null});refreshQueue(n=>n+1)}}/>}
       {detailsOpen&&<ChatProfile client={client} chat={chat} chats={chats} user={userId} close={()=>setDetailsOpen(false)}
         open={(id,mid,topic)=>{setDetailsOpen(false);if(topic)showTopic(topic);else if(id!==chat.id)openChat(id);else if(mid){if(files){selectPanel(false);openChat(id,mid)}else jumpTo(mid)}else selectPanel(false)}}
         options={onOptions} files={()=>{setDetailsOpen(false);selectPanel(true)}}/>}
@@ -647,8 +705,11 @@ function Conversation({ chats, prefs, onQuick, detailsOpen, setDetailsOpen, open
           <button type="button" className={styles.iconButton} aria-label="Действия с чатом" title="Действия с чатом" onClick={e=>onOptions(below(e.currentTarget))}><ChatIcon name="more"/></button>
         </div>
       </header>
-      {!!selection.length&&<div className={styles.selectedBar}><strong>Выбрано · {selection.length}</strong>
-        <button type="button" onClick={async()=>{try{await navigator.clipboard.writeText(messages.filter(m=>selection.includes(m.id)).map(m=>m.body||m.file_name||"Стикер").join("\n"));select([])}catch{setActionError("Не удалось скопировать сообщения")}}}>Скопировать</button>
+      {returnToResults&&<button className={styles.pinnedStrip} type="button" onClick={returnToResults}>← К результатам поиска</button>}
+        {!readOnly&&<ScheduledList client={client} chat={chat.id} version={queueVersion}/>}
+        {!!selection.length&&<div className={styles.selectedBar}><strong>Выбрано · {selection.length}</strong>
+          <button type="button" onClick={()=>forward(true)}>Переслать</button>
+        <button type="button" onClick={async()=>{try{await navigator.clipboard.writeText(messages.filter(m=>selection.includes(m.id)).map(m=>m.body||m.file_name||"Стикер").join("\n"));select([])}catch{setActionError("Не удалось скопировать сообщения")}}}>Скопировать текст</button>
         <button type="button" onClick={()=>select([])}>Отмена</button></div>}
       {!files&&chat.pin&&<button className={styles.pinnedStrip} onClick={()=>jumpTo(chat.pin!.id)}>Закреплено · {chat.pin.text}</button>}
       <div className={styles.chatBody} data-wallpaper={!files}>
@@ -663,8 +724,11 @@ function Conversation({ chats, prefs, onQuick, detailsOpen, setDetailsOpen, open
           const bottom = !historic.current && element.scrollHeight - element.scrollTop - element.clientHeight < 48;
           if (files) return;
           if(element.scrollTop<60&&hasOlder&&!loadingOlder&&element.scrollHeight>element.clientHeight)void navigateHistory("older");
-          if (bottom !== scrolledToEnd.current) setPosition(bottom);
-          if (bottom) markLatest();
+          const resized=previousSize.current.width!==element.clientWidth||previousSize.current.height!==element.clientHeight;
+          if(resized&&scrolledToEnd.current&&!historic.current)element.scrollTop=element.scrollHeight;
+          else if (bottom !== scrolledToEnd.current) setPosition(bottom);
+          if(bottom){visibleAnchor.current=null;markLatest()}
+              else if(!resized)rememberAnchor(element);
         }}>
           <div className={styles.thread} ref={threadContent}>
             {hasOlder && <button className={styles.older} onClick={() => void navigateHistory("older")} disabled={loadingOlder}>{loadingOlder ? "Загрузка…" : files ? "Предыдущие файлы" : "Предыдущие сообщения"}</button>}
@@ -713,15 +777,16 @@ function Conversation({ chats, prefs, onQuick, detailsOpen, setDetailsOpen, open
                       aria-label={!own && chat.is_group ? "Сообщение от " + message.sender_name : undefined}
                       data-emoji-only={!files && (largeEmoji || message.sticker) ? "" : undefined}
                       data-photo={photo ? "" : undefined}>
-                      {!own&&chat.is_group&&!photo&&(!previous||previous.sender_id!==message.sender_id||stamp!==date.format(new Date(previous.created_at)))&&<strong className={styles.author}>{message.sender_name.trim()}</strong>}
+              {message.forwarded&&!message.removed&&<small className={styles.forwarded}>Переслано · {message.forwarded}</small>}
+              {!own&&chat.is_group&&!photo&&(!previous||previous.sender_id!==message.sender_id||stamp!==date.format(new Date(previous.created_at)))&&<strong className={styles.author}>{message.sender_name.trim()}</strong>}
                       {photo ? (message.quote || message.body) && <div className={styles.photoCaption}>{contents}</div> : contents}
                       {message.file_name && message.file_path && /^voice-.*\.(webm|ogg|m4a)$/i.test(message.file_name)?<Voice client={client} chat={chat.id} path={message.file_path} id={message.id} listened={message.listened} download={()=>void download(message)}/>:message.file_name && message.file_path && <ChatAttachment key={message.file_path} fileName={message.file_name}
                         path={message.file_path} client={client} inline={!files} asDocument={message.file_as_document} icon={<Icon name="file" />}
                         fileSize={message.file_size} photoMeta={photo ? status : undefined}
                         downloading={downloading === message.id} disabled={downloading !== null} onDownload={() => void download(message)} />}
                       {!files&&chat.is_group&&!message.removed&&!selection.length&&
-                        <TopicEntry client={client} people={people} items={topics.filter(t=>t.source===message.id)} open={showTopic} create={()=>createTopic(message)}/>}
-                      {!files&&!!message.replies&&<button className={styles.branch} onClick={()=>setDiscussion(message)}>{message.resolved?"Закрыто":"Ответы в чате"} · {message.replies}{!!message.unread_replies&&" · новых "+message.unread_replies} →</button>}
+                        <TopicEntry client={client} people={people} items={topics.filter(t=>t.source===message.id)} open={showTopic}/>}
+                      {!files&&!!message.replies&&<button className={styles.branch} onClick={()=>setDiscussion(message)}>{message.resolved?"Закрыто":chat.is_group?"Ответы в группе":"Ответы в чате"} · {message.replies}{!!message.unread_replies&&" · новых "+message.unread_replies} →</button>}
                       {!files && !selection.length && !message.removed && <MessageActions onMore={position=>showMenu(message,position)} reactions={message.reactions??[]} disabled={reactingTo!==null}
                         onReply={readOnly?undefined:()=>{changeDraft({body,quote:quoteFor(message)});textarea.current?.focus()}}
                         onReaction={emoji=>void react(message,emoji)}/>}
@@ -731,7 +796,7 @@ function Conversation({ chats, prefs, onQuick, detailsOpen, setDetailsOpen, open
                 </div>
               );
             })}
-            {!files && outgoing && !messages.some(message => message.request_id === outgoing.request) && (
+          {!files && outgoing && (
               <article className={styles.ownMessage} data-pending data-emoji-only={outgoingEmoji || outgoing.sticker ? "" : undefined}
                 data-photo={outgoingPhoto ? "" : undefined}>
                 {outgoing.quote && <QuoteCard quote={outgoing.quote} onJump={jumpTo} />}
@@ -739,9 +804,20 @@ function Conversation({ chats, prefs, onQuick, detailsOpen, setDetailsOpen, open
                 {outgoing.attachment && <LocalAttachment file={outgoing.attachment.file} asDocument={outgoing.attachment.asDocument} icon={<Icon name="file" />} />}
                 <footer className={styles.messageStatus}>
                   {sending ? <span role="status">{progress === null ? "Отправляем…" : progress < 100 ? "Загрузка " + progress + "%" : "Отправляем…"}</span> : <>
-                    <span>Не отправлено</span>
-                    <button type="button" onClick={() => void deliver(outgoing)}>Повторить</button>
-                    <button type="button" onClick={() => { setOutgoing(null); setActionError(""); }}>Убрать</button>
+                    {outgoing.needs?<label>Прикрепите снова · {outgoing.needs.name}
+                      <input type="file" onChange={e=>{
+                        const f=e.target.files?.[0],need=outgoing.needs;
+                        if(!need||!f)return;
+                        if(f.name!==need.name||f.size!==need.size){setActionError("Выберите файл с исходным именем и размером.");return}
+                        setOutgoing({...outgoing,needs:undefined,attachment:{file:f,asDocument:need.asDocument}});
+                      }}/></label>:<>
+                      <span>Нет подтверждения отправки</span>
+                      <button type="button" onClick={() => void deliver(outgoing)}>Повторить</button>
+                    </>}
+                    {!!outgoing.body&&!outgoing.sticker&&<button type="button" disabled={!!body||!!file||!!quote||!!outgoing.needs||!!outgoing.rest?.length}
+                      onClick={()=>{changeDraft({body:outgoing.body,quote:outgoing.quote,mentions:outgoing.mentions});
+                      if(outgoing.attachment)onFileChange([outgoing.attachment]);setOutgoing(null);setActionError("");textarea.current?.focus()}}>Исправить</button>}
+                    <button type="button" onClick={() => { if(window.confirm("Убрать неотправленное сообщение и оставшиеся вложения?")){setOutgoing(null);setActionError("")} }}>Убрать</button>
                   </>}
                 </footer>
               </article>
@@ -756,6 +832,7 @@ function Conversation({ chats, prefs, onQuick, detailsOpen, setDetailsOpen, open
         {actionError && <p className={styles.error} role="alert">{actionError}</p>}
         {!files&&readOnly&&<p className={styles.notice}>Публиковать могут владелец и модераторы канала.</p>}
         {!files && !readOnly && <form className={styles.composer} onSubmit={event => { event.preventDefault(); send(); }}>
+          {activeTopic&&<strong className={styles.recipient}>Вся группа · {chat.title}</strong>}
           {expressions && <Expressions onEmoji={insertEmoji} onSticker={send} close={() => setExpressions(false)} canSend={!outgoing} />}
           {quote && <div className={styles.draftQuote}>
             <ChatIcon name="reply" />
@@ -775,8 +852,8 @@ function Conversation({ chats, prefs, onQuick, detailsOpen, setDetailsOpen, open
             <button type="button" disabled={!body.trim()||!!quote||!!file} title="Для текстовых сообщений без цитаты" onClick={()=>plan(true)}>Отложить</button></div>}
           {mention&&suggestions.length>0&&<div className={styles.suggestions} role="listbox" id="mention-suggestions" aria-label="Участники чата">
            {suggestions.map((person,index)=><button type="button" role="option" aria-selected={index===highlight} key={person.id} id={"participant-"+index}
-             onMouseDown={event=>event.preventDefault()} onClick={()=>pickMention(person.name)}>
-             <Avatar name={person.name} client={client} path={person.avatar}/>{person.name}</button>)}
+             onMouseDown={event=>event.preventDefault()} onClick={()=>pickMention(person)}>
+             <Avatar name={person.name} client={client} path={person.avatar}/>{person.name}{peers.filter(p=>p.name===person.name).length>1?" · "+person.id.slice(0,6):""}</button>)}
           </div>}
           <div className={styles.composerRow}>
             <input type="file" multiple ref={input} hidden disabled={sending} onChange={event => {
@@ -785,7 +862,7 @@ function Conversation({ chats, prefs, onQuick, detailsOpen, setDetailsOpen, open
               attachMany(value,true);
             }} />
             <button type="button" className={styles.iconButton} aria-label="Прикрепить файл" onClick={() => input.current?.click()} disabled={sending}><Icon name="attach" /></button>
-            <button type="button" className={styles.iconButton} aria-label="Форматирование и отправка позже" aria-expanded={formatting} onClick={()=>showFormat(!formatting)}>Аа</button>
+            <button type="button" className={styles.iconButton} ref={formatTrigger} aria-label="Форматирование и отправка позже" aria-expanded={formatting} onClick={()=>showFormat(!formatting)}>Аа</button>
             <div className={styles.editor} data-text={body}><textarea ref={textarea} aria-label="Сообщение" placeholder={activeTopic?"Сообщение группе":"Сообщение"} enterKeyHint="send" rows={1} maxLength={4000} value={body}
               aria-autocomplete="list" aria-controls={suggestions.length?"mention-suggestions":undefined} aria-activedescendant={suggestions.length?"participant-"+highlight:undefined}
               onChange={event => {changeDraft({ body: event.target.value, quote });updateMention(event.target);pulse()}}
@@ -793,25 +870,26 @@ function Conversation({ chats, prefs, onQuick, detailsOpen, setDetailsOpen, open
               onKeyUp={e=>{if(["ArrowLeft","ArrowRight","Home","End"].includes(e.key))updateMention(e.currentTarget)}}
               onBlur={e=>{if(!(e.relatedTarget instanceof Element&&e.relatedTarget.closest("#mention-suggestions")))matchMention(null)}}
               onPaste={event => {
+                const files=Array.from(event.clipboardData.files);
+                if(files.length){
+                  event.preventDefault();attachMany(files,files.some(f=>attachmentKind(f.name)!=="photo"));return;
+                }
                 const image = clipboardPhoto(event.clipboardData);
-                if (!image) return;
-                event.preventDefault();
-                if (file) { setActionError("Уберите текущее вложение, чтобы вставить фото."); return; }
-                attach(image);
+                if (image) { event.preventDefault();attach(image) }
               }}
               onKeyDown={event => {
                 if(suggestions.length&&!event.nativeEvent.isComposing){
                   if(event.key==="ArrowUp"||event.key==="ArrowDown"){event.preventDefault();focusMention(i=>(i+suggestions.length+(event.key==="ArrowUp"?-1:1))%suggestions.length);return}
                   if(event.key==="Escape"){event.preventDefault();event.stopPropagation();matchMention(null);return}
-                  if(event.key==="Enter"||event.key==="Tab"){event.preventDefault();pickMention((suggestions[highlight]??suggestions[0]).name);return}
+              if(event.key==="Enter"||event.key==="Tab"){event.preventDefault();pickMention(suggestions[highlight]??suggestions[0]);return}
                 }
                 if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                   event.preventDefault();
                   if (!event.repeat) send();
                 }
               }} /></div>
-            <button type="button" className={styles.iconButton} aria-label="Эмодзи и стикеры" aria-expanded={expressions} onClick={() => {matchMention(null);setExpressions(open => !open)}}><Icon name="expressions" /></button>
-            {body.trim()||file?<button type="button" className={styles.sendButton} aria-label="Отправить" disabled={!!outgoing} onClick={()=>send()}><svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 3l19 9-19 9 2-8 11-1-11-1z"/></svg></button>:<button type="button" className={styles.iconButton} title="Голосовое сообщение" aria-label="Записать голосовое" onClick={()=>record(true)}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/></svg></button>}
+            <button type="button" className={styles.iconButton} ref={emojiTrigger} aria-label="Эмодзи и стикеры" aria-expanded={expressions} onClick={() => {matchMention(null);setExpressions(open => !open)}}><Icon name="expressions" /></button>
+            {body.trim()||file?<button type="button" className={styles.sendButton} aria-label="Отправить" disabled={!!outgoing} onClick={()=>send()}><svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 3l19 9-19 9 2-8 11-1-11-1z"/></svg></button>:null}
           </div>
         </form>}
       </div>
@@ -830,28 +908,62 @@ export default function Messenger() {
   const selected = useSearchParams().get("chat");
   const linkedMessage=useSearchParams().get("message");
   const [panel,setPanel]=useState<string|null>(null);
+  const [previous,restoreSearch]=useState<SearchReturn>();
+  const searches=useRef(new Map<string,SearchReturn>());
+  useEffect(()=>{
+    const cache=searches.current;
+    function back(e:PopStateEvent){
+      const entry=cache.get(e.state?.pandaSearch);
+      restoreSearch(entry??cache.get(e.state?.pandaHit));
+      setPanel(entry?"return":null);
+      profile(null);
+    }
+    window.addEventListener("popstate",back);
+    return ()=>{cache.clear();window.removeEventListener("popstate",back)};
+  },[snapshot?.user_id]);
+  function jumpFromSearch(entry:SearchReturn){
+    const token=crypto.randomUUID();
+    const cache=searches.current;
+    if(cache.size>=20)cache.delete(cache.keys().next().value!);
+    cache.set(token,entry);
+    restoreSearch(entry);
+    window.history.replaceState({pandaSearch:token},"",window.location.href);
+    setSelected(entry.destination,entry.hit,undefined,token);
+  }
   const [options,optionsFor]=useState<{id:string;point:Point}|null>(null);
   const [resetChat,reset]=useState(0);
   const [category,choose]=useState("");
   const [profileId,profile]=useState<string|null>(null);
   const [today,tick]=useState(()=>new Date());
   useEffect(()=>{
-    let timer:number;
-    function update(){
-      const date=new Date();
-      tick(date);
-      clearTimeout(timer);
-      timer=window.setTimeout(update,new Date(date.getFullYear(),date.getMonth(),date.getDate()+1).getTime()-date.getTime()+25)
-    }
-    timer=window.setTimeout(update,0);
-    document.addEventListener("visibilitychange",update);
-    return ()=>{clearTimeout(timer);document.removeEventListener("visibilitychange",update)}
+    const timer=setInterval(()=>tick(new Date()),30000);
+    return ()=>clearInterval(timer);
   },[]);
-  const [compact,collapse]=useState(false);
-  const [expanded,expand]=useState(false);
   const [prefs,P]=useState(defaults);
+  const [manualCompact,collapse]=useState<boolean|null>(null);
+  const [narrow,resize]=useState(false);
+  const shell=useRef<HTMLElement>(null);
+  const compact=manualCompact??narrow;
+  useLayoutEffect(()=>{
+    const root=shell.current;
+    if(!root)return;
+    const observer=new ResizeObserver(([entry])=>{
+      const width=entry.contentRect.width;
+      resize(width>715&&width<Math.max(890,prefs.width+544));
+    });
+    observer.observe(root);return ()=>observer.disconnect();
+  },[prefs.width]);
+  const [expanded,expand]=useState(false);
   const [online,connected]=useState(true);
   const user=snapshot?.user_id;
+  useEffect(()=>{
+    if(!user||!snapshot)return;
+    const allowed=new Set(snapshot.chats.map(c=>c.id));
+    const prefix="panda-topic:"+user+":";
+    try{for(const key of Object.keys(sessionStorage)){
+      if(key.startsWith(prefix)&&!allowed.has(key.slice(prefix.length).split(":")[0]))sessionStorage.removeItem(key);
+    }}catch{/* storage disabled */}
+  },[snapshot,user]);
   const key="panda-hub:"+user;
   function persist(p:Preferences){P(p);try{localStorage.setItem(key,JSON.stringify(p))}catch{}}
   useEffect(()=>{if(!user||!client)return;
@@ -868,20 +980,20 @@ export default function Messenger() {
     window.addEventListener("storage",sync);document.addEventListener("visibilitychange",beat);
     return ()=>{cancelAnimationFrame(frame);clearInterval(timer);window.removeEventListener("online",connection);window.removeEventListener("offline",connection);window.removeEventListener("storage",sync);document.removeEventListener("visibilitychange",beat)}
   },[key,user,client,onChanged]);
-  useEffect(()=>{function esc(e:KeyboardEvent){if(e.key==="Escape"&&!document.querySelector("dialog[open]"))expand(false)}window.addEventListener("keydown",esc);return ()=>window.removeEventListener("keydown",esc)},[]);
+  useEffect(()=>{function esc(e:KeyboardEvent){if(!e.defaultPrevented&&e.key==="Escape"&&!document.querySelector("dialog[open]"))expand(false)}window.addEventListener("keydown",esc);return ()=>window.removeEventListener("keydown",esc)},[]);
 
-  function setSelected(chat: string | null, message?:number, topic?:string) {
+  function setSelected(chat: string | null, message?:number, topic?:string, hit?:string) {
     profile(null);
     const url = new URL(window.location.href);
     if(topic)url.searchParams.set("topic",topic);else url.searchParams.delete("topic");
     if(message)url.searchParams.set("message",String(message));else url.searchParams.delete("message");
     if (chat) url.searchParams.set("chat", chat);
     else url.searchParams.delete("chat");
-    window.history.replaceState(null, "", url);
+    if(hit||url.href!==window.location.href)window.history.pushState(hit?{pandaHit:hit}:null, "", url);
   }
   const [search, setSearch] = useState("");
   const [orders, setOrders] = useState(false);
-  const [unread, setUnread] = useState(false);
+  const [unread,setUnread]=useState(()=>new URLSearchParams(typeof location==="undefined"?"":location.search).get("filter")==="unread");
   const [creating, setCreating] = useState(false);
   const [pinning, setPinning] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
@@ -951,7 +1063,8 @@ export default function Messenger() {
     (!orders || chat.kind==="order"||!!orderNumber(chat.title)) && (!unread || chat.unread > 0||chat.manual||chat.topic_unread) && (chat.title+" "+(chat.order_ref||"")).toLowerCase().includes(search.trim().toLowerCase()));
 
   return (
-    <main className={`${styles.messenger} ${styles.messageColors}`} data-open={Boolean(activeChat)} aria-label="Мессенджер" data-collapsed={compact} data-expanded={expanded} style={{"--rail-width":prefs.width+"px"} as CSSProperties}>
+    <SearchNavigation.Provider value={jumpFromSearch}>
+    <main ref={shell} className={`${styles.messenger} ${styles.messageColors}`} data-open={Boolean(activeChat)} aria-label="Мессенджер" data-collapsed={compact} data-expanded={expanded} style={{"--rail-width":prefs.width+"px"} as CSSProperties}>
       {profileChat&&profileChat.id!==selected&&client&&snapshot&&<ChatProfile chat={profileChat} chats={snapshot.chats} user={snapshot.user_id} client={client}
         close={()=>profile(null)} options={point=>optionsFor({id:profileChat.id,point})} open={setSelected}/>}
       {panel==="filters"&&<Modal title="Фильтры чатов" close={()=>setPanel(null)}>
@@ -962,7 +1075,10 @@ export default function Messenger() {
         <button onClick={()=>expand(!expanded)}><ChatIcon name="expand"/>{expanded?"Вернуть размер":"Развернуть мессенджер"}</button>
       </Modal>}
       {client&&snapshot&&panel===""&&<SearchPanel client={client} chats={snapshot.chats} open={setSelected} initial="" query={search} close={()=>setPanel(null)}/>}
-      {optionChat&&client&&snapshot&&options&&<ChatOptions client={client} chats={snapshot.chats} chat={optionChat} point={options.point}
+      {client&&snapshot&&panel==="return"&&previous&&<SearchPanel client={client} chats={snapshot.chats}
+        chat={previous.chat} restore={previous} open={setSelected} close={()=>setPanel(null)}/>}
+
+      {optionChat&&client&&snapshot&&options&&<ChatOptions inProfile={profileId===optionChat.id} client={client} chats={snapshot.chats} chat={optionChat} point={options.point}
         close={()=>optionsFor(null)} open={setSelected} done={gone=>{
           optionsFor(null);profile(null);
           if(selected===optionChat.id){setSelected(gone?null:selected);reset(n=>n+1)}
@@ -982,6 +1098,7 @@ export default function Messenger() {
              <ChatIcon name={icon}/><span>{label}</span>
              {id==="unread"&&!!unseenCount&&<em>{unseenCount}</em>}
            </button>)}
+            <button type="button" aria-label="Поиск по сообщениям" title="Поиск по сообщениям" onClick={()=>setPanel("")}><ChatIcon name="search"/><span>Поиск</span></button>
           <button type="button" className={styles.fold} title="Свернуть до аватаров" aria-label="Свернуть список чатов" onClick={()=>collapse(true)}><ChatIcon name="collapse"/></button>
           <button type="button" aria-label={expanded?"Вернуть размер":"Развернуть мессенджер"} title={expanded?"Вернуть размер":"Развернуть мессенджер"} onClick={()=>expand(!expanded)}><ChatIcon name="expand"/></button>
         </nav>
@@ -995,10 +1112,8 @@ export default function Messenger() {
           </div>
           <div className={styles.search}>
             <Icon name="search" />
-            <input aria-label="Поиск чатов" placeholder="Найти" value={search} onChange={event => setSearch(event.target.value)} onKeyDown={e=>{if(e.key==="Enter")setPanel("")}} />
-            {(!!folders.length || snapshot?.chats.some(chat => chat.archived)) &&
-              <button type="button" title="Фильтры чатов" aria-label="Фильтры чатов" onClick={()=>setPanel("filters")}><ChatIcon name="filters"/></button>}
-            <button type="button" title="Поиск по всем сообщениям" aria-label="Поиск по всем сообщениям" onClick={()=>setPanel("")}><ChatIcon name="threads"/></button>
+            <input aria-label="Поиск чатов" placeholder="Название или заказ" value={search} onChange={event => setSearch(event.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&chats?.length)setSelected(chats[0].id)}} />
+              <button type="button" title="Фильтры чатов" aria-label="Фильтры чатов" onClick={()=>setPanel("filters")}><ChatIcon name="filters"/></button>
           </div>
           {activeFilter&&!["channel","unread"].includes(activeFilter)&&<button className={styles.filterTag} onClick={()=>filter("")}>{category.startsWith("folder:")?category.slice(7):({orders:"По заказам",personal:"Личные",groups:"Группы",mentions:"Упоминания",pinned:"Закреплённые",muted:"Без звука",archive:"Архив"} as Record<string,string>)[activeFilter]||kinds[activeFilter]} ×</button>}
         </header>
@@ -1011,43 +1126,48 @@ export default function Messenger() {
             {(category||orders || unread || search) && <button type="button" className={styles.moreHistory}
               onClick={() => { choose("");setSearch(""); setOrders(false); setUnread(false); }}>Сбросить поиск и фильтры</button>}
           </div>}
-          {chats?.map(chat => (
+          {chats?.map(chat => {
+            const previewDraft=drafts[(user??"")+":"+chat.id]?.body;
+            const sound=notificationLabel(chat,today.getTime());
+            const fullDate=chat.last_at?new Date(chat.last_at).toLocaleString("ru-RU"):"";
+            return (
             <div className={styles.chatRow} key={chat.id} data-online={!!chat.online} onContextMenu={e=>{e.preventDefault();optionsFor({id:chat.id,point:{x:e.clientX,y:e.clientY}})}} data-pinned={!!chat.pinned_at}>
             <button type="button" className={styles.chatAvatar} aria-label={"Открыть профиль · "+chat.title} onClick={e=>e.currentTarget.parentElement!.clientWidth<100?setSelected(chat.id):profile(chat.id)}>
               <Avatar name={chat.title} path={chat.avatar_path} client={client??undefined} symbol={chat.group_avatar}/>
             </button>
-            <button type="button" className={styles.chat} title={chat.title} aria-label={chat.title+(chat.unread?" · "+chat.unread+" непрочитанных":"")} aria-current={selected === chat.id ? "true" : undefined} onClick={() => setSelected(chat.id)}>
+            <button type="button" className={styles.chat} title={[chat.title,fullDate,sound].filter(Boolean).join(" · ")} aria-label={chat.title+" "+fullDate+" "+sound+(chat.topic_unread?" · Новое в обсуждениях":"")+(chat.unread?" · "+chat.unread+" непрочитанных":"")} aria-current={selected === chat.id ? "true" : undefined} onClick={() => setSelected(chat.id)}>
               <span className={styles.avatarSpacer} aria-hidden="true"/>
               <span className={styles.chatPreview}>
-                <strong>{chat.mention?"@ ":""}{chat.title}{chat.muted?" · тихо":""}</strong>
+                <strong title={sound}>{chat.mention?"@ ":""}{chat.title}{sound==="Только упоминания"?" · только @":sound==="Все сообщения"?"":" · тихо"}</strong>
                 <span className={styles.chatPreviewLine}>
-                  {chat.is_group && chat.preview_sender && <span className={styles.previewSender} title={chat.preview_sender}>
+                  {!previewDraft && chat.is_group && chat.preview_sender && <span className={styles.previewSender} title={chat.preview_sender}>
                     {chat.preview_sender}:
                   </span>}
-                  {chat.preview_sticker && <Sticker id={chat.preview_sticker} thumbnail decorative />}
+                  {!previewDraft && chat.preview_sticker && <Sticker id={chat.preview_sticker} thumbnail decorative />}
                   <span className={styles.previewText}><EmojiText text={
-                    drafts[(user??"")+":"+chat.id]?.body?"Черновик · "+drafts[(user??"")+":"+chat.id].body:chat.preview_sticker ? "Стикер" : chat.preview || "Нет сообщений"
+                   previewDraft?"Черновик · "+previewDraft:chat.preview_sticker ? "Стикер" : chat.preview || "Нет сообщений"
                   } /></span>
                 </span>
               </span>
               <span className={styles.chatStatus}>
-                {chat.last_at && <time dateTime={chat.last_at}>{chatTimestamp(chat.last_at,today)}</time>}
-                {(chat.manual||chat.topic_unread)&&!chat.unread&&<span className={styles.unread} title={chat.topic_unread?"Новое в обсуждениях":"Непрочитанное"}>{chat.topic_unread?<ChatIcon name="threads"/>:"•"}</span>}
+                {chat.last_at && <time dateTime={chat.last_at} title={fullDate}>{!previewDraft&&chat.receipt&&<span data-read={chat.receipt==="read"} aria-label={chat.receipt==="read"?"Прочитано":chat.receipt==="delivered"?"Доставлено":"Отправлено"}>{chat.receipt==="sent"?"✓ ":"✓✓ "}</span>}{chatTimestamp(chat.last_at,today)}</time>}
+                {chat.topic_unread&&<span className={styles.topicBadge} title="Новое в обсуждениях"><ChatIcon name="threads"/></span>}
+                {chat.manual&&!chat.topic_unread&&!chat.unread&&<span className={styles.unread} title="Непрочитанное">•</span>}
                 {chat.unread > 0 && <span className={styles.unread} aria-label={"Непрочитанных · " + chat.unread}>{chat.unread > 99 ? "99+" : chat.unread}</span>}
               </span>
             </button>
-            <button className={styles.chatMore} aria-label={"Настроить чат "+chat.title} onClick={e=>optionsFor({id:chat.id,point:below(e.currentTarget)})}>•••</button>
+            <button className={styles.chatMore} aria-label={"Настроить чат "+chat.title} onClick={e=>optionsFor({id:chat.id,point:below(e.currentTarget)})}><ChatIcon name="more"/></button>
             <button type="button" className={styles.pinChat} disabled={pinning === chat.id} aria-pressed={!!chat.pinned_at}
               title={chat.pinned_at ? "Открепить чат" : "Закрепить чат"}
               aria-label={(chat.pinned_at ? "Открепить чат " : "Закрепить чат ") + chat.title}
               onClick={() => void togglePin(chat)}><Icon name="pin" /></button>
             </div>
-          ))}
+          )})}
         </div>
         </div>
       </aside>
       {activeChat && client && snapshot
-        ? <Conversation detailsOpen={profileId===activeChat.id} setDetailsOpen={v=>profile(v?activeChat.id:null)} openChat={setSelected} onQuick={quick=>persist({...prefs,quick})} key={conversationKey+":"+linkedMessage+":"+resetChat} chats={snapshot.chats} prefs={prefs} onOptions={point=>optionsFor({id:activeChat.id,point})} savedDraft={drafts[conversationKey]} savedFile={fileDrafts[conversationKey]}
+        ? <Conversation returnToResults={previous?.destination===selected&&String(previous?.hit)===linkedMessage?()=>setPanel("return"):undefined} detailsOpen={profileId===activeChat.id} setDetailsOpen={v=>profile(v?activeChat.id:null)} openChat={setSelected} onQuick={quick=>persist({...prefs,quick})} key={conversationKey+":"+linkedMessage+":"+resetChat} chats={snapshot.chats} prefs={prefs} onOptions={point=>optionsFor({id:activeChat.id,point})} savedDraft={drafts[conversationKey]} savedFile={fileDrafts[conversationKey]}
             onDraftChange={draft => setDrafts(current => ({ ...current, [conversationKey]: draft }))}
             onFileChange={file => setFileDrafts(current => ({ ...current, [conversationKey]: file.length?file:undefined }))}
             chat={activeChat} client={client} userId={snapshot.user_id} onBack={() => setSelected(null)} onChanged={onChanged} />
@@ -1061,5 +1181,6 @@ export default function Messenger() {
         onChanged();
       }} />}
     </main>
+    </SearchNavigation.Provider>
   );
 }

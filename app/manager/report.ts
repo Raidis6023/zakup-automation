@@ -14,7 +14,8 @@ export type Item = Figures & {
 };
 export type MarketReport = {
   market: Market; items: Item[]; totals: Figures; adjustment: number; warnings: string[];
-  daily: FinancePoint[];
+  daily: FinancePoint[]; campaignSpend?: Amount; adBasis?: string; allocation?: string; pendingAds?: Amount;
+  incomparable?: (keyof Figures)[];
 };
 export type Product = Figures & {
   id: string; code: string; name: string; managers: Record<Market, string>;
@@ -40,6 +41,23 @@ export function total(rows: Figures[]): Figures {
     profit: read("profit"), revenue: read("revenue"), advertising: read("advertising"),
     storage: read("storage"), orders: read("orders"), buyouts: read("buyouts"),
   };
+}
+
+export function profitCoverage(reports:MarketReport[]) {
+  const items=reports.flatMap(r=>r.items);
+  const known=items.filter(x=>x.profit!=null);
+  // Each common adjustment belongs to exactly one report. Do not manufacture
+  // results for markets with no calculable lines or missing financial dates.
+  const partial=reports.some(r=>!r.items.some(i=>i.profit!=null) || r.incomparable?.includes("revenue"))
+    ? null : sum([...known.map(i=>i.profit),...reports.map(r=>r.adjustment)]);
+  return {known:known.length,count:items.length,partial};
+}
+export function comparable(current: MarketReport[], previous: MarketReport[]){
+  const totals=total(previous.map(r=>r.totals));
+  for(const report of [...current,...previous]){
+    for(const k of report.incomparable??[])totals[k]=null;
+  }
+  return totals;
 }
 
 export function identity(item: Item) {

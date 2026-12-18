@@ -229,3 +229,11 @@
   .manager-page .mgr-kpis small { line-height: 1.1; display: block; }
   .manager-page .mgr-kpis button { padding: 6px 9px; }
 }
+.manager-page .mgr-export.mgr-check{font-size:13px;width:min(980px,94vw);max-height:88dvh;overflow:auto;box-sizing:border-box}
+.mgr-health{font-size:12px;margin-top:6px;gap:12px}
+.mgr-sources{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr));gap:10px;margin-block:10px}
+.mgr-sources section,.mgr-missing>div{display:grid;gap:5px;align-content:start;padding:12px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 20%,transparent);border-radius:12px}
+.mgr-caution{font-size:13px;line-height:1.55;margin-top:8px;padding-inline-start:10px;border-inline-start:3px solid var(--ui-theme-primary,#d58050)}
+.mgr-missing{display:grid;gap:6px;max-height:38vh;overflow:auto;overflow-wrap:anywhere;margin-top:8px}
+.mgr-check :is(input,select){max-width:100%;padding:7px;border:1px solid #8887;border-radius:8px}
+.mgr-check a{text-decoration:underline}

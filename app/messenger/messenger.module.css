@@ -792,7 +792,7 @@ button.createBack { height: 32px; width: 32px; border-radius: 7px; color: var(--
 @media (hover:hover) { .messageActions { flex-wrap:wrap; max-width:104px; } }
 
 /* Keep the wallpaper edge to edge, with one shared reading and writing column. */
-.messenger { position:relative; --rail:920px; }
+.messenger { position:relative; --rail:780px; }
 .messenger[data-expanded=true]{position:fixed;inset:0;z-index:1100;height:100dvh;border-radius:0}
 .sidebar{position:relative}
 .inboxHeader{gap:8px;padding:12px}
@@ -1188,3 +1188,40 @@ button.pinChat,.chatMore{position:absolute;right:3px;top:3px;width:28px;height:2
 .topicPane .topicScroll>article,.topicPane .topicScroll>.sourceQuote{max-width:860px;margin-inline:auto}
 .topicPane .topicCompose{max-width:860px;width:calc(100% - 28px);align-self:center}
 .chatStatus .unread svg{width:13px;height:13px}
+
+/* A fixed reading width keeps the two sides of a short conversation together. */
+.inbox{container-type:inline-size}
+.chatRow .chatMore{display:grid;place-items:center;padding:0}
+.chatRow .chatMore svg{width:18px;height:18px}
+.chatStatus [data-read=true],.topicBadge{color:var(--chat-mark)}
+.topicBadge{display:inline-flex;align-items:center;gap:4px;font-size:11px}
+.topicBadge svg{width:16px;height:16px}
+.chatStatus:has(.topicBadge){grid-template-columns:1fr auto;column-gap:3px;align-items:center}
+.chatStatus:has(.topicBadge) time{grid-column:1/-1}
+.chatRow:is(:hover,:focus-within) .topicBadge{visibility:hidden}
+@container (min-width:276px){
+  .chatPreview>.chatPreviewLine{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.35;overflow-wrap:anywhere}
+  .chatPreviewLine :is(.previewText,.previewSender){white-space:normal;max-width:none;display:inline}
+  .chatPreviewLine .previewSender{margin-right:4px}
+}
+.forwarded{display:block;overflow-wrap:anywhere;color:inherit;font-weight:600;opacity:.86;margin-bottom:4px}
+.composer>.recipient,.topicCompose>.recipient{font-size:12px;display:flex;align-items:center;gap:5px;color:var(--chat-mark);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.composer>.recipient{padding:9px 14px 0}
+.topicPane .topicCompose{flex-wrap:wrap;column-gap:5px;row-gap:0}
+.topicCompose>.recipient{flex:1 0 100%;padding-block:4px}
+.topicCompose>.recipient svg{width:14px;height:14px}
+.libraryTabs{display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding-right:6px;border-bottom:1px solid var(--chat-line)}
+.libraryTabs .tabs{flex:1 1 auto;min-width:0;border:0;flex-wrap:wrap}
+.libraryTabs .tabs button{flex:auto}
+.hub .libraryTabs select{width:auto;max-width:145px;padding:7px 6px;margin:4px;background:var(--chat-surface);border-radius:10px;font-size:12px;color:var(--chat-text)}
+.context .reactionGrid{flex:0 1 auto;min-height:0;max-height:min(480px,calc(100dvh - 108px))}
+.recipientList{display:grid;gap:3px;overflow-y:auto;max-height:min(44dvh,400px);overscroll-behavior:contain}
+.hub .recipientList button{display:flex;align-items:center;gap:10px;min-width:0;text-align:left;border-color:transparent;background:transparent}
+.hub .recipientList button:is(:hover,[aria-pressed=true]){background:var(--chat-selected);border-color:var(--chat-mark)}
+.recipientList .avatar{border-radius:50%;flex:none}
+.recipientList button>span:last-child{min-width:0;overflow-wrap:anywhere}
+.recipientList small{display:block;color:var(--chat-muted);margin-top:3px}
+.scheduled{display:flex;gap:7px;flex-wrap:wrap;align-items:center;padding-block:12px;border-top:1px solid var(--chat-line)}
+.scheduled p{margin:0;flex-basis:100%;overflow-wrap:anywhere;white-space:pre-wrap}
+.scheduled input{max-width:100%}
+.hub .scheduled button:last-child{color:var(--chat-danger,#ec776b)}

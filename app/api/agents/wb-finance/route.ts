@@ -1,3 +1,5 @@
+import { invoiceVersion } from "../../../../lib/wb/invoice-versions";
+import { allocateInvoice, promotionAllocation } from '../../../../lib/wb/invoice-allocation';
 import {advertisingWindowKey} from "@/lib/wb/advertising-recovery.mjs";
 import {auditFinanceIdentities} from "@/lib/wb/finance-cursor.mjs";
 import { NextRequest, NextResponse } from "next/server";
@@ -226,7 +228,6 @@ export async function GET(request:NextRequest){
      cogs:row.cogs,mayak:row.mayak_expense,
     }))};
   });
-  const ads=await readPages<{snapshot_day:string;campaign_id:number;nm_id:number;spend:number;views:number;clicks:number;orders:number;sum_price:number;payload:Record<string,unknown>|null}>(async(a,b)=>{const q=await db.from('wb_finance_ad_daily').select('snapshot_day,campaign_id,nm_id,spend,views,clicks,orders,sum_price,payload').gte('snapshot_day',from).lte('snapshot_day',to).order('snapshot_day').order('campaign_id').order('nm_id').range(a,b);return {data:q.data,error:q.error};});
   const storage=await readPages<{snapshot_day:string;nm_id:number|null;amount:number}>(async(a,b)=>{const q=await db.from('wb_finance_storage_daily').select('snapshot_day,nm_id,amount').gte('snapshot_day',from).lte('snapshot_day',to).order('snapshot_day').range(a,b);return {data:q.data,error:q.error};});
   const orders=await readPages<{nm_id:number;is_cancel:boolean;warehouse_type:string;order_date:string}>(async(a,b)=>{const q=await db.from('wb_orders') .select('nm_id,is_cancel,warehouse_type,order_date').gte('order_date',from+'T00:00:00Z').lte('order_date',to+'T23:59:59Z').order('order_date').range(a,b);return {data:q.data,error:q.error};});
   // The v8 scheduler uses distinct daily keys. Read metadata only, never
@@ -235,6 +236,7 @@ export async function GET(request:NextRequest){
    db.from('wb_sync_state').select('sync_key,stage,updated_at')
     .gte('sync_key',advertisingWindowKey(from,from)).lte('sync_key',advertisingWindowKey(to,to))
     .order('updated_at',{ascending:false}),db.from('wb_finance_ad_snapshots').select('snapshot_day').gte('snapshot_day',from).lte('snapshot_day',to),db.from('wb_finance_storage_snapshots').select('snapshot_day').gte('snapshot_day',from).lte('snapshot_day',to),db.from('wb_sync_state').select('sync_key,stage,last_message,last_http_status,updated_at').in('sync_key',['wb_ad_fullstats_progress','wb_ad_fullstats_recent_progress'])]);if(adSnapshots.error)throw adSnapshots.error;if(storageSnapshots.error)throw storageSnapshots.error;if(advertisingJob.error)throw advertisingJob.error;
+  const ads=await readPages<{snapshot_day:string;campaign_id:number;nm_id:number;spend:number;views:number;clicks:number;orders:number;sum_price:number;payload:Record<string,unknown>|null}>(async(a,b)=>{const q=await db.from('wb_finance_ad_daily').select('snapshot_day,campaign_id,nm_id,spend,views,clicks,orders,sum_price,payload').gte('snapshot_day',from).lte('snapshot_day',to).order('snapshot_day').order('campaign_id').order('nm_id').range(a,b);return {data:q.data,error:q.error};});
   const ordersByDay=new Map<string,{all:number;byNm:Record<string,number>}>();
   for(const o of orders){
    if(scheme&&(scheme==='fbw'?o.warehouse_type!=='Склад WB':o.warehouse_type!=='Склад продавца'))continue;
@@ -276,23 +278,23 @@ export async function GET(request:NextRequest){
   const adsComplete=!scheme&&(adSnapshots.data?.length??0)===expectedDays;
   const storageComplete=!scheme&&(storageSnapshots.data?.length??0)===expectedDays;
   const ordersComplete=orders.length>0;
-  const adWeights=new Map<string,number>();
-  if(adsComplete)for(const a of adItems)adWeights.set(String(a.nm_id),(adWeights.get(String(a.nm_id))??0)+Math.max(0,a.spend));
+  if(adSnapshots.error || storageSnapshots.error) throw adSnapshots.error ?? storageSnapshots.error;
+  const directPromo=new Map<string,number>();
+  for(const line of financialLines) if(promotionLine(line)&&num(line.nmId)>0){
+    const id=String(line.nmId);
+    directPromo.set(id,(directPromo.get(id)??0)+Math.abs(num(line.deduction)));
+  }
+  const promotion=promotionAllocation(bookedPromoCommon,adItems,directPromo,adsComplete,!scheme&&!financeMissingDays.length);
+  const adSplit=promotion.split;
+  let versionSaved=true;
+  if(!scheme&&!financeMissingDays.length&&bookedPromo>0){
+    const version=invoiceVersion(from,to,bookedPromo,bookedPromoCommon,directPromo,promotion);
+    const saved=await db.from('wb_invoice_allocations').upsert(version,{onConflict:'digest',ignoreDuplicates:true});
+    versionSaved=!saved.error;
+  }
   const storageWeights=new Map<string,number>();
   if(storageComplete)for(const a of storage){if(!a.nm_id)continue;const nm=String(a.nm_id);storageWeights.set(nm,(storageWeights.get(nm)??0)+Math.max(0,num(a.amount)));}
-  // Deterministic largest-remainder split, exactly matches booked invoice cents.
-  const allocate=(rub:number,weights:Map<string,number>)=>{
-   const result=new Map<string,number>(),total=[...weights.values()].reduce((a,b)=>a+b,0),cents=Math.round(rub*100);
-   if(!cents||total<=0)return result;
-   const parts=[...weights].filter(([,n])=>n>0).map(([nm,n])=>{
-    const exact=cents*n/total;return {nm,whole:Math.floor(exact),frac:exact-Math.floor(exact)};
-   });const leftover=cents-parts.reduce((a,x)=>a+x.whole,0);
-   parts.sort((a,b)=>b.frac-a.frac||a.nm.localeCompare(b.nm));
-   parts.forEach((p,i)=>result.set(p.nm,(p.whole+(i<leftover?1:0))/100));
-   return result;
-  };
-  const adSplit=adsComplete?allocate(bookedPromoCommon,adWeights):new Map<string,number>();
-  const storageSplit=storageComplete?allocate(bookedStorageCommon,storageWeights):new Map<string,number>();
+  const storageSplit=storageComplete?allocateInvoice(bookedStorageCommon,storageWeights):new Map<string,number>();
   const recorded=new Set(enriched.map(r=>r.nm_id));
   // Include products that have storage/advertising fees but no sales this month.
   for(const nm of new Set([...adSplit.keys(),...storageSplit.keys()])){
@@ -309,7 +311,7 @@ export async function GET(request:NextRequest){
    const bookAd=adSplit.get(row.nm_id)??0,bookStorage=storageSplit.get(row.nm_id)??0;
    const directStorage=row.storage_in_report??0;
    const financialStorage=storageComplete?bookStorage+directStorage:directStorage;
-   return {...row,allocated_ad:adsComplete?round(bookAd):null,
+   return {...row,allocated_ad:promotion.attributed(row.nm_id),
     allocated_storage:storageComplete?round(financialStorage):null,
     external_storage:storageComplete?round(financialStorage):row.external_storage,
     preliminary_result:row.preliminary_result===null?null:round(row.preliminary_result-bookAd-bookStorage)};
@@ -340,11 +342,11 @@ export async function GET(request:NextRequest){
   const selectedAdJob=useScheduled?scheduled:legacy;
   const adProgress:Record<string,unknown>=useScheduled?{}:relevantAdJobs[0]?.progress??{};
   const stage=adsComplete?'complete':useScheduled||adItems.length?'partial':selectedAdJob?.stage??'not_started';
-   return NextResponse.json({ok:true,from,to,finance_missing_days:financeMissingDays,finance_covered_days:coveredDays.size,scheme:scheme??null,unallocated,unallocated_financial:round((unallocatedFinancial?.preliminary_result??0)+attributedAd+attributedStorage),pending_allocation:{advertising:pendingAd,storage:pendingStorage},attributed:{advertising:round(attributedAd),storage:round(attributedStorage),storage_method:'invoice_weighted_by_paid_storage_nm_id'},ad_sync:{stage,last_error:adProgress.last_error??null,processed:adProgress.next??0,total:Array.isArray(adProgress.ids)?adProgress.ids.length:0,updated_at:selectedAdJob?.updated_at??null,from:adProgress.from??null,to:adProgress.to??null,unconfirmed:Array.isArray(adProgress.deferred)?adProgress.deferred.length:0,reconciliation:adProgress.reconciliation??null},promotion_actual:round(bookedPromo),advertising_booked:!scheme&&!financeMissingDays.length?round(bookedPromo):null,other_deductions:round(otherDeductions),financial_rows:financialLines.length,finance_identity_audit:auditFinanceIdentities(lines),daily,rows:allocatedRows,
+   return NextResponse.json({ok:true,from,to,ad_allocation:promotion.state,allocation_version_saved:versionSaved,finance_missing_days:financeMissingDays,finance_covered_days:coveredDays.size,scheme:scheme??null,unallocated,unallocated_financial:round((unallocatedFinancial?.preliminary_result??0)+attributedAd+attributedStorage),pending_allocation:{advertising:pendingAd,storage:pendingStorage},attributed:{advertising:round(attributedAd),storage:round(attributedStorage),storage_method:'invoice_weighted_by_paid_storage_nm_id'},ad_sync:{stage,last_error:adProgress.last_error??null,processed:adProgress.next??0,total:Array.isArray(adProgress.ids)?adProgress.ids.length:0,updated_at:selectedAdJob?.updated_at??null,from:adProgress.from??null,to:adProgress.to??null,unconfirmed:Array.isArray(adProgress.deferred)?adProgress.deferred.length:0,reconciliation:adProgress.reconciliation??null},promotion_actual:round(bookedPromo),advertising_booked:!scheme&&!financeMissingDays.length?round(bookedPromo):null,other_deductions:round(otherDeductions),financial_rows:financialLines.length,finance_identity_audit:auditFinanceIdentities(lines),daily,rows:allocatedRows,
     ads:{items:adItems,campaigns:new Set(ads.map(x=>x.campaign_id)).size,coverage:scheme?'not_attributed':adsComplete?'cached_complete':adItems.length?'cached_partial':'not_loaded',warning:scheme?'Не связанные с SRID рекламные списания исключены.':adsComplete?null:'Реклама загружена не за все дни выбранного периода.'},
     orders:{rows:orders.length,coverage:ordersComplete?'cached_partial':'not_loaded'},storage:{rows:storage.length,coverage:storageComplete?'cached_complete':storage.length?'cached_partial':'not_loaded'},
     coverage:{finance:financeMissingDays.length?'cached_partial':'cached_complete',advertising:adsComplete?'cached_complete':adItems.length?'cached_partial':'not_loaded',paid_storage:storageComplete?'cached_complete':storage.length?'cached_partial':'not_loaded',orders:ordersComplete?'cached_partial':'not_loaded',advertising_actual_charges:'not_loaded'},
     cache:{status:financeMissingDays.length?'partial':'complete',runDay:latest?.run_day??null,from:from,to:to,completedAt:latest?.completed_at??null,rowsSaved:lines.length},
-    notice:'Отсутствующие дни финансов WB обозначены как ожидаемые, оперативные заказы сохранены отдельно. Розничный оборот отражает продажи по полной цене минус возвраты. Рекламные и складские списания из финансового отчёта распределяются по nmId на основе полной статистики, но не списываются дважды. При отсутствии покрытия остаются учтёнными в общем результате со статусом «ожидает распределения».'});
+    notice:'Отсутствующие дни финансов WB обозначены как ожидаемые, оперативные заказы сохранены отдельно. Розничный оборот отражает продажи по полной цене минус возвраты. Рекламные и складские списания из финансового отчёта учтены в финансовом результате один раз. Реклама распределяется по доступной статистике товаров. При завершении сверки доли пересчитываются. Пока нет данных для распределения, списание остаётся в общем результате.'});
  }catch(e){return NextResponse.json({ok:false,error:e instanceof Error?e.message:String(e)},{status:500});}
 }
