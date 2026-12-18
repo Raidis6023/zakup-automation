@@ -1,7 +1,5 @@
 "use client";
 
-import { TaskLauncher } from "@/app/tasks/TaskComposer";
-
 import { formatSalesNumber } from "../ui/marketplace-sales-format";
 
 import { useWorkspaceDisclosure } from "../ui/useWorkspaceDisclosure";
@@ -1222,8 +1220,6 @@ export default function WbProductsTableClient({
                             <td
                               className="wb-products-product-cell"
                             >
-                              <TaskLauncher label={"Wildberries · "+row.nmId} code={String(row.nmId)} />
-
                               <div
                                 className="wb-products-product-name"
                               >
