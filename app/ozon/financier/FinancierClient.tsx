@@ -1,6 +1,7 @@
 "use client";
+import {useFinanceState,useInitialReport} from '../../components/finance/finance-view';
 import { DateField } from "@/app/ui/WorkspaceDateFields";
-import {prepareFinanceSeries,clearFinanceSeries} from '../../components/finance/finance-series-cache';
+import {clearFinanceSeries} from '../../components/finance/finance-series-cache';
 import OzonMissingRateEditor from "./OzonMissingRateEditor";
 import OrderFulfillmentPanels from "../../components/finance/OrderFulfillmentPanels";
 import FinancierDetailTable from "./FinancierDetailTable";
@@ -68,15 +69,16 @@ async function post(body: Record<string, unknown>) {
   return data;
 }
 export default function FinancierClient() {
-  const [from, setFrom] = useState(() => isoShift(-14));
-  const [to, setTo] = useState(() => isoShift(-1));
-  const [appliedFrom,setAppliedFrom] = useState(() => isoShift(-14));
-  const [appliedTo,setAppliedTo] = useState(() => isoShift(-1));
-  const [pendingManager,setPendingManager] = useState("Все КМ");
-  const [managerOptions,setManagerOptions]=useState<string[]>([]);
-  const [data, setData] = useState<FinanceReport | null>(null);
+  const [data, setData] = useFinanceState<FinanceReport | null>("report",null);
+  const [from, setFrom] = useState(() => data?.from ?? isoShift(-7));
+  const [to, setTo] = useState(() => data?.to ?? isoShift(-1));
+  const [appliedFrom,setAppliedFrom] = useState(from);
+  const [appliedTo,setAppliedTo] = useState(to);
+  const [managerFilter, setManagerFilter] = useFinanceState("manager","Все КМ");
+  const [pendingManager,setPendingManager] = useState(managerFilter);
+  const [managerOptions,setManagerOptions]=useFinanceState<string[]>("managers",[]);
   const activeReportKey=useRef(ozonCoverageKey(appliedFrom,appliedTo));
-  const [coverage,setCoverage]=useState<Record<string,OzonCoverage>>({});
+  const [coverage,setCoverage]=useFinanceState<Record<string,OzonCoverage>>("coverage",{});
   const [coverageErrors,setCoverageErrors]=useState<Record<string,string>>({});
   const [adsErrors,setAdsErrors]=useState<Record<string,string>>({});
   const rememberCoverage=useCallback((report:FinanceReport)=>{
@@ -88,12 +90,13 @@ export default function FinancierClient() {
     };
     setCoverage(old=>({...old,[key]:snapshot}));
     setCoverageErrors(old=>({...old,[key]:""}));
-  },[]);
+  },[setCoverage]);
   const rememberFailure=useCallback((key:string,error:unknown)=>{
     setCoverageErrors(old=>({...old,[key]:error instanceof Error?error.message:String(error)}));
   },[]);
   const [adsBusy,setAdsBusy]=useState(false),[adsStatus,setAdsStatus]=useState('');
-  const [adsProgress,setAdsProgress]=useState<AdsProgress|null>(null);
+  const [adsProgress,setAdsProgress]=useFinanceState<AdsProgress|null>("ads",null);
+  const [restoredAds]=useState(adsProgress);
   const lastAdsSeen=useRef<string|null>(null);
   const autoRefreshActive=useRef(false);
   const [loading, setLoading] = useState(false);
@@ -102,7 +105,6 @@ export default function FinancierClient() {
   const [connectionStatus, setConnectionStatus] = useState("");
   const [progress, setProgress] = useState("");
   const [error, setError] = useState("");
-  const [managerFilter, setManagerFilter] = useState("Все КМ");
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState("");
   const [editManager, setEditManager] = useState("");
@@ -127,19 +129,22 @@ export default function FinancierClient() {
       if(!quiet&&activeReportKey.current===key)setError(e instanceof Error ? e.message : String(e));
     }
     finally { if(!quiet)setLoading(false); }
-  }, [appliedFrom,appliedTo,rememberCoverage,rememberFailure]);
+  }, [appliedFrom,appliedTo,rememberCoverage,rememberFailure,setData]);
+  useInitialReport(!!data,load);
+  const reportFrom=data?.from,reportTo=data?.to;
   useEffect(()=>{
-    if(!data)return;
+    if(!reportFrom||!reportTo)return;
     let alive=true;
-    lastAdsSeen.current=null;
+    lastAdsSeen.current=restoredAds?.from===reportFrom&&restoredAds.to===reportTo
+      ?restoredAds.latest_sku_update:null;
     const refresh=async()=>{
       try{
-        const url='/api/agents/ozon-finance-ads/status?'+new URLSearchParams({from:data.from,to:data.to});
+        const url='/api/agents/ozon-finance-ads/status?'+new URLSearchParams({from:reportFrom,to:reportTo});
         const res=await fetch(url,{cache:'no-store'});
         const report=await res.json() as AdsProgress&{ok?:boolean};
         if(!alive)return;
         if(!res.ok||!report.ok)throw Error("Не удалось проверить рекламную очередь");
-        setAdsErrors(old=>({...old,[ozonCoverageKey(data.from,data.to)]:""}));
+        setAdsErrors(old=>({...old,[ozonCoverageKey(reportFrom,reportTo)]:""}));
         setAdsProgress(report);
         const seen=lastAdsSeen.current;
         lastAdsSeen.current=report.latest_sku_update;
@@ -153,13 +158,13 @@ export default function FinancierClient() {
           autoRefreshActive.current=true;
           try{await load(true)}finally{autoRefreshActive.current=false}
         }
-      }catch(e){if(alive)setAdsErrors(old=>({...old,[ozonCoverageKey(data.from,data.to)]:e instanceof Error?e.message:String(e)}));/* Leave confirmed figures visible. */}
+      }catch(e){if(alive)setAdsErrors(old=>({...old,[ozonCoverageKey(reportFrom,reportTo)]:e instanceof Error?e.message:String(e)}));/* Leave confirmed figures visible. */}
     };
     void refresh();
     const timer=setInterval(()=>void refresh(),60000);
     return ()=>{alive=false;clearInterval(timer)};
-  },[data?.from,data?.to,load]);
-  useEffect(()=>{fetch(API+'?mode=managers',{cache:'no-store'}).then(r=>r.json()).then(d=>{if(d.ok)setManagerOptions(d.managers)}).catch(()=>{});},[]);
+  },[reportFrom,reportTo,load,restoredAds,setAdsProgress]);
+  useEffect(()=>{fetch(API+'?mode=managers',{cache:'no-store'}).then(r=>r.json()).then(d=>{if(d.ok)setManagerOptions(d.managers)}).catch(()=>{});},[setManagerOptions]);
   const managers = useMemo(() => ["Все КМ",
     ...new Set([...managerOptions,...(data?.rows ?? []).map(r => r.manager)].sort((a, b) => a.localeCompare(b, "ru")))],
     [data,managerOptions]);
@@ -187,6 +192,7 @@ export default function FinancierClient() {
       rememberCoverage(report as FinanceReport);received=true;
       if(report.missing_days?.length)throw Error('Период загружен не полностью. Не хватает дней: '+report.missing_days.join(', ')+'. Нажмите «Загрузить / продолжить из Ozon».');
       setProgress('Подготавливаем таблицу и все дни графиков…');
+      clearFinanceSeries();
       activeReportKey.current=key;
       setAppliedFrom(requested.from);setAppliedTo(requested.to);setManagerFilter(requested.manager);setData(report);setSelected('');setProgress('');
     }catch(error){if(!received)rememberFailure(key,error);setError(error instanceof Error?error.message:String(error))}
@@ -491,16 +497,16 @@ if(daily?.ok||['report_saved','complete','already_cached'].includes(String(j.pha
        {connectionStatus && <p className="ozf-progress" role="status">{connectionStatus}</p>}
       {error && <p className="ozf-error" role="alert">{error}</p>}
       {progress && <p className="ozf-progress" role="status">{progress}</p>}
-      {busy&&<div className="bi-skeleton" role="status">Подготавливаем полный отчёт…</div>}
-      {loading&&!busy&&<p className="ozf-progress" role="status">Обновляем расчёт…</p>}
-      {data&&!busy&&<OrderFulfillmentPanels market="ozon" from={data.from} to={data.to}/>}
-       {data&&!busy&&<FinancierDetailTable data={data} rows={rows}
+      {busy&&!data&&<div className="bi-skeleton" role="status">Подготавливаем полный отчёт…</div>}
+      {(loading||(busy&&data))&&<p className="ozf-progress" role="status">Обновляем расчёт…</p>}
+      {data&&<OrderFulfillmentPanels market="ozon" from={data.from} to={data.to} report={data}/>}
+       {data&&<FinancierDetailTable data={data} rows={rows}
         includeUnallocated={managerFilter==="Все КМ"} onSaved={load}
         onToggle={(masterCode,offerId,checked)=>{
           const row=rows.find(r=>r.master_code===masterCode && r.offer_id===offerId);
           if(row)return toggleDiscontinued(row,checked);
         }}/>}
-      {data&&!busy&&<><details className="ozf-panel ozf-missing-report ozf-collapsible-register">
+      {data&&<><details className="ozf-panel ozf-missing-report ozf-collapsible-register">
         <summary><strong>Контроль незаполненных данных · {missingRows.length} размещений</strong></summary>
         <div className="ozf-register-content">
         <div className="ozf-toolbar">

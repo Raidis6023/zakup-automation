@@ -1,3 +1,4 @@
+import FinanceWorkspace from "../../components/finance/FinanceWorkspace";
 import PageHeader from "../../ui/PageHeader";
 import Link from "next/link";
 import { publicMarketplacePath } from "../../ui/marketplace-navigation";
@@ -15,7 +16,7 @@ export default function OzonFinancierPage() {
       <PageHeader variant="financier" title="ИИ-финансист Ozon" description="Финансовая аналитика, доходы и расходы по артикулам Ozon."
         actions={<Link href={publicMarketplacePath("/ozon/financier/settings")} className="ozf-btn"
           title="Цена закупа, ТК Маяк, КМ и импорт Excel">Настройки</Link>} />
-      <FinancierClient />
+      <FinanceWorkspace market="ozon"><FinancierClient /></FinanceWorkspace>
     </main>
   );
 }

@@ -1,4 +1,5 @@
 'use client';
+import {useFinanceState,useInitialReport} from '../../components/finance/finance-view';
 import { DateField } from "@/app/ui/WorkspaceDateFields";
 import {useEffect,useRef,useState} from 'react';
 import {rules} from '../../../lib/yandex/finance';
@@ -37,25 +38,18 @@ function AdvertisingDetails({review}:{review:Data['adReview']}){
   </div>
  </details>;
 }
-export default function YandexFinancierClient({initial,initialError}:{initial:Data|null;initialError:string}){
- const defaultTo=shift(localDay(),-1),defaultFrom=shift(defaultTo,-27);
- const [from,setFrom]=useState(initial?.from??defaultFrom),[to,setTo]=useState(initial?.to??defaultTo);
- const [adBasis,setAdBasis]=useState<'service'|'order'>(initial?.adReview.basis??'service');
+export default function YandexFinancierClient(){
+ const [data,setData]=useFinanceState<Data|null>("report",null);
+ const defaultTo=shift(localDay(),-1),defaultFrom=shift(defaultTo,-6);
+ const [from,setFrom]=useState(data?.requested_from??data?.from??defaultFrom),[to,setTo]=useState(data?.requested_to??data?.to??defaultTo);
+ const [adBasis,setAdBasis]=useState<'service'|'order'>(data?.adReview.basis??'service');
  const [adBusy,setAdBusy]=useState(false),[adStatus,setAdStatus]=useState('');
  const [rateRevision,setRateRevision]=useState(0);
-  const [data,setData]=useState(initial),[error,setError]=useState(initialError),[busy,setBusy]=useState(false),[progress,setProgress]=useState(''),[savingRate,setSavingRate]=useState(false),[statusSaving,setStatusSaving]=useState(false);
+  const [error,setError]=useState(""),[busy,setBusy]=useState(false),[progress,setProgress]=useState(''),[savingRate,setSavingRate]=useState(false),[statusSaving,setStatusSaving]=useState(false);
  const alive=useRef(true);useEffect(()=>{alive.current=true;return()=>{alive.current=false}},[]);
  async function request(url:string,body?:unknown){const r=await fetch(url,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:undefined,body:body?JSON.stringify(body):undefined,cache:'no-store'});const d=await r.json();if(!r.ok)throw new Error(d.error??'Ошибка запроса');return d;}
- async function load(){setError('');setBusy(true);try{const d=await request(`/api/agents/yandex-finance?from=${from}&to=${to}&adBasis=${adBasis}`);if(alive.current){setData(d);setProgress(d.coverage_warning??'');}}catch(e){if(alive.current)setError(e instanceof Error?e.message:'Ошибка');}finally{if(alive.current)setBusy(false);}}
- // Refetch previously saved daily history after SSR rendered an obsolete
- // failure. The newest successful report must supersede the older error.
- const initialReloaded=useRef(false);
- useEffect(()=>{
-  if(initialError&&!initialReloaded.current){
-   initialReloaded.current=true;
-   void load();
-  }
- },[initialError]);
+ async function load(){setError('');setBusy(true);try{const d=await request(`/api/agents/yandex-finance?from=${from}&to=${to}&adBasis=${adBasis}`);if(alive.current){setData(d);setProgress('');}}catch(e){if(alive.current)setError(e instanceof Error?e.message:'Ошибка');}finally{if(alive.current)setBusy(false);}}
+ useInitialReport(!!data,load);
  async function sync(){setBusy(true);setError('');try{
   if(to>shift(localDay(),-1))throw new Error('Нельзя выгружать будущие даты. Последний полный календарный день: '+shift(localDay(),-1)+'.');
   let job=await request('/api/agents/yandex-finance-sync',{action:'start',from,to});
@@ -135,8 +129,8 @@ export default function YandexFinancierClient({initial,initialError}:{initial:Da
     <td>{x.status==='present'?'Есть операции':x.status==='preserved'?'Сохранено из предыдущего подтверждённого отчёта':'Нет листа/операций в отчёте'}</td></tr>)}
   </tbody></table></div></div>
  </details>
- <OrderFulfillmentPanels market="yandex" from={data.from} to={data.to}/>
- <YandexFinanceTable data={data} onSave={saveRate} saving={savingRate} onToggle={toggleStatus} statusSaving={statusSaving} onManager={saveManager} rateRevision={rateRevision} reportActions={<div className="ozf-report-actions"><button className="ozf-btn" onClick={()=>void exportFinancialResult()}>Скачать финрез XLSX</button><button className="ozf-btn" onClick={()=>void exportMissingData()}>Недостающие данные XLSX · {data.rows.filter(r=>r.dataGaps.length>0||!r.master_code||r.manager==="Не назначен").length}</button></div>}/>
+ <OrderFulfillmentPanels market="yandex" from={data.from} to={data.to} report={data}/>
+ <YandexFinanceTable data={data} onSave={saveRate} saving={savingRate} onToggle={toggleStatus} statusSaving={statusSaving} onManager={saveManager} rateRevision={rateRevision} reportActions={<div className="ozf-report-actions"><button className="ozf-btn" onClick={()=>void exportFinancialResult()}>Скачать</button><button className="ozf-btn" onClick={()=>void exportMissingData()}>Недостающие данные XLSX · {data.rows.filter(r=>r.dataGaps.length>0||!r.master_code||r.manager==="Не назначен").length}</button></div>}/>
  <section className="ozf-panel" id="ymf-unallocated"><h2>Нераспределённые расходы</h2><AccrualBreakdownList
    items={Object.entries(data.common).map(([name,amount])=>({name,amount,daily:data.commonDetails?.[name]??[]}))} market="yandex" from={data.from} to={data.to}
    total={data.totals.common} totalLabel="Итого" minorUnits invert/></section>

@@ -6,8 +6,25 @@ assert(ozon.includes('seen===null||Date.parse(report.latest_sku_update)>Date.par
 assert(!ozon.includes("Date.parse(report.latest_sku_update)>Date.parse(data.cache_updated_at"),
  'Seller posting date must not suppress Performance updates');
 const yandex=fs.readFileSync('app/yandex-market/financier/YandexFinancierClient.tsx','utf8');
-assert(yandex.includes('initialError&&!initialReloaded.current'));
-assert(yandex.includes('void load();'));
+const wb=fs.readFileSync('app/wildberries/financier/WbFinancierClient.tsx','utf8');
+const view=fs.readFileSync('app/components/finance/finance-view.tsx','utf8');
+const workspace=fs.readFileSync('app/components/finance/FinanceWorkspace.tsx','utf8');
+assert.match(workspace,/await financeSession\(\)[\s\S]*userId \+ ":" \+ sessionId/);
+assert.match(view,/views\.get\(market\)[\s\S]*saved\?\.scope === scope/);
+assert.match(view,/if \(!hasReport\) void load\(\)/);
+assert.doesNotMatch(view,/sessionStorage|localStorage/);
+assert.match(fs.readFileSync('app/HomeHeaderActions.tsx','utf8'),/clearFinanceViews\(\);/);
+for(const client of [ozon,wb,yandex]){
+ assert.match(client,/useFinanceState<[^>]+>\("report",null\)/);
+ assert(client.includes('useInitialReport(!!data,load)'));
+ assert(!client.includes('setData(null)'));
+}
+assert(ozon.includes('isoShift(-7)')&&ozon.includes('isoShift(-1)'));
+assert(wb.includes('day(-7)')&&wb.includes('day(-1)'));
+assert(yandex.includes('shift(localDay(),-1),defaultFrom=shift(defaultTo,-6)'));
+assert(yandex.includes('data?.requested_to??data?.to'));
+assert(yandex.includes('data.coverage_warning'));
+assert(!fs.readFileSync('app/yandex-market/financier/page.tsx','utf8').includes('readFinance('));
 assert(yandex.includes("e.target.value>shift(localDay(),-1)?shift(localDay(),-1):e.target.value"));
 assert(yandex.includes('Источники требуют сверки:'));
 assert(yandex.includes('Отсутствующие статьи доходов/расходов не подтверждены нулём'));
