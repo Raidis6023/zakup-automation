@@ -34,15 +34,18 @@ async function executeSchedulerGet(request:NextRequest){
     const evidence=dailyAdvertisingBillingEvidence(cp,to,Date.now());
     if(evidence){
      // Verify that each charged campaign actually has stored SKU rows for
-     // this day, not merely a counter in the checkpoint. Bound the checks.
+     // this day. A stored zero-cost conversion alone cannot prove spend.
      if(evidence.state==="billing_verified"){
       const observed=new Set<number>();
       for(let i=0;i<evidence.billed_ids.length;i+=50){
-       const rows=await db.from("wb_finance_ad_daily").select("campaign_id")
+       const rows=await db.from("wb_finance_ad_daily").select("campaign_id,nm_id,spend")
         .eq("snapshot_day",to).in("campaign_id",evidence.billed_ids.slice(i,i+50))
         .order("campaign_id").order("nm_id").limit(1000).abortSignal(AbortSignal.timeout(4000));
        if(rows.error)throw rows.error;
-       for(const row of rows.data??[])observed.add(Number(row.campaign_id));
+       for(const row of rows.data??[]){
+        const amount=Number(row.spend),sku=Number(row.nm_id);
+        if(Number.isSafeInteger(sku)&&sku>0&&Number.isFinite(amount)&&amount>0)observed.add(Number(row.campaign_id));
+       }
       }
       if(evidence.billed_ids.some(id=>!observed.has(id)))evidence.state="incomplete";
      }

@@ -13,9 +13,30 @@ import {downloadFinanceWorkbook} from "../../components/finance/export-xlsx";
 import { Fragment, useEffect, useMemo, useState } from "react";
 type Row={nm_id:string;article:string;name:string;master_code:string|null;manager:string;realization:number;gross_retail:number;to_transfer:number;delivery:number;storage_in_report:number|null;acceptance:number;penalty:number;deduction:number;rows:number;sales_units:number;return_units:number;buyouts:number;cogs:number|null;mayak_expense:number|null;preliminary_result:number|null;allocated_ad:number|null;allocated_storage:number|null;missing_rates:string[];cost_rub:number|null;mayak_rub:number|null;order_count:number;cancel_count:number;external_storage:number|null;operations:Record<string,{amount:number;count:number;realization:number;delivery:number;storage:number;penalty:number;deduction:number}>};
 type Ad={nm_id:number;date:string;campaign_id:number;spend:number;views:number;clicks:number;orders:number;sum_price:number;atbs:number};
-type Data={finance_identity_audit?:{rows:number;duplicates:number;unidentified:number};finance_missing_days?:string[];finance_covered_days?:number;daily:Array<{day:string;finance_complete?:boolean;ad_complete?:boolean;booked_advertising?:number|null;orders_total?:number|null;orders_by_nm?:Record<string,number>;rows:Array<{nm_id:string;revenue:number;profit:number|null;orders:number;buyouts:number;cogs?:number|null;mayak?:number|null}>}>;ok:boolean;from:string;to:string;financial_rows:number;rows:Row[];cache?:{status:string;rowsSaved:number};ads:{items:Ad[];campaigns:number;coverage:string;warning:string|null};orders?:{rows:number;coverage:string};storage?:{rows:number;coverage:string};coverage:Record<string,string>;notice:string;promotion_actual:number;other_deductions:number;unallocated_financial:number;pending_allocation?:{advertising:number;storage:number};attributed?:{advertising:number;storage:number;storage_method:string};ad_sync?:{stage:string;last_error:string|null;processed:number;total:number;updated_at:string|null};unallocated?:Array<{name:string;amount:number;daily:Array<{date:string;amount:number;count:number}>}>};
+type Data={finance_identity_audit?:{rows:number;duplicates:number;unidentified:number};finance_missing_days?:string[];finance_covered_days?:number;daily:Array<{day:string;finance_complete?:boolean;ad_complete?:boolean;booked_advertising?:number|null;orders_total?:number|null;orders_by_nm?:Record<string,number>;rows:Array<{nm_id:string;revenue:number;profit:number|null;orders:number;buyouts:number;cogs?:number|null;mayak?:number|null}>}>;ok:boolean;from:string;to:string;financial_rows:number;rows:Row[];cache?:{status:string;rowsSaved:number};ads:{items:Ad[];campaigns:number;coverage:string;warning:string|null};orders?:{rows:number;coverage:string};storage?:{rows:number;coverage:string};coverage:Record<string,string>;notice:string;promotion_actual:number;advertising_booked?:number|null;other_deductions:number;unallocated_financial:number;pending_allocation?:{advertising:number;storage:number};attributed?:{advertising:number;storage:number;storage_method:string};ad_sync?:{stage:string;last_error:string|null;processed:number;total:number;updated_at:string|null};unallocated?:Array<{name:string;amount:number;daily:Array<{date:string;amount:number;count:number}>}>};
 export type WbFinanceReport = Data;
 const qty=(v:number)=>new Intl.NumberFormat("ru-RU",{maximumFractionDigits:0}).format(v);
+function AdvertisingReconciliation({data}:{data:Data}){
+ const stats=new Map<string,{sum:number;ids:Set<number>}>();
+ for(const x of data.ads.items){
+  const current=stats.get(x.date)??{sum:0,ids:new Set<number>()};
+  current.sum+=x.spend;current.ids.add(x.campaign_id);stats.set(x.date,current);
+ }
+ const rub=(value:number|null|undefined)=>typeof value==="number"?money(value)+" ₽":"—";
+ const complete=data.daily.filter(d=>d.ad_complete).length;
+ return <details className="ozf-panel wb-ad-review">
+  <summary style={{cursor:"pointer",fontWeight:650}}>Сверка рекламы WB · со статистикой {stats.size} из {data.daily.length} дн. · полная детализация {complete} из {data.daily.length} дн.</summary>
+  <p className="ozf-notice">Удержания взяты из финансового отчёта и уже учтены в прибыли. Статистика кампаний показана справочно по дате активности. Суммы не складываются. Прочерк означает, что данные ещё не получены.</p>
+  <div className="ozf-financial-scroll" style={{maxHeight:340}}><table className="ozf-table" aria-label="Реклама WB по дням">
+   <thead><tr>{["Дата","Удержания WB","Расход по полученным строкам","Кампаний с данными","Детализация"].map(title=><th key={title}>{title}</th>)}</tr></thead>
+   <tbody>{data.daily.slice().reverse().map(d=>{
+    const day=stats.get(d.day);
+    return <tr key={d.day}><td>{d.day.split("-").reverse().join(".")}</td><td>{rub(d.booked_advertising)}</td>
+     <td>{rub(day?.sum)}</td><td>{day?.ids.size??"—"}</td><td>{d.ad_complete?"Полная":day?"Частичная":"Ожидается"}</td></tr>;
+   })}</tbody>
+  </table></div>
+ </details>;
+}
 function WbBreakdown({row}:{row:Row}){
  const items=[
  {name:'Продажи и возвраты по цене покупателя',category:'Доход',count:row.sales_units+row.return_units,amount:row.realization},
@@ -53,7 +74,7 @@ const [sort,setSort]=useState<{key:string;dir:1|-1}>({key:"profit",dir:-1});
 const [validFrom,setValidFrom]=useState<string>(FINANCE_TARIFF_EFFECTIVE_FROM),[costInput,setCostInput]=useState(""),[mayakInput,setMayakInput]=useState(""),[savingRates,setSavingRates]=useState(false);
 const [managerInput,setManagerInput]=useState(''),[managerSaving,setManagerSaving]=useState(false),[historyBusy,setHistoryBusy]=useState(false),[adsSyncing,setAdsSyncing]=useState(false);
 async function load(refresh=false){if(blocked)return;setBusy(true);setError("");try{
-const q=new URLSearchParams({from,to});const cached=reportCache.get(q.toString());if(!refresh&&cached&&Date.now()-cached.at<30*60*1000){setData(cached.data);setSelected('');return;}const r=await fetch("/api/agents/wb-finance?"+q,{cache:"no-store"});
+const q=new URLSearchParams({from,to});const cached=reportCache.get(q.toString());if(!refresh&&cached&&Date.now()-cached.at<(cached.data.ads.coverage==='cached_complete'?30*60000:60000)){setData(cached.data);setSelected('');return;}const r=await fetch("/api/agents/wb-finance?"+q,{cache:"no-store"});
 const obj=await r.json();if(r.status===429&&obj.retryAt)setRetryAt(obj.retryAt);if(!r.ok||!obj.ok)throw new Error(obj.error??"Ошибка загрузки");setRetryAt("");reportCache.set(q.toString(),{at:Date.now(),data:obj});setData(obj);setSelected("");
 }catch(e){setData(null);setError(e instanceof Error?e.message:String(e));}finally{setBusy(false);}}
 async function syncAll(){setSyncing(true);setError("");setProgress("WB собирает финансы, заказы, рекламу и хранение. Это может занять несколько минут…");try{const response=await fetch("/api/agents/wb-finance-cron",{method:"POST",cache:"no-store"});const body=await response.json();if(!response.ok||!body.ok)throw Error(body.error??body.finance?.error??"Не удалось запустить полную выгрузку WB");const aux=body.auxiliary??{};setProgress("Выгрузка завершена: финансы — "+String(body.finance?.status??"проверены")+", заказы — "+String(aux.orders?.rows??0)+", реклама — "+String(aux.advertising?.rows??0)+", хранение — "+String(aux.storage?.rows??aux.storage?.status??0)+".");reportCache.clear();await load(true);}catch(e){setError(e instanceof Error?e.message:String(e));}finally{setSyncing(false);}}
@@ -64,14 +85,16 @@ async function syncAdvertising(){
   const body=await response.json();
   const x=body.advertising??{};
   if(!response.ok||!body.ok)throw Error(x.error??body.error??'Не удалось загрузить рекламу WB');
-  setProgress(x.status==='partial'?'Реклама WB: обработано '+String(x.processed??0)+' из '+String(x.total??0)+' кампаний. Нажми кнопку ещё раз для продолжения.':'Рекламные кампании WB загружены. Обновляем отчёт.');
+  setProgress(x.status==='complete'?'Рекламные кампании WB загружены. Обновляем отчёт.':
+   x.status==='partial'?'Выгрузка продолжается. Обработано '+String(x.processed??0)+' из '+String(x.total??0)+' кампаний.':
+   'Выгрузка ещё не завершена. Ожидаем статистику WB.');
   reportCache.clear();await load(true);
  }catch(e){setError(e instanceof Error?e.message:'Ошибка рекламной выгрузки');}finally{setAdsSyncing(false);}
 }
 const adsByNm=new Map<string,{spend:number;views:number;clicks:number;orders:number;sum_price:number}>();
 for(const a of data?.ads.items??[]){const k=String(a.nm_id),v=adsByNm.get(k)??{spend:0,views:0,clicks:0,orders:0,sum_price:0};v.spend+=a.spend;v.views+=a.views;v.clicks+=a.clicks;v.orders+=a.orders;v.sum_price+=a.sum_price;adsByNm.set(k,v);}
 const rows=(data?.rows??[]).filter(r=>r.nm_id!=='unallocated').filter(r=>[r.master_code,r.manager,r.article,r.nm_id,r.name].join(" ").toLowerCase().includes(filter.trim().toLowerCase()));
-const columns=[['master_code','ЕНОТ'],['manager','КМ'],['article','Артикул'],['nm_id','Артикул WB'],['profit','Операционная прибыль, ₽'],['revenue','Выручка, ₽'],['advertising','Реклама, ₽'],['drr','ДРР'],['storage','Хранение, ₽'],['orders','Заказы'],['cancels','Отмены'],['buyouts','Выкупы'],['roas','ROAS'],['inTransit','Товары в пути'],['transitRevenue','Выручка с товарами в пути'],['transitDrr','ДРР с товарами в пути'],['wbStock','Остатки WB'],['crossdock','В пути на склады'],['mainStock','Аведэкс основной'],['oxStock','Аведэкс ОХ'],['totalStock','Итого остатки'],['delivery','Логистика, ₽'],['acceptance','Приёмка, ₽'],['penalty','Штрафы, ₽'],['cogs','Себестоимость, ₽'],['mayak','ТК Маяк, ₽'],['perUnit','Прибыль/ед., ₽'],['china','В пути из Китая'],['abc','ABC'],['discontinued','Выведено из продажи']] as const;
+const columns=[['master_code','ЕНОТ'],['manager','КМ'],['article','Артикул'],['nm_id','Артикул WB'],['profit','Операционная прибыль, ₽'],['revenue','Выручка, ₽'],['advertising','Реклама, ₽'],['adStats','Кампании, ₽ (справочно)'],['drr','ДРР'],['storage','Хранение, ₽'],['orders','Заказы'],['cancels','Отмены'],['buyouts','Выкупы'],['roas','ROAS'],['inTransit','Товары в пути'],['transitRevenue','Выручка с товарами в пути'],['transitDrr','ДРР с товарами в пути'],['wbStock','Остатки WB'],['crossdock','В пути на склады'],['mainStock','Аведэкс основной'],['oxStock','Аведэкс ОХ'],['totalStock','Итого остатки'],['delivery','Логистика, ₽'],['acceptance','Приёмка, ₽'],['penalty','Штрафы, ₽'],['cogs','Себестоимость, ₽'],['mayak','ТК Маяк, ₽'],['perUnit','Прибыль/ед., ₽'],['china','В пути из Китая'],['abc','ABC'],['discontinued','Выведено из продажи']] as const;
 type Key=typeof columns[number][0];
 const abcRanks=(()=>{
  const sorted=[...rows].filter(r=>r.gross_retail>0).sort((a,b)=>b.gross_retail-a.gross_retail);
@@ -82,6 +105,7 @@ const abcRanks=(()=>{
 const value=(r:Row,k:Key):number|string|null=>{
  switch(k){case 'master_code':case 'manager':case 'article':case 'nm_id':return r[k]??'';
  case 'profit':return r.preliminary_result;case 'revenue':return r.gross_retail;case 'advertising':return r.allocated_ad;
+ case 'adStats':return adsByNm.get(r.nm_id)?.spend??null;
  case 'drr':return r.allocated_ad===null||r.gross_retail<=0?null:r.allocated_ad/r.gross_retail*100;
  case 'storage':return r.allocated_storage;case 'orders':return r.order_count;case 'cancels':return r.cancel_count;
  case 'buyouts':return r.buyouts;case 'delivery':return r.delivery;case 'acceptance':return r.acceptance;
@@ -106,13 +130,18 @@ const display=(r:Row,k:Key)=>{
  if(k==='article')return r.article||r.nm_id;
  if(v===null)return k==='profit'||k==='cogs'||k==='mayak'?'Нужны ставки':'Нет данных';
  if(typeof v!=='number')return String(v);
- return money(['advertising','storage','delivery','acceptance','penalty','cogs','mayak'].includes(k)?-v:v);
+ return money(['advertising','adStats','storage','delivery','acceptance','penalty','cogs','mayak'].includes(k)?-v:v);
 };
 const totalFor=(k:Key):number|null=>{
  if(k==='profit')return allRatesFilled?profitTotal:null;
- if(k==='advertising')return data?.ads.coverage==='cached_complete'?data.attributed?.advertising??0:null;
+ if(k==='advertising')return filter.trim()?data?.ads.coverage==="cached_complete"?sum(r=>r.allocated_ad??0):null:data?.advertising_booked??null;
+ if(k==='adStats'){
+  const selected=filter.trim()?new Set(rows.map(r=>r.nm_id)):null;
+  const items=data?.ads.items.filter(a=>!selected||selected.has(String(a.nm_id)));
+  return items?.length?items.reduce((sum,a)=>sum+a.spend,0):null;
+ }
  if(k==='storage')return data?.storage?.coverage==='cached_complete'?data.attributed?.storage??0:null;
- if(k==='drr'){const revenue=sum(r=>r.gross_retail),ad=data?.attributed?.advertising;return data?.ads.coverage==='cached_complete'&&ad!==undefined&&revenue>0?100*ad/revenue:null;}
+ if(k==='drr'){const revenue=sum(r=>r.gross_retail),ad=totalFor('advertising');return ad!=null&&revenue>0?100*ad/revenue:null;}
  if(['roas','inTransit','transitRevenue','transitDrr','wbStock','crossdock','mainStock','oxStock','totalStock','china','abc','discontinued'].includes(k))return null;
  if(k==='perUnit'){const u=sum(r=>r.buyouts);return allRatesFilled&&u>0?profitTotal/u:null;}
  if(['master_code','manager','article','nm_id'].includes(k))return null;
@@ -165,7 +194,7 @@ function exportFinancialResult(){
    "ТК Маяк, ₽/шт":r.mayak_rub,"Чего не хватает":r.missing_rates.join("; ")};
   })},
   {name:"Итоги",rows:[{"Период с":from,"Период по":to,"Предварительный результат, ₽":exportRows.every(r=>r.preliminary_result!==null)?exportRows.reduce((sum,r)=>sum+(r.preliminary_result??0),0):null,
-   "Выручка, ₽":exportRows.filter(r=>r.nm_id!=="unallocated").reduce((sum,r)=>sum+r.gross_retail,0),"Реклама распределена, ₽":data?.attributed?.advertising??null,"Реклама ожидает распределения, ₽":data?.pending_allocation?.advertising??null,"Хранение распределено, ₽":data?.attributed?.storage??null,"Артикулов":exportRows.length}]}
+   "Выручка, ₽":exportRows.filter(r=>r.nm_id!=="unallocated").reduce((sum,r)=>sum+r.gross_retail,0),"Удержания WB за рекламу, ₽":data?.advertising_booked??null,"Статистика кампаний":adCovered?"Полная":data?.ads.items.length?"Частичная":"Ожидается","Реклама распределена, ₽":adCovered?data?.attributed?.advertising??null:null,"Реклама ожидает распределения, ₽":data?.pending_allocation?.advertising??null,"Хранение распределено, ₽":data?.attributed?.storage??null,"Артикулов":exportRows.length}]}
  ]);
 }
 function exportMissingData(){
@@ -204,7 +233,7 @@ return <div className="ozf-layout">
 <a className="ozf-btn" aria-disabled={!data} href={data?`/api/agents/wb-finance-export?from=${from}&to=${to}`:undefined}>Скачать исходные данные XLSX</a>{Boolean(data.unallocated?.length)&&<a className="ozf-btn ozf-jump" href="#wb-unallocated">Нераспределённые расходы ↓</a>}
 </>}>
 <div className="ozf-kpi-grid">
-{[{label:'Операционная прибыль',value:allRatesFilled?profitTotal:null,unit:'₽'},{label:'Выручка',value:sum(r=>r.gross_retail),unit:'₽'},{label:'Реклама',value:data.attributed?.advertising??null,unit:'₽'},{label:'Хранение',value:data.attributed?.storage??null,unit:'₽'},{label:'Заказы',value:sum(r=>r.order_count),unit:'шт.'},{label:'Выкупы',value:sum(r=>r.buyouts),unit:'шт.'}].map(item=><div className={"ozf-kpi "+(item.value===null?"":item.label==="Операционная прибыль"?(item.value<0?"ozf-bad":item.value>0?"ozf-good":""):item.label==="Выручка"&&item.value>0?"ozf-good":(item.label==="Реклама"||item.label==="Хранение")&&item.value!==0?"ozf-bad":"")} key={item.label}><span>{item.label}</span><strong>{item.value===null?'Нет данных':(item.unit==='шт.'?qty(item.value):money(item.value))+' '+item.unit}</strong></div>)}
+{[{label:'Операционная прибыль',value:allRatesFilled?profitTotal:null,unit:'₽'},{label:'Выручка',value:sum(r=>r.gross_retail),unit:'₽'},{label:'Реклама · удержания WB',value:totalFor('advertising'),unit:'₽'},{label:'Хранение',value:data.attributed?.storage??null,unit:'₽'},{label:'Заказы',value:sum(r=>r.order_count),unit:'шт.'},{label:'Выкупы',value:sum(r=>r.buyouts),unit:'шт.'}].map(item=><div className={"ozf-kpi "+(item.value===null?"":item.label==="Операционная прибыль"?(item.value<0?"ozf-bad":item.value>0?"ozf-good":""):item.label==="Выручка"&&item.value>0?"ozf-good":(item.label==="Реклама · удержания WB"||item.label==="Хранение")&&item.value!==0?"ozf-bad":"")} key={item.label}><span>{item.label}</span><strong>{item.value===null?'Нет данных':(item.unit==='шт.'?qty(item.value):money(item.value))+' '+item.unit}</strong></div>)}
 </div>
 {(data.cache?.status!=="complete"||Boolean(data.finance_missing_days?.length))&&<p className="ozf-error" role="alert">НЕПОЛНАЯ ФИНАНСОВАЯ ИСТОРИЯ: отчёт WB ещё не отдал операции за {data.finance_missing_days?.slice(0,7).join(', ')||'указанные дни'}. Сохранено {data.cache?.rowsSaved?.toLocaleString("ru-RU")??"?"} строк. Финансовые итоги предварительные и не пригодны для решений.</p>}
 {data.finance_identity_audit&&<p className={data.finance_identity_audit.duplicates||data.finance_identity_audit.unidentified?"ozf-error":"ozf-notice"}>Проверка идентификаторов финансовых операций: {data.finance_identity_audit.rows.toLocaleString("ru-RU")} строк, повторов {data.finance_identity_audit.duplicates.toLocaleString("ru-RU")}, без проверяемого ID {data.finance_identity_audit.unidentified.toLocaleString("ru-RU")}. {data.finance_identity_audit.duplicates||data.finance_identity_audit.unidentified?"Исторические данные требуют сверки; суммы автоматически не изменены.":"Проверка не заменяет сверку с отчётом из кабинета WB."}</p>}
@@ -212,10 +241,11 @@ return <div className="ozf-layout">
 <p className="ozf-notice">Все расходы WB учитываются в финансовом результате один раз. Хранение и продвижение распределяются по артикулам при наличии подтверждённой детализации.</p>
  {(Boolean(data.pending_allocation?.advertising)||Boolean(data.pending_allocation?.storage))&&<p className="ozf-error">Уже включены в общий финансовый результат, но ожидают распределения по артикулам: реклама {money(data.pending_allocation?.advertising??0)} ₽, хранение {money(data.pending_allocation?.storage??0)} ₽.</p>}
 <p className="ozf-notice">Артикулов с недостающими ставками: <b>{missingRateArticles}</b>. {allRatesFilled?<>Предварительный итог за выбранный период (с нераспределёнными расходами): <b>{money(profitTotal)} ₽</b>. Рекламные расходы учитываются в итоговой сумме один раз.</>:<>После заполнения ставок по всем артикулам здесь появится предварительный итог.</>}</p>
-</FinancePanel>
-<FinanceDynamics overview marketplace="wb" from={data.from} to={data.to} provided={wholeSeries} selected="revenue" expectedProfit={allRatesFilled?profitTotal:null}>
+<AdvertisingReconciliation data={data}/>
+ </FinancePanel>
+ <FinanceDynamics overview marketplace="wb" from={data.from} to={data.to} provided={wholeSeries} selected="revenue" expectedProfit={allRatesFilled?profitTotal:null}>
  <WbAdvertisingCharts rows={data.ads.items} from={data.from} to={data.to} complete={data.ads.coverage==='cached_complete'} revenues={totalAdRevenueByDay}/>
- <p className="ozf-notice">Статус рекламной выгрузки: <b>{data.ad_sync?.stage??'не запускалась'}</b>{data.ad_sync?.last_error?' · '+data.ad_sync.last_error:''}. В столбце рекламы не показываем ноль, пока нет подтверждённых данных WB.</p>
+ <p className="ozf-notice">Статус рекламной выгрузки: <b>{adCovered?"завершена":data.ads.items.length||data.ad_sync?.stage==="partial"?"загружена часть данных":"ожидаются данные WB"}</b>{data.ad_sync?.last_error?' · '+data.ad_sync.last_error:''}. В итоге по рекламе показаны удержания WB. {!adCovered&&"Распределение по товарам ожидает полной статистики."} В колонке «Кампании» доступны уже полученные расходы.</p>
 </FinanceDynamics>
 <FinancePanel kind="products">
 <div className="ozf-section-tools"><input className="workspace-search-field" placeholder="ЕНОТ, товар или КМ" aria-label="Поиск товара WB" value={filter} onChange={e=>setFilter(e.target.value)}/><span>Нажми на артикул для расшифровки.</span><span>Артикулов: {rows.length} · Финансовых операций: {data.financial_rows}</span></div>
@@ -242,7 +272,7 @@ return <div className="ozf-layout">
 </div></td></tr>}</Fragment>)}</tbody>
 <tfoot><tr><th colSpan={4}>Итого · {rows.length} артикулов</th>
 {columns.slice(4).map(([k])=><th key={k}>
-{totalFor(k)===null?'Нет данных':k==='drr'?totalFor(k)!.toLocaleString('ru-RU',{maximumFractionDigits:2})+' %':k==='orders'||k==='cancels'||k==='buyouts'?qty(totalFor(k)!):money(['advertising','storage','delivery','acceptance','penalty','cogs','mayak'].includes(k)?-totalFor(k)!:totalFor(k)!)}
+{totalFor(k)===null?'Нет данных':k==='drr'?totalFor(k)!.toLocaleString('ru-RU',{maximumFractionDigits:2})+' %':k==='orders'||k==='cancels'||k==='buyouts'?qty(totalFor(k)!):money(['advertising','adStats','storage','delivery','acceptance','penalty','cogs','mayak'].includes(k)?-totalFor(k)!:totalFor(k)!)}
 </th>)}</tr></tfoot>
 </table></div>
 </FinancePanel>

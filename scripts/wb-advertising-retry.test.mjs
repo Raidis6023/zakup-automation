@@ -37,7 +37,7 @@ function workerFixture(ids, replies, accountType=3, listingReply, metadataReply,
     if(url.pathname==='/adv/v1/promotion/count')return Response.json({
       adverts:[{status:9,advert_list:ids.map(advertId=>({advertId}))}]
     });
-    if(url.pathname==='/adv/v1/upd')return Response.json(charges);
+    if(url.pathname==='/adv/v1/upd')return typeof charges==='function'?charges(url):Response.json(charges);
     if(url.pathname==='/api/advert/v3/adverts'||url.pathname==='/api/advert/v2/adverts')return Response.json({adverts:metadataReply?.(url)??[]});
     assert.ok(['/adv/v3/fullstats','/api/advert/v4/fullstats'].includes(url.pathname));
     const requested=url.searchParams.get(url.pathname.includes('/v4/')?'advertIds':'ids').split(',').map(Number);
@@ -62,7 +62,7 @@ function workerFixture(ids, replies, accountType=3, listingReply, metadataReply,
   const advance=(callback,ms)=>{now+=ms;queueMicrotask(callback)};
   new Function('exports','require','Date','fetch','setTimeout',compiled)(exports,imports,Clock,fetch,advance);
   return {records,calls,snapshots, advanceTo:time=>{now=time},
-    run:(key='window',scheduled=true,seedKey,preferV4=false)=>exports.executeAds(from,to,now+155000,key,scheduled,seedKey,preferV4)};
+    run:(key='window',scheduled=true,seedKey,preferV4=false,since=from)=>exports.executeAds(since,to,now+155000,key,scheduled,seedKey,preferV4)};
 }
 const completed=ids=>Response.json(ids.map(advertId=>({advertId,sum:0,days:[]})));
 
@@ -387,4 +387,78 @@ test('daily recovery splits incomplete historical spans and observes the current
  const picked=recovery.chooseSchedulerAdvertisingWindow(from,to,new Set(),active,start,true,true);
  assert.equal(picked.from,'2026-11-25');assert.equal(picked.to,picked.from);
  assert.equal(recovery.chooseSchedulerAdvertisingWindow(from,to,new Set(),active,start+3600001,true,true).from,to);
+});
+
+const wbExact=[
+ {updNum:50,advertId:10,updTime:to+'T10:00:00+03:00',updSum:250},
+ {updNum:51,advertId:11,updTime:to+'T13:00:00+03:00',updSum:120},
+ {updNum:52,advertId:12,updTime:'2026-11-25T23:59:00+03:00',updSum:900}
+];
+const wbOverlap=[{updNum:53,advertId:10,updTime:'2026-11-25T12:00:00+03:00',updSum:500},...wbExact.toReversed()];
+test('WB reconciles exact documents inside two windows without carrying charges across dates',()=>{
+ const checked=recovery.reconcileAdvertisingDay(wbExact,wbOverlap,to);
+ assert.equal(checked.ledger.total,370);
+ assert.equal(checked.ledger.events,2);
+ assert.equal(checked.diagnostic.outside,1);
+ assert.deepEqual(checked.hints,[10,11]);
+ assert.equal(checked.ledger.charges[12],undefined);
+ const other=(extra)=>[...wbOverlap.slice(0,-1),{...wbExact[0],...extra}];
+ for(const bad of [null,[],wbOverlap.slice(1,-1),[...wbOverlap,wbExact[0]],
+    other({updTime:null}),other({updNum:65}),other({updSum:250.01}),other({advertId:12}),
+    other({updTime:to+'T11:00:00+03:00'})]){
+  assert.equal(recovery.reconcileAdvertisingDay(wbExact,bad,to),null);
+ }
+ assert.equal(recovery.reconcileAdvertisingDay([...wbExact,{...wbExact[0],updTime:null}],wbOverlap,to),null);
+});
+test('WB daily reconciliation saves verified charges independently of a campaign cooldown and never fakes SKU coverage',async()=>{
+ const calls=[];
+ const worker=workerFixture([10,11,12],()=>assert.fail('Fullstats must wait'),3,undefined,undefined,url=>{
+  calls.push(url.search);return Response.json(calls.length===1?wbExact:wbOverlap);
+ });
+ const future=start+3600000;
+ const fresh={from:to,to,ids:[10,11,12],next:3,stats:{10:250,11:120},rows_saved:79,
+  deferred:[12],excluded:[],retry_after_by_campaign:{12:future},attempts:{12:4}};
+ worker.records.set('daily',{stage:'partial',last_message:JSON.stringify(fresh)});
+ const r=await worker.run('daily',true,undefined,true,to);
+ const cp=JSON.parse(worker.records.get("daily").last_message);
+ assert.equal(calls.length,2);
+ assert.deepEqual(calls,['?from='+to+'&to='+to,'?from=2026-11-25&to='+to]);
+ assert.equal(r.billing_ledger_verified,true);
+ assert.equal(cp.ledger_check.reason,'MATCHED_DAY');
+ assert.equal(cp.ledger.total,370);
+ assert.equal(cp.priority_scope.billed_confirmed,2);
+ assert.equal(cp.retry_after_by_campaign[12],future);
+ assert.equal(cp.rows_saved,79);
+ assert.equal(recovery.dailyAdvertisingBillingEvidence(cp,to,start+3000).state,'billing_verified');
+ assert.equal(worker.snapshots.length,0);
+});
+test('WB ledger and campaign retry timers stay independent, provider limits still win',()=>{
+ const t='2026-12-03';
+ const record=(day,fields={})=>({sync_key:recovery.advertisingWindowKey(day,day),stage:'partial',
+  last_message:JSON.stringify({from:day,to:day,ids:[1],retryAt:new Date(start+3600000).toISOString(),...fields})});
+ const run=fields=>recovery.dueBillingDay([record(t,fields),record("2026-12-02")],t,new Set(),start);
+ assert.equal(run({}).from,t);
+ assert.equal(run({ledger_retry:start+300000}).from,'2026-12-02');
+ assert.equal(run({limit_status:429}).from,'2026-12-02');
+ assert.equal(run({ledger:{},ledger_at:new Date(start-60000).toISOString()}).from,'2026-12-02');
+ assert.equal(recovery.dueBillingDay([record(t)],t,new Set([t]),start),null);
+});
+test('WB does not confirm a conflicting overlap or spend the shared ledger quota after HTTP 429',async()=>{
+ for(const mode of ['conflict','limited']){
+  let calls=0;
+  const worker=workerFixture([10,11,12],()=>assert.fail('campaigns cooling down'),3,undefined,undefined,()=>{
+   if(++calls===1)return Response.json(wbExact);
+   return mode==='limited'?new Response('',{status:429,headers:{'Retry-After':'1200'}}):Response.json(wbOverlap.slice(0,-1));
+  });
+  const cp={from:to,to,ids:[10,11,12],next:3,stats:{10:250,11:120},rows_saved:79,deferred:[12],excluded:[],
+   ledger:recovery.readAdvertisingCharges(wbExact.slice(0,2),to,to),ledger_at:new Date(start-55*60000).toISOString(),retry_after_by_campaign:{12:start+3600000}};
+  worker.records.set('daily',{stage:'partial',last_message:JSON.stringify(cp)});
+  await worker.run('daily',true,undefined,true,to);
+  const saved=JSON.parse(worker.records.get('daily').last_message);
+  assert.equal(saved.ledger,null);
+  assert.equal(saved.rows_saved,79);
+  assert.equal(recovery.dailyAdvertisingBillingEvidence(saved,to,start+3000),null);
+  assert.equal(saved.ledger_check.reason,mode==='limited'?'HTTP':'DAY_MISMATCH');
+  if(mode==='limited')assert.ok(Date.parse(worker.records.get('wb_ad_ledger_rate').next_allowed_at)>=start+1200000);
+ }
 });

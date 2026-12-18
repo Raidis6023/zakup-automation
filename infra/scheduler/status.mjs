@@ -179,12 +179,13 @@ export function classifyResult(path, httpOk, body, targetDay, status) {
       const pending=Number.isSafeInteger(a.priority_pending)&&Number.isSafeInteger(a.background_pending)?
         "Приоритет: "+a.priority_pending+"; фон: "+a.background_pending+"; ":"";
       const reason=a.ledger_check?.reason;
+      const scopeDay=a.report_from&&a.report_from===a.report_to&&a.report_from!==targetDay?"Проверяется "+a.report_from+". ":"";
       const ledger=a.billing_ledger_verified===false&&reason&&reason!=="OK"?
-        "Реестр WB · "+(facts.context?.ledger_check?.reason??"нет подтверждения")+
+        "Реестр WB · "+(reason==="OUTSIDE_WINDOW"?"есть списания вне дня":reason==="DAY_MISMATCH"?"суммы за день требуют сверки":facts.context?.ledger_check?.reason??"нет подтверждения")+
         (a.ledger_check?.rejected>0?" · отклонено строк "+a.ledger_check.rejected:"")+". ":"";
       const stats=Number.isSafeInteger(a.confirmed_campaigns)&&Number.isSafeInteger(a.total)?
        "Кампании "+a.confirmed_campaigns+"/"+a.total+". ":"";
-      return waiting((typeof body.recent_coverage_complete==="boolean"?"За вчера: "+(body.recent_coverage_complete?"загружено":"не подтверждено")+"; история: "+body.history_missing_days+" дн. без покрытия; ":"")+billing+stats+pending+ledger+(facts.category==="UNCONFIRMED"?"Реклама":diagnosticLabel(facts)));
+      return waiting((typeof body.recent_coverage_complete==="boolean"?"За вчера: "+(body.recent_coverage_complete?"загружено":"не подтверждено")+"; история: "+body.history_missing_days+" дн. без покрытия; ":"")+scopeDay+billing+stats+pending+ledger+(a.missing_reason==="CAMPAIGN_OMITTED"?"WB не вернул часть кампаний":facts.category==="UNCONFIRMED"?"Реклама":diagnosticLabel(facts)));
     }
     case "/api/yandex/daily-sync": return body.steps?.sales_daily?.body?.ok===true?complete():failed("Суточные продажи");
     case "/api/agents/yandex-finance-cron":

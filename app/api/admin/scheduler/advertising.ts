@@ -8,7 +8,7 @@ import {shiftDay} from "@/app/admin/scheduler/model.mjs";
 const time=()=>AbortSignal.timeout(3500);
 const size=(v:unknown)=>typeof v==="number"&&Number.isSafeInteger(v)&&v>=0?v:null;
 const reasons:Record<string,string>={
- OK:"проверен",INVALID_BODY:"некорректный ответ",EMPTY_BODY:"пустой ответ",BUDGET:"отложен до следующего запуска",
+ OK:"проверен",MATCHED_DAY:"подтверждён двумя запросами",DAY_MISMATCH:"не совпали списания за день",INVALID_BODY:"некорректный ответ",EMPTY_BODY:"пустой ответ",BUDGET:"отложен до следующего запуска",
  MISSING_TIME:"нет времени списания",INVALID_TIME:"неверная дата",DUPLICATE:"дубликат",
  OUTSIDE_WINDOW:"дата вне периода",INVALID_DOCUMENT:"неверный номер документа",INVALID_ROW:"ошибка в строке",
  HTTP:"ошибка API",TIMEOUT:"тайм-аут",NETWORK:"ошибка сети"
@@ -42,7 +42,7 @@ export async function advertisingHealth(day:string){
     const verified=dailyAdvertisingBillingEvidence(p,p.from);
     return [{day:String(p.from),confirmed:size(p.scope?.confirmed),total:size(p.ids?.length),
      pending:size(p.priority_scope?.priority_pending),background:size(p.priority_scope?.background_pending),
-     ledger:reason??(verified?"проверен":"нет диагностики"),http:size(d?.http),rejected:size(d?.rejected),
+     ledger:reason?(reason+(d.reason==="MATCHED_DAY"?" · вне даты "+(size(d.outside)??"—"):"")):(verified?"проверен":"нет диагностики"),http:size(d?.http),rejected:size(d?.rejected),
      fresh:!!verified,accepted:size(d?.accepted),received:size(d?.received)}];
    }catch{return [];}
   }).sort((a,b)=>b.day.localeCompare(a.day));

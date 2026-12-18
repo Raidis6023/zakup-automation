@@ -263,7 +263,7 @@ test("WB scheduled advertising accepts only fresh exact-day billing evidence and
   ledger_at:"2026-12-08T05:30:00Z",ledger:{charges:{1:{amount:100,events:1},2:{amount:40,events:1}},total:140,events:2}};
  const headers={authorization:"Bearer local-fixture","X-Panda-Scheduler-Engine":"8","X-Panda-Scheduler-Route":"/api/agents/wb-finance-ads-cron","X-Panda-Scheduler-Attempt":"2026-12-08T05:42"};
  const {classifyResult}=require("../infra/scheduler/status.mjs");
- async function run(cp=baseline,{rows=[{campaign_id:1},{campaign_id:2}],scheduled=true,category="WB_EMPTY_RESPONSE",snapshots=[]}={}){
+ async function run(cp=baseline,{rows=[{campaign_id:1,nm_id:9,spend:100},{campaign_id:2,nm_id:8,spend:40}],scheduled=true,category="WB_EMPTY_RESPONSE",snapshots=[]}={}){
   const queries=[];
   const db={from(table){
    let key;queries.push(table);
@@ -282,7 +282,9 @@ test("WB scheduled advertising accepts only fresh exact-day billing evidence and
  for(const bad of [{...baseline,from:"2026-12-06"},{...baseline,ledger_at:"2026-12-08T03:30:00Z"},{...baseline,deferred:[2,3]},{...baseline,stats:{1:100,2:0}},{...baseline,ledger:{charges:{},events:0,total:0}}]){
   const {body}=await run(bad);assert.equal(body.wb_daily_accepted,false);assert.equal(body.report_warning,null);
  }
- assert.equal((await run(baseline,{rows:[{campaign_id:1}]})).body.wb_daily_confirmation.state,"incomplete");
+ for(const bad of [[],[{campaign_id:2,nm_id:8,spend:0}],[{campaign_id:2,nm_id:null,spend:40}]]){
+  assert.equal((await run(baseline,{rows:[{campaign_id:1,nm_id:9,spend:100},...bad]})).body.wb_daily_confirmation.state,"incomplete");
+ }
  assert.equal((await run(baseline,{category:"RATE_LIMIT"})).body.wb_daily_accepted,false);
  const manual=await run(baseline,{scheduled:false});assert.equal(manual.body.wb_daily_accepted,undefined);assert.ok(!manual.queries.includes("wb_sync_state"));
  const full=await run(baseline,{snapshots:[{snapshot_day:target}]});assert.equal(full.body.wb_daily_accepted,true);assert.equal(full.body.report_warning.daily_coverage,"full");assert.equal(full.body.warning_reports,27);
