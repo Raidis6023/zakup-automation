@@ -53,7 +53,7 @@ export default function WorkspaceSearch() {
 
   return <>
     <button ref={trigger} type="button" className="home-icon-button workspace-search-trigger" aria-label="Поиск по разделам"
-      title="Поиск по разделам (Ctrl+K)" aria-haspopup="dialog" onClick={open}>
+      aria-description="Поиск по разделам (Ctrl+K)" aria-haspopup="dialog" onClick={open}>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
         <circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 4 4" />
       </svg>

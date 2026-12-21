@@ -167,14 +167,14 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
                   <small>{product.enot} · {product.article}</small></td>
                 <td>{number(line.rate)}
                   {change !== 0 && <small className="china-plan-rate-change" data-direction={change > 0 ? "up" : "down"}
-                    title={line.adjustment ? "Корректировка расчётного темпа" : "Темп последней полной недели к расчётному темпу"}>
+                    aria-description={line.adjustment ? "Корректировка расчётного темпа" : "Темп последней полной недели к расчётному темпу"}>
                     <span aria-hidden="true">{change > 0 ? "↑" : "↓"} </span>
                     {change > 0 ? "+" : "−"}{number(Math.abs(change) * 100)}%
                   </small>}
                 </td>
                 <td>{number(product.stock)} / {number(product.arrivals.reduce((sum, entry) => sum + entry.units, 0))}
                   {product.arrivals.map((entry, index) => <small key={index}>
-                    {number(entry.units)} шт.{entry.orderId && <> (<Link className="china-plan-arrival-link" href={"/orders/" + entry.orderId}>{entry.orderNumber?.trim() || "Заказ"}</Link>)</>}
+                    {number(entry.units)} шт.{entry.orderId && <> (<Link className="china-plan-arrival-link" href={"/ved/orders/" + entry.orderId}>{entry.orderNumber?.trim() || "Заказ"}</Link>)</>}
                   </small>)}
                 </td>
                 <td>{dueDay === null ? "—" : dateLabel(today, dueDay)}

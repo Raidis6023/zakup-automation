@@ -353,7 +353,7 @@ export default function FinancierDetailTable({
               onClick={()=>setSelectedOffer(r.offer_id)}>
               <span>{selectedOffer===r.offer_id?"▾":"▸"}</span> {r.offer_id}</button><CopyArticle article={r.offer_id}/></td>
             <td className={moneyTone(r.estimated_result)}
-              title={r.estimated_result===null
+              aria-description={r.estimated_result===null
                 ?(r.data_gaps?.length?r.data_gaps.join("; "):"Недостаточно данных для полного расчёта")
                 :undefined}>
               {r.estimated_result===null?"Нет расчёта":money(r.estimated_result)}
@@ -381,8 +381,8 @@ export default function FinancierDetailTable({
         })}
         {!display.length&&<tr><td colSpan={25} className="ozf-empty">Нет артикулов для выбранного фильтра.</td></tr>}
         </tbody>
-        <tfoot><tr title="Итоги по известным значениям. Проценты взвешены по соответствующим суммам; собственные остатки учтены один раз на ЕНОТ.">
-          <td title={profitIsPartial?'Прибыль известна не для всех артикулов: это промежуточная сумма':'Сверка по всем выбранным артикулам'}>{profitIsPartial?'Итого (неполное)':'Итого за период'}</td><td colSpan={2}>{qty(rows.length)} артикулов</td>
+        <tfoot><tr aria-description="Итоги по известным значениям. Проценты взвешены по соответствующим суммам; собственные остатки учтены один раз на ЕНОТ.">
+          <td aria-description={profitIsPartial?'Прибыль известна не для всех артикулов: это промежуточная сумма':'Сверка по всем выбранным артикулам'}>{profitIsPartial?'Итого (неполное)':'Итого за период'}</td><td colSpan={2}>{qty(rows.length)} артикулов</td>
           <td className={moneyTone(operatingProfit)}>{money(operatingProfit)}</td>
           <td>{money(sumRevenue)}</td>
           <td>{money(marketingBySku)}</td>
@@ -391,9 +391,9 @@ export default function FinancierDetailTable({
           <td>{qty(numericSum(rows,r=>r.order_count))}</td>
           <td>{qty(numericSum(rows,r=>r.cancelled_units))}</td>
           <td>{qty(numericSum(rows,r=>r.buyout_units))}</td>
-          <td title="Взвешенный ROAS по строкам с известной прибылью и рекламой">{pct(totalRoas)}</td>
+          <td aria-description="Взвешенный ROAS по строкам с известной прибылью и рекламой">{pct(totalRoas)}</td>
           <td>{qty(numericSum(rows,r=>r.in_transit))}</td>
-          <td>{money(numericSum(rows,r=>r.transit_revenue))}</td><td title="Реклама / выручка с товарами в пути по строкам с известными значениями">{pct(transitDrr)}</td>
+          <td>{money(numericSum(rows,r=>r.transit_revenue))}</td><td aria-description="Реклама / выручка с товарами в пути по строкам с известными значениями">{pct(transitDrr)}</td>
           <td>{qty(numericSum(rows,r=>r.ozon_stock))}</td>
           <td>{qty(numericSum(rows,r=>r.in_crossdock))}</td>
           <td>{qty(totalMain)}</td>
@@ -425,7 +425,7 @@ export default function FinancierDetailTable({
                   {ozonBreakdownLines(selectedArticle).map(item=>
                     <tr key={item.id} className={item.reference?'ozf-item-reference':''}>
                       <td>{item.name}</td><td>{item.category}</td>
-                      <td title={item.count===null?'Число отдельных списаний по SKU не подтверждено':undefined}>{item.count??'—'}</td>
+                      <td aria-description={item.count===null?'Число отдельных списаний по SKU не подтверждено':undefined}>{item.count??'—'}</td>
                       <td className={moneyTone(item.amount)}>{money(item.amount)}</td>
                     </tr>
                   )}

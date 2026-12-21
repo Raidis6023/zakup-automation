@@ -2041,9 +2041,6 @@ export default function AdminUsersPanel() {
                                         aria-label={
                                           `Удалить пользователя ${user.first_name} ${user.last_name}`
                                         }
-
-                                        title=
-                                          "Удалить пользователя"
                                       >
                                         <TrashIcon />
                                       </button>

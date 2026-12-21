@@ -295,7 +295,7 @@ export default function WorkspaceShell({
 
 
   const isVedOrderDetail =
-    pathname.startsWith("/orders/");
+    pathname.startsWith("/ved/orders/");
 
 
   const procurementPage = procurementSection(pathname, vedOrderSource);
@@ -319,11 +319,11 @@ export default function WorkspaceShell({
   // Keep VED subnavigation visible on its own pages; other modules stay uncluttered.
   useEffect(() => {
     if (
-      pathname === "/orders" ||
-      pathname === "/commercial-offers" ||
-      pathname === "/registry" || pathname.startsWith("/registry/") ||
-      pathname === "/documents" ||
-      pathname === "/references" ||
+      pathname === "/ved/orders" ||
+      pathname === "/ved/commercial-offers" ||
+      pathname === "/ved/registry" || pathname.startsWith("/ved/registry/") ||
+      pathname === "/ved/documents" ||
+      pathname === "/ved/references" ||
       isVedOrderDetail
     ) {
       setVedMenuExpanded(true);
@@ -549,31 +549,31 @@ export default function WorkspaceShell({
         return procurementPage === key;
 
       case "ved":
-        return pathname === "/orders"
-          || ["/commercial-offers", "/registry", "/documents", "/references"].some(
+        return pathname === "/ved/orders"
+          || ["/ved/commercial-offers", "/ved/registry", "/ved/documents", "/ved/references"].some(
             path => pathname === path || pathname.startsWith(path + "/")
           )
           || (isVedOrderDetail && vedOrderSource === "ved");
 
       case "ved-orders":
-        return pathname === "/orders"
+        return pathname === "/ved/orders"
           || (isVedOrderDetail && vedOrderSource === "ved");
 
       case "ved-offers":
-        return pathname === "/commercial-offers"
-          || pathname.startsWith("/commercial-offers/");
+        return pathname === "/ved/commercial-offers"
+          || pathname.startsWith("/ved/commercial-offers/");
 
       case "ved-registry":
-        return pathname === "/registry"
-          || pathname.startsWith("/registry/");
+        return pathname === "/ved/registry"
+          || pathname.startsWith("/ved/registry/");
 
       case "ved-documents":
-        return pathname === "/documents"
-          || pathname.startsWith("/documents/");
+        return pathname === "/ved/documents"
+          || pathname.startsWith("/ved/documents/");
 
       case "ved-references":
-        return pathname === "/references"
-          || pathname.startsWith("/references/");
+        return pathname === "/ved/references"
+          || pathname.startsWith("/ved/references/");
 
       case "manager":
         return pathname === "/manager";
@@ -659,7 +659,6 @@ export default function WorkspaceShell({
       className={`${navClass("messenger")} home-workspace-link--utility ${messengerStyles.navLink}`}
       aria-current={isNavActive("messenger") ? "page" : undefined}
       aria-label={messengerNotifications.unread ? `Мессенджер, непрочитанных: ${messengerNotifications.unread}` : "Мессенджер"}
-      title="Мессенджер"
     >
       <span className="home-workspace-icon">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -708,7 +707,6 @@ export default function WorkspaceShell({
         aria-controls="workspace-sidebar"
         aria-expanded={menuExpanded}
         aria-label={menuExpanded ? "ПАНДА — свернуть левое меню" : "ПАНДА — развернуть левое меню"}
-        title={menuExpanded ? "Свернуть левое меню" : "Развернуть левое меню"}
         onClick={() => {
           if (!mobileViewport) toggleSidebar();
           else if (mobileMenuOpen) closeMobileMenu();
@@ -773,7 +771,6 @@ export default function WorkspaceShell({
                   }
 
                   aria-label="Сотрудники"
-                  title="Сотрудники"
                 >
 
                   <span className="home-workspace-icon">
@@ -796,15 +793,13 @@ export default function WorkspaceShell({
                   className={navClass("admin-api")}
                   aria-current={isNavActive("admin-api") ? "page" : undefined}
                   aria-label="API"
-                  title="API"
                 >
                   <span className="home-brand-icon"><EmeraldSidebarIcon kind="api" /></span>
                   <span className="home-workspace-label">API</span>
                 </Link>
                 <Link href="/admin/usage" className={navClass("admin-usage")}
                   aria-current={isNavActive("admin-usage") ? "page" : undefined}
-                  onClick={event => handleNavClick(event, "admin-usage")}
-                  title="Статистика" aria-label="Статистика">
+                  onClick={event => handleNavClick(event, "admin-usage")} aria-label="Статистика">
                   <span className="home-brand-icon"><EmeraldSidebarIcon kind="analytics" /></span>
                   <span className="home-workspace-label">Статистика</span>
                 </Link>
@@ -818,7 +813,6 @@ export default function WorkspaceShell({
                       }}
                       className={navClass("admin-daily-exports")}
                       aria-label="Ежедневные выгрузки"
-                      title="Ежедневные выгрузки"
                     >
                       <span className="home-brand-icon"><EmeraldSidebarIcon kind="scheduler" /></span>
                       <span className="home-workspace-label">Ежедневные выгрузки</span>
@@ -849,7 +843,7 @@ export default function WorkspaceShell({
                         onClick={event => { if (pathname !== item.href) handleNavClick(event, item.key); }}
                         aria-current={isNavActive(item.key) ? "page" : undefined}
                         className={`home-ved-subnav-link${isNavActive(item.key) ? " home-ved-subnav-link--active" : ""}`}
-                        title={item.label}
+                        aria-label={item.label}
                       >
                         <span className="home-ved-subnav-icon home-brand-icon"><EmeraldSidebarIcon kind={item.icon} /></span>
                         <span className="home-ved-subnav-label">{item.label}</span>
@@ -900,7 +894,6 @@ export default function WorkspaceShell({
                   }
 
                   aria-label="Список артикулов"
-                  title="Список артикулов"
                 >
 
                   <span className="home-brand-icon"><EmeraldSidebarIcon kind="list" /></span>
@@ -939,7 +932,7 @@ export default function WorkspaceShell({
                       { key: "procurement-order", label: "Сформировать заказ", href: "/zakup/order", icon: "orders" },
                       { key: "procurement-reference", label: "Справочник", href: "/zakup/reference", icon: "references" },
                     ] as const).map(item => (
-                      <Link key={item.key} href={item.href} title={item.label}
+                      <Link key={item.key} href={item.href} aria-label={item.label}
                         onClick={event => { setProcurementMenu(true); handleNavClick(event, item.key); }}
                         className={`home-ved-subnav-link${isNavActive(item.key) ? " home-ved-subnav-link--active" : ""}`}
                         aria-current={isNavActive(item.key) ? "page" : undefined}>
@@ -979,11 +972,11 @@ export default function WorkspaceShell({
                     aria-label="Подразделы ВЭД"
                   >
                     {([
-                      { key: "ved-orders", label: "Заказы", href: "/orders", icon: "orders" },
-                      { key: "ved-offers", label: "Коммерческие предложения", href: "/commercial-offers", icon: "offers" },
-                      { key: "ved-registry", label: "Реестр товаров и расчётов", href: "/registry", icon: "registry" },
-                      { key: "ved-documents", label: "Документы", href: "/documents", icon: "documents" },
-                      { key: "ved-references", label: "Справочники ВЭД", href: "/references", icon: "references" },
+                      { key: "ved-orders", label: "Заказы", href: "/ved/orders", icon: "orders" },
+                      { key: "ved-offers", label: "Коммерческие предложения", href: "/ved/commercial-offers", icon: "offers" },
+                      { key: "ved-registry", label: "Реестр товаров и расчётов", href: "/ved/registry", icon: "registry" },
+                      { key: "ved-documents", label: "Документы", href: "/ved/documents", icon: "documents" },
+                      { key: "ved-references", label: "Справочник", href: "/ved/references", icon: "references" },
                     ] as const).map(item => (
                       <Link
                         key={item.key}
@@ -994,7 +987,7 @@ export default function WorkspaceShell({
                         }}
                         className={`home-ved-subnav-link${isNavActive(item.key) ? " home-ved-subnav-link--active" : ""}`}
                         aria-current={isNavActive(item.key) ? "page" : undefined}
-                        title={item.label}
+                        aria-label={item.label}
                       >
                         <span className="home-ved-subnav-icon home-brand-icon">
                           <EmeraldSidebarIcon kind={item.icon} />
@@ -1009,7 +1002,7 @@ export default function WorkspaceShell({
                 <div className="home-ved-nav-group">
                   <div className="home-ved-nav-parent">
                     <button type="button" className={navClass("manager")} data-sidebar-disclosure={managerExpanded}
-                      aria-label="Руководство" title="Руководство" aria-expanded={managerExpanded}
+                      aria-label="Руководство" aria-expanded={managerExpanded}
                       aria-controls="workspace-manager-subnav"
                       onClick={event => {
                         if (event.currentTarget.closest(".home-shell--sidebar-collapsed") &&
@@ -1025,7 +1018,7 @@ export default function WorkspaceShell({
                   </div>
                   <nav id="workspace-manager-subnav" aria-label="Подразделы руководства"
                     className={`home-ved-subnav${managerExpanded ? "" : " home-ved-subnav--hidden"}`}>
-                    <Link href="/manager" prefetch={false} title="Финансы"
+                    <Link href="/manager" prefetch={false} aria-label="Финансы"
                       aria-current={isNavActive("manager") ? "page" : undefined}
                       onClick={event => {
                         if (rawPathname !== "/manager") handleNavClick(event, "manager");
@@ -1058,7 +1051,7 @@ export default function WorkspaceShell({
                       {key:"analytics-products",href:"/analytics/new-products",label:"Новые товары",icon:"calculator"},
                       {key:"analytics-reference",href:"/analytics/reference",label:"Справочник",icon:"references"},
                     ] as const).map(item => (
-                      <Link key={item.key} href={item.href} title={item.label}
+                      <Link key={item.key} href={item.href} aria-label={item.label}
                         onClick={event => { setAnalyticsMenu(true); handleNavClick(event,item.key); }}
                         className={`home-ved-subnav-link${isNavActive(item.key) ? " home-ved-subnav-link--active" : ""}`}
                         aria-current={isNavActive(item.key) ? "page" : undefined}>
@@ -1085,7 +1078,7 @@ export default function WorkspaceShell({
                             if (!narrow) setSectionMenus(previous => ({ ...previous, [market]: !(previous[market] ?? active) }));
                           }}
                           className={navClass(market)}
-                          aria-label={label} title={label}
+                          aria-label={label}
                           aria-expanded={expanded} aria-controls={"workspace-market-" + market}>
                           <span className="home-brand-icon"><EmeraldSidebarIcon kind={icon} /></span>
                           <span className="home-workspace-label">{label}</span>
@@ -1107,7 +1100,7 @@ export default function WorkspaceShell({
                                 setSectionMenus(previous => ({ ...previous, [market]: true }));
                                 if (rawPathname !== href) handleNavClick(event, key);
                               }}
-                              title={section.label}
+                              aria-label={section.label}
                               className={`home-ved-subnav-link${current ? " home-ved-subnav-link--active" : ""}`}>
                               <span className="home-ved-subnav-icon home-brand-icon"><EmeraldSidebarIcon kind={section.icon} /></span>
                               <span className="home-ved-subnav-label">{section.label}</span>
@@ -1149,7 +1142,6 @@ export default function WorkspaceShell({
                       : undefined
                   }
                   aria-label="Задачи"
-                  title="Задачи"
                 >
                   <span className="home-workspace-icon">
                     <HomeTasksIcon />
@@ -1175,7 +1167,6 @@ export default function WorkspaceShell({
                       : undefined
                   }
                   aria-label="История логов"
-                  title="История логов"
                 >
                   <span className="home-workspace-icon">
                     <HistoryLogIcon />
@@ -1208,7 +1199,6 @@ export default function WorkspaceShell({
                       : undefined
                   }
                   aria-label="Задачи"
-                  title="Задачи"
                 >
                   <span className="home-workspace-icon">
                     <HomeTasksIcon />

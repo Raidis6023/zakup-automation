@@ -23,6 +23,14 @@ test("No free text, business confirmations, user fields, chat history or oversiz
   assert.equal(routeTool("/heatmap/1").market,"ozon");
   assert.deepEqual(routeTool("/heatmap/2"),routeTool("/wildberries/heatmap"));
   assert.equal(routeTool("/ved-orders/"+op).id,"ved.order");
+  assert.equal(routeTool("/ved/orders/"+op).id,"ved.order");
+  for (const [path, id] of Object.entries({
+    orders:"ved.accept","commercial-offers":"ved.offer",registry:"ved.registry",
+    "registry/calculator":"ved.cost",documents:"ved.docs",references:"ved.reference",
+  })) {
+    assert.equal(routeTool("/ved/"+path).id,id);
+    assert.deepEqual(routeTool("/"+path),routeTool("/ved/"+path));
+  }
   assert.equal(routeTool("/messenger"),null);
   assert.equal(dayAt(Date.parse("2026-12-10T17:00:00Z")),"2026-12-11");
   assert.equal(range("2026-02-30","2026-03-01"),null);

@@ -3901,9 +3901,6 @@ export default function HomeHeaderActions() {
 
                                         aria-label=
                                           "Убрать уведомление"
-
-                                        title=
-                                          "Убрать уведомление"
                                       >
                                         <CloseIcon />
                                       </button>

@@ -65,7 +65,7 @@ function GlyphIcon({kind}:{kind:Glyph}){
 }
 function Action({children,icon,primary=false,compact=false,disabled=false,title,onClick,expanded}:{children:ReactNode;icon:Glyph;primary?:boolean;compact?:boolean;disabled?:boolean;title?:string;onClick?:()=>void;expanded?:boolean}){
   return <button type="button" className={"scheduler-control"+(primary?" scheduler-control--primary":"")+(compact?" scheduler-control--compact":"")}
-    disabled={disabled} title={title} aria-expanded={expanded} onClick={onClick}><GlyphIcon kind={icon}/><span>{children}</span></button>;
+    disabled={disabled} aria-description={title} aria-expanded={expanded} onClick={onClick}><GlyphIcon kind={icon}/><span>{children}</span></button>;
 }
 function AdvertisingHealth({value}:{value:AdHealth}){
  const {ozon,wildberries,yandex}=value;

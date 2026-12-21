@@ -177,14 +177,6 @@ export default function WorkspaceModeSwitcher() {
 
           : "Переключиться в режим администрирования"
       }
-
-      title={
-        adminMode
-
-          ? "Вернуться в рабочий режим"
-
-          : "Перейти в администрирование"
-      }
     >
 
       <span

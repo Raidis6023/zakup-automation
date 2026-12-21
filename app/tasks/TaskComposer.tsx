@@ -485,7 +485,6 @@ export function TaskLauncher({ label, code }: { label: string; code?: string }) 
         type="button"
         className="crm-launch"
         aria-label={"Создать задачу · " + label}
-        title="Создать задачу"
         onClick={(e) => {
           e.stopPropagation();
           const url = new URL(location.href);

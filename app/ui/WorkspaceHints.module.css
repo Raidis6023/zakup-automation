@@ -1,0 +1,17 @@
+.hint {
+  position: fixed;
+  z-index: 30000;
+  pointer-events: none;
+  box-sizing: border-box;
+  max-width: min(380px, 100vw - 16px);
+  max-height: 45dvh;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  padding: 7px 10px;
+  border-radius: var(--ui-control-radius);
+  border: 1px solid var(--ui-theme-border);
+  background: var(--ui-theme-surface);
+  color: var(--ui-theme-text);
+  font: var(--ui-font-label);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 14%);
+}

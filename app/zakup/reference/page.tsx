@@ -43,7 +43,7 @@ async function TransportReferences() {
     return <section className="section procurement-panel">
       <div className="procurement-toolbar">
         <h2>Транспорт для заказа в Китай</h2>
-        <ButtonLink href="/references" variant="secondary">Справочники ВЭД</ButtonLink>
+        <ButtonLink href="/ved/references" variant="secondary">Справочник ВЭД</ButtonLink>
       </div>
       <div className="procurement-scroll workspace-scrollport" tabIndex={0} role="region" aria-label="Транспорт и сроки">
         <table className="procurement-table">
@@ -64,7 +64,7 @@ async function TransportReferences() {
   } catch (error) {
     console.error("[PROCUREMENT_TRANSPORT_REFERENCES]", error);
     return <section className="section procurement-panel"><p role="alert">Не удалось загрузить параметры транспорта из справочников ВЭД.</p>
-      <ButtonLink href="/references" variant="secondary">Справочники ВЭД</ButtonLink></section>;
+      <ButtonLink href="/ved/references" variant="secondary">Справочник ВЭД</ButtonLink></section>;
   }
 }
 

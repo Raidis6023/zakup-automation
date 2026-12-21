@@ -789,7 +789,7 @@ export default function ChinaTransportClient() {
 
 
       router.push(
-        `/orders/${result.order_id}`
+        `/ved/orders/${result.order_id}`
       );
 
 

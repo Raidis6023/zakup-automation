@@ -35,9 +35,12 @@ assert.match(cabinets, /<button type="button" aria-pressed="true">ХоумУют
 assert.match(cabinets, /<button type="button" disabled aria-pressed="false"[^>]*>Аведэкс<\/button>/);
 assert.doesNotMatch(cabinets, /onClick=|fetch\(/, "No switching or requests before the second account is connected");
 assert.match(read("app/ui/PageHeader.tsx"), /variant === "ozon" \|\| variant === "wildberries"/);
-assert.match(read("app/ozon/financier/FinancierClient.tsx"), /<MarketplaceCabinets market="ozon"/);
-assert.match(read("app/wildberries/financier/WbFinancierClient.tsx"), /<MarketplaceCabinets market="wildberries"/);
-assert.match(read("app/order-heatmap/HeatmapChart.tsx"), /market !== "yandex-market" && <MarketplaceCabinets/);
+assert.match(read("app/ozon/financier/page.tsx"), /actions=\{<MarketplaceCabinets market="ozon"/);
+assert.match(read("app/wildberries/financier/page.tsx"), /actions=\{<MarketplaceCabinets market="wildberries"/);
+assert.match(read("app/order-heatmap/HeatmapPage.tsx"), /actions=\{market !== "yandex-market" && <MarketplaceCabinets/);
+for (const client of ["ozon/financier/FinancierClient","wildberries/financier/WbFinancierClient","order-heatmap/HeatmapChart"])
+  assert.doesNotMatch(read("app/"+client+".tsx"), /<MarketplaceCabinets/);
+assert.match(read("app/ozon/financier/FinancierClient.tsx"), /Продолжить рекламу Ozon'\}<\/button>\s*<Link [^>]+className="ozf-btn">Настройки<\/Link>/);
 assert.equal((theme.match(/background-image:[^\n]+!important/g)||[]).length,4,
   "Two search magnifiers and two select arrows, one per theme each");
 assert.match(pilot, /className="workspace-search-field" aria-label="Поиск товара"/);

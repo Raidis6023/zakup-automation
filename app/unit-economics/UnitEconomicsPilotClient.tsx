@@ -474,8 +474,7 @@ export default function UnitEconomicsPilotClient(){
    <div className="unit-table-title">Расчётная таблица <span>{list.length+vedList.length} строк{vedLoading?" · обновление…":""}</span></div>
    <div className="unit-toolbar-right">
     <input className="workspace-search-field" aria-label="Поиск товара" value={search} onChange={e=>setSearch(e.target.value)}/>
-    <button className={`unit-gear${settingsOpen ? " active" : ""}`} type="button" aria-label="Настройки столбцов"
-     title="Настройки столбцов" aria-expanded={settingsOpen} aria-controls={settingsOpen ? "unit-pilot-columns" : undefined}
+    <button className={`unit-gear${settingsOpen ? " active" : ""}`} type="button" aria-label="Настройки столбцов" aria-expanded={settingsOpen} aria-controls={settingsOpen ? "unit-pilot-columns" : undefined}
      onClick={()=>setSettingsOpen(open=>!open)}>
      <SettingsIcon />
     </button>
@@ -512,7 +511,7 @@ export default function UnitEconomicsPilotClient(){
     calc?.status==="estimated"?"Предварительно":
     calc?.status==="invalid_ved"?"Ошибка ВЭД":"Нужны исходные данные";
    return <tr key={"ved:"+p.id} className="clickable" tabIndex={0}
-     title={calc?.missing?.join("; ")||"Открыть карточку товара из ВЭД"}
+     aria-description={calc?.missing?.join("; ")||"Открыть карточку товара из ВЭД"}
      onClick={()=>{selectProduct(null);setVedSelected(p.id);}}
      onKeyDown={e=>{if(e.key==="Enter")setVedSelected(p.id)}}>
      <td><div className="unit-pilot-thumb"
@@ -586,7 +585,7 @@ export default function UnitEconomicsPilotClient(){
     {(model==="ym-fby"||model==="ym-fbs")&&row.oldYandexRoi!==null&&row.oldYandexRoi!==undefined&&
       <div className="unit-pilot-notice"><strong>ROI Яндекс по прежней методике: {formatUnitPercent(row.oldYandexRoi)}</strong>. Основной ROI рассчитан по единой базе себестоимости без НДС закупки.</div>}{view==="summary"?<>
     <div className="unit-pilot-metrics"><div>ROI <strong className={numeric(row,c.roi)<0?"unit-pilot-red":"unit-pilot-green"}>{fmt(row,c.roi)}</strong></div><div>Чистая прибыль<strong>{fmt(row,c.profit)}</strong></div><div>Маржинальность<strong>{fmt(row,c.margin)}</strong></div></div>
-    <div className="unit-pilot-columns"><section className="unit-pilot-panel"><h3>Исходные данные</h3>{[["Категория",c.category],["Себестоимость, ₽",c.cost],["Цена продажи, ₽",c.price],["Объём, л",c.volume],["Цена с СПП",c.buyer]].map(([label,i])=><label key={String(label)}>{label}{label==="Цена продажи, ₽"&&row.calculated?<input className="unit-pilot-price-input" type="number" min="0.01" step="0.01" value={override??String(numeric(row,c.price))} onChange={e=>setOverrides(old=>({...old,[overrideKey]:e.target.value}))}/>:<output>{fmt(row,i as number|null)}</output>}</label>)}<label title={selectedWeight?.formula||"Вес транспортировочной коробки брутто / количество штук в коробке. Подтягивается из реестра ВЭД."}>
+    <div className="unit-pilot-columns"><section className="unit-pilot-panel"><h3>Исходные данные</h3>{[["Категория",c.category],["Себестоимость, ₽",c.cost],["Цена продажи, ₽",c.price],["Объём, л",c.volume],["Цена с СПП",c.buyer]].map(([label,i])=><label key={String(label)}>{label}{label==="Цена продажи, ₽"&&row.calculated?<input className="unit-pilot-price-input" type="number" min="0.01" step="0.01" value={override??String(numeric(row,c.price))} onChange={e=>setOverrides(old=>({...old,[overrideKey]:e.target.value}))}/>:<output>{fmt(row,i as number|null)}</output>}</label>)}<label aria-description={selectedWeight?.formula||"Вес транспортировочной коробки брутто / количество штук в коробке. Подтягивается из реестра ВЭД."}>
     Вес товара, кг (расчётный, только чтение)
     <output aria-label="Расчётный вес товара из ВЭД">{selectedWeight?formatUnitNumber(selectedWeight.kilograms):"Нет данных ВЭД"}</output>
    </label>{model==="ozon-fbo"&&<label>Зона размещения<output>Не указана в строке</output></label>}</section>

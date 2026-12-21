@@ -288,7 +288,7 @@ export default function Workspace({
     return (
       <button
         key={t.id}
-        title={t.title + " · " + assignee(t)}
+        aria-description={t.title + " · " + assignee(t)}
         draggable={active(t) && t.created_by === ctx.user_id}
         onDragStart={(e) => e.dataTransfer.setData("text/plain", t.id)}
         onClick={() => open(t.id)}

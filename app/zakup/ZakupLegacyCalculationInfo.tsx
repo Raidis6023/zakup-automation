@@ -30,7 +30,6 @@ export default function ZakupCalculationInfo({ rules }: { rules: Rules }) {
       <summary
         className="zakup-calc-info-trigger"
         aria-label="Справка о расчёте потребности и транспорта"
-        title="Правила расчёта"
       >i</summary>
       <div className="zakup-calc-info-panel">
         <strong className="zakup-calc-info-heading">Как считается закупка</strong>

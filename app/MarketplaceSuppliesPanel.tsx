@@ -1175,7 +1175,6 @@ export default function MarketplaceSuppliesPanel({
 
             className={`secondary-button ${styles.refreshButton}`}
             aria-label="Обновить поставки"
-            title={refreshing ? "Обновляем поставки…" : "Обновить поставки"}
             aria-busy={refreshing}
 
             disabled={

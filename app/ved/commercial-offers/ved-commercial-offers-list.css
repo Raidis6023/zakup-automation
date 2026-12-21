@@ -5,7 +5,7 @@
 .ved-quote-entry-toggle strong{color:var(--ws-active,#37c98e)}.ved-quote-entry-toggle span{font-size:12px}.ved-quote-entry-toggle small{font-size:11px;color:var(--ws-text-muted);overflow-wrap:anywhere}
 .ved-quote-muted{color:var(--ws-text-muted);font-size:12px;margin:7px 0}
 .ved-quote-status{font-size:10px;color:var(--ws-text-muted);padding-left:5px}.ved-quote-table-scroll{overflow:auto;margin:0 12px 12px}
-.ved-quote-table{width:100%;border-collapse:collapse;white-space:normal;font-size:12px;min-width:750px}
+.ved-quote-table{width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0;white-space:normal;font-size:12px;min-width:850px}
 .ved-quote-table th,.ved-quote-table td{padding:10px 9px;text-align:left;border-bottom:1px solid var(--ws-border);vertical-align:top}
 .ved-quote-table th{font-weight:700;color:var(--ws-text-muted)}.ved-quote-table td small{display:block;color:var(--ws-text-muted);font-size:10px;margin-top:4px}
 .ved-quote-warning{color:#eeb978}.ved-quote-ready{color:#37c98e}.ved-quote-error{color:#eb6b78}
@@ -27,9 +27,28 @@
 
 .ved-quote-entries {
   min-height: 0;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   overflow: auto;
+  scrollbar-gutter: stable;
   overscroll-behavior: contain;
+}
+
+.ved-quote-entry {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  min-width: 0;
+  max-height: max(320px, 75dvh);
+}
+.ved-quote-entry-summary { flex: none; overflow-wrap: anywhere; }
+.ved-quote-table-scroll { min-height: 0; scrollbar-gutter: stable; }
+.ved-quote-table td { overflow-wrap: anywhere; }
+.ved-quote-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--ws-surface-soft);
 }
 
 @media (min-width: 801px) and (min-height: 600px) {
@@ -55,6 +74,12 @@
   }
   .ved-commercial-offers-page .ved-module-content { padding-bottom: 0; }
   .ved-commercial-offers-page .ved-quote-list-heading { flex-shrink: 0; }
+  /* Bound the open card to the available archive height. Only its rows scroll. */
+  .ved-commercial-offers-page .ved-quote-entries {
+    container-type: size;
+    flex: 1 1 auto;
+  }
+  .ved-quote-entries > .ved-quote-entry { max-height: 100cqh; }
 }
 
 .ved-quote-entry-summary { position: relative; padding: 12px; border-radius: inherit; }

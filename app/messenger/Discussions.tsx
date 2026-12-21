@@ -68,7 +68,7 @@ export function TopicEntry({items,open,client,people}:{
   items:Topic[];open:(id:string)=>void;client:Client;people:Person[];
 }){
   return items.length?<>{items.map(t=>
-    <button type="button" key={t.id} title={t.title} className={s.topicLink} data-linked="true" onClick={()=>open(t.id)}>
+    <button type="button" key={t.id} aria-description={t.title} className={s.topicLink} data-linked="true" onClick={()=>open(t.id)}>
       <Stack client={client} people={people} ids={t.members}/><ChatIcon name="lock"/>
       {t.result?"Решение":t.count?replies(t.count):"В обсуждение"}
       {!!t.unread&&<b>{t.unread}</b>}<span>›</span>
@@ -276,7 +276,7 @@ export function DiscussionPane({client,chat,user,people,topic,wide,expand,close,
   return <aside aria-label="Обсуждение" className={s.topicPane}>
     <header>
       <button aria-label="Назад в группу" onClick={close}><ChatIcon name="back"/></button>
-      <div><small><ChatIcon name="threads"/> Обсуждение</small><strong title={topic.title}>{topic.title}</strong></div>
+      <div><small><ChatIcon name="threads"/> Обсуждение</small><strong aria-description={topic.title}>{topic.title}</strong></div>
       <button aria-label={wide?"Свернуть обсуждение":"Развернуть обсуждение"} onClick={expand}>
         <ChatIcon name={wide?"collapse":"expand"}/>
       </button>
@@ -289,16 +289,16 @@ export function DiscussionPane({client,chat,user,people,topic,wide,expand,close,
     <div className={s.topicScroll} ref={scroller} onScroll={e=>{
       const el=e.currentTarget;follow.current=el.scrollHeight-el.scrollTop-el.clientHeight<56;
     }}>
-      {page?.quote?<button className={s.sourceQuote} onClick={jump} title="Перейти к исходному сообщению">
+      {page?.quote?<button className={s.sourceQuote} onClick={jump} aria-description="Перейти к исходному сообщению">
         <strong>{name(page.quote.author)} · {time(page.quote.created)} <ChatIcon name="reply"/></strong>
         <EmojiText text={page.quote.body}/>
       </button>:<small>{page?"Исходное сообщение недоступно":error||"Загрузка…"}</small>}
-      {topic.path&&<a href={topic.path} className={s.topicObject}><ChatIcon name="link"/>{topic.object} ↗</a>}
+      {topic.path&&<a href={topic.path.replace(/^\/(orders|registry)(?=[/?]|$)/, "/ved/$1")} className={s.topicObject}><ChatIcon name="link"/>{topic.object} ↗</a>}
       {older&&<button disabled={busy} onClick={earlier}>{page?.first_unread&&first&&page.first_unread<first?"Выше есть непрочитанные · Загрузить ответы":"Показать предыдущие ответы"}</button>}
       {page&&!page.posts.length&&<small>Обсуждение открыто. Ответы видны только участникам этой ветки.</small>}
       {page?.posts.map(p=><article key={p.id} data-post={p.id} className={s.topicPost}>
         <Avatar name={name(p.author)} path={person(p.author)?.avatar} client={client}/>
-        <div><strong>{name(p.author)}</strong><time title={new Date(p.created).toLocaleString("ru-RU")}>{time(p.created)}</time>
+        <div><strong>{name(p.author)}</strong><time aria-description={new Date(p.created).toLocaleString("ru-RU")}>{time(p.created)}</time>
           <div><MessageText large={null} text={p.body}/></div>
           {p.options?.map((option,i)=><button key={i} disabled={!!topic.result||busy} aria-pressed={p.choice===i+1}
             onClick={()=>act("vote",{post:p.id,choice:i+1})}>{option}<b>{p.votes?.[i+1]||0}</b></button>)}
@@ -324,7 +324,7 @@ export function DiscussionPane({client,chat,user,people,topic,wide,expand,close,
         onChange={e=>D(e.target.value)} onKeyDown={e=>{
           if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();e.currentTarget.form?.requestSubmit()}
         }}/>
-      <button type="button" aria-label="Создать опрос" title="Создать опрос" onClick={()=>M("poll")}><ChatIcon name="poll"/></button>
+      <button type="button" aria-label="Создать опрос" onClick={()=>M("poll")}><ChatIcon name="poll"/></button>
       <button disabled={!draft.trim()||busy} type="submit" aria-label="Отправить в обсуждение"><ChatIcon name="send"/></button>
     </form>}
     {mode==="members"?<TopicMembers topic={topic} client={client} chat={chat} user={user} people={people} close={dismiss} open={dismiss}/>:

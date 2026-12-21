@@ -5,10 +5,10 @@ export const pages: Record<string,string> = {
   "/":"home.summary","/sku-list":"sku.list","/manager":"manager.summary","/zakup":"proc.demand",
   "/zakup/order":"proc.draft","/zakup/reference":"proc.reference","/stocks":"stock.view",
   "/stock-import":"stock.import","/responsible-storage-import":"stock.import","/logistics-import":"proc.packaging",
-  "/orders":"ved.accept","/commercial-offers":"ved.offer","/registry":"ved.registry","/registry/calculator":"ved.cost",
+  "/ved/orders":"ved.accept","/ved/commercial-offers":"ved.offer","/ved/registry":"ved.registry","/ved/registry/calculator":"ved.cost",
   "/unit-economics":"unit.scenario","/unit-economics/commissions":"unit.tariffs","/unit-economics/logistics":"unit.tariffs",
   "/finance/keywords":"mp.keywords",
-  "/documents":"ved.docs","/references":"ved.reference","/analytics":"unit.scenario","/analytics/new-products":"unit.scenario",
+  "/ved/documents":"ved.docs","/ved/references":"ved.reference","/analytics":"unit.scenario","/analytics/new-products":"unit.scenario",
   "/analytics/reference":"unit.tariffs","/tasks":"task.manage","/admin/tasks":"task.manage",
   "/profile":"settings.profile","/settings":"settings.appearance","/settings/notifications":"settings.profile",
   "/settings/chat-background":"settings.appearance","/admin":"admin.overview","/admin/api":"admin.connections",
@@ -19,7 +19,7 @@ export function routeTool(raw: string): { id:string; market:Market; admin:boolea
   const path = canonicalWorkspacePath(raw);
   const admin = path.startsWith("/admin/") || path === "/admin";
   if (pages[path]) return { id:pages[path],market:"",admin };
-  if (/^\/(orders|zakup\/order)\/[^/]+$/.test(path)) return { id:path.startsWith("/orders")?"ved.order":"proc.handoff",market:"",admin };
+  if (/^\/(ved\/orders|zakup\/order)\/[^/]+$/.test(path)) return { id:path.startsWith("/ved/orders")?"ved.order":"proc.handoff",market:"",admin };
   const m = /^\/(ozon|wildberries|yandex-market)\/(sales|heatmap|financier|supplies|fbw-supplies|repricer|ab-test)(?:\/settings)?$/.exec(path);
   if (!m) return null; // No message, profile or object identifiers in events.
   const market = m[1].replace("-","_") as Market;

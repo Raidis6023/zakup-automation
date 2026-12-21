@@ -105,7 +105,7 @@ const managerButton=shell.match(/<button type="button" className=\{navClass\("ma
 assert.match(managerButton,/aria-controls="workspace-manager-subnav"[\s\S]*?manager: !managerExpanded/);
 assert.match(managerButton,/<EmeraldSidebarIcon kind="briefcase"/);
 assert.doesNotMatch(managerButton,/handleNavClick|router\.|href=/);
-assert.match(shell,/<nav id="workspace-manager-subnav"[\s\S]*?<Link href="\/manager" prefetch=\{false\} title="Финансы"/);
+assert.match(shell,/<nav id="workspace-manager-subnav"[\s\S]*?<Link href="\/manager" prefetch=\{false\} aria-label="Финансы"/);
 assert.match(read("app/zakup/ZakupCalculationInfo.tsx"),/<ButtonLink href="\/zakup\/reference\?tab=rules" variant="secondary"/);
 assert.doesNotMatch(read("app/manager/manager.css"),/\.home-shell:has\(\.manager-page\)\s*>\s*\.home-main/);
 assert.match(shell,/marketplaceSectionForPath\(market, pathname\)/);
@@ -481,7 +481,22 @@ const nextConfig=loadTs("next.config.ts",{"./app/ui/marketplace-navigation":mpNa
  }
  for(const {slug} of mpNav.MARKETPLACES)
    assert.ok(redirects.some(r=>r.source==="/"+slug&&r.destination==="/sales/"+slug&&r.permanent===false));
- assert.ok(redirects.some(r=>r.source==="/ved"&&r.destination==="/orders"));
+
+ for (const suffix of ["orders","orders/:id","commercial-offers","registry","registry/calculator","documents","references"]) {
+   const path="/ved/"+suffix;
+   assert.ok(redirects.some(r=>r.source==="/"+suffix && r.destination===path && !r.permanent));
+   assert.ok(!redirects.some(r=>r.source===path));
+   assert.equal(crumbs.canonicalWorkspacePath("/"+suffix),path);
+   assert.equal(crumbs.canonicalWorkspacePath(path),path);
+ }
+ for (const source of ["/ved", "/ved-orders"])
+   assert.ok(redirects.some(r=>r.source===source&&r.destination==="/ved/orders"));
+ assert.ok(redirects.some(r=>r.source==="/ved-orders/:id"&&r.destination==="/ved/orders/:id"));
+ assert.deepEqual(crumbs.workspaceBreadcrumbs("/ved/references").map(c=>c.label),["Главная","ВЭД","Справочник"]);
+ assert.deepEqual(crumbs.workspaceBreadcrumbs("/ved/registry/calculator").map(c=>c.href),["/","/ved/orders","/ved/registry","/ved/registry/calculator"]);
+ assert.equal(crumbs.procurementSection("/ved/orders/42","zakup"),"procurement-order");
+ assert.doesNotMatch(shell,/titles*=/);
+
  assert.ok(![...redirects,...rewrites].some(r=>r.source.startsWith("/api")));
  console.log("PASS flat marketplace address registry, exact redirects/rewrites, breadcrumb and active route round trips");
 })().catch(error=>{console.error(error);process.exitCode=1;});
@@ -529,7 +544,7 @@ assert.match(chinaCss,/\.china-plan-actions \.zakup-calc-info\s*\{ margin: 0; \}
 assert.match(chinaCss,/\.china-plan-actions \.zakup-calc-info-trigger,\s*\.china-plan-actions \.zakup-calculate-form > \.primary-button\s*\{[^}]*height: var\(--ui-control-height-compact\);/);
 assert.match(chinaCss,/\.china-plan-panel progress\s*\{[^}]*cursor: default;[^}]*pointer-events: none;/);
 assert.match(chinaClient,/<progress aria-label="Загрузка выбранного транспорта"/);
-assert.match(chinaClient,/<Link className="china-plan-arrival-link" href=\{"\/orders\/" \+ entry.orderId\}>/);
+assert.match(chinaClient,/<Link className="china-plan-arrival-link" href=\{"\/ved\/orders\/" \+ entry.orderId\}>/);
 assert.match(chinaCss,/\.china-plan-panel \.china-plan-arrival-link\s*\{\s*color: var\(--china-plan-accent\);/);
 assert.match(chinaClient,/className="china-plan-panel china-plan-demand-panel"/);
 assert.match(chinaPage,/className="china-plan-workspace"/);

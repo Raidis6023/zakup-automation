@@ -49,7 +49,7 @@ ved("ved.offer","Коммерческие предложения","Распоз�
 ved("ved.registry","Реестр товаров и расчётов","Открыт результат по товару",{dependencies:["ved.cost"]});
 ved("ved.cost","Калькулятор ВЭД","Получена себестоимость");
 ved("ved.docs","Документы","Интерес к разделу",{state:"interest"});
-ved("ved.reference","Справочники ВЭД","Просмотрена или сохранена редакция",{...rare,dependencies:["ved.cost"]});
+ved("ved.reference","Справочник","Просмотрена или сохранена редакция",{...rare,dependencies:["ved.cost"]});
 const mp = group("Маркетплейсы","Категорийные менеджеры",[]);
 mp("unit.scenario","Новые товары","Рассчитан сценарий",{section:"ВЭД и аналитика"});
 mp("unit.tariffs","Тарифы","Показаны применимые ставки",{section:"ВЭД и аналитика",dependencies:["unit.scenario"]});

@@ -234,7 +234,7 @@ export function DateField({
     <button ref={button} type="button"
       className={[styles.trigger, variant === "inline" ? styles.inlineDate : variant === "compact" ? styles.compactDate : "", className].filter(Boolean).join(" ")}
       data-workspace-field="date"
-      style={style} title={title}
+      style={style} aria-description={title}
       aria-label={ariaLabel || "Выберите дату"}
       aria-haspopup="dialog" aria-expanded={open}
       disabled={disabled}
@@ -314,7 +314,7 @@ export function TimeField({
   return <>
     <button ref={button} type="button"
       className={[styles.trigger, className].filter(Boolean).join(" ")}
-      style={style} title={title}
+      style={style} aria-description={title}
       aria-label={ariaLabel || "Выберите время"}
       aria-haspopup="dialog" aria-expanded={open}
       disabled={disabled} onClick={() => setOpen(v => !v)}>

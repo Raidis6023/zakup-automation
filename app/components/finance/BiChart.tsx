@@ -81,8 +81,7 @@ export default function BiChart({points,series,unit='₽',stacked=false,zero=fal
   return <g key={p.day}>{unavailable?<rect x={barX+1} y={top} width={Math.max(0,cell-2)} height={h-bottom-top} fill="#475569" opacity=".07" stroke="#64748b" strokeDasharray="4 5"/>:series.map(s=>{if(p.values[s.key]==null)return null;const raw=p.values[s.key]??0,v=Math.max(0,raw),start=level;level+=v;
    const bandTop=y(level),bandHeight=Math.max(0,y(start)-bandTop);
    const percentage=chartNumber(raw,"%",false);
-   return <g key={s.key}>
-    <title>{s.label + " · " + percentage}</title>
+   return <g key={s.key} aria-label={s.label + " · " + percentage}>
     <rect x={barX} y={bandTop} width={cell} height={bandHeight} fill={s.color} stroke="#64748b" strokeOpacity=".34" strokeWidth=".35"/>
     {insidePercent&&bandHeight>=12&&cell>=(fit?42:32)&&<text x={barX+cell/2} y={bandTop+bandHeight/2}
       dominantBaseline="central" textAnchor="middle" className="bi-bar-percent">{chartNumber(raw,"%",true)}</text>}

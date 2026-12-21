@@ -16,10 +16,10 @@ const state=(row:VedRegistryRow):Exclude<Status,"all">=>{
 };
 const linkTo=(row:VedRegistryRow,version?:VedRegistryHistory)=>{
  if(version?.type==="single")
-  return "/registry/calculator?snapshotId="+encodeURIComponent(version.id);
+  return "/ved/registry/calculator?snapshotId="+encodeURIComponent(version.id);
  const params=new URLSearchParams({offerId:row.offerId,offerItem:row.id});
  if(version)params.set("versionId",version.id);
- return "/registry/calculator?"+params.toString();
+ return "/ved/registry/calculator?"+params.toString();
 };
 export default function VedRegistryTable({rows:initialRows,limited,canEdit}:{
  rows:VedRegistryRow[];limited:boolean;canEdit:boolean;
@@ -66,7 +66,7 @@ export default function VedRegistryTable({rows:initialRows,limited,canEdit}:{
     <p>Данные из загруженных КП, общих и отдельных сохранённых расчётов. Сценарии 40HQ, MOQ и средняя себестоимость.</p></div>
    <div className="ved-registry-actions">
     <button type="button" onClick={()=>router.refresh()}>Обновить</button>
-    <Link href="/registry/calculator">Черновой калькулятор</Link>
+    <Link href="/ved/registry/calculator">Черновой калькулятор</Link>
    </div>
   </div>
   <div className="ved-registry-kpis">
@@ -87,7 +87,7 @@ export default function VedRegistryTable({rows:initialRows,limited,canEdit}:{
     <option value="review">Требуют доработки</option>
     <option value="new">Без расчёта</option>
    </select></label>
-   {supplier!=="all"&&<DiscussionLinks path={"/registry?supplier="+encodeURIComponent(supplier)}/>}
+   {supplier!=="all"&&<DiscussionLinks path={"/ved/registry?supplier="+encodeURIComponent(supplier)}/>}
    <label><span>Поставщик</span><select value={supplier} onChange={e=>setSupplier(e.target.value)}>
     <option value="all">Все поставщики</option>
     {suppliers.map(s=><option value={s} key={s}>{s}</option>)}
@@ -96,7 +96,7 @@ export default function VedRegistryTable({rows:initialRows,limited,canEdit}:{
   {actionError&&<p className="ved-registry-warning" role="alert">{actionError}</p>}
   {limited&&<p className="ved-registry-warning">Отображена ограниченная выборка последних КП и версий. Старые расчёты не удалены.</p>}
   {!rows.length?<div className="ved-registry-empty">
-   Пока нет импортированных товаров. Загрузите КП в разделе <Link href="/commercial-offers">«Коммерческие предложения»</Link>.
+   Пока нет импортированных товаров. Загрузите КП в разделе <Link href="/ved/commercial-offers">«Коммерческие предложения»</Link>.
   </div>:!filtered.length?<p className="ved-registry-empty">По заданным фильтрам ничего не найдено.</p>:
   <div className="ved-registry-scroll" role="region" aria-label="Реестр товаров и сохранённых расчётов" tabIndex={0}>
    <table className="ved-registry-table">
@@ -119,7 +119,7 @@ export default function VedRegistryTable({rows:initialRows,limited,canEdit}:{
      return <tr key={row.offerId+":"+row.id}>
       <td className="ved-registry-product">
        <strong>{row.article||"Без артикула"}</strong>
-       <span title={row.title}>{row.title||"Без наименования"}</span>
+       <span aria-description={row.title}>{row.title||"Без наименования"}</span>
        {row.sourceSheet&&<small>Лист: {row.sourceSheet}</small>}
       </td>
       <td><strong>{row.quoteCode}</strong><small>{row.supplier} · КП от {row.quoteDate||"—"}</small></td>
@@ -139,8 +139,7 @@ export default function VedRegistryTable({rows:initialRows,limited,canEdit}:{
       <td><div className="ved-registry-row-actions"><Link className="ved-registry-open" href={linkTo(row,computed||latest)}>
        {latest?"Открыть расчёт":"Рассчитать"}
       </Link>
-      {canEdit&&<button className="ved-registry-trash" type="button" disabled={removing!==null}
-       title="Убрать из реестра" aria-label={"Убрать из реестра: "+(row.article||row.title)}
+      {canEdit&&<button className="ved-registry-trash" type="button" disabled={removing!==null} aria-label={"Убрать из реестра: "+(row.article||row.title)}
        onClick={()=>void hideRow(row)}><TrashIcon/></button>}
       </div></td>
      </tr>;

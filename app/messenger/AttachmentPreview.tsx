@@ -35,7 +35,7 @@ export function LocalAttachment({ file, asDocument, icon, compact = false, onRem
       ? <img src={preview.url} alt={compact ? "" : file.name} onError={() => setPreview(null)} />
       : <span className={styles.fileGlyph}>{icon}</span>}
     {(compact || preview?.file !== file) && <span className={styles.fileDetails}>
-      <strong title={file.name}>{file.name}</strong>
+      <strong aria-description={file.name}>{file.name}</strong>
       <span>{formatSize(file.size)}</span>
     </span>}
     {onRemove && <button type="button" className={styles.removeAttachment} onClick={onRemove} aria-label="Убрать вложение">×</button>}
@@ -112,7 +112,7 @@ export function ChatAttachment({ fileName, path, client, inline, asDocument, ico
     {!!fileSize&&fileSize<=10*1024*1024&&/\.(pdf|docx|xlsx?)$/i.test(fileName)&&<button type="button" className={styles.branch} onClick={()=>open(true)}>Предпросмотр</button>}
     {preview&&<DocumentPreview name={fileName} path={path} client={client} close={()=>open(false)} download={onDownload}/>}
     <button type="button" className={styles.fileCard} onClick={onDownload} disabled={disabled}
-      aria-label={"Скачать " + fileName} title={fileName}>
+      aria-label={"Скачать " + fileName}>
       <span className={styles.fileGlyph}>{icon}</span>
       <span className={styles.fileDetails}><strong>{fileName}</strong>
         <span className={styles.fileMeta}>

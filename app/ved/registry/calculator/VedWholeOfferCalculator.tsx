@@ -244,10 +244,10 @@ export default function VedWholeOfferCalculator({offerId,initialItemId,initialVe
  if(error&&!offer)return <p className="ved-offer-error">{error}</p>;
  return <div className="ved-whole-offer">
   <div className="ved-offer-heading">
-   <DiscussionLinks path={"/registry/calculator?offerId="+encodeURIComponent(offerId)}/>
+   <DiscussionLinks path={"/ved/registry/calculator?offerId="+encodeURIComponent(offerId)}/>
    <div><h2>{offer?.quote_code} · общий расчёт</h2>
     <p>{offer?.supplier_code} · КП от {offer?.quote_date}. Один расчёт на всё КП, один товар на лист Excel.</p></div>
-   <a href="/commercial-offers">К списку КП</a>
+   <a href="/ved/commercial-offers">К списку КП</a>
   </div>
   <div className="ved-offer-summary">
    <div><small>Всего товаров</small><strong>{rows.length}</strong></div>
@@ -295,7 +295,7 @@ export default function VedWholeOfferCalculator({offerId,initialItemId,initialVe
    <Button disabled={!canEdit||busy||!rows.length} onClick={()=>void save()}>
     {busy?"Обрабатываем…":"Сохранить новую версию всего КП"}</Button>
    <Button variant="secondary" disabled={busy||!rows.length||(!canEdit&&!latestId)}
-    onClick={()=>void exportExcel()} title="Сохраняет текущий расчёт и сразу скачивает Excel">
+    onClick={()=>void exportExcel()} aria-description="Сохраняет текущий расчёт и сразу скачивает Excel">
     {busy?"Готовим файл…":"Скачать всё КП в Excel"}
    </Button>
   </div>

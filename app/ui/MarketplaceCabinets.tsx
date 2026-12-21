@@ -10,7 +10,7 @@ export default function MarketplaceCabinets({ market }: { market: keyof typeof m
     <div className={styles.group} role="group" aria-label={`Кабинет ${label}`} data-market-cabinets={market}>
       <button type="button" aria-pressed="true">ХоумУют</button>
       <button type="button" disabled aria-pressed="false"
-        title={`Кабинет «Аведэкс» на ${label} пока не подключён`}>Аведэкс</button>
+        aria-description={`Кабинет «Аведэкс» на ${label} пока не подключён`}>Аведэкс</button>
     </div>
   );
 }

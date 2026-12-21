@@ -82,12 +82,12 @@ export function Expressions({ onEmoji, onSticker, close, canSend }: {
     </div>
     {tab === "emoji"
       ? <div className={styles.emojis}>{pandaEmoji.map(({ symbol, label }) => (
-        <button key={symbol} type="button" title={label} aria-label={label} onClick={() => onEmoji(symbol)}>
+        <button key={symbol} type="button" aria-label={label} onClick={() => onEmoji(symbol)}>
           <Emoji symbol={symbol} decorative />
         </button>
       ))}</div>
       : <div className={styles.stickers}>{(Object.keys(stickers) as StickerId[]).map(id => (
-        <button key={id} type="button" aria-label={stickers[id]} title={stickers[id]} onClick={() => onSticker(id)} disabled={!canSend}><Sticker id={id} decorative /></button>
+        <button key={id} type="button" aria-label={stickers[id]} onClick={() => onSticker(id)} disabled={!canSend}><Sticker id={id} decorative /></button>
       ))}</div>}
   </div>;
 }

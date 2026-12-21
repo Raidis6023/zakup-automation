@@ -169,8 +169,7 @@ export default function NewChat({ client, userId, chats, onClose, onCreated }: {
             event.currentTarget.value = "";
             if (file) void choosePhoto(file);
           }} />
-        <button type="button" className={styles.groupPhoto} aria-label={photo ? "Заменить фото" : "Загрузить фото"}
-          title={photo ? "Заменить фото" : "Загрузить фото"} onClick={() => picker.current?.click()}>
+        <button type="button" className={styles.groupPhoto} aria-label={photo ? "Заменить фото" : "Загрузить фото"} onClick={() => picker.current?.click()}>
           {photo && preview ?
             /* eslint-disable-next-line @next/next/no-img-element */
             <img alt="Предпросмотр фото группы" src={preview} /> : <ChatIcon name="camera" />}

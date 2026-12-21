@@ -679,17 +679,17 @@ async function takeOrderInWork(
 
 
   revalidatePath(
-    "/orders"
+    "/ved/orders"
   );
 
 
   revalidatePath(
-    `/orders/${orderId}`
+    `/ved/orders/${orderId}`
   );
 
 
   redirect(
-    `/orders/${orderId}?from=ved`
+    `/ved/orders/${orderId}?from=ved`
   );
 
 }
@@ -1482,7 +1482,7 @@ export default async function VedPage() {
 
                                   <Link
                                     href={
-                                      `/orders/${order.id}?from=ved`
+                                      `/ved/orders/${order.id}?from=ved`
                                     }
                                     className="ved-order-link"
                                   >
@@ -1666,7 +1666,7 @@ export default async function VedPage() {
 
                                         <ButtonLink
                                           href={
-                                            `/orders/${order.id}?from=ved`
+                                            `/ved/orders/${order.id}?from=ved`
                                           }
                                           variant="secondary"
                                           className="ved-action-button"
