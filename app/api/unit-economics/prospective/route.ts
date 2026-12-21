@@ -1,3 +1,5 @@
+import {fillMetricsPage} from "@/lib/unit-economics/auto-mpstats";
+import {getMpStatsToken} from "@/lib/integrations/secrets";
 import {classifyExisting} from "@/lib/unit-economics/classify-existing";
 import {productSuggestions} from "@/lib/unit-economics/product-classifier";
 import {NextRequest,NextResponse} from "next/server";
@@ -123,9 +125,13 @@ export async function POST(request:NextRequest){
  const body=await request.json().catch(()=>null) as {
   action?:string;sourceType?:string;sourceVersionId?:string;after?:string|null
  }|null;
- if(body?.action==="classify-existing"){
+ if(body?.action==="classify-existing"||body?.action==="fill-metrics"){
   if(body.after!=null&&(typeof body.after!=="string"||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(body.after)))
    return NextResponse.json({ok:false,error:"Некорректное продолжение списка"},{status:400,headers});
+  if(body.action==="fill-metrics"){
+   try{return NextResponse.json({ok:true,...await fillMetricsPage(auth.admin,body.after??null,getMpStatsToken)},{headers})}
+   catch{return NextResponse.json({ok:false,error:"Показатели MPStats не обновлены. Повторите проверку."},{status:503,headers})}
+  }
   try{return NextResponse.json({ok:true,...await classifyExisting(auth.admin,body.after??null)},{headers})}
   catch{return NextResponse.json({ok:false,error:"Подбор категорий прерван. Повторите проверку."},{status:503,headers})}
  }

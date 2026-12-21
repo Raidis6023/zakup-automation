@@ -130,7 +130,9 @@ export function calculatePreliminary(source:PreliminarySource,model:PreliminaryM
  const resolvedInsuranceFactor=price!==null&&settings.ozonInsuranceFactors?
   (price<300?settings.ozonInsuranceFactors.upTo300:settings.ozonInsuranceFactors.above300):
   settings.insuranceFactor;
- if(model==="ozon-fbo"&&!nonnegative(resolvedInsuranceFactor))
+ const insuranceReady=price===null&&settings.ozonInsuranceFactors&&
+  nonnegative(settings.ozonInsuranceFactors.upTo300)&&nonnegative(settings.ozonInsuranceFactors.above300);
+ if(model==="ozon-fbo"&&!insuranceReady&&!nonnegative(resolvedInsuranceFactor))
   missing.push("Коэффициент страхования Ozon по категории");
  const rate=nonnegative(settings.advertisingRate)&&settings.advertisingRate<=1
   ?settings.advertisingRate:defaults.advertising;

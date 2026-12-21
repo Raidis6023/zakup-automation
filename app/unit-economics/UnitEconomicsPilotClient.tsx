@@ -289,6 +289,7 @@ export default function UnitEconomicsPilotClient(){
  const [canClassify,setCanClassify]=useState(false);
  const [classRun,setClassRun]=useState(0);
  const [classifying,setClassifying]=useState(false);
+ const [loadingMetrics,setLoadingMetrics]=useState(false);
  const [classStatus,setClassStatus]=useState("");
  const [classError,setClassError]=useState("");
  const [vedBusy,setVedBusy]=useState(false);
@@ -345,8 +346,8 @@ export default function UnitEconomicsPilotClient(){
   if(!canClassify||costUpdating||vedBusy)return;
   const controller=new AbortController();
   void(async()=>{
-   setClassifying(true);setClassError("");setClassStatus("");
-   let after:string|null=null,checked=0,changed=0;
+   setClassifying(true);setLoadingMetrics(false);setClassError("");setClassStatus("");
+   let after:string|null=null,checked=0,changed=0,updated=0;
    try{
     do{
      const response:Response=await fetch("/api/unit-economics/prospective",{
@@ -358,13 +359,32 @@ export default function UnitEconomicsPilotClient(){
      checked+=result.checked;changed+=result.changed;after=result.next;
      if(!controller.signal.aborted)setClassStatus("Проверено товаров — "+checked+". Категории добавлены у "+changed+".");
     }while(after&&!controller.signal.aborted);
-    if(!controller.signal.aborted&&!changed&&!classRun)setClassStatus("");
+    if(controller.signal.aborted)return;
+    setLoadingMetrics(true);
+    const warnings=new Set<string>();
+    do{
+     const response:Response=await fetch("/api/unit-economics/prospective",{
+      method:"POST",headers:{"Content-Type":"application/json"},signal:controller.signal,
+      body:JSON.stringify({action:"fill-metrics",after})
+     });
+     const result=await response.json();
+     if(!response.ok||!result.ok)throw Error(result.error||"Ошибка загрузки показателей MPStats");
+     updated+=result.updated;after=result.next;
+     if(result.warning)warnings.add(result.warning);
+     if(!controller.signal.aborted)setClassStatus("Проверено товаров — "+checked+
+      ". Категории добавлены у "+changed+". Показатели MPStats обновлены у "+updated+".");
+    }while(after&&!controller.signal.aborted);
+    if(!controller.signal.aborted){
+     if(warnings.size)setClassError([...warnings].slice(0,3).join(" "));
+     if(!changed&&!updated&&!classRun)setClassStatus("");
+    }
    }catch(e){
     if(!controller.signal.aborted)setClassError(e instanceof Error?e.message:"Ошибка подбора категорий");
    }finally{
     if(!controller.signal.aborted){
-     setClassifying(false);
-     if(changed)setVedRevision(n=>n+1);
+     setClassifying(false);setLoadingMetrics(false);
+     // VED may have finished its background update while this page was open.
+     setVedRevision(n=>n+1);
     }
    }
   })();
@@ -510,8 +530,8 @@ export default function UnitEconomicsPilotClient(){
    {filters}
    <div className="unit-pilot-top-actions">
     {canClassify&&<button className="unit-button" type="button" disabled={classifying||vedBusy||costUpdating}
-     title="Подобрать недостающие категории на трёх площадках" onClick={()=>setClassRun(n=>n+1)}>
-     {classifying?"Подбор категорий…":"Проверить категории"}
+     title="Подобрать недостающие категории и загрузить выкуп и СПП из MPStats" onClick={()=>setClassRun(n=>n+1)}>
+     {loadingMetrics?"Загрузка MPStats…":classifying?"Подбор категорий…":"Проверить категории"}
     </button>}
     <button className="unit-button" type="button" disabled={vedLoading||vedBusy} onClick={()=>{setVedLoading(true);setVedRevision(x=>x+1)}}>Обновить</button>
     <button className="unit-button" type="button" disabled={vedBusy||classifying} onClick={()=>void reloadPendingVed()}>
@@ -520,7 +540,8 @@ export default function UnitEconomicsPilotClient(){
    </div>
   </div>
 
-  {classError?<p className="unit-pilot-error" role="alert">{classError}</p>:classStatus&&<p className="unit-pilot-notice" role="status">{classStatus}</p>}
+  {classError&&<p className="unit-pilot-error" role="alert">{classError}</p>}
+  {classStatus&&<p className="unit-pilot-notice" role="status">{classStatus}</p>}
   {vedError&&<p className="unit-pilot-error" role="alert"><strong>Синхронизация ВЭД:</strong> {vedError}</p>}
   {costUpdating&&<p className="unit-pilot-notice" role="status">Пересчитываем себестоимость и подбор цен по тарифным ступеням…</p>}
   {costUpdateError&&<p className="unit-pilot-error" role="alert"><strong>Пересчёт себестоимости:</strong> {costUpdateError}</p>}
