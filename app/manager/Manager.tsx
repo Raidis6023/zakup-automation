@@ -178,6 +178,8 @@ export default function Manager({ scope, yesterday }: Props) {
             errors.push(labels[active[i]] + " — " + message);
           } else {
             const report = result.value;
+            // Only the summary groups model variants. Purchase cost stays per sold pack.
+            for (const item of report.items) if (item.code) item.modelCode=catalog.modelCodes?.[item.code];
             reports.push(report.market === "ozon" && ozon ? { ...report, daily: ozon } : report);
           }
         });

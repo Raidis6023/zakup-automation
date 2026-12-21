@@ -1,3 +1,4 @@
+import EnotImport from "./EnotImport";
 import PageHeader from "../../../ui/PageHeader";
 import MarketplaceCabinets from "../../../ui/MarketplaceCabinets";
 import RatesEditorClient from "../RatesEditorClient";
@@ -7,8 +8,9 @@ import "./finance-settings.css";
 export const dynamic="force-dynamic";
 export default function FinanceSettings() {
   return <main className="ozf-page ozf-workspace-finance ozf-settings-page">
-    <PageHeader variant="financier" title="Цена закупа, ТК Маяк и КМ" description="Закупочные цены, тарифы ТК Маяк и ответственные менеджеры для финансовых отчётов Ozon."
+    <PageHeader variant="financier" title="Цена закупа, ТК Маяк и КМ" description="Закупочные цены, тарифы ТК Маяк и ответственные менеджеры для отчётов Ozon, Wildberries и Яндекс Маркета."
       actions={<MarketplaceCabinets market="ozon" />} />
+    <EnotImport />
     <RatesEditorClient />
   </main>;
 }

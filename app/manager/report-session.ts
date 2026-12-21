@@ -1,7 +1,7 @@
 import type { FinanceMetric, FinancePoint } from "../components/finance/finance-series";
 import type { Figures, MarketReport, Period } from "./report";
 
-export type Catalog = { names: Record<string, string>; catalogIncomplete: boolean };
+export type Catalog = { modelCodes?:Record<string,string>; names: Record<string, string>; catalogIncomplete: boolean };
 export type Snapshot = {
   key: string; period: Period; reports: MarketReport[]; points: FinancePoint[] | null;
   old?: Figures; partial?: boolean; catalog: Catalog; attempt: number;
@@ -27,3 +27,5 @@ export function saveReportView(scope: string, view: ReportView) {
 export function clearReportView() {
   last = undefined;
 }
+
+export function invalidateReportView() { last = undefined; }

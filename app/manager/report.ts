@@ -8,7 +8,7 @@ export type Amount = number | null;
 export type Rank = "A" | "B" | "C";
 export type Figures = Record<"profit" | "revenue" | "advertising" | "storage" | "orders" | "buyouts", Amount>;
 export type Item = Figures & {
-  market: Market; code: string | null; article: string; name: string | null; manager: string;
+  market: Market; modelCode?:string; code: string | null; article: string; name: string | null; manager: string;
   cancellations: Amount; cost: Amount; costUnit: Amount; mayak: Amount; mayakUnit: Amount;
   gaps: string[]; details: Record<string, number | string | null>;
 };
@@ -61,7 +61,7 @@ export function comparable(current: MarketReport[], previous: MarketReport[]){
 }
 
 export function identity(item: Item) {
-  const code = item.code?.trim();
+  const code = item.modelCode || item.code?.trim();
   // Unlinked offers are distinct even when their article strings coincide on two marketplaces.
   const offer = item.market === "wb" ? item.details["Артикул ВБ"] || item.article : item.article;
   return code ? "enot:" + code : item.market + ":" + offer;
@@ -78,9 +78,9 @@ export function products(reports: MarketReport[], catalog: Record<string, string
   const revenues = new Map<Market, { row: Product; cents: number }[]>();
   const rows: Product[] = [];
   for (const [id, items] of groups) {
-    const code = items[0].code?.trim() || "";
+    const code = items[0].modelCode || items[0].code?.trim() || "";
     const ozon = items.find(item => item.market === "ozon" && item.name);
-    const name = ozon?.name || (Object.hasOwn(catalog, code) && catalog[code]) || items[0].name || items[0].article;
+    const name = (items.some(i=>i.modelCode) && catalog[code]) || ozon?.name || (Object.hasOwn(catalog, code) && catalog[code]) || items[0].name || items[0].article;
     const row: Product = {
       ...total(items), id, code, name, managers: { ozon: "", wb: "", yandex: "" },
       ranks: {}, articles: items.map(item => item.article),

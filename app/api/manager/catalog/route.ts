@@ -17,7 +17,7 @@ export async function GET() {
   let catalogIncomplete = false;
   for (let offset = 0; ; offset += 1000) {
     const { data, error } = await db.from("products").select("master_code,name")
-      .not("master_code", "is", null).not("name", "is", null)
+      .eq("is_active",true).not("master_code", "is", null).not("name", "is", null)
       .order("id").range(offset, offset + 999);
     if (error || !data) { catalogIncomplete = true; break; }
     for (const product of data) {
@@ -27,5 +27,7 @@ export async function GET() {
     if (data.length < 1000) break;
   }
 
-  return Response.json({ names: Object.fromEntries(names), catalogIncomplete }, { headers });
+  const models = await db.from("enot_finance_parts").select("bundle,component").eq("report_as_component",true);
+  const modelCodes = Object.fromEntries((models.data??[]).map(x=>[x.bundle,x.component]));
+  return Response.json({ names: Object.fromEntries(names), modelCodes, catalogIncomplete:catalogIncomplete || !!models.error }, { headers });
 }

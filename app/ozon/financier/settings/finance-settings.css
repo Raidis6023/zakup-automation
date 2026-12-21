@@ -167,3 +167,10 @@
     max-height: none;
   }
 }
+
+.enot-import { padding: 16px; line-height: 1.5; margin-bottom: 14px; overflow-wrap:anywhere; }
+.enot-import summary { cursor:pointer; font-weight:650; padding:5px 0; }
+.enot-import fieldset { display:flex; flex-wrap:wrap; gap:14px; align-items:center; border:0; padding: 8px 0; min-width:0; }
+.enot-import input { color:inherit; background:transparent; border:1px solid #8886; border-radius:8px; padding:7px; max-width:100%; }
+.enot-import details { border-top:1px solid #8884; padding:6px 0; max-height:340px; overflow:auto; font-size:13px; }
+.enot-import [role=alert] { color:var(--danger,#cc523d); }

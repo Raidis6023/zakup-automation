@@ -1,3 +1,4 @@
+import {enotLinks,enotPrices} from "../../../../lib/enot-finance";
 import { getOzonCredentials } from "../../../../lib/integrations/secrets";
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
@@ -176,12 +177,12 @@ async function syncMappings(db: ReturnType<typeof createAdminClient>, skus: stri
       "/v3/product/info/list", { sku: missing.slice(i, i + 500) });
     const info = resp.items ?? [];
     const offers = [...new Set(info.map(p => p.offer_id).filter((x): x is string => !!x))];
-    const byOffer = new Map<string, string | null>();
+    const byOffer = new Map<string, string | null>((await enotLinks(db,'ozon')).map(l=>[l.item,l.master_code]));
     for (let j = 0; j < offers.length; j += 500) {
       const { data, error } = await db.from("products").select("offer_id,master_code")
         .in("offer_id", offers.slice(j, j + 500));
       if (error) throw error;
-      for (const p of data ?? []) if (p.offer_id) byOffer.set(p.offer_id, p.master_code);
+      for (const p of data ?? []) if (p.offer_id && p.master_code) byOffer.set(p.offer_id, p.master_code);
     }
     const mapped = info.filter(p => p.sku != null).map(p => ({
       account_key: ACCOUNT, sku: String(p.sku), offer_id: p.offer_id || null,
@@ -261,8 +262,8 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
         .gte("day", from).lte("day", to),
       db.rpc("ozon_finance_report_v3", { p_from: from, p_to: to, p_account_key: ACCOUNT }),
       db.from("ozon_finance_sku_map").select("sku,offer_id,master_code").eq("account_key", ACCOUNT),
-      db.from("ozon_finance_costs").select("master_code,valid_from,unit_cost_rub").lte("valid_from", to).order("valid_from"),
-      db.from("ozon_finance_mayak").select("master_code,valid_from,unit_cost_rub").lte("valid_from", to).order("valid_from"),
+      enotPrices(db,"ozon_finance_costs",to),
+      enotPrices(db,"ozon_finance_mayak",to),
       db.from("ozon_finance_managers").select("master_code,manager_name"),
       db.rpc("ozon_finance_cost_breakdown", { p_from: from, p_to: to }),
       db.rpc("ozon_finance_order_totals", { p_from: from, p_to: to }),
@@ -287,7 +288,7 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
         .lte("date_from",to).gte("date_to",from)
         .order("created_at",{ascending:false}).limit(180),
       db.from("ozon_finance_types").select("type_id,description,name"),
-      db.from("products").select("id,offer_id,master_code,name").limit(2000),
+      db.from("products").select("id,offer_id,master_code,name,is_active").limit(2000),
       db.from("ozon_finance_page_jobs").select("day,status,pages_completed,rows_saved,last_error,updated_at")
         .eq("account_key",ACCOUNT).gte("day",from).lte("day",to).order("day"),
       db.rpc("ozon_finance_unallocated_v3",{p_from:from,p_to:to,p_account:ACCOUNT}),
@@ -623,7 +624,7 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
   }
   // Reference data completeness is independent of whether a finance day
   // was imported. Product listings without master_code must remain visible.
-  const referenceGaps = (productsRes.data as Product[] ?? []).map(product => {
+  const referenceGaps = (productsRes.data as (Product & {is_active?:boolean})[] ?? []).filter(r=>r.is_active!==false).map(product => {
     const master = product.master_code;
     const miss: string[] = [];
     if (!master) miss.push("master_code");
@@ -724,9 +725,9 @@ type WorkbookInput = { master_code?: unknown; manager?: unknown; offer_id?: unkn
 
 async function buildSettings(db: ReturnType<typeof createAdminClient>) {
   const [p, costs, mayak, managers] = await Promise.all([
-    db.from("products").select("master_code,offer_id,name,ozon_product_id").not("master_code", "is", null).limit(2500),
-    db.from("ozon_finance_costs").select("master_code,valid_from,unit_cost_rub").order("valid_from"),
-    db.from("ozon_finance_mayak").select("master_code,valid_from,unit_cost_rub").order("valid_from"),
+    db.from("products").select("master_code,offer_id,name,ozon_product_id").not("master_code", "is", null).eq("is_active",true).limit(2500),
+    enotPrices(db,"ozon_finance_costs"),
+    enotPrices(db,"ozon_finance_mayak"),
     db.from("ozon_finance_managers").select("master_code,manager_name"),
   ]);
   for (const r of [p,costs,mayak,managers]) if (r.error) throw r.error;
@@ -739,6 +740,11 @@ async function buildSettings(db: ReturnType<typeof createAdminClient>) {
       offer_id: product.offer_id || "",
       name: product.name ?? null, cost: null, cost_date: null,
       mayak: null, mayak_date: null, manager: "Не назначен",
+    });
+  }
+  for (const l of (await Promise.all((['wb','ym','ozon'] as const).map(m=>enotLinks(db,m)))).flat()) {
+    if (!l.hidden && !items.has(l.master_code)) items.set(l.master_code, {
+      master_code:l.master_code,offer_id:l.article,name:l.article,cost:null,cost_date:null,mayak:null,mayak_date:null,manager:"Не назначен",
     });
   }
   for (const value of costs.data ?? []) {

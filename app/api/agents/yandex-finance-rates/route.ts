@@ -18,7 +18,7 @@ export async function POST(req:NextRequest){try{
  const table=master?'yandex_finance_rates':'yandex_finance_article_rates',key=master?'master_code':'article',value=master||article;
  const {data:{user}}=await (await createClient()).auth.getUser();if(!user)return NextResponse.json({error:'Требуется авторизация'},{status:401});
  const {data:current,error}=await db.from(table).select('version').eq(key,value).eq('valid_from',day).maybeSingle();if(error)throw error;
- if((current?.version??null)!==(body.expected_version??null))return NextResponse.json({error:'Тариф уже изменён. Обновите расчёт перед сохранением.'},{status:409});
+ if((current?.version??null)!==(body.expected_version===0?null:body.expected_version??null))return NextResponse.json({error:'Тариф уже изменён. Обновите расчёт перед сохранением.'},{status:409});
  const patch={[key]:value,valid_from:day,cost_cents:cost,mayak_cents:mayak,source:'site',updated_by:user.id,updated_at:new Date().toISOString(),version:Number(current?.version??0)+1};
  const saved=current?await db.from(table).update(patch).eq(key,value).eq('valid_from',day).eq('version',current.version).select('*').maybeSingle():await db.from(table).insert(patch).select('*').single();
  if(saved.error?.code==='23505'||!saved.error&&!saved.data)return NextResponse.json({error:'Тариф изменён параллельно. Обновите расчёт.'},{status:409});if(saved.error)throw saved.error;

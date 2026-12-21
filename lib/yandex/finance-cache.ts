@@ -1,3 +1,4 @@
+import {enotLinks,enotPrices,mergeEnotPrices} from '../enot-finance';
 import {attributeAdvertising,advertisingReview,campaignAmounts,type AdBasis} from './advertising-review';
 import {createAdminClient} from '../supabase/admin';
 import {rules,yandexAdsMayBeMissing,type Line,type ConfirmedReturn} from './finance';
@@ -77,9 +78,17 @@ export async function readFinance(from:string,to:string,scheme?:'fbo'|'fbs',adBa
   const selected=lines.filter(l=>l.orderId&&matching.has(l.orderId));lines.length=0;lines.push(...selected);
   const own=orders.filter(o=>matching.has(o.order_id));orders.length=0;orders.push(...own);
  }
- const rates:Rate[]=[];for(let offset=0;;offset+=1000){const {data,error}=await db.from('yandex_finance_rates').select('master_code,valid_from,cost_cents,mayak_cents,version').order('master_code').order('valid_from').range(offset,offset+999);if(error)throw error;rates.push(...data as Rate[]);if(data.length<1000)break;}
+ let rates:Rate[]=[];for(let offset=0;;offset+=1000){const {data,error}=await db.from('yandex_finance_rates').select('master_code,valid_from,cost_cents,mayak_cents,version').order('master_code').order('valid_from').range(offset,offset+999);if(error)throw error;rates.push(...data as Rate[]);if(data.length<1000)break;}
  for(let offset=0;;offset+=1000){const {data,error}=await db.from('yandex_finance_article_rates').select('article,valid_from,cost_cents,mayak_cents,version').order('article').order('valid_from').range(offset,offset+999);if(error)throw error;rates.push(...data.map(r=>({...r,master_code:null})));if(data.length<1000)break;}
  const listings:Listing[]=[];for(let offset=0;;offset+=1000){const {data,error}=await db.from('yandex_products').select('offer_id,master_code,raw_data').order('id').range(offset,offset+999);if(error)throw error;listings.push(...data.map(x=>({offer_id:x.offer_id,master_code:x.master_code,name:x.raw_data?.offer?.name??null})));if(data.length<1000)break;}
+ const [costs,freight,aliases]=await Promise.all([enotPrices(db,'ozon_finance_costs'),enotPrices(db,'ozon_finance_mayak'),enotLinks(db,'ym')]);
+ rates=mergeEnotPrices(rates,costs.data,freight.data);
+ const byOffer=new Map(listings.map(row=>[row.offer_id,row]));
+ for(const alias of aliases){
+  const match=byOffer.get(alias.item);
+  if(match)match.master_code ||= alias.master_code;
+  else listings.push({offer_id:alias.item,master_code:alias.master_code,name:alias.article});
+ }
  const managers=await db.from('yandex_finance_managers').select('master_key,manager_name');if(managers.error)throw managers.error;const managerByKey=new Map(managers.data.map(x=>[x.master_key,x.manager_name]));
 
  // Only confirmed money refunds for returned merchandise. Each must match

@@ -1,3 +1,4 @@
+import {enotLinks,enotPrices,mergeEnotPrices} from "../../../../lib/enot-finance";
 import { invoiceVersion } from "../../../../lib/wb/invoice-versions";
 import { allocateInvoice, promotionAllocation } from '../../../../lib/wb/invoice-allocation';
 import {advertisingWindowKey} from "@/lib/wb/advertising-recovery.mjs";
@@ -66,9 +67,10 @@ function groupFinancial(lines:FinanceLine[],rates:Rate[]=[],sharedRates:Map<stri
       const d=String(l.rrDate??l.rrdDt??l.rrdDate??l.saleDt??'').slice(0,10);
       const rate=(rateMap.get(key)??[]).find(r=>r.valid_from<=d);
        const shared=(sharedRates.get(key)??[]).find(r=>r.valid_from<=d);
-      const costCents=rate?.cost_cents??shared?.cost_cents??null;
+      const primary=rate && (!shared||rate.valid_from>shared.valid_from)?rate:shared;
+      const costCents=primary?.cost_cents||shared?.cost_cents||rate?.cost_cents||null;
        const cost=costCents===null?null:Number(costCents)/100;
-      const mayakCents=rate?.mayak_cents??shared?.mayak_cents??null;
+      const mayakCents=l.enotFbs===true?0:primary?.mayak_cents??shared?.mayak_cents??rate?.mayak_cents??null;
        const mayak=mayakCents===null?null:Number(mayakCents)/100;
       if(cost===null)x.cost_missing=true;else{x.cogs_estimate+=(sold?1:-1)*quantity*cost;x.cost_rub=cost;}
       if(sold){if(mayak===null)x.mayak_missing=true;else{x.mayak_estimate+=quantity*mayak;x.mayak_rub=mayak;}}
@@ -162,33 +164,31 @@ export async function GET(request:NextRequest){
   })).map(x=>x.payload);
   const expected=snapshots.reduce((sum,x)=>sum+Number(x.line_count),0);
   if(lines.length!==expected)throw Error('Не совпали дневные строки WB: '+lines.length+' / '+expected);
-  const {data:rates,error:rateError}=await db.from('wb_finance_unit_rates').select('nm_id,valid_from,cost_cents,mayak_cents,version').order('valid_from',{ascending:false});
-  if(rateError)throw rateError;
-
-  // ENOT tariffs are shared across marketplaces; WB-specific tariffs take precedence.
+  const rates=await readPages<Rate>(async(a,b)=>db.from('wb_finance_unit_rates')
+    .select('nm_id,valid_from,cost_cents,mayak_cents,version').order('valid_from').order('nm_id').range(a,b));
+  const aliases=await enotLinks(db,'wb');
+  // Keep historic nmIds even when the item has disappeared from current stocks.
   const [listings,managers]=await Promise.all([
     readPages<{external_id:string;seller_article:string;master_code:string|null}>(async(a,b)=>{const q=await db.from('marketplace_listings').select('external_id,seller_article,master_code').eq('marketplace','wildberries').eq('is_active',true).order('id').range(a,b);return {data:q.data,error:q.error};}),
     Promise.resolve([] as Array<{master_code:string;manager_name:string}>)
   ]);
+  const known=new Map(listings.map(l=>[String(l.external_id),l]));
+  for(const l of aliases){
+    const current=known.get(l.item);
+    if(current) current.master_code ||= l.master_code;
+    else listings.push({external_id:l.item,seller_article:l.article,master_code:l.master_code});
+  }
   const [ymRates,ozonCosts,ozonMayak]=await Promise.all([
-    readPages<{master_code:string;valid_from:string;cost_cents:number|null;mayak_cents:number|null}>(async(a,b)=>{const q=await db.from('yandex_finance_rates').select('master_code,valid_from,cost_cents,mayak_cents').order('master_code').range(a,b);return {data:q.data,error:q.error};}),
-    readPages<{master_code:string;valid_from:string;unit_cost_rub:number}>(async(a,b)=>{const q=await db.from('ozon_finance_costs').select('master_code,valid_from,unit_cost_rub').order('master_code').range(a,b);return {data:q.data,error:q.error};}),
-    readPages<{master_code:string;valid_from:string;unit_cost_rub:number}>(async(a,b)=>{const q=await db.from('ozon_finance_mayak').select('master_code,valid_from,unit_cost_rub').order('master_code').range(a,b);return {data:q.data,error:q.error};})
+    readPages<{master_code:string;valid_from:string;cost_cents:number|null;mayak_cents:number|null;version:number}>(async(a,b)=>
+      db.from('yandex_finance_rates').select('master_code,valid_from,cost_cents,mayak_cents,version').order('master_code').order('valid_from').range(a,b)),
+    enotPrices(db,'ozon_finance_costs',to),enotPrices(db,'ozon_finance_mayak',to)
   ]);
-  const ymByMaster=new Map<string,typeof ymRates>(),costByMaster=new Map<string,typeof ozonCosts>(),mayakByMaster=new Map<string,typeof ozonMayak>();
-  for(const x of ymRates){const arr=ymByMaster.get(x.master_code)??[];arr.push(x);ymByMaster.set(x.master_code,arr);}
-  for(const x of ozonCosts){const arr=costByMaster.get(x.master_code)??[];arr.push(x);costByMaster.set(x.master_code,arr);}
-  for(const x of ozonMayak){const arr=mayakByMaster.get(x.master_code)??[];arr.push(x);mayakByMaster.set(x.master_code,arr);}
   const sharedByMaster=new Map<string,Rate[]>();
-  for(const master of new Set([...ymByMaster.keys(),...costByMaster.keys(),...mayakByMaster.keys()])){
-    const ys=ymByMaster.get(master)??[],cs=costByMaster.get(master)??[],ms=mayakByMaster.get(master)??[];
-    const dates=[...new Set([...ys,...cs,...ms].map(x=>x.valid_from))].sort().reverse();
-    sharedByMaster.set(master,dates.map(d=>{
-      const y=ys.filter(x=>x.valid_from<=d).sort((a,b)=>b.valid_from.localeCompare(a.valid_from))[0];
-      const c=cs.filter(x=>x.valid_from<=d).sort((a,b)=>b.valid_from.localeCompare(a.valid_from))[0];
-      const mayak=ms.filter(x=>x.valid_from<=d).sort((a,b)=>b.valid_from.localeCompare(a.valid_from))[0];
-      return {nm_id:'',valid_from:d,cost_cents:y?.cost_cents??(c?Math.round(Number(c.unit_cost_rub)*100):null),mayak_cents:y?.mayak_cents??(mayak?Math.round(Number(mayak.unit_cost_rub)*100):null),version:0};
-    }));
+  for(const r of mergeEnotPrices(ymRates,ozonCosts.data,ozonMayak.data)){
+    if(!r.master_code)continue;
+    const history=sharedByMaster.get(r.master_code)??[];
+    history.unshift({...r,nm_id:''});
+    sharedByMaster.set(r.master_code,history);
   }
   const masterById=new Map(listings.map(x=>[String(x.external_id),x.master_code]));
   const masterByArticle=new Map(listings.map(x=>[String(x.seller_article),x.master_code]));
@@ -197,14 +197,16 @@ export async function GET(request:NextRequest){
   const scheme=request.nextUrl.searchParams.get('scheme');
   if(scheme!==null&&!['fbw','fbs'].includes(scheme))return NextResponse.json({ok:false,error:'Неверная схема'},{status:400});
   let financialLines=lines;
-  if(scheme){
+  {
    const refFrom=new Date(Date.parse(from+'T00:00:00Z')-45*86400000).toISOString().slice(0,10);
    const sourceOrders=await readPages<{srid:string;warehouse_type:string}>(async(a,b)=>{const q=await db.from('wb_orders').select('srid,warehouse_type').gte('order_date',refFrom+'T00:00:00Z').lte('order_date',to+'T23:59:59Z').order('srid').range(a,b);return {data:q.data,error:q.error};});
-   const srids=new Set(sourceOrders.filter(o=>(o.warehouse_type==='Склад WB'?'fbw':o.warehouse_type==='Склад продавца'?'fbs':null)===scheme).map(o=>o.srid));
+   const bySrid=new Map(sourceOrders.filter(o=>o.srid).map(o=>[o.srid,o.warehouse_type==='Склад WB'?'fbw':o.warehouse_type==='Склад продавца'?'fbs':null]));
    financialLines=lines.filter(l=>{
     const office=String(l.officeName??'').toLowerCase();
     const kind=office==='склад wb'?'fbw':office.includes('склад поставщика')||office.includes('склад продавца')?'fbs':null;
-    return kind?kind===scheme:srids.has(String(l.srid??''));
+    const model=kind??bySrid.get(String(l.srid??''));
+    l.enotFbs=model==='fbs';
+    return !scheme||model===scheme;
    });
   }
   const allGrouped=groupFinancial(financialLines,(rates??[]) as Rate[],sharedByNm);
