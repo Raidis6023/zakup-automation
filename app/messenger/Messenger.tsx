@@ -91,7 +91,7 @@ function Icon({ name }: { name: keyof typeof glyphs }) {
 
 function Delivery({ read, delivered }: { read: number; delivered:boolean }) {
   const title = read ? "Прочитано · " + read : delivered ? "Доставлено" : "Отправлено";
-  return <span className={styles.delivery} data-read={Boolean(read)} aria-label={title} title={title} role="img">
+  return <span className={styles.delivery} data-read={Boolean(read)} aria-label={title} role="img">
     <svg viewBox="0 0 24 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="m2 8 4 4 9-9" />
       {(read > 0 || delivered) && <path d="m8 8 4 4 9-9" />}
@@ -689,20 +689,20 @@ function Conversation({ returnToResults, chats, prefs, onQuick, detailsOpen, set
           jump={id=>{setDiscussion(null);jumpTo(id)}} reply={m=>{setDiscussion(null);changeDraft({body,quote:{id:m.id,name:m.sender_name,text:(m.body||m.file_name||"Стикер").slice(0,180)}});requestAnimationFrame(()=>textarea.current?.focus())}}/>}
       <header className={styles.chatHeader}>
         <button type="button" className={styles.back} onClick={onBack} aria-label="К списку чатов"><Icon name="back" /></button>
-        <button type="button" className={styles.identity} aria-label="Сведения о чате" title="Открыть профиль и вложения" onClick={()=>setDetailsOpen(true)}>
+        <button type="button" className={styles.identity} aria-label="Сведения о чате" onClick={()=>setDetailsOpen(true)}>
         <Avatar name={chat.title} path={chat.avatar_path} client={client} symbol={chat.group_avatar} />
         <span className={styles.chatTitle}>
-          <strong title={chat.title}>{chat.title}</strong>
+          <strong aria-description={chat.title}>{chat.title}</strong>
           <span data-active={!!typing||(!chat.is_group&&peers[0]?.online)}>{typing?(chat.is_group?typing.name+" ":"")+(typing.recording?"записывает голосовое…":"печатает…"):chat.is_group?[kinds[chat.kind],chat.order_ref,chat.member_count+" участников",people.filter(p=>p.online).length+" в сети"].filter(Boolean).join(" · "):status(peers[0])}</span>
         </span></button>
         <div className={`${styles.filters} ${styles.chatActions}`} aria-label="Разделы чата">
-          {chat.is_group&&<button type="button" className={styles.topicButton} aria-label={"Обсуждения"+(fresh?" · "+fresh:"")} title="Обсуждения" onClick={()=>browse(true)}>
+          {chat.is_group&&<button type="button" className={styles.topicButton} aria-label={"Обсуждения"+(fresh?" · "+fresh:"")} onClick={()=>browse(true)}>
             <ChatIcon name="threads"/><span>Обсуждения</span>{!!fresh&&<b>{fresh}</b>}
           </button>}
-          {!files && <button type="button" className={styles.iconButton} aria-label="Поиск сообщений" title="Поиск сообщений в чате"
+          {!files && <button type="button" className={styles.iconButton} aria-label="Поиск сообщений"
             disabled={loadingOlder} onClick={() => setDiscussion("search")}><Icon name="search" /></button>}
           {files&&<button type="button" aria-pressed={!files} onClick={() => selectPanel(false)} disabled={loadingOlder || sending}>Чат</button>}
-          <button type="button" className={styles.iconButton} aria-label="Действия с чатом" title="Действия с чатом" onClick={e=>onOptions(below(e.currentTarget))}><ChatIcon name="more"/></button>
+          <button type="button" className={styles.iconButton} aria-label="Действия с чатом" onClick={e=>onOptions(below(e.currentTarget))}><ChatIcon name="more"/></button>
         </div>
       </header>
       {returnToResults&&<button className={styles.pinnedStrip} type="button" onClick={returnToResults}>← К результатам поиска</button>}
@@ -752,7 +752,7 @@ function Conversation({ returnToResults, chats, prefs, onQuick, detailsOpen, set
                 {message.sticker ? <Sticker id={message.sticker} /> : message.body && <MessageText text={message.body} large={largeEmoji} />}
               </>;
               const status = <footer className={styles.messageStatus}>
-                {message.saved&&<span title="В избранном">★</span>}{message.pinned&&<Icon name="pin"/>}{message.decision&&<span>✓ Решение</span>}{message.edited&&!message.removed&&<span>изм.</span>}
+                {message.saved&&<span aria-description="В избранном">★</span>}{message.pinned&&<Icon name="pin"/>}{message.decision&&<span>✓ Решение</span>}{message.edited&&!message.removed&&<span>изм.</span>}
                 <time dateTime={message.created_at}>{time.format(written)}</time>
                 {own && <Delivery delivered={peers.some(p=>p.delivered>=message.id&&p.joined<message.id)} read={readers.filter(reader => reader.last_read >= message.id && reader.joined_after < message.id).length} />}
               </footer>;
@@ -769,7 +769,7 @@ function Conversation({ returnToResults, chats, prefs, onQuick, detailsOpen, set
                     }}>
                     {!!selection.length&&!message.removed&&<input className={styles.messageCheck} type="checkbox" aria-label={"Выбрать сообщение "+message.id} checked={selection.includes(message.id)} onChange={()=>toggleSelected(message.id)}/>}
 
-                    {!own && chat.is_group && <span className={styles.avatarSlot} title={continues ? undefined : message.sender_name}>
+                    {!own && chat.is_group && <span className={styles.avatarSlot} aria-description={continues ? undefined : message.sender_name}>
                       {!continues && <Avatar name={message.sender_name} path={message.avatar_path} client={client} />}
                     </span>}
                     <article onContextMenu={e=>{if(!selection.length&&!message.removed&&!window.getSelection()?.toString()){e.preventDefault();showMenu(message,{x:e.clientX,y:e.clientY})}}} onDoubleClick={e=>{if(!selection.length&&prefs.quick&&!message.removed&&!(e.target as Element).closest("button,a,video,audio,input")){window.getSelection()?.removeAllRanges();void react(message,prefs.quick)}}}
@@ -846,10 +846,10 @@ function Conversation({ returnToResults, chats, prefs, onQuick, detailsOpen, set
           </div>}
           {moreFiles.length>0&&<div className={styles.tools}>{moreFiles.map((f,i)=><button type="button" key={i} onClick={()=>onFileChange((savedFile??[]).filter((_,n)=>i+1!==n))}>{f.file.name} ×</button>)}</div>}
           {formatting&&<div className={styles.formatBar}>
-            <button type="button" aria-label="Жирный" title="Жирный" onClick={()=>wrap("**")}><b>B</b></button>
-            <button type="button" aria-label="Курсив" title="Курсив" onClick={()=>wrap("_")}><i>I</i></button>
-            <button type="button" aria-label="Зачёркнутый" title="Зачёркнутый" onClick={()=>wrap("~~")}><s>S</s></button>
-            <button type="button" disabled={!body.trim()||!!quote||!!file} title="Для текстовых сообщений без цитаты" onClick={()=>plan(true)}>Отложить</button></div>}
+            <button type="button" aria-label="Жирный" onClick={()=>wrap("**")}><b>B</b></button>
+            <button type="button" aria-label="Курсив" onClick={()=>wrap("_")}><i>I</i></button>
+            <button type="button" aria-label="Зачёркнутый" onClick={()=>wrap("~~")}><s>S</s></button>
+            <button type="button" disabled={!body.trim()||!!quote||!!file} aria-description="Для текстовых сообщений без цитаты" onClick={()=>plan(true)}>Отложить</button></div>}
           {mention&&suggestions.length>0&&<div className={styles.suggestions} role="listbox" id="mention-suggestions" aria-label="Участники чата">
            {suggestions.map((person,index)=><button type="button" role="option" aria-selected={index===highlight} key={person.id} id={"participant-"+index}
              onMouseDown={event=>event.preventDefault()} onClick={()=>pickMention(person)}>
@@ -1085,35 +1085,35 @@ export default function Messenger() {
         }}/>}
       {(!online||error)&&<div role="status" className={styles.network}>{online?error:"Нет связи. Черновик остаётся на устройстве."}</div>}
       <aside className={styles.sidebar} aria-label="Чаты">
-        <button className={styles.resize} aria-label="Ширина списка чатов" title="Перетащите или используйте стрелки" onKeyDown={e=>{if(e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();persist({...prefs,width:Math.min(480,Math.max(336,prefs.width+(e.key==="ArrowLeft"?-16:16)))})}}}
+        <button className={styles.resize} aria-label="Ширина списка чатов" aria-description="Перетащите или используйте стрелки" onKeyDown={e=>{if(e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();persist({...prefs,width:Math.min(480,Math.max(336,prefs.width+(e.key==="ArrowLeft"?-16:16)))})}}}
         onPointerDown={e=>e.currentTarget.setPointerCapture(e.pointerId)}
         onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId)){const x=e.clientX-e.currentTarget.parentElement!.getBoundingClientRect().left;P({...prefs,width:Math.min(480,Math.max(336,x))})}}}
         onPointerUp={()=>persist(prefs)} onDoubleClick={()=>persist({...prefs,width:defaults.width})}/>
         <button type="button" className={styles.unfold} aria-label="Развернуть список чатов" onClick={()=>collapse(false)}>»</button>
         <nav className={styles.chatRail} aria-label="Разделы чатов">
           {([["","Все","chat"],["unread","Новые","unread"]] as const).map(([id,label,icon])=>
-           <button type="button" key={id} title={label}
+           <button type="button" key={id} aria-label={label}
              aria-pressed={activeFilter===id}
              onClick={()=>{filter(id);setSearch("")}}>
              <ChatIcon name={icon}/><span>{label}</span>
              {id==="unread"&&!!unseenCount&&<em>{unseenCount}</em>}
            </button>)}
-            <button type="button" aria-label="Поиск по сообщениям" title="Поиск по сообщениям" onClick={()=>setPanel("")}><ChatIcon name="search"/><span>Поиск</span></button>
-          <button type="button" className={styles.fold} title="Свернуть до аватаров" aria-label="Свернуть список чатов" onClick={()=>collapse(true)}><ChatIcon name="collapse"/></button>
-          <button type="button" aria-label={expanded?"Вернуть размер":"Развернуть мессенджер"} title={expanded?"Вернуть размер":"Развернуть мессенджер"} onClick={()=>expand(!expanded)}><ChatIcon name="expand"/></button>
+            <button type="button" aria-label="Поиск по сообщениям" onClick={()=>setPanel("")}><ChatIcon name="search"/><span>Поиск</span></button>
+          <button type="button" className={styles.fold} aria-label="Свернуть список чатов" onClick={()=>collapse(true)}><ChatIcon name="collapse"/></button>
+          <button type="button" aria-label={expanded?"Вернуть размер":"Развернуть мессенджер"} onClick={()=>expand(!expanded)}><ChatIcon name="expand"/></button>
         </nav>
         <div className={styles.inbox}>
         <header className={styles.inboxHeader}>
           <div className={styles.inboxTitle}>
             <h1>Чаты</h1>
             <div className={styles.inboxActions}>
-              <button type="button" className={styles.newChat} onClick={() => setCreating(true)} disabled={!snapshot || !!error} title="Новый чат" aria-label="Новый чат"><Icon name="add" /></button>
+              <button type="button" className={styles.newChat} onClick={() => setCreating(true)} disabled={!snapshot || !!error} aria-label="Новый чат"><Icon name="add" /></button>
             </div>
           </div>
           <div className={styles.search}>
             <Icon name="search" />
             <input aria-label="Поиск чатов" placeholder="Название или заказ" value={search} onChange={event => setSearch(event.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&chats?.length)setSelected(chats[0].id)}} />
-              <button type="button" title="Фильтры чатов" aria-label="Фильтры чатов" onClick={()=>setPanel("filters")}><ChatIcon name="filters"/></button>
+              <button type="button" aria-label="Фильтры чатов" onClick={()=>setPanel("filters")}><ChatIcon name="filters"/></button>
           </div>
           {activeFilter&&!["channel","unread"].includes(activeFilter)&&<button className={styles.filterTag} onClick={()=>filter("")}>{category.startsWith("folder:")?category.slice(7):({orders:"По заказам",personal:"Личные",groups:"Группы",mentions:"Упоминания",pinned:"Закреплённые",muted:"Без звука",archive:"Архив"} as Record<string,string>)[activeFilter]||kinds[activeFilter]} ×</button>}
         </header>
@@ -1135,12 +1135,12 @@ export default function Messenger() {
             <button type="button" className={styles.chatAvatar} aria-label={"Открыть профиль · "+chat.title} onClick={e=>e.currentTarget.parentElement!.clientWidth<100?setSelected(chat.id):profile(chat.id)}>
               <Avatar name={chat.title} path={chat.avatar_path} client={client??undefined} symbol={chat.group_avatar}/>
             </button>
-            <button type="button" className={styles.chat} title={[chat.title,fullDate,sound].filter(Boolean).join(" · ")} aria-label={chat.title+" "+fullDate+" "+sound+(chat.topic_unread?" · Новое в обсуждениях":"")+(chat.unread?" · "+chat.unread+" непрочитанных":"")} aria-current={selected === chat.id ? "true" : undefined} onClick={() => setSelected(chat.id)}>
+            <button type="button" className={styles.chat} aria-label={chat.title+" "+fullDate+" "+sound+(chat.topic_unread?" · Новое в обсуждениях":"")+(chat.unread?" · "+chat.unread+" непрочитанных":"")} aria-current={selected === chat.id ? "true" : undefined} onClick={() => setSelected(chat.id)}>
               <span className={styles.avatarSpacer} aria-hidden="true"/>
               <span className={styles.chatPreview}>
-                <strong title={sound}>{chat.mention?"@ ":""}{chat.title}{sound==="Только упоминания"?" · только @":sound==="Все сообщения"?"":" · тихо"}</strong>
+                <strong aria-description={sound}>{chat.mention?"@ ":""}{chat.title}{sound==="Только упоминания"?" · только @":sound==="Все сообщения"?"":" · тихо"}</strong>
                 <span className={styles.chatPreviewLine}>
-                  {!previewDraft && chat.is_group && chat.preview_sender && <span className={styles.previewSender} title={chat.preview_sender}>
+                  {!previewDraft && chat.is_group && chat.preview_sender && <span className={styles.previewSender} aria-description={chat.preview_sender}>
                     {chat.preview_sender}:
                   </span>}
                   {!previewDraft && chat.preview_sticker && <Sticker id={chat.preview_sticker} thumbnail decorative />}
@@ -1150,15 +1150,14 @@ export default function Messenger() {
                 </span>
               </span>
               <span className={styles.chatStatus}>
-                {chat.last_at && <time dateTime={chat.last_at} title={fullDate}>{!previewDraft&&chat.receipt&&<span data-read={chat.receipt==="read"} aria-label={chat.receipt==="read"?"Прочитано":chat.receipt==="delivered"?"Доставлено":"Отправлено"}>{chat.receipt==="sent"?"✓ ":"✓✓ "}</span>}{chatTimestamp(chat.last_at,today)}</time>}
-                {chat.topic_unread&&<span className={styles.topicBadge} title="Новое в обсуждениях"><ChatIcon name="threads"/></span>}
-                {chat.manual&&!chat.topic_unread&&!chat.unread&&<span className={styles.unread} title="Непрочитанное">•</span>}
+                {chat.last_at && <time dateTime={chat.last_at} aria-description={fullDate}>{!previewDraft&&chat.receipt&&<span data-read={chat.receipt==="read"} aria-label={chat.receipt==="read"?"Прочитано":chat.receipt==="delivered"?"Доставлено":"Отправлено"}>{chat.receipt==="sent"?"✓ ":"✓✓ "}</span>}{chatTimestamp(chat.last_at,today)}</time>}
+                {chat.topic_unread&&<span className={styles.topicBadge} aria-description="Новое в обсуждениях"><ChatIcon name="threads"/></span>}
+                {chat.manual&&!chat.topic_unread&&!chat.unread&&<span className={styles.unread} aria-description="Непрочитанное">•</span>}
                 {chat.unread > 0 && <span className={styles.unread} aria-label={"Непрочитанных · " + chat.unread}>{chat.unread > 99 ? "99+" : chat.unread}</span>}
               </span>
             </button>
             <button className={styles.chatMore} aria-label={"Настроить чат "+chat.title} onClick={e=>optionsFor({id:chat.id,point:below(e.currentTarget)})}><ChatIcon name="more"/></button>
             <button type="button" className={styles.pinChat} disabled={pinning === chat.id} aria-pressed={!!chat.pinned_at}
-              title={chat.pinned_at ? "Открепить чат" : "Закрепить чат"}
               aria-label={(chat.pinned_at ? "Открепить чат " : "Закрепить чат ") + chat.title}
               onClick={() => void togglePin(chat)}><Icon name="pin" /></button>
             </div>

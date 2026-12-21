@@ -123,7 +123,7 @@ export default function VedTariffEditor() {
                   value={amount} disabled={saving} onChange={event => setAmount(event.target.value)}/>
                   : <strong>{row ? fmt(Number(row.amount),item.section === "Курсы") : "Не установлено"} <small>{row && item.unit}</small></strong>}
                 {editing && data?.canEdit && !item.automatic && !active && <Button variant="secondary" className="ved-tariffs-edit-button"
-                  onClick={() => edit(item.key,row)} disabled={saving} title="Редактировать" aria-label={"Редактировать " + item.title}>
+                  onClick={() => edit(item.key,row)} disabled={saving} aria-label={"Редактировать " + item.title}>
                   <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="m4 20 4-.8L20 7l-3-3L5 16zM14 7l3 3"/></svg>
                 </Button>}
               </div>

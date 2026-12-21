@@ -131,8 +131,8 @@ function StockLine({row:r,onClick}:{row:StockRow;onClick:()=>void}) {
       </button>
       {r.masterCode && <div className="stocks-tiny">Код: {r.masterCode}</div>}
     </td>
-    <td className="right">{num(r.avedex)}{r.missingAvedex && <span title="Нет строки в последнем Excel"> *</span>}</td>
-    <td className="right">{num(r.oh)}{r.missingOh && <span title="Нет строки в последнем Excel"> *</span>}</td>
+    <td className="right">{num(r.avedex)}{r.missingAvedex && <span aria-description="Нет строки в последнем Excel"> *</span>}</td>
+    <td className="right">{num(r.oh)}{r.missingOh && <span aria-description="Нет строки в последнем Excel"> *</span>}</td>
     <td className="right"><strong>{num(r.avedex + r.oh)}</strong></td>
     <td className="right">{diff(r.aDelta)}</td><td className="right">{diff(r.oDelta)}</td>
   </tr>;

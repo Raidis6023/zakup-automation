@@ -58,7 +58,7 @@ function Detail({tool:t,row:r}:{tool:Tool;row:Row}){
     {d&&<>
       <div className="usage-series"><strong>Результаты по дням</strong>
         <div className="usage-bars" role="group" aria-label="Динамика результатов">
-          {d.timeline.map(a=><span key={a.day} title={date(a.day)+" · "+n(a.value)}
+          {d.timeline.map(a=><span key={a.day} aria-description={date(a.day)+" · "+n(a.value)}
             data-gap={a.value==null} style={{height:a.value==null?"100%":Math.max(2,100*a.value/Math.max(1,...d.timeline.map(x=>x.value??0)))+"%"}}/>)}
         </div>
         <div className="usage-line"><span>{date(d.timeline[0].day)}</span><span>Штриховка — нет данных</span><span>{date(d.timeline[d.timeline.length-1].day)}</span></div>

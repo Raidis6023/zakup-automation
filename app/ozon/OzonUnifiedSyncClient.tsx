@@ -101,7 +101,7 @@ export default function OzonUnifiedSyncClient() {
             : "ozon-unified-sync-note ozon-unified-sync-note--error"
           : "ozon-unified-sync-note"
         }
-        title={result
+        aria-description={result
           ? [result.message, result.warning].filter(Boolean).join(" ")
           : blockedReason
         }

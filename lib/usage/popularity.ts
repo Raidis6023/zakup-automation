@@ -12,7 +12,7 @@ type WindowData = {
 
 // Use the same page codes as UsageObserver. Several URLs can identify one
 // process, but the same report on two marketplaces has separate audiences.
-const routes = [...Object.keys(pages), "/orders/item", "/zakup/order/item",
+const routes = [...Object.keys(pages), "/ved/orders/item", "/zakup/order/item",
   ...MARKETPLACE_PAGE_ROUTES.map(r => r.internalPath)];
 const tracked = new Map<string, { tool: Tool; market: Market; modes: Set<string> }>();
 for (const path of routes) {

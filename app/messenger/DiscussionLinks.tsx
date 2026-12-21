@@ -18,6 +18,7 @@ export async function discussion<T>(client:Client,op:string,args:Record<string,u
   if(error)throw error;
   return data as T;
 }
+// Keep the original discussion keys so links saved before the /ved prefix still match.
 const paths = {
   "Артикул":"/sku-list?taskProduct=",
   "Заказ":"/orders/",
@@ -38,7 +39,7 @@ export function objectPath(kind:string,value:string){
       else if(kind==="Поставщик")key=url.searchParams.get("supplier")||"";
       else if(kind==="Коммерческое предложение")key=url.searchParams.get("offerId")||"";
       else if(kind==="Задача")key=url.searchParams.get("task")||"";
-      else key=url.pathname.match(/^\/(?:ved-orders|orders|zakup\/order)\/([\w-]+)\/?$/)?.[1]||"";
+      else key=url.pathname.match(/^\/(?:ved-orders|ved\/orders|orders|zakup\/order)\/([\w-]+)\/?$/)?.[1]||"";
     }catch{return ""}
   }
   if(!key||(!["Артикул","Поставщик"].includes(kind)&&!/^[-a-z0-9_]+$/i.test(key)))return "";
@@ -68,11 +69,11 @@ export function DiscussionLinks({path}:{path?:string}) {
   const [items,set]=useState<Topic[]>();
   const [error,fail]=useState(false);
   async function lookup(){
-    const current=path??window.location.pathname;
+    const current=(path??window.location.pathname).replace(/^\/ved\//,"/");
     fail(false);
     try {
       const client=createClient();
-      const id=current.match(/^\/(?:ved-orders|orders|zakup\/order)\/([\w-]+)$/)?.[1];
+      const id=current.match(/^\/(?:ved-orders|ved\/orders|orders|zakup\/order)\/([\w-]+)$/)?.[1];
       const keys=id?["/orders/"+id,"/zakup/order/"+id]:[current];
       const result=await Promise.all(keys.map(p=>discussion<Topic[]>(client,"linked",{path:p})));
       set(result.flat());

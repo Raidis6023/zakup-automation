@@ -1260,7 +1260,7 @@ export default function WbProductsTableClient({
 
                             <td
                               className="wb-products-seller-cell marketplace-sales-article"
-                              title={
+                              aria-description={
                                 row.sellerArticle
                                 ??
                                 undefined

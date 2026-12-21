@@ -887,7 +887,7 @@ function ProductPhoto(
 
       rel="noreferrer"
 
-      title={
+      aria-label={
         article
           ? `Открыть фото ${article}`
           : "Открыть фото"
@@ -4796,7 +4796,7 @@ export default function VedOrderDetailClient(
             <span>Ответственный: <strong>{order.preparation_responsible_name ?? "—"}</strong></span>
             <span>Отдел: <strong>{order.preparation_department === "analytics" ? "Аналитика" :
               order.preparation_department === "procurement" ? "Закуп" : "—"}</strong></span>
-            <time dateTime={order.created_at} title="Дата создания">{formatDate(order.created_at)}</time>
+            <time dateTime={order.created_at} aria-description="Дата создания">{formatDate(order.created_at)}</time>
             {(!preparationEditable || order.ved_responsible_name) &&
               <span>Ответственный ВЭД: <strong>{order.ved_responsible_name ?? "не назначен"}</strong></span>}
           </div>
@@ -4899,7 +4899,7 @@ export default function VedOrderDetailClient(
                             <ProductPhoto url={item.photo_url} article={item.our_article_snapshot} size={38} />
                             <button type="button" className="ved-order-item-toggle" aria-expanded={selected}
                               aria-controls={selected ? "ved-order-item-detail" : undefined}
-                              title={name} onClick={event => {
+                              aria-label={name} onClick={event => {
                                 event.stopPropagation();
                                 toggleItem(item.id);
                               }}>{name}</button>

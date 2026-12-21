@@ -114,12 +114,6 @@
 .ozf-ozon-finance .ozf-data-details { margin-block: var(--ui-space-2); color: var(--ws-text-secondary); }
 .ozf-ozon-finance .ozf-data-details > summary { cursor: pointer; font: var(--ui-font-label); }
 
-.workspace-content--module .ozf-ozon-finance > .ozf-heading.workspace-page-header {
-  padding-inline-end: var(--ui-space-4) !important;
-  align-items: center;
-}
-.ozf-ozon-finance > .ozf-heading .header-actions { display: flex; width: auto; margin: 0 0 0 auto; }
-
 .ozf-article-dialog {
   position: fixed;
   inset: 0;

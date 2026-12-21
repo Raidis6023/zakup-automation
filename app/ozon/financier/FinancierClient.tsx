@@ -1,7 +1,7 @@
 "use client";
 import {useFinanceState,useInitialReport} from '../../components/finance/finance-view';
 import { DateField } from "@/app/ui/WorkspaceDateFields";
-import MarketplaceCabinets from "../../ui/MarketplaceCabinets";
+import Link from "next/link";
 import {clearFinanceSeries} from '../../components/finance/finance-series-cache';
 import OzonMissingRateEditor from "./OzonMissingRateEditor";
 import OrderFulfillmentPanels from "../../components/finance/OrderFulfillmentPanels";
@@ -457,7 +457,6 @@ export default function FinancierClient() {
   return (
     <section className="ozf-layout">
       <div className="ozf-panel ozf-filters">
-        <MarketplaceCabinets market="ozon" />
         <label>С даты<DateField max={isoShift(-1)} value={from} onChange={e=>setFrom(e.target.value)} disabled={busy}/></label>
         <label>По дату (включительно)<DateField max={isoShift(-1)} value={to} onChange={e=>setTo(e.target.value)} disabled={busy}/></label>
         <label>КМ<select disabled={busy||loading} value={pendingManager} onChange={e=>setPendingManager(e.target.value)}>
@@ -470,8 +469,9 @@ export default function FinancierClient() {
 setAdsStatus((daily?(daily.ok?'CPC по SKU за '+daily.day+': '+String(daily.rows_saved??0)+' строк, '+Number(daily.expense_rub??0).toLocaleString('ru-RU')+' ₽. ':'Оперативная реклама: '+String(daily.error??'ошибка')+'. '):'')+
  'История кампаний: '+String(j.phase??j.error??'неизвестно')+'. Загружено отчётов: '+String(j.reports_processed??0)+'.');
 if(daily?.ok||['report_saved','complete','already_cached'].includes(String(j.phase))){clearFinanceSeries();void load();}}catch(e){setAdsStatus(String(e));setAdsErrors(old=>({...old,[appliedKey]:e instanceof Error?e.message:String(e)}))}finally{setAdsBusy(false)}}}>{adsBusy?'Выгружаем рекламу…':'Продолжить рекламу Ozon'}</button>
+        <Link href={publicMarketplacePath("/ozon/financier/settings")} className="ozf-btn">Настройки</Link>
         <div className="ozf-sync-indicators" role="status" aria-label="Полнота данных за выбранный период">
-          {([["Финансы",syncIndicators.finance],["Реклама",syncIndicators.advertising]] as const).map(([label,status])=><div key={label} className="ozf-sync-indicator" data-tone={status.tone} title={status.detail}>
+          {([["Финансы",syncIndicators.finance],["Реклама",syncIndicators.advertising]] as const).map(([label,status])=><div key={label} className="ozf-sync-indicator" data-tone={status.tone} aria-description={status.detail}>
             <strong>{label}</strong><span>{status.text}</span>{status.detail&&<small>{status.detail}</small>}
           </div>)}
         </div>

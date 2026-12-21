@@ -83,7 +83,7 @@ export function DocumentPreview({
       {error ? (
         <small role="alert">{error}</small>
       ) : pdf ? (
-        <iframe title={name} className={s.pdf} src={pdf} />
+        <iframe aria-label={name} className={s.pdf} src={pdf} />
       ) : text ? (
         <>
           <small>Текст документа без оформления · до 500 абзацев</small>

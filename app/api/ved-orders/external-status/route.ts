@@ -21,8 +21,8 @@ export async function POST(request:NextRequest){
  });
  const data=await response.json().catch(()=>null);
  if(!response.ok)return NextResponse.json({ok:false,error:data?.message||"Не удалось изменить статус"},{status:422});
- revalidatePath("/ved");
+ revalidatePath("/ved/orders");
  revalidatePath("/zakup");
- revalidatePath("/ved-orders/"+input.id);
+ revalidatePath("/ved/orders/"+input.id);
  return NextResponse.json({ok:true});
 }

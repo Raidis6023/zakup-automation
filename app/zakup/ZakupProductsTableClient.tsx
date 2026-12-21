@@ -318,7 +318,7 @@ function SortableHeader({
     >
       <button
         type="button"
-        title={column.hint}
+        aria-description={column.hint}
         className={[
           "zakup-sort-button",
           column.align === "center" ? "zakup-sort-button--center" : "zakup-sort-button--left",

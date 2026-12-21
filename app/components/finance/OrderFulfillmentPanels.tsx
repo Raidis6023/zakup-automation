@@ -49,7 +49,7 @@ function SchemeTable({market,scheme,from,to}:{market:Market;scheme:string;from:s
    <tbody>{rows.map((r,i)=><Fragment key={r.article+'-'+i}>
     <tr>{fields.map(([key])=><td key={key}
       className={key==='profit'&&typeof r.profit==='number'?(r.profit<0?'ozf-bad':'ozf-good'):
-      ['cogs','mayak','storage','packing'].includes(key)&&typeof r[key]==='number'?'ozf-bad':''} title={r.note}>
+      ['cogs','mayak','storage','packing'].includes(key)&&typeof r[key]==='number'?'ozf-bad':''} aria-description={r.note}>
       {key==='article'?<><button className="ozf-article-btn" type="button" aria-expanded={expanded===r.article}
         onClick={()=>setExpanded(expanded===r.article?null:r.article)}>
         {expanded===r.article?'▾':'▸'} {r.article}</button><CopyArticle article={r.article}/></>:value(r,key)}</td>)}

@@ -48,7 +48,7 @@ export function MessageActions({
     <>
       <div className={s.messageActions}>
         {onReply && (
-          <button type="button" aria-label="Ответить" title="Ответить" onClick={onReply}>
+          <button type="button" aria-label="Ответить" onClick={onReply}>
             <ChatIcon name="reply" />
           </button>
         )}
@@ -56,7 +56,6 @@ export function MessageActions({
           type="button"
           aria-label="Действия с сообщением"
           aria-haspopup="dialog"
-          title="Ещё"
           onClick={(e) => {
             const r = e.currentTarget.getBoundingClientRect();
             onMore({ x: r.left + r.width / 2, y: r.bottom + 5 });
@@ -74,7 +73,6 @@ export function MessageActions({
               aria-pressed={r.mine}
               disabled={disabled}
               aria-label={(allReactions.find(([v]) => v === r.emoji)?.[1] || r.emoji) + " · " + r.count}
-              title={allReactions.find(([v]) => v === r.emoji)?.[1] || r.emoji}
               onClick={() => onReaction(r.emoji)}
             >
               <ReactionArt emoji={r.emoji} /> {r.count}

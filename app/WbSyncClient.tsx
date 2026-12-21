@@ -1412,7 +1412,7 @@ export default function WbSyncClient({
           topMessageClass
         }
 
-        title={
+        aria-description={
           topMessage
           ||
           undefined

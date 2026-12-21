@@ -628,11 +628,6 @@ export default function HomeRightPanel() {
             ? "Свернуть правую панель"
             : "Развернуть правую панель"
         }
-        title={
-          open
-            ? "Свернуть панель"
-            : "Развернуть панель"
-        }
       >
         <ToggleIcon />
       </button>
@@ -941,9 +936,6 @@ export default function HomeRightPanel() {
                             }
 
                             aria-label=
-                              "Убрать уведомление"
-
-                            title=
                               "Убрать уведомление"
                           >
                             <DismissIcon />

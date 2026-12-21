@@ -522,11 +522,11 @@ export async function createVedOrderDraft(
   );
 
   revalidatePath(
-    "/orders"
+    "/ved/orders"
   );
 
   revalidatePath(
-    `/orders/${result.order_id}`
+    `/ved/orders/${result.order_id}`
   );
 
 
@@ -558,8 +558,8 @@ export async function refreshVedOrderPhotos(orderId: string) {
 
   const result = await syncVedOrderPhotos(orderId);
 
-  revalidatePath(`/orders/${orderId}`);
-  revalidatePath("/orders");
+  revalidatePath(`/ved/orders/${orderId}`);
+  revalidatePath("/ved/orders");
 
   return result;
 }
@@ -812,7 +812,7 @@ export async function createChinaTransportDraft(input: {
     }
     revalidatePath("/zakup");
     revalidatePath("/zakup/order");
-    revalidatePath("/ved");
+    revalidatePath("/ved/orders");
     return { orderId: data };
   } catch (error) {
     console.error("[ZAKUP_DRAFT]", error);

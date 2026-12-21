@@ -4,6 +4,7 @@ import type {
 } from "next";
 
 import WorkspaceRouteFrame from "./WorkspaceRouteFrame";
+import WorkspaceHints from "./ui/WorkspaceHints";
 import { SIDEBAR_COLLAPSED_KEY } from "./ui/sidebar-motion";
 import { defaultPalette, systemDarkQuery, themeModeKey, themePaletteCss, themePaletteKey, themePalettes } from "./ui/theme-palettes";
 
@@ -90,6 +91,7 @@ export default function RootLayout({
       </head>
 
       <body>
+        <WorkspaceHints />
         <WorkspaceRouteFrame>
           {children}
         </WorkspaceRouteFrame>

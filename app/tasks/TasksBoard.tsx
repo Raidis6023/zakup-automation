@@ -111,8 +111,7 @@ function NotesRow({ note, now, busy, onAction }: {
     <td><StatusCell value={note.status} editable={!busy}
       onChange={value => void onAction("note_update", { id: note.id, status: value })} /></td>
     <td className="tasks-actions-cell">
-      <button className="tasks-delete-task" type="button"
-        title="Удалить заметку" aria-label="Удалить заметку" disabled={busy}
+      <button className="tasks-delete-task" type="button" aria-label="Удалить заметку" disabled={busy}
         onClick={() => void onAction("note_delete", { id: note.id })}>
         <TrashIcon />
       </button>

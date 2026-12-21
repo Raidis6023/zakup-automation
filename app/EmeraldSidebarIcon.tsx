@@ -168,11 +168,8 @@ export default function EmeraldSidebarIcon({ kind }: { kind: Kind }) {
   if (kind === "references") {
     return (
       <svg className="emerald-sidebar-glyph" viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M6 5.5h10.5a4 4 0 0 1 4 4V24H10a4 4 0 0 0-4 .5z" />
-        <path d="M6 5.5V25a4 4 0 0 1 4-4h10.5" />
-        <path d="M10 10h6.5M10 13.5h6.5" />
-        <circle cx="22" cy="21.5" r="3" />
-        <path d="m24.2 23.7 2.7 2.7" />
+        <path d="M6 24.5v-17A3.5 3.5 0 0 1 9.5 4H25v17H9.5a3.5 3.5 0 0 0 0 7H25M23 21v7" />
+        <path d="M11 9h9M11 13h6" />
       </svg>
     );
   }
@@ -189,9 +186,9 @@ export default function EmeraldSidebarIcon({ kind }: { kind: Kind }) {
 
   return (
     <svg className="emerald-sidebar-glyph" viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8">
-      <rect x="5" y="2.7" width="22" height="26.6" rx="4" />
-      <rect x="9" y="7" width="14" height="5.3" rx="1.1" />
-      <path strokeLinecap="round" d="M10 17h2M17 17h2M23 17h.1M10 22h2M17 22h2M23 22h.1" />
+      <rect x="5" y="3" width="22" height="26" rx="3.5" />
+      <rect x="9" y="7" width="14" height="5" rx="1" />
+      <path strokeLinecap="round" strokeWidth="2.4" d="M10 17.5h1m4.5 0h1m4.5 0h1M10 23h1m4.5 0h1m4.5 0h1" />
     </svg>
   );
 }

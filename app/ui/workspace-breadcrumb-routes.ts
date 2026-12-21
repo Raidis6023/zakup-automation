@@ -24,12 +24,13 @@ const routes: Record<string, RouteSpec> = {
   "/logistics-import": {
     label: "Импорт логистики", shortLabel: "Габариты", parent: "/zakup/reference",
   },
-  "/orders": { label: "Заказы" },
-  "/commercial-offers": { label: "Коммерческие предложения" },
-  "/registry": { label: "Реестр товаров и расчётов" },
-  "/registry/calculator": { label: "Калькулятор ВЭД", parent: "/registry" },
-  "/documents": { label: "Документы" },
-  "/references": { label: "Справочники ВЭД" },
+  "/ved": { label: "ВЭД" },
+  "/ved/orders": { label: "Заказы", parent: "/ved" },
+  "/ved/commercial-offers": { label: "Коммерческие предложения", parent: "/ved" },
+  "/ved/registry": { label: "Реестр товаров и расчётов", parent: "/ved" },
+  "/ved/registry/calculator": { label: "Калькулятор ВЭД", parent: "/ved/registry" },
+  "/ved/documents": { label: "Документы", parent: "/ved" },
+  "/ved/references": { label: "Справочник", parent: "/ved" },
   "/analytics": { label: "Аналитика" },
   "/analytics/new-products": { label: "Новые товары", parent: "/analytics" },
   "/analytics/reference": { label: "Справочник", parent: "/analytics" },
@@ -77,7 +78,7 @@ const segmentLabels: Record<string, string> = {
   "logistics-import": "Импорт логистики",
   "commercial-offers": "Коммерческие предложения",
   "registry": "Реестр товаров и расчётов",
-  "references": "Справочники ВЭД",
+  "references": "Справочник",
   "documents": "Документы",
   "orders": "Заказы",
   "sku-list": "Список артикулов",
@@ -131,16 +132,16 @@ function getFallback(pathname: string): RouteSpec {
 
 export function canonicalWorkspacePath(pathname: string): string {
   const path = pathname.replace(/\/+$/, "") || "/";
-  if (path === "/ved" || path === "/ved-orders") return "/orders";
-  if (path.startsWith("/ved-orders/")) return "/orders" + path.slice("/ved-orders".length);
-  if (path.startsWith("/ved/")) return path.slice("/ved".length);
+  if (path === "/ved" || path === "/ved-orders") return "/ved/orders";
+  if (path.startsWith("/ved-orders/")) return "/ved/orders" + path.slice("/ved-orders".length);
+  if (/^\/(?:orders|commercial-offers|registry|documents|references)(?:\/|$)/.test(path)) return "/ved" + path;
   return canonicalMarketplacePath(path);
 }
 
 export function procurementSection(path: string, orderSource: "zakup" | "ved" | null) {
   if (path === "/zakup") return "procurement-demand";
   if (path === "/zakup/order" || path.startsWith("/zakup/order/") ||
-      (path.startsWith("/orders/") && orderSource === "zakup")) return "procurement-order";
+      (path.startsWith("/ved/orders/") && orderSource === "zakup")) return "procurement-order";
   if (["/zakup/reference", "/stocks", "/stock-import", "/responsible-storage-import", "/logistics-import"]
     .some(section => path === section || path.startsWith(section + "/"))) return "procurement-reference";
   return null;
@@ -191,13 +192,14 @@ export function workspaceBreadcrumbs(
       { label: "Расчёт потребности", href: path },
     ];
   }
-  if (path.startsWith("/zakup/order/") || (path.startsWith("/orders/") && vedOrderSource === "zakup")) {
+  if (path.startsWith("/zakup/order/") || (path.startsWith("/ved/orders/") && vedOrderSource === "zakup")) {
     return [...workspaceBreadcrumbs("/zakup/order"), { label: "Заказ в Китай", href: path }];
   }
-  if (path.startsWith("/orders/")) {
+  if (path.startsWith("/ved/orders/")) {
     return [
       { label: "Главная", href: "/" },
-      { label: "Заказы", href: "/orders" },
+      { label: "ВЭД", href: "/ved/orders" },
+      { label: "Заказы", href: "/ved/orders" },
       { label: "Заказ в Китай", href: path },
     ];
   }
@@ -211,7 +213,7 @@ export function workspaceBreadcrumbs(
     const entry = routes[current] ?? getFallback(current);
     parents.unshift({
       label: entry.label,
-      href: publicMarketplacePath(current),
+      href: current === "/ved" ? "/ved/orders" : publicMarketplacePath(current),
       ...(entry.shortLabel ? { shortLabel: entry.shortLabel } : {}),
     });
     current = entry.parent ?? "/";

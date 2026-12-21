@@ -703,7 +703,6 @@ export function MessageOptions({
             <button
               key={emoji}
               type="button"
-              title={label}
               aria-label={label}
               aria-pressed={currentReactions.some((r) => r.emoji === emoji && r.mine)}
               onClick={() => {
@@ -722,7 +721,7 @@ export function MessageOptions({
           {([["Недавние", recent], ["Все эмодзи ПАНДЫ", allReactions]] as const).map(([title, list]) =>
             list.length > 0 && <section key={title}>
               <small>{title}</small>
-              {list.map(([emoji,label])=><button key={emoji} type="button" title={label} aria-label={label}
+              {list.map(([emoji,label])=><button key={emoji} type="button" aria-label={label}
                 aria-pressed={currentReactions.some(r=>r.mine && r.emoji===emoji)}
                 onClick={()=>{react(emoji);close()}}><ReactionArt emoji={emoji}/></button>)}
             </section>)}
@@ -830,7 +829,6 @@ export function MessageOptions({
               key={emoji}
               type="button"
               aria-pressed={quick === emoji}
-              title={label}
               aria-label={label}
               onClick={() => {
                 chooseQuick(emoji);

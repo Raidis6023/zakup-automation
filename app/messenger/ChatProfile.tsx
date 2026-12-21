@@ -100,7 +100,6 @@ function Library({
                 key={item.id}
                 className={kind === "media" ? s.tile : s.libraryRow}
                 aria-label={"Перейти к сообщению · " + (item.file_name || item.body.slice(0, 75) || "Стикер")}
-                title={item.file_name || item.body || "Стикер"}
                 onClick={() => open(item.chat_id, item.id)}
               >
                 {kind === "media" ? (
@@ -210,7 +209,7 @@ export function ChatProfile({
           <button
             onClick={e=>S(below(e.currentTarget))}
             aria-pressed={!muted}
-            title={notificationLabel(chat,now)}
+            aria-label={notificationLabel(chat,now)}
           >
             <ChatIcon name={muted ? "mute" : "bell"} />
             {muted ? "Без звука" : chat.mentions_only?"Только @":"Звук"}
@@ -222,7 +221,7 @@ export function ChatProfile({
               Изменить
             </button>
           )}
-          <button onClick={e=>options(below(e.currentTarget))} aria-haspopup="dialog" title="Ещё">
+          <button onClick={e=>options(below(e.currentTarget))} aria-haspopup="dialog" aria-label="Ещё">
             <ChatIcon name="more" />
             Ещё
           </button>

@@ -1,3 +1,4 @@
+import MarketplaceCabinets from "../ui/MarketplaceCabinets";
 import PageHeader from "../ui/PageHeader";
 import HeatmapChart from "./HeatmapChart";
 import { localDay, shiftDay, type Market } from "@/lib/order-heatmap";
@@ -17,7 +18,8 @@ export default function HeatmapPage({ market }: { market: Market }) {
   return (
     <main className="page workspace-ui">
       <div className="container">
-        <PageHeader title="Тепловая карта" description={name + " · Заказы по часам суток"} />
+        <PageHeader title="Тепловая карта" description={name + " · Заказы по часам суток"}
+          actions={market !== "yandex-market" && <MarketplaceCabinets market={market} />} />
         <HeatmapChart market={market} label={label} articleLabel={article} source={source}
           from={shiftDay(today, -7)} to={shiftDay(today, -1)} />
       </div>

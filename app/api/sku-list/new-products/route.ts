@@ -54,7 +54,7 @@ export async function POST(request:NextRequest){
     p_generate_new:body.action==="confirm",p_actor_id:user.id
    });
   }else return NextResponse.json({ok:false,error:"Неизвестная операция"},{status:400});
-  revalidatePath("/sku-list");revalidatePath("/ved");revalidatePath("/zakup");
+  revalidatePath("/sku-list");revalidatePath("/ved/orders");revalidatePath("/zakup");
   return NextResponse.json({ok:true,...result});
  }catch(e){return NextResponse.json({ok:false,error:e instanceof Error?e.message:"Не удалось сохранить"},{status:422});}
 }

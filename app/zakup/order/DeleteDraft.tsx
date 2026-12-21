@@ -20,7 +20,7 @@ export default function DeleteDraft({ id, label }: { id: string; label: string }
   }
   return <>
     {message && <span role="alert">{message}</span>}
-    <button type="button" className="procurement-draft-delete" title="Удалить черновик"
+    <button type="button" className="procurement-draft-delete"
       aria-label={"Удалить черновик «" + label + "»"} disabled={pending} onClick={remove}>
       <TrashIcon />
     </button>

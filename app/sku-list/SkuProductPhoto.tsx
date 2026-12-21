@@ -103,8 +103,7 @@ export default function SkuProductPhoto({ urls, pending, large = false, onExhaus
 
   const ready = Boolean(url && loaded === url);
   const status = url || pending ? "Загрузка фотографии" : "Фото отсутствует в доступных источниках";
-  return <span ref={slot} className={"sku-product-photo" + (large ? " sku-product-photo--large" : "")}
-    title={ready ? undefined : status} aria-label={ready ? undefined : status}>
+  return <span ref={slot} className={"sku-product-photo" + (large ? " sku-product-photo--large" : "")} aria-label={ready ? undefined : status}>
     {!ready && <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
       <rect x="3" y="4" width="18" height="16" rx="3" /><circle cx="9" cy="10" r="2" />
       <path d="m5 17 5-5 3 3 3-3 3 4" strokeLinecap="round" strokeLinejoin="round" />

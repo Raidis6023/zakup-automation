@@ -1,3 +1,4 @@
+import MarketplaceCabinets from "../../ui/MarketplaceCabinets";
 import FinanceWorkspace from "../../components/finance/FinanceWorkspace";
 import PageHeader from "../../ui/PageHeader";
 import WbFinancierClient from "./WbFinancierClient";
@@ -11,6 +12,7 @@ export default function WildberriesFinancierPage() {
     <main className="ozf-page ozf-workspace-finance">
       <PageHeader
         variant="financier"
+        actions={<MarketplaceCabinets market="wildberries" />}
         title="ИИ-финансист Wildberries"
         description="Доходы, расходы и детализация по артикулам. Прибыль появится после загрузки справочников."
       />

@@ -32,7 +32,7 @@ function cell(v: string | number | null | undefined, i: number) {
   if (i === 8) return percent.format(v);
   if (!money.includes(i)) return plain.format(v);
   return <span className={i === 5 ? (v < 0 ? "ozf-bad" : "ozf-good") : undefined}
-    title={v.toLocaleString("ru-RU") + " ₽"}>
+    aria-description={v.toLocaleString("ru-RU") + " ₽"}>
     <span className="mgr-full">{plain.format(v)} ₽</span>
     <span className="mgr-short">{v !== 0 && Math.abs(v) < 1 ? (v > 0 ? "<0,001" : ">−0,001")
       : (Math.abs(v) < 1000 ? small : short).format(v / 1000)}</span>
@@ -75,7 +75,7 @@ export default function Products({ rows, view, onChange }: Props) {
             {sort.col !== i ? " ↕" : sort.dir === 1 ? " ↑" : " ↓"}
           </button></th>)}</tr></thead>
         <tbody>{filtered.length ? filtered.map(r => <tr key={r.id}>{columns.map(([name, get], i) =>
-          <td key={name} title={i === 4 ? r.articles.join(", ") : undefined}>{cell(get(r), i)}</td>)}</tr>)
+          <td key={name} aria-description={i === 4 ? r.articles.join(", ") : undefined}>{cell(get(r), i)}</td>)}</tr>)
           : <tr><td colSpan={columns.length}>{query ? "Нет совпадений" : "Нет данных за период"}</td></tr>}</tbody>
       </table>
     </div>

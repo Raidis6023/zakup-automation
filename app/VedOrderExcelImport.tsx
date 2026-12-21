@@ -147,7 +147,7 @@ export default function VedOrderExcelImport({
   <section className="ved-excel-import" aria-label="Импорт расчётов ВЭД из Excel">
    <div className="ved-excel-heading">
     <strong>Импорт расчётов ВЭД из Excel</strong>
-    {fileName&&<span title={fileName}>{fileName}</span>}
+    {fileName&&<span aria-description={fileName}>{fileName}</span>}
    </div>
    {!preview&&(
     <div
