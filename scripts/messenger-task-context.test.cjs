@@ -1,4 +1,6 @@
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const { orderNumber, threadRoots } = require("../app/messenger/discussion.ts");
 const { taskContext } = require("../app/tasks/taskContext.ts");
 
@@ -14,3 +16,15 @@ assert.deepEqual(taskContext(header + "Тест"), { header, deadline: "22.12.20
 assert.equal(taskContext("Источник · https://example.com\n").source, undefined);
 assert.equal(taskContext("Обычный комментарий").text, "Обычный комментарий");
 console.log("PASS order numbers, nested replies, task context and restricted message links");
+
+// Object shortcuts belong only in Messenger. Regular task creation stays available.
+const app = path.join(__dirname, "..", "app");
+for (const file of fs.readdirSync(app, { recursive: true })) {
+  if (!file.endsWith(".tsx") || file.split(path.sep)[0] === "messenger") continue;
+  const source = fs.readFileSync(path.join(app, file), "utf8");
+  assert.doesNotMatch(source, /<(?:TaskLauncher|ShareToChat|DiscussionLinks)\b|>\s*(?:\+\s*Задача|В чат|Обсуждени[ея])\s*</u, file);
+}
+const discussions = fs.readFileSync(path.join(app, "messenger", "Discussions.tsx"), "utf8");
+assert.match(discussions, /<LinkedTask\b/);
+assert.match(discussions, /Создать задачу/);
+console.log("PASS messenger-only object shortcuts");

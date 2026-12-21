@@ -1,6 +1,5 @@
 "use client";
 
-import { TaskLauncher } from "@/app/tasks/TaskComposer";
 import { marketCode, onRead, track } from "@/lib/usage/client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -371,7 +370,6 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo }: {
         </article>}
       </dialog>
       {preview && <ProductDetailsDialog title={preview.name ?? preview.article} onClose={() => setPreview(null)}>
-        <TaskLauncher label={"Артикул · "+(preview.enot || preview.article)} code={preview.enot || preview.article} />
         <div className="sku-product-preview">
           {productPhoto(preview, true)}
           <dl>

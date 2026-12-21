@@ -1,7 +1,5 @@
 "use client";
 
-import { TaskLauncher } from "@/app/tasks/TaskComposer";
-
 import { useMemo, useState, type ReactNode } from "react";
 import { dateAt } from "@/lib/procurement/china-plan";
 
@@ -451,7 +449,6 @@ export default function ZakupProductsTableClient({ items, today }: { items: Zaku
                 {visibleColumns.map(column => (
                   <td key={column.key} className={column.align}>
                     {renderCell(item, column.key, today)}
-                    {column.key==="offer_id" && <TaskLauncher label={"Закуп · "+item.offer_id} code={item.calculation_item_id} />}
                   </td>
                 ))}
               </tr>

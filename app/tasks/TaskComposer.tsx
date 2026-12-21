@@ -1,6 +1,4 @@
 "use client";
-import { DiscussionLinks } from "../messenger/DiscussionLinks";
-import { ShareToChat } from "../messenger/ShareToChat";
 import { useLayoutEffect, useRef, useState, useEffect, type ReactNode } from "react";
 import {
   api,
@@ -476,35 +474,4 @@ export function LinkedTask({ link, onClose }: { link: LinkInfo; onClose: () => v
       </Sheet>
     );
   return <TaskComposer ctx={ctx} link={link} onClose={onClose} onSaved={setSaved} />;
-}
-export function TaskLauncher({ label, code }: { label: string; code?: string }) {
-  const [link, setLink] = useState<LinkInfo>();
-  return (
-    <>
-      <button
-        type="button"
-        className="crm-launch"
-        aria-label={"Создать задачу · " + label}
-        onClick={(e) => {
-          e.stopPropagation();
-          const url = new URL(location.href);
-          url.search = "";
-          if (code)
-            url.searchParams.set(
-              ["/ozon", "/wildberries", "/yandex-market"].includes(url.pathname)
-                ? "focusStockDays"
-                : "taskProduct",
-              code,
-            );
-          setLink({ label, path: url.pathname + url.search, title: label + " — " });
-        }}
-      >
-        + Задача
-      </button>
-      <ShareToChat label={label} code={code}/>
-      {label.startsWith("Заказ в Китай")&&<DiscussionLinks />}
-      {label.startsWith("Артикул")&&code&&<DiscussionLinks path={"/sku-list?taskProduct="+encodeURIComponent(code)}/>}
-      {link && <LinkedTask link={link} onClose={() => setLink(undefined)} />}
-    </>
-  );
 }

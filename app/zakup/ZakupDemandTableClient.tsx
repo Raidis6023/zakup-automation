@@ -1,7 +1,5 @@
 "use client";
 
-import { TaskLauncher } from "@/app/tasks/TaskComposer";
-
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { saveChinaManualAdjustment } from "../actions";
@@ -85,7 +83,7 @@ function PurchaseRow({ item, scenario }: { item: DemandItem; scenario: Scenario 
 
   return (
     <tr data-task-item={item.calculation_item_id} className={excluded ? "zakup-demand-row--excluded" : pending ? "zakup-demand-row--pending" : ""}>
-      <td className="left"><strong>{item.offer_id}</strong><TaskLauncher label={"Закуп · "+item.offer_id} code={item.calculation_item_id} /></td>
+      <td className="left"><strong>{item.offer_id}</strong></td>
       <td className="left">{item.name ?? "—"}</td>
       <td className="center">{formatDecimal(item.avg_sales_per_day, 1)}</td>
       <td className="center">{formatInteger(item.effective_stock)}</td>

@@ -1,7 +1,5 @@
 "use client";
 
-import { TaskLauncher } from "@/app/tasks/TaskComposer";
-
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Button from "../ui/Button";
 import ProductDetailsDialog from "../ui/ProductDetailsDialog";
@@ -208,7 +206,6 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
     </section>
     {selected && detail && <ProductDetailsDialog title={detail.product.name}
       subtitle={detail.product.enot + " · " + detail.product.article} onClose={() => setSelectedProductId(null)}>
-      <TaskLauncher label={"Закуп · "+detail.product.article} code={"plan:"+picked+":"+detail.product.id}/>
       <div className="china-plan-detail">
         <StockProjection today={today} plan={selected} line={{ ...detail, cartons: getCartons(detail) }} />
       </div>
