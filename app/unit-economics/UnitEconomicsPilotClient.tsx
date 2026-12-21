@@ -237,7 +237,8 @@ function entryFor(p:Product,m:ModelKey,price?:number):Entry|undefined{
   if (typeof v !== "number") continue;
   if (i===cols.price || i===cols.buyer) display[i]=displayNumber(v,"price","₽");
   else if (i===cols.cost || i===cols.profit || display[i]?.includes("₽")) display[i]=rub(v);
-  else if (i===cols.margin || i===cols.roi || display[i]?.includes("%")) display[i]=formatUnitPercent(v);
+  else if (i===cols.margin || i===cols.roi) display[i]=formatUnitPercent(v);
+  else if (display[i]?.includes("%")) display[i]=displayNumber(v,/рентабельность/i.test(HEADERS[m]?.[i]??"")?"profitability":"percent","%",{ratio:true});
  }
  return {...current,values,display,engineFormulas,auditStatus,oldYandexRoi,volumeAudit,ozonSppFormula,vatAudit,logisticsAudit};
 }

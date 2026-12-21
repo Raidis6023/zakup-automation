@@ -61,9 +61,9 @@ function SchemeTable({market,scheme,from,to}:{market:Market;scheme:string;from:s
       <p>{r.note}{r.shipped_units!=null?' Подтверждено отгруженных единиц: '+r.shipped_units+'.':''}</p>
       <table className="ozf-breakdown-table"><thead><tr><th>Статья</th><th>Категория</th><th>Операций</th><th>Сумма, ₽</th></tr></thead>
        <tbody>{r.details?.length?r.details.map((line,j)=><tr key={j}><td>{line.name}</td><td>{line.category}</td><td>{line.count??'—'}</td>
-        <td className={line.amount<0?'ozf-bad':'ozf-good'}>{fmt(line.amount,'₽')}</td></tr>):
+        <td className={line.amount<0?'ozf-bad':'ozf-good'}>{displayNumber(line.amount,"amount")}</td></tr>):
         <tr><td colSpan={4}>Исходная детализация по этому артикулу отсутствует.</td></tr>}
-        <tr className="ozf-breakdown-total"><td>Прибыль от продаж (предв.)</td><td>Итог</td><td>—</td><td>{fmt(r.profit,'₽')}</td></tr>
+        <tr className="ozf-breakdown-total"><td>Прибыль от продаж (предв.)</td><td>Итог</td><td>—</td><td>{displayNumber(r.profit,"amount")}</td></tr>
        </tbody></table>
      </div></td></tr>}
    </Fragment>)}{!rows.length&&<tr><td colSpan={fields.length}>Нет подтверждённых операций выбранной схемы</td></tr>}</tbody>

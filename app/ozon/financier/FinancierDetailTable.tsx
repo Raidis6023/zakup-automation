@@ -352,16 +352,16 @@ export default function FinancierDetailTable({
             <td><button type="button" className="ozf-article-btn" aria-haspopup="dialog"
               onClick={()=>setSelectedOffer(r.offer_id)}>
               <span>{selectedOffer===r.offer_id?"▾":"▸"}</span> {r.offer_id}</button><CopyArticle article={r.offer_id}/></td>
-            <td className={moneyTone(r.estimated_result)}
+            <td title={exactNumber(r.estimated_result)} className={moneyTone(r.estimated_result)}
               aria-description={r.estimated_result===null
                 ?(r.data_gaps?.length?r.data_gaps.join("; "):"Недостаточно данных для полного расчёта")
                 :undefined}>
               {r.estimated_result===null?"Нет расчёта":money(r.estimated_result)}
             </td>
             <td title={exactNumber(r.revenue)}>{money(r.revenue)}</td>
-            <td className={adTone(fig.drr)}>{displayNumber(fig.ad,"amount")}</td>
+            <td title={exactNumber(fig.ad)} className={adTone(fig.drr)}>{displayNumber(fig.ad,"amount")}</td>
             <td className={adTone(fig.drr)}>{pct(fig.drr)}</td>
-            <td className={storageTone(fig.hold)}>{displayNumber(fig.hold,"amount")}</td>
+            <td title={exactNumber(fig.hold)} className={storageTone(fig.hold)}>{displayNumber(fig.hold,"amount")}</td>
             <td>{qty(r.order_count)}</td><td>{qty(r.cancelled_units)}</td><td>{qty(r.buyout_units)}</td>
             <td className={roasClass}>{pct(fig.roas)}</td>
             <td>{qty(r.in_transit)}</td><td>{money(r.transit_revenue)}</td>

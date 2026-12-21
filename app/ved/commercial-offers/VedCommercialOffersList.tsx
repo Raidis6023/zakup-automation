@@ -1,5 +1,5 @@
 "use client";
-import { displayNumber } from "@/lib/number-display";
+import { displayNumber, exactNumber } from "@/lib/number-display";
 import Button from "@/app/ui/Button";
 import ButtonLink from "@/app/ui/ButtonLink";
 import RefreshIcon from "@/app/ui/RefreshIcon";
@@ -88,7 +88,7 @@ export default function VedCommercialOffersList(){
         return <tr key={item.id}>
          <td><strong>{item.supplier_article||"—"}</strong><small>{item.source_sheet}:{item.source_row}</small></td>
          <td aria-description={item.description_original}>{item.description_original.split("\n")[0]?.slice(0,120)||"—"}</td>
-         <td>{typeof p.unitPriceCny==="number"?displayNumber(p.unitPriceCny,"purchasePrice"):"—"}</td>
+         <td title={typeof p.unitPriceCny==="number"?exactNumber(p.unitPriceCny):undefined}>{typeof p.unitPriceCny==="number"?displayNumber(p.unitPriceCny,"purchasePrice"):"—"}</td>
          <td>{typeof p.moqUnits==="number"?displayNumber(p.moqUnits,"count"):"Не задано"}</td>
          <td>{typeof p.unitsPerCarton==="number"?p.unitsPerCarton+" шт/кор.":"—"}</td>
          <td>{item.missing_fields.length?

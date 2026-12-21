@@ -27,7 +27,7 @@ function cell(v: string | number | null | undefined, i: number) {
   if (i > 10) return <span className={"mgr-rank mgr-" + v}>{v}</span>;
   if (typeof v === "string") return v;
   const amount = money.includes(i);
-  return <span title={exactNumber(v)} className={i === 5 ? (v < 0 ? "ozf-bad" : "ozf-good") : undefined}>
+  return <span title={exactNumber(i === 8 ? v * 100 : v)} className={i === 5 ? (v < 0 ? "ozf-bad" : "ozf-good") : undefined}>
     {i === 8 ? displayNumber(v, "percent", "", { ratio: true }) : displayNumber(v, amount ? "amount" : "count")}
   </span>;
 }
