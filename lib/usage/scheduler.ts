@@ -1,3 +1,5 @@
+import { localJournal } from "./journal";
+import { audience } from "./server";
 import { readFile } from "node:fs/promises";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { STAGES } from "@/infra/scheduler/status.mjs";
@@ -7,9 +9,12 @@ import { STAGES } from "@/infra/scheduler/status.mjs";
 export async function sampleScheduler() {
   try {
     const db=createAdminClient();
-    const enabled=await db.rpc("panda_usage_status");
+    if(localJournal)await localJournal.refreshAccess(()=>audience(db));
     const path=process.env.PANDA_SCHEDULER_STATUS_FILE;
-    if(!enabled.data||!path)return;
+    if(!path)return;
+    const local=await localJournal?.status();
+    const enabled=local??(await db.rpc("panda_usage_status")).data;
+    if(!enabled)return;
     const report=JSON.parse(await readFile(path,"utf8"));
     if(!/^\d{4}-\d\d-\d\d$/.test(report?.day))return;
     const steps=STAGES.flatMap(([market,route],step)=>{
@@ -18,6 +23,7 @@ export async function sampleScheduler() {
         !["running","waiting","failed","complete"].includes(row.state))return [];
       return [{day:report.day,at:row.updatedAt,market,step,state:row.state,attempts:row.attempts}];
     });
-    if(steps.length)await db.rpc("panda_usage_jobs",{p_steps:steps});
+    if(local&&localJournal)await localJournal.sample(steps);
+    else if(steps.length)await db.rpc("panda_usage_jobs",{p_steps:steps});
   }catch{ /* Missing or unparseable evidence is shown as unavailable. */ }
 }

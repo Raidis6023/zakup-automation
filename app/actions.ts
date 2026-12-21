@@ -1,4 +1,5 @@
 "use server";
+import { recordBusiness } from "@/lib/usage/server";
 
 import { getSupabaseServerSecretKey, getSupabaseServerUrl } from "@/lib/supabase/server-credentials";
 
@@ -172,6 +173,7 @@ export async function runChinaCalculation(
     // Manual recalculations are attributed to the authenticated employee.
     // Audit metadata must not turn an otherwise successful calculation into an error.
     if (result?.calculation_run_id) {
+      recordBusiness(user.id,"proc.demand","calculate",result.calculation_run_id);
       try {
         const { error: actorError } = await admin.from("china_calculation_runs")
           .update({ actor_id: user.id }).eq("id", result.calculation_run_id);
@@ -813,6 +815,7 @@ export async function createChinaTransportDraft(input: {
     revalidatePath("/zakup");
     revalidatePath("/zakup/order");
     revalidatePath("/ved/orders");
+    recordBusiness(actor.user.id,"proc.draft","create",data,input.runId?"calculation":"manual");
     return { orderId: data };
   } catch (error) {
     console.error("[ZAKUP_DRAFT]", error);

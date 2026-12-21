@@ -221,3 +221,71 @@ test("Section demand separates views from commands, visitors from visits, and ab
   assert.equal(wb.find(r=>r.id==="mp.sales").visitors,null);
   assert(!get({},{mode:"admin"}).some(r=>r.market));
 });
+
+const {parseReset,scopes,matchesReset}=require("../lib/usage/reset");
+const {appearanceCounts}=require("../lib/usage/appearance");
+const {journal}=require("../lib/usage/journal");
+test("Reset scopes follow menu pages, market and Krasnoyarsk calendar boundaries",()=>{
+  const now=Date.parse("2026-12-21T05:32:00Z");
+  for(const [period,days] of [["24h",1],["7d",7],["28d",28]]){
+    const reset=parseReset({scope:"all",period},now);
+    assert.equal(reset.from,now-days*86400000);
+    assert.equal(reset.until,now);
+  }
+  assert.equal(new Set(scopes.map(s=>s.key)).size,scopes.length);
+  for(const scope of scopes)for(const id of scope.ids)assert.ok(catalog.some(t=>t.id===id),id);
+  for(const scope of ["","bad","__proto__"])assert.equal(parseReset({scope,period:"7d"},now),null);
+  for(const from of ["2026-02-29","2026-12-22","2026-12-19"])assert.equal(parseReset({
+    period:"custom",scope:"all",from,to:"2026-12-18"},now),null);
+  const r=parseReset({scope:"ozon/financier",period:"custom",from:"2026-12-19",to:"2026-12-19"},now);
+  assert.equal(new Date(r.from).toISOString(),"2026-12-18T17:00:00.000Z");
+  assert.equal(r.until-r.from,86400000-1);
+  const e={feature:"mp.finance",market:"ozon",action:"page",ts:r.from};
+  assert.ok(matchesReset(r,e));
+  for(const change of [{market:"wildberries"},{feature:"mp.sales"},{ts:r.from-1},{ts:r.until+1}])
+    assert.equal(matchesReset(r,{...e,...change}),false);
+});
+test("Appearance counts the latest allowed value per person and never accepts free text",()=>{
+  const pref={...row,id:"settings.appearance",action:"palette.ocean"};
+  assert.ok(parseBatch([pref],false));
+  assert.ok(parseBatch([{...pref,action:"wallpaper.01"}],false));
+  for(const action of ["wallpaper.02","palette.other","__proto__","text"])assert.equal(parseBatch([{...pref,action}],false),null);
+  const e={...pref,actor:"a",feature:pref.id,ts:10};
+  const events=[e,{...e,action:"palette.plum-rose",ts:1},{...e,actor:"b"},{...e,action:"wallpaper.01"}];
+  assert.deepEqual(appearanceCounts(events,false),{palettes:[["palette.ocean",2]],wallpapers:[["wallpaper.01",1]]});
+  assert.deepEqual(appearanceCounts(events,true),{palettes:[],wallpapers:[]});
+});
+test("Persistent journal stays off by default, deduplicates, erases actual records and ignores retries",async t=>{
+  const dir=fs.mkdtempSync(require("node:path").join(require("node:os").tmpdir(),"panda-usage-"));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const j=journal(dir);
+  const save=rows=>j.record(uid,"manager",true,rows);
+  assert.equal(await j.status(),null);
+  assert.equal(await save([row]),false);
+  assert.equal(await j.control("start",[{user_id:uid,system_role:"manager",admin_level:"admin"}]),true);
+  const at=new Date().toISOString(),today=dayAt();
+  const read=()=>journal(dir).snapshot(shift(today,-1),today);
+  const a={...row,at,id:"mp.finance",stage:"visit",action:"page",market:"ozon"};
+  const b={...a,op:uid,market:"wildberries"};
+  const c={...row,at,id:"settings.appearance",action:"wallpaper.01"};
+  await Promise.all([save([a,b]),save([a,c])]);
+  const steps=[{at,day:today,step:1,market:"ozon",attempts:1,state:"complete"}];
+  await j.sample(steps);
+  assert.equal((await read()).events.length,3);
+  assert.equal(await j.control("verify"),true);
+  assert.equal(await j.reset(parseReset({scope:"ozon/financier",period:"24h"})),1);
+  await save([a]);
+  assert.deepEqual((await read()).events.map(e=>e.market),["wildberries",""]);
+  assert.equal(await j.reset(parseReset({scope:"wallpaper",period:"7d"})),1);
+  assert.equal((await read()).jobs.length,1);
+  assert.equal(await j.reset(parseReset({scope:"all",period:"28d"})),2);
+  await j.sample(steps);
+  await save([a,b,c]);
+  assert.equal((await read()).jobs.length,0);
+  assert.equal((await read()).events.length,0);
+  assert.equal(await j.status(),true);
+  assert.equal(await j.control("stop"),true);
+  assert.equal(await save([c]),false);
+  const raw=fs.readdirSync(dir).map(f=>fs.readFileSync(require("node:path").join(dir,f),"utf8")).join("");
+  assert(!raw.includes(uid)&&!raw.includes(op)&&!raw.includes("wallpaper.01"));
+});

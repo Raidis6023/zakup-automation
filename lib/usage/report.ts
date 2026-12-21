@@ -1,5 +1,6 @@
 import { allowed, catalog, type Tool } from "./catalog";
 import { sectionPopularity } from "./popularity";
+import { appearanceCounts } from "./appearance";
 
 export const dayMs=86400000;
 export function dayAt(ms=Date.now()) { return new Date(ms+7*3600000).toISOString().slice(0,10); }
@@ -25,6 +26,7 @@ export type UsageEvent={
   parent:string|null;ts:number|null;n:number;
 };
 export type Snapshot={
+  resetPeriods?:{from:string;to:string}[];
   start:string|null;enabled:boolean;checked:string|null;verified:boolean;last:string|null;gaps:string[];
   events:UsageEvent[];access:{day:string;actor:string;role:string;admin:boolean}[];
   jobs:{day:string;market:string;step:number;state:string;attempts:number}[];
@@ -71,12 +73,13 @@ function periodStats(snapshot:Snapshot,from:string,to:string,filters:Filters,now
   const inPeriod=(e:{day:string;role:string})=>e.day>=from&&e.day<=to&&(!role||e.role===role);
   const access=snapshot.access.filter(a=>inPeriod(a)&&(mode!=="admin"||a.admin));
   const active=snapshot.events.filter(e=>inPeriod(e)&&(!mode||mode===e.mode));
-  const working=new Set(active.filter(e=>e.stage!=="exposure").map(e=>e.actor+e.day));
+  const working=new Set(active.filter(e=>e.stage!=="exposure"&&!(e.feature==="settings.appearance"&&e.stage==="result")).map(e=>e.actor+e.day));
   const scoped=active.filter(e=>(!market||e.market===market)&&(!entry||e.entry===entry));
   const byDay=new Set(snapshot.access.map(a=>a.day));
   const terminal=new Map(snapshot.events.filter(e=>e.operation&&e.stage!=="start").map(e=>[e.operation,e]));
   const missingDays=Array.from({length:days},(_,i)=>shift(from,i)).filter(d=>!byDay.has(d)).length;
-  const coverage= !snapshot.enabled?"off":!snapshot.start||to<snapshot.start?"before":
+  const reset=snapshot.resetPeriods?.some(r=>r.from<=to&&r.to>=from);
+  const coverage= !snapshot.enabled?"off":!snapshot.start||to<snapshot.start?"before":reset?"gap":
     missingDays||from<snapshot.start||!snapshot.last||Date.parse(snapshot.last)<now-2*dayMs?"gap":
     !snapshot.verified?"checking":"ok";
   const groupSize=new Set(access.map(a=>a.actor)).size;
@@ -163,7 +166,9 @@ export function report(s:Snapshot,p:Period,f:Filters,now=Date.now()){
   });
   const jobs=s.enabled?s.jobs.filter(j=>j.day>=p.from&&j.day<=p.to&&(!f.market||j.market===f.market)):[];
   const sections=sectionPopularity(current,old,p,f,s.gaps);
-  return {period:p,rows,sections,enabled:s.enabled,verified:s.verified,start:s.start,checked:s.checked,
+  const appearance=s.enabled&&rows.some(r=>r.id==="settings.appearance"&&r.state!=="private")
+    ?appearanceCounts(current.scoped,!!(f.role||f.market||f.mode||f.entry)):null;
+  return {period:p,rows,sections,appearance,enabled:s.enabled,verified:s.verified,start:s.start,checked:s.checked,
     missingDays:current.missingDays,coverage:current.coverage,issues:s.gaps,
     scheduled:jobs.length?{runs:jobs.length,attempts:jobs.reduce((n,j)=>n+j.attempts,0),
       done:jobs.filter(j=>j.state==="complete").length,failed:jobs.filter(j=>j.state==="failed").length}:null};

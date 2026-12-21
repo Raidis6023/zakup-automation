@@ -1,3 +1,4 @@
+import { appearanceNames } from "./appearance";
 import { byId, markets, sources, type Market, type Entry } from "./catalog";
 
 export type EventRow = {
@@ -25,7 +26,12 @@ export function parseBatch(raw: unknown, admin: boolean, now=Date.now()): EventR
         ![undefined,"empty","network","data","unknown","retry","unlinked","validation","permission"].includes(e.reason)) return null;
     const tool=byId.get(e.id);
     if (!tool || tool.state==="disabled" || e.id.startsWith("chat.") || (e.id.startsWith("admin.")&&!admin)) return null;
-    if (e.stage==="visit"||e.stage==="exposure") {
+    if(e.id==="task.manage"&&e.stage==="ack"){
+      if(!["create","take","finish","accept","cancel"].includes(e.action)||e.market||
+         !["home","tasks","link"].includes(e.entry)||e.reason||e.duration!==undefined)return null;
+    }else if(e.id==="settings.appearance"&&e.stage==="result"){
+      if(!Object.hasOwn(appearanceNames,e.action)||e.market||e.reason||e.duration!==undefined)return null;
+    } else if (e.stage==="visit"||e.stage==="exposure") {
       if (e.action!=="page"&&!(e.action==="admin_page"&&admin&&e.id==="task.manage")&&e.action!=="command") return null;
     } else {
       if (!actions[e.id]?.includes(e.action) || !["start","error","empty","result","cancel","denied","partial"].includes(e.stage)) return null;

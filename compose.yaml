@@ -19,6 +19,7 @@ services:
       HOSTNAME: 0.0.0.0
       PORT: "3000"
       INTERNAL_APP_URL: http://panda-web:3000
+      PANDA_USAGE_DIRECTORY: /var/lib/panda-usage
     # The HTTPS reverse proxy will be deployed separately on the same host.
     # Do not expose the application directly to the internet at this stage.
     ports:
@@ -33,6 +34,7 @@ services:
       - /tmp:size=128m,mode=1777
     volumes:
       - panda_next_cache:/app/.next/cache
+      - panda_usage:/var/lib/panda-usage
     healthcheck:
       test:
         - CMD
@@ -46,3 +48,4 @@ services:
 
 volumes:
   panda_next_cache:
+  panda_usage:

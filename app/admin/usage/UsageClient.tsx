@@ -1,12 +1,14 @@
 "use client";
 
+import UsageReset from "./UsageReset";
+import { appearanceNames } from "@/lib/usage/appearance";
 import { Fragment, useEffect, useState } from "react";
 import { DateField } from "../../ui/WorkspaceDateFields";
 import { availability,byId,catalog,markets,roles,sources,type Tool } from "@/lib/usage/catalog";
 import { setEnabled } from "@/lib/usage/client";
 import { shift, type UsageReport } from "@/lib/usage/report";
 
-type Data = UsageReport & {production:boolean;today:string;missingSchema?:boolean};
+type Data = UsageReport & {production:boolean;today:string;missingSchema?:boolean;local?:boolean};
 type Row = Data["rows"][number];
 const status:Record<string,string> = {
   private:"Малая группа", gap:"Есть пропуски", off:"Сбор выключен",before:"До запуска",
@@ -14,7 +16,7 @@ const status:Record<string,string> = {
 };
 const dictionary:Record<string,string> = {
   container:"Контейнер",truck_90:"Фура 90 м³",truck_100:"Фура 100 м³",
-  ...markets,...sources, unknown:"Нет уточнения",read:"Просмотр данных",page:"Вход",admin_page:"Вход в админке",
+  ...appearanceNames,...markets,...sources, unknown:"Нет уточнения",read:"Просмотр данных",page:"Вход",admin_page:"Вход в админке",
   diagnose:"Диагностика",command:"Переход",calculate:"Расчёт",search:"Поиск",market:"Площадка",status:"Статус",
   flag:"Признак",result:"Получен результат",reset:"Сброс",open:"Открытие",create:"Создание",submit:"Передача",
   accept:"Приёмка",take:"Взятие в работу",finish:"Завершение",details:"Детали",period:"Смена периода",
@@ -152,7 +154,9 @@ export default function UsageClient({today}:{today:string}){
   const [error,setError]=useState("");
   const [pending,setPending]=useState(false);
   const [open,setOpen]=useState("");
-  const [view,setView]=useState<"tools"|"sections">("tools");
+  const [view,setView]=useState<"tools"|"sections"|"appearance">("tools");
+  const [reset,setReset]=useState(false);
+  const [notice,setNotice]=useState("");
   const [group,setGroup]=useState<Group>("all");
   const [pilot,setPilot]=useState(false);
   const [order,setOrder]=useState<"default"|"results"|"failures">("default");
@@ -204,6 +208,7 @@ export default function UsageClient({today}:{today:string}){
           onChange={e=>setFilters({...filters,to:e.target.value})}/>
         <span className="usage-muted">Красноярск{p?" · сравнение с "+date(p.previous)+" — "+date(p.until):""}</span>
         <button className="usage-right" disabled={pending} onClick={()=>refresh(v=>v+1)}>Обновить</button>
+        {data?.local&&data.production&&<button disabled={pending||!data.start} onClick={()=>{setNotice("");setReset(true);}}>Сброс статистики</button>}
       </div>
       <div className="usage-toolbar">
         {(Object.keys(options) as (keyof typeof options)[]).map(k=>
@@ -211,24 +216,29 @@ export default function UsageClient({today}:{today:string}){
             <option value="">{options[k][0]}</option>
             {Object.entries(options[k][1]).map(([key,value])=><option key={key} value={key}>{value}</option>)}
           </select>)}
-        <button className="usage-right" onClick={()=>{setFilters({...emptyFilters,from:shift(today,-29),to:today});setSearch("");setPilot(false);setOrder("default");setGroup("all");}}>Сбросить</button>
+        <button className="usage-right" onClick={()=>{setFilters({...emptyFilters,from:shift(today,-29),to:today});setSearch("");setPilot(false);setOrder("default");setGroup("all");}}>Сбросить фильтры</button>
+        {notice&&<span role="status">{notice}</span>}
       </div>
     </div>
+    {reset&&<UsageReset today={data?.today??today} close={()=>setReset(false)} done={count=>{
+      setReset(false);setNotice(count?"Статистика удалена":"За этот период подходящих записей нет");refresh(v=>v+1);
+    }}/>}
     {error&&<p role="alert" className="usage-panel usage-error">{error}</p>}
     {!error&&!data&&<p role="status" className="usage-panel">Загружаем статистику…</p>}
     {data&&<>
       <details className="usage-panel usage-config">
         <summary><b>{collection}</b><span>{explanation}</span>
           <span className="usage-right">Настройки и методика</span></summary>
-        {data.missingSchema?<p>Администратору базы нужно проверить установку хранилища статистики и доступ к нему.</p>:
+        {data.missingSchema?<p>Для запуска подключите постоянное хранилище статистики из конфигурации ПАНДЫ.</p>:
           !data.production?<p>Сбор работает только в рабочей среде при отключённой блокировке PANDA_USAGE_DISABLED.</p>:
           !data.enabled?<p>Сбор запускает администратор. Сначала сообщите сотрудникам, что измеряется, и проверьте права доступа. После запуска откройте рабочие разделы и обновите отчёт. Посещения за прошлые даты восстановить нельзя.</p>:
           <p>Полученные события уже учитываются. Сравните результаты с журналами за те же даты, затем подтвердите сверку. Дней без сведений о правах за выбранный период — {n(data.missingDays)}.</p>}
         <p>«Разделы» показывает открытия страниц и уникальных посетителей. Адреса одного процесса объединены, площадки разделены. В «Инструментах» видны действия и результаты пилота. «Не подключён» означает, что пока не измеряется конечный результат.</p>
         <p>Пересмотр возможен без фильтров по ролям, режиму, входу и площадке. В двух проверенных периодах от 30 дней вход должны видеть хотя бы три человека в каждом при отсутствии посещений и других действий. Исключаем редкие и критичные функции, заглушки и связанные процессы. Решение остаётся за владельцем раздела.</p>
         <p>Считаем видимые входы, использование команд и подтверждённые результаты. Это помогает обнаружить задержки и недоступные функции. Сотрудники учитываются по псевдонимам. Тексты, содержимое чатов, поисковые фразы и файлы не собираются.</p>
+        {data.local?<p>Отдельный журнал ПАНДЫ. Сброс удаляет события всех сотрудников в выбранной области и за выбранное время. Фильтры отчёта не влияют на удаление. Показываем результаты, подтверждённые приложением, без восстановления из первичных журналов.</p>:data.start&&<p>Используется ранее запущенный сбор в базе. Выборочный сброс доступен только для отдельного журнала ПАНДЫ.</p>}
         <p>Первичные события хранятся 90 дней, дневные итоги по псевдонимам — 13 месяцев. Малые группы в срезах скрываются. Прочерк означает отсутствие надёжного замера. Сравнение доступно при двух полностью измеренных периодах. Для графиков учитываются 5 секунд видимости или взаимодействие. Время загрузки измеряется отдельно.</p>
-        <p>Сверка с журналами · {data.checked?new Date(data.checked).toLocaleString("ru-RU",{timeZone:"Asia/Krasnoyarsk"}):"—"}
+        <p>{data.local?"Проверка доступа":"Сверка с журналами"} · {data.checked?new Date(data.checked).toLocaleString("ru-RU",{timeZone:"Asia/Krasnoyarsk"}):"—"}
           {data.issues.length>0&&" · Проверьте источники "+data.issues.map(id=>byId.get(id)?.name).join(", ")}</p>
         <div className="usage-toolbar">
           {!data.production?null:data.enabled?<>{!data.verified&&
@@ -242,8 +252,9 @@ export default function UsageClient({today}:{today:string}){
           <div className="usage-period" role="group" aria-label="Отчёт">
             <button aria-pressed={view==="tools"} onClick={()=>setView("tools")}>Инструменты · {rows.length}</button>
             <button aria-pressed={view==="sections"} onClick={()=>setView("sections")}>Разделы · {data.sections.length}</button>
+            <button aria-pressed={view==="appearance"} onClick={()=>setView("appearance")}>Оформление</button>
           </div>
-          {view==="sections"?<SectionFilters data={data} group={group} select={setGroup}/>:<>
+          {view==="appearance"?null:view==="sections"?<SectionFilters data={data} group={group} select={setGroup}/>:<>
           <input type="search" value={search} className="workspace-search-field" aria-label="Найти инструмент" placeholder="Название или код" onChange={e=>setSearch(e.target.value)}/>
           <button aria-pressed={pilot} onClick={()=>setPilot(!pilot)}>Только пилот</button>
           <select className="usage-right" aria-label="Сортировка" value={order} onChange={e=>setOrder(e.target.value as typeof order)}>
@@ -251,7 +262,14 @@ export default function UsageClient({today}:{today:string}){
           </select>
           </>}
         </div>
-        {view==="sections"?<SectionTable data={data} group={group}/>:
+        {view==="appearance"?<div className="usage-scroll usage-appearance">
+          <p>Для каждого сотрудника учитываем последнюю палитру и последний фон открытой переписки за выбранный период. Повторные открытия не увеличивают число сотрудников.</p>
+          <div className="usage-grid">
+            <Breakdown title="Палитра сайта" items={data.appearance?.palettes??[]}/>
+            <Breakdown title="Фон переписки" items={data.appearance?.wallpapers??[]}/>
+          </div>
+          <p>Прочерк означает, что по текущим фильтрам нет доступных данных. Тексты и собеседники не записываются.</p>
+        </div>:view==="sections"?<SectionTable data={data} group={group}/>:
         <div className="usage-scroll" tabIndex={0} role="region" aria-label="Список инструментов"><table aria-label="Инструменты">
           <thead><tr>{["Инструмент","Сбор","Доступ","Активны","Видели вход","Посетители","Охват","Попытки","Результаты","Ранее","Ошибки","Пусто"].map(v=><th key={v}>{v}</th>)}</tr></thead>
           <tbody>{rows.map(r=>{

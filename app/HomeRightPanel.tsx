@@ -504,10 +504,11 @@ export default function HomeRightPanel() {
         p_action: task.action,
         p_payload: { id: task.id },
       });
-      markTaskClient(request, task.action);
+      const completed=markTaskClient(request, task.action);
       const { error } = await request;
 
       if (error) throw error;
+      completed?.();
 
       if (task.action === "take") {
         setActiveTab(actionMode === "admin"

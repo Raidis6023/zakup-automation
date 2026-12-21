@@ -1,7 +1,6 @@
 "use client";
 import { track } from "@/lib/usage/client";
 
-import { TaskLauncher } from "@/app/tasks/TaskComposer";
 
 import Button from "./ui/Button";
 import VedOrderAddItemsDialog from "./VedOrderAddItemsDialog";
@@ -4792,7 +4791,6 @@ export default function VedOrderDetailClient(
         <div>
           <div className="ved-order-title">
             <h1>Заказ в Китай{order.order_number ? " · " + order.order_number : ""}</h1>
-            <TaskLauncher label={"Заказ в Китай · "+(order.order_number || "ВЭД")} />
             <span className="ved-order-status">{getWorkflowLabel(order.workflow_status)}</span>
           </div>
           <div className="ved-order-meta">

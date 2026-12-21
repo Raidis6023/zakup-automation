@@ -13,6 +13,9 @@ const ci = read(".github/workflows/docker-local.yml");
 const authSmoke = read("infra/migration/supabase-stack-smoke.mjs");
 const persistenceSmoke = read("infra/migration/supabase-persistence-smoke.mjs");
 assert.match(compose, /include:/);
+// Compose extends inherits web mounts but does not import named volumes.
+assert.match(compose, /^  panda_usage:$/m);
+assert.match(read("compose.yaml"), /panda_usage:\/var\/lib\/panda-usage/);
 assert.match(compose, /docker-compose\.panda\.yml/);
 assert.match(compose, /docker-compose\.local\.yml/);
 const authOverlay = read("infra/supabase/docker-compose.local.yml");

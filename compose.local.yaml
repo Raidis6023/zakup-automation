@@ -93,3 +93,4 @@ secrets:
 
 volumes:
   panda_next_cache:
+  panda_usage:

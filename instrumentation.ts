@@ -1,7 +1,7 @@
 import type { Instrumentation } from "next";
 export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs" || process.env.NODE_ENV !== "production" ||
-      process.env.PANDA_USAGE_DISABLED === "1" || !process.env.PANDA_SCHEDULER_STATUS_FILE) return;
+      process.env.PANDA_USAGE_DISABLED === "1" || (!process.env.PANDA_SCHEDULER_STATUS_FILE&&!process.env.PANDA_USAGE_DIRECTORY)) return;
   const sample = () => void import("./lib/usage/scheduler").then(m => m.sampleScheduler()).catch(() => {});
   setInterval(sample, 300000).unref();
 }

@@ -24,6 +24,7 @@ import { clipboardPhoto, readDraft, saveDraft, type Draft, type Quote } from "./
 import { messengerChanged, messengerViewed } from "./notifications";
 import ChatWallpaper from "./ChatWallpaper";
 import { useChatWallpaper } from "./chat-wallpaper-preferences";
+import { observeAppearance } from "@/lib/usage/client";
 import styles from "./messenger.module.css";
 
 type Chat = ChatInfo & {
@@ -151,6 +152,7 @@ function Conversation({ returnToResults, chats, prefs, onQuick, detailsOpen, set
   const linked = Number(useSearchParams().get("message"));
   const targetId = Number.isSafeInteger(linked) && linked > 0 ? linked : resume;
   const wallpaper = useChatWallpaper(userId);
+  useEffect(()=>observeAppearance("wallpaper."+wallpaper.id),[wallpaper.id]);
   const [messages, setMessages] = useState<Message[]>([]);
   const [readers, setReaders] = useState<Reader[]>([]);
   const outboxKey="panda-outgoing:"+userId+":"+chat.id;
