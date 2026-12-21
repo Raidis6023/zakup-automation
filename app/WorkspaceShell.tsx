@@ -33,7 +33,7 @@ import HomeRightPanel
   from "./HomeRightPanel";
 
 import Breadcrumbs from "./ui/Breadcrumbs";
-import { canonicalWorkspacePath, procurementSection, workspaceBreadcrumbs, workspaceTabTitle } from "./ui/workspace-breadcrumb-routes";
+import { canonicalWorkspacePath, procurementSection, workspaceBreadcrumbs } from "./ui/workspace-breadcrumb-routes";
 
 import WorkspaceCompanyLogo
   from "./WorkspaceCompanyLogo";
@@ -703,7 +703,6 @@ export default function WorkspaceShell({
       }
     >
 
-      <title>{workspaceTabTitle(pathname, messengerNotifications.unread)}</title>
       <button ref={logoButton} type="button" className="home-company-logo"
         aria-controls="workspace-sidebar"
         aria-expanded={menuExpanded}

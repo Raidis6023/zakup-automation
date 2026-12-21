@@ -138,35 +138,6 @@ export function canonicalWorkspacePath(pathname: string): string {
   return canonicalMarketplacePath(path);
 }
 
-// Only use known display names. Chat names, order IDs and search parameters
-// must never be exposed in the browser history or the window switcher.
-const tabLabels: Record<string, string> = {
-  "/login": "Вход",
-  "/set-password": "Установка пароля",
-  "/manager": "Руководство",
-  "/finance/keywords": "Ключевые слова",
-  "/unit-economics": "Юнит-экономика",
-  "/unit-economics/logistics": "Логистика",
-  "/unit-economics/commissions": "Комиссии",
-  "/ved/orders": "Заказы ВЭД",
-  "/ved/documents": "Документы ВЭД",
-  "/ved/references": "Справочник ВЭД",
-  "/zakup/reference": "Справочник закупа",
-  "/analytics/reference": "Справочник аналитики",
-  "/admin/tasks": "Задачи администратора",
-};
-
-export function workspaceTabTitle(pathname: string, unread = 0): string {
-  const path = canonicalWorkspacePath(pathname);
-  const market = MARKETPLACES.find(({ slug }) => path.startsWith("/" + slug + "/"));
-  const label = path.startsWith("/ved/orders/") ? "Заказ ВЭД"
-    : path.startsWith("/zakup/order/") ? "Заказ в Китай"
-    : tabLabels[path] ?? routes[path]?.label;
-  if (!label) return "ПАНДА";
-  const prefix = path === "/messenger" && unread > 0 ? `(${unread > 99 ? "99+" : unread}) ` : "";
-  return `${prefix}${label}${market ? " " + market.label : ""} — ПАНДА`;
-}
-
 export function procurementSection(path: string, orderSource: "zakup" | "ved" | null) {
   if (path === "/zakup") return "procurement-demand";
   if (path === "/zakup/order" || path.startsWith("/zakup/order/") ||

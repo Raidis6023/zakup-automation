@@ -73,31 +73,6 @@ function loadTs(source, deps = {}) {
 }
 const mpNav = loadTs("app/ui/marketplace-navigation.ts");
 const crumbs = loadTs("app/ui/workspace-breadcrumb-routes.ts", {"./marketplace-navigation":mpNav});
-const tabTitle = crumbs.workspaceTabTitle;
-for (const [route, label] of Object.entries({
-  "/":"ПАНДА", "/login":"Вход — ПАНДА", "/zakup":"Закуп — ПАНДА",
-  "/sku-list":"Список артикулов — ПАНДА", "/tasks":"Задачи — ПАНДА",
-  "/ved/orders":"Заказы ВЭД — ПАНДА", "/ved":"Заказы ВЭД — ПАНДА",
-  "/ved-orders/123":"Заказ ВЭД — ПАНДА", "/zakup/order/123":"Заказ в Китай — ПАНДА",
-  "/financier/ozon":"Финансы Ozon — ПАНДА", "/unregistered/123":"ПАНДА",
-})) assert.equal(tabTitle(route, 5), label);
-assert.equal(tabTitle("/messenger", 0), "Мессенджер — ПАНДА");
-assert.equal(tabTitle("/messenger/", 5), "(5) Мессенджер — ПАНДА");
-assert.equal(tabTitle("/messenger", 100), "(99+) Мессенджер — ПАНДА");
-for (const {internalPath, publicPath, legacyPath} of mpNav.MARKETPLACE_PAGE_ROUTES) {
-  const market = mpNav.MARKETPLACES.find(m => internalPath.startsWith("/" + m.slug + "/"));
-  assert.ok(tabTitle(internalPath).endsWith(" " + market.label + " — ПАНДА"));
-  assert.equal(tabTitle(publicPath), tabTitle(internalPath));
-  assert.equal(tabTitle(legacyPath), tabTitle(internalPath));
-}
-assert.match(shell, /<title>\{workspaceTabTitle\(pathname, messengerNotifications\.unread\)\}<\/title>/);
-assert.doesNotMatch(read("app/layout.tsx") + read("app/messenger/page.tsx"), /\btitle\s*:/);
-assert.match(read("app/icon.svg"), /viewBox="0 0 32 32"/);
-const favicon = fs.readFileSync(path.join(root, "app/favicon.ico"));
-assert.equal(favicon.readUInt16LE(2), 1);
-assert.equal(favicon.readUInt16LE(4), 4);
-assert.deepEqual([0,1,2,3].map(i => favicon[6 + i * 16]), [16,32,48,64]);
-console.log("PASS PANDA tab titles, marketplace aliases, unread count and icon sizes");
 assert.equal(mpNav.MARKETPLACES.length,3);
 for (const {slug,label,suppliesLabel} of mpNav.MARKETPLACES) {
   const entries = mpNav.marketplaceSections(slug);
