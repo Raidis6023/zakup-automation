@@ -1,3 +1,4 @@
+import {matchProduct,categorySettings} from "./marketplace-category-registry";
 /**
  * Синхронизация сохранённых версий ВЭД с расчётной юнит-экономикой.
  * Вызывается после POST обоих калькуляторов и повторно из очереди.
@@ -144,6 +145,28 @@ export async function syncUnitFromVedVersion(db:Db,type:VedEventKind,versionId:s
     .select("product_id,model,data,revision").in("product_id",ids);
    if(settingsErr)throw settingsErr;
    const settingsMap=new Map((settings||[]).map(x=>[x.product_id+":"+x.model,x]));
+   // Seed only previously unseen articles. Re-imports, price edits and confirmed choices keep their settings.
+   const seed=[];
+   for(const p of products){
+    if(before.has(p.article))continue;
+    const item=relevant.find(x=>x.article===p.article)!;
+    for(const market of ["ozon","ym"] as const){
+     const category=matchProduct(market,item.name);
+     if(!category)continue;
+     const pair=categorySettings(category);
+     if(pair.some(x=>settingsMap.has(p.id+":"+x.model)))continue;
+     for(const {model,data} of pair)seed.push({product_id:p.id,model,data:{...data,categorySource:"panda-auto"},revision:1});
+    }
+   }
+   if(seed.length){
+    const {error}=await db.from("unit_ved_settings")
+     .upsert(seed,{onConflict:"product_id,model",ignoreDuplicates:true});
+    if(error)throw error;
+    const {data:savedSettings,error:readError}=await db.from("unit_ved_settings")
+     .select("product_id,model,data,revision").in("product_id",ids);
+    if(readError)throw readError;
+    for(const x of savedSettings||[])settingsMap.set(x.product_id+":"+x.model,x);
+   }
    const rowsCalc:Record<string,unknown>[]=[],rowsHistory:Record<string,unknown>[]=[];
    for(const p of products){
     const initial=relevant.find(x=>x.article===p.article)!;

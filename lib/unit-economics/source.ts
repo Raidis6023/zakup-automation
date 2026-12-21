@@ -1,3 +1,4 @@
+import {currentBook} from "./commission-store";
 import { createSign } from "node:crypto";
 import unitSnapshot from "@/data/unit-economics-snapshot.json";
 import rateSnapshot from "@/data/unit-economics-rates.json";
@@ -46,21 +47,26 @@ export async function getModelData(key:ModelKey):Promise<{data:SheetData;live:bo
 }
 export async function getTariffData(key:string){
  const fallback=tariffSnapshot.tables[key];if(!fallback)return null;
+ if(key==="ozon-fbo"||key==="ozon-fbs"||key==="ym-fby"||key==="ym-fbs"){
+  const oz=key.startsWith("ozon");
+  const {asOf,rows}=currentBook(oz?"ozon":"ym");
+  const data=rows.map(row=>{
+   if(oz)return [...row.slice(0,3),...(key==="ozon-fbo"?row.slice(3,6):row.slice(6,9))];
+   const levels=row[1].split(" / ");
+   while(levels.length<8)levels.push("");
+   return key==="ym-fby"?[row[0],...levels,row[2]]:[...levels,row[3],row[0],row[3]];
+  });
+  return {data:{name:fallback.name,rows:[...fallback.rows.slice(0,oz?2:1),...data]},live:false,asOf,partial:false};
+ }
  if(googleEnabled()){
   try{
-   const max=key.startsWith("ozon-")&&!key.endsWith("logistics")?9310:key==="wb"?7621:key.startsWith("ym-")&&!key.endsWith("logistics")?13430:1000;
-   const col=key==="wb"?"E":key.startsWith("ym-")&&!key.endsWith("logistics")?"K":key.endsWith("logistics")?"L":"F";
+   const max=key==="wb"?7621:1000;
+   const col=key==="wb"?"E":"L";
    const values=await getSheetValues(fallback.name,"A1:"+col+max);
    if(values)return {data:{name:fallback.name,rows:values},live:true,asOf:new Date().toISOString(),partial:false};
   }catch{/* Use the labeled snapshot when live Google is unavailable. */}
  }
  return {data:fallback,live:false,asOf:tariffSnapshot.asOf,partial:true};
-}
-/** Категория/предмет и коэффициенты FBO из листа «Ozon Возмещение». */
-export async function getOzonCompensationData():Promise<string[][]|null>{
- if(!googleEnabled())return null;
- try{return await getSheetValues("Ozon Возмещение","A1:H9310")}
- catch{return null}
 }
 export async function writeConstant(key:ModelKey,cell:string,value:number){
  if(!googleEnabled())throw new Error("Прямое подключение Google Sheets ещё не настроено");

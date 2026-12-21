@@ -30,7 +30,7 @@ type WbCategory={name:string;group:string;fbw:number;fbs:number};
 type MpstatsCategory={scope:"category"|"subject";path:string;label:string};
 type OtherCategory={key:string;market:"ozon"|"ym";name:string;category:string;group:string;path:string;
  rates:{fbo?:number[];fbs?:number[];fby?:number;ymFbs?:number};
- insuranceFactors?:{upTo300:number;above300:number};live:boolean;asOf:string;};
+ insuranceFactors?:{upTo300:number;above300:number};conflict:boolean;asOf:string;};
 const INPUTS=[
  {key:"individualLengthCm",label:"Длина индивидуальной упаковки, см",integer:false},
  {key:"individualWidthCm",label:"Ширина индивидуальной упаковки, см",integer:false},
@@ -166,7 +166,7 @@ export default function VedUnitEconomicsLive({modalProductId,activeModel,onClose
   if(!product||product.id!==modalProductId)return;
   const type=product.overrides?.productType?.trim();
   if(!type)return;
-  const missing=(["ozon","ym"] as const).filter(m=>!product.schemes[salesModels[m][0]]?.settings?.categoryId);
+  const missing=(["ozon","ym"] as const).filter(m=>salesModels[m].every(k=>{const saved=product.schemes[k]?.settings;return !saved?.categoryId&&saved?.categoryCommissionRate==null&&!saved?.ozonCommissionRates}));
   if(!missing.length)return;
   const signature=product.id+"|"+type+"|"+missing.join(",");
   if(autoAttempt.current===signature)return;
@@ -181,7 +181,7 @@ export default function VedUnitEconomicsLive({modalProductId,activeModel,onClose
     if(!response.ok||!value.ok)continue;
     const norm=(s:string)=>s.toLocaleLowerCase("ru-RU").replace(/ё/g,"е").trim();
     const exact=(value.items||[]).filter(c=>norm(c.name)===norm(type));
-    if(exact.length===1&&exact[0].live&&(m!=="ozon"||!!exact[0].insuranceFactors))
+    if(exact.length===1&&!exact[0].conflict&&(m!=="ozon"||!!exact[0].insuranceFactors))
      picks.push({market:m,key:exact[0].key});
    }
    if(!picks.length||controller.signal.aborted)return;
@@ -640,13 +640,14 @@ export default function VedUnitEconomicsLive({modalProductId,activeModel,onClose
        <p className="unit-pilot-note">Сохранённая категория: <strong>{category||"не выбрана"}</strong></p>
        {otherSelected&&<div className="unit-ved-category-choice">
         Выбрано: <strong>{otherSelected.path}</strong>
+        {otherSelected.market==="ym"&&<small> · FBY {percent(otherSelected.rates.fby)} · FBS {percent(otherSelected.rates.ymFbs)}</small>}
         {otherSelected.market==="ozon"&&<small style={{display:"block"}}>
          Коэффициенты страхования: {otherSelected.insuranceFactors?
           percent(otherSelected.insuranceFactors.upTo300)+" / "+
           percent(otherSelected.insuranceFactors.above300):"не найдены"}
         </small>}
-        {!otherSelected.live&&<small style={{display:"block"}}>
-         Резервный снимок ставок, проверьте актуальность перед подтверждением.
+        {otherSelected.conflict&&<small style={{display:"block"}}>
+         У этого пути разные ставки. Проверьте выбранную комиссию перед подтверждением.
         </small>}
        </div>}
        <button type="button" className="unit-ved-primary" disabled={!otherSelected||otherBusy}
