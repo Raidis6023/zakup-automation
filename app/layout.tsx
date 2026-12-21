@@ -17,7 +17,8 @@ import "./ui/enot-table.css";
 // ============================================================
 
 export const metadata: Metadata = {
-  title: "Система закупа",
+  // The route frame and workspace render a single React title with the live unread count.
+  applicationName: "ПАНДА",
   description:
     "Автоматизация отдела закупа",
 };
