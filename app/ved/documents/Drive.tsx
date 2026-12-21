@@ -222,7 +222,7 @@ export default function Drive() {
               <Icon kind="folder" />
               Новая папка
             </Button>
-            <Button disabled={!!busy} onClick={() => picker.current?.click()}>
+            <Button title="До 10 МБ на файл" disabled={!!busy} onClick={() => picker.current?.click()}>
               <Icon kind="upload" filled />
               Загрузить
             </Button>

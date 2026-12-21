@@ -21,8 +21,8 @@ test("VED file rules, paths, natural ordering and global search", () => {
   assert.ok(model.fileError("invalid/test.pdf", 100));
   assert.ok(model.fileError("abc.exe", 20));
   assert.ok(model.fileError("invoice.pdf", 0));
-  assert.ok(model.fileError("invoice.pdf", 50000001));
-  assert.equal(model.fileError("Счёт.XLSX", 50000000), "");
+  assert.ok(model.fileError("invoice.pdf", 10000001));
+  assert.equal(model.fileError("Счёт.XLSX", 10000000), "");
   const items = [
     { id: "1", parent: null, size: null, name: "AVD-11" },
     { id: "2", parent: null, size: null, name: "AVD-2" },
@@ -152,12 +152,15 @@ test("VED API + migration: access, original bytes, isolation, versioning, moves 
   const version = (await item(root)).updated;
   await change({ op: "move", id: root, parent: child, version }, 400);
   const original = Buffer.from([80, 75, 0, 255, 1]);
-  const upload = () =>
+  const upload = (size = original.length) =>
     post(original, {
       "content-type": "application/octet-stream",
+      "x-file-size": String(size),
       "x-folder": child,
       "x-file-name": encodeURIComponent("Расчёт.xlsx"),
     });
+  assert.equal((await upload(original.length + 1)).status, 400);
+  assert.equal(files.size, 0);
   const file = (await (await upload()).json()).id;
   assert.ok(file);
   assert.equal((await upload()).status, 409);

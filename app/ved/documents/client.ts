@@ -26,6 +26,7 @@ export function upload(file: File, parent: string | null) {
       "x-panda-drive": "1",
       "content-type": "application/octet-stream",
       "x-file-name": encodeURIComponent(file.name),
+      "x-file-size": String(file.size),
       "x-folder": parent || "",
     },
     body: file,

@@ -1,6 +1,6 @@
 -- VED originals are addressable only through the authenticated application.
 insert into storage.buckets (id, name, public, file_size_limit)
-values ('ved-documents', 'ved-documents', false, 50000000);
+values ('ved-documents', 'ved-documents', false, 10000000);
 
 create table public.ved_drive_nodes (
   id uuid primary key,
@@ -8,7 +8,7 @@ create table public.ved_drive_nodes (
   name text not null check (char_length(name) between 1 and 220
     and name = btrim(name) and name not in ('.','..')
     and name !~ '[[:cntrl:]/]' and position(chr(92) in name) = 0),
-  bytes integer check (bytes between 1 and 50000000), -- null for a folder
+  bytes integer check (bytes between 1 and 10000000), -- null for a folder
   created_by uuid not null,
   updated_at timestamptz not null default clock_timestamp(),
   deleted_at timestamptz,

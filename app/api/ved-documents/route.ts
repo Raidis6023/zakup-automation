@@ -125,6 +125,9 @@ export async function POST(req: Request) {
     if ((creating || op === "rename") && !validName(name))
       return fail("Укажите корректное название до 220 знаков.");
     if (upload) {
+      if (req.headers.get("x-file-size") !== String(bytes.length)) {
+        return fail("Файл получен не полностью. Повторите загрузку.");
+      }
       const problem = fileError(name, bytes.length);
       if (problem) return fail(problem);
       const result = await admin.storage
