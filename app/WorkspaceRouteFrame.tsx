@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { usePathname } from "next/navigation";
 
 import WorkspaceShell from "./WorkspaceShell";
+import { workspaceTabTitle } from "./ui/workspace-breadcrumb-routes";
 import UsageObserver from "./UsageObserver";
 import WorkspaceFileDrop from "./ui/WorkspaceFileDrop";
 
@@ -56,7 +57,7 @@ export default function WorkspaceRouteFrame({
   // не оборачиваются рабочим интерфейсом.
 
   if (isStandalonePage(pathname)) {
-    return <>{children}</>;
+    return <><title>{workspaceTabTitle(pathname)}</title>{children}</>;
   }
 
   // Главная имеет собственный заголовок; другие страницы получают общий путь.
