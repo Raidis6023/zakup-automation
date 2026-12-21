@@ -1,5 +1,6 @@
 "use client";
 
+import { displayNumber } from "@/lib/number-display";
 import { useConfirmAction } from "@/app/ui/ConfirmAction";
 
 import {useMemo,useState} from "react";
@@ -10,7 +11,7 @@ import {registryEntity,registryRowKey,type VedRegistryHistory,type VedRegistryRo
 
 type Status="all"|"calculated"|"review"|"new";
 const money=(n:number|null|undefined)=>typeof n==="number"&&Number.isFinite(n)?
- new Intl.NumberFormat("ru-RU",{minimumFractionDigits:2,maximumFractionDigits:2}).format(n)+" ₽":"—";
+ displayNumber(n,"unitCost","₽"):"—";
 const state=(row:VedRegistryRow):Exclude<Status,"all">=>{
  if(!row.history.length)return "new";
  return row.history[0].cost?"calculated":"review";

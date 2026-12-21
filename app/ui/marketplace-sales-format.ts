@@ -1,9 +1,8 @@
-const numberFormats = [
-  new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 0 }),
-  new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 }),
-  new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }),
-] as const;
+import { createElement } from "react";
+import { displayNumber, exactNumber } from "@/lib/number-display";
 
 export function formatSalesNumber(value: number | null | undefined, digits: 0 | 1 | 2 = 0) {
-  return value == null || !Number.isFinite(value) ? "—" : numberFormats[digits].format(value);
+  const text = displayNumber(value, digits === 2 ? "dailySales" : digits === 1 ? "coverage" : "count");
+  if (!digits || value == null) return text;
+  return createElement("span", { title: exactNumber(value) }, text);
 }

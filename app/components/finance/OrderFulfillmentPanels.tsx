@@ -1,4 +1,5 @@
 'use client';
+import { displayNumber } from "@/lib/number-display";
 import {useFinanceState} from './finance-view';
 import {Fragment,useEffect,useState} from 'react';
 import {downloadFinanceWorkbook} from './export-xlsx';
@@ -11,7 +12,7 @@ type Payload={ok:boolean;note:string;schemes:{fbo?:Group;fbw?:Group;fbs?:Group|n
 type Market='ozon'|'wb'|'yandex';
 type Row={article:string;name:string;master_code:string|null;manager:string;orders:number|null;cancelled:number|null;buyouts:number|null;revenue:number|null;charges:number|null;cogs:number|null;mayak:number|null;advertising:number|null;storage:number|null;packing?:number|null;shipped_units?:number|null;profit:number|null;note:string;details?:Array<{name:string;category:string;count:number|null;amount:number}>};
 type Sheet={ok:boolean;source:string;note:string;rows:Row[];error?:string};
-const fmt=(n:number|null,unit='')=>n===null?'Нет данных':new Intl.NumberFormat('ru-RU',{maximumFractionDigits:0}).format(n)+(unit?' '+unit:'');
+const fmt=(n:number|null,unit="")=>displayNumber(n,unit?"amount":"count",unit);
 function SchemeTable({market,scheme,from,to}:{market:Market;scheme:string;from:string;to:string}){
  const [sheet,setSheet]=useState<Sheet|null>(null),[error,setError]=useState(''),[sort,setSort]=useState<keyof Row>('profit'),[desc,setDesc]=useState(true),[expanded,setExpanded]=useState<string|null>(null);
  useEffect(()=>{const ac=new AbortController();setSheet(null);setError('');setExpanded(null);
@@ -60,9 +61,9 @@ function SchemeTable({market,scheme,from,to}:{market:Market;scheme:string;from:s
       <p>{r.note}{r.shipped_units!=null?' Подтверждено отгруженных единиц: '+r.shipped_units+'.':''}</p>
       <table className="ozf-breakdown-table"><thead><tr><th>Статья</th><th>Категория</th><th>Операций</th><th>Сумма, ₽</th></tr></thead>
        <tbody>{r.details?.length?r.details.map((line,j)=><tr key={j}><td>{line.name}</td><td>{line.category}</td><td>{line.count??'—'}</td>
-        <td className={line.amount<0?'ozf-bad':'ozf-good'}>{fmt(line.amount,'₽')}</td></tr>):
+        <td className={line.amount<0?'ozf-bad':'ozf-good'}>{displayNumber(line.amount,"amount")}</td></tr>):
         <tr><td colSpan={4}>Исходная детализация по этому артикулу отсутствует.</td></tr>}
-        <tr className="ozf-breakdown-total"><td>Прибыль от продаж (предв.)</td><td>Итог</td><td>—</td><td>{fmt(r.profit,'₽')}</td></tr>
+        <tr className="ozf-breakdown-total"><td>Прибыль от продаж (предв.)</td><td>Итог</td><td>—</td><td>{displayNumber(r.profit,"amount")}</td></tr>
        </tbody></table>
      </div></td></tr>}
    </Fragment>)}{!rows.length&&<tr><td colSpan={fields.length}>Нет подтверждённых операций выбранной схемы</td></tr>}</tbody>

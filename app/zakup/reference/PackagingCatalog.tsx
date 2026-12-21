@@ -1,5 +1,6 @@
 "use client";
 
+import { displayNumber } from "@/lib/number-display";
 import { useMemo, useState, useTransition, type FormEvent } from "react";
 import Button from "@/app/ui/Button";
 import ButtonLink from "@/app/ui/ButtonLink";
@@ -7,11 +8,10 @@ import ProductDetailsDialog from "@/app/ui/ProductDetailsDialog";
 import { cartonVolume, packagingGaps, type Packaging, type PackagingProduct } from "@/lib/procurement/packaging";
 import { saveProcurementPackaging } from "./actions";
 
-const formatNumber = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 9 });
 const formatDate = new Intl.DateTimeFormat("ru-RU", {
   timeZone: "Asia/Krasnoyarsk", dateStyle: "short", timeStyle: "short",
 });
-const number = (value: number | null) => value && value > 0 ? formatNumber.format(value) : "—";
+const number = (value: number | null, metric: "count" | "dimension" | "cartonVolume" | "weight" = "count") => displayNumber(value, metric);
 const fields = [
   ["units_per_carton", "Штук в коробе"],
   ["carton_length_mm", "Длина короба, см"],
@@ -126,8 +126,8 @@ export default function PackagingCatalog({ rows, canEdit, hasUpdateDate, initial
               <td>{row.master_code}</td>
               <td><strong>{row.name || row.offer_id}</strong><small>{row.offer_id}</small></td>
               <td>{number(row.units_per_carton)}</td>
-              <td>{size.some(value => value && value > 0) ? size.map(value => number(value && value / 10)).join(" × ") : "—"}</td>
-              <td>{number(row.transport_carton_volume_m3)}</td><td>{number(row.carton_weight_kg)}</td>
+              <td>{size.some(value => value && value > 0) ? size.map(value => number(value && value / 10, "dimension")).join(" × ") : "—"}</td>
+              <td>{number(row.transport_carton_volume_m3, "cartonVolume")}</td><td>{number(row.carton_weight_kg, "weight")}</td>
               <td>{gaps.length ? <span className="procurement-gap">{gaps.join(" · ")}</span> : "—"}</td>
               <td><Button variant="secondary" aria-haspopup="dialog" onClick={() => setSelectedId(row.id)}>
                 {canEdit && hasUpdateDate ? "Редактировать" : "Открыть"}

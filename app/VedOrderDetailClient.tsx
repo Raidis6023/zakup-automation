@@ -1,5 +1,6 @@
 "use client";
 
+import { displayNumber, exactSurplus } from "@/lib/number-display";
 import { useConfirmAction } from "@/app/ui/ConfirmAction";
 import { track } from "@/lib/usage/client";
 
@@ -384,35 +385,8 @@ type VedEditorsState = {
 // HELPERS
 // ============================================================
 
-function formatNumber(
-  value:
-    number
-    | null
-    | undefined,
-
-  digits = 0
-) {
-
-  if (
-    value === null
-    ||
-    value === undefined
-  ) {
-
-    return "—";
-
-  }
-
-
-  return Number(value)
-    .toLocaleString(
-      "ru-RU",
-      {
-        maximumFractionDigits:
-          digits,
-      }
-    );
-
+function formatNumber(value: number | null | undefined, digits = 0) {
+  return displayNumber(value, digits);
 }
 
 
@@ -4470,7 +4444,7 @@ export default function VedOrderDetailClient(
                         : `${formatNumber(
                             selectedItem
                               .total_price_cny,
-                            2
+                            0
                           )} CNY`
                     }
                   />
@@ -4482,7 +4456,7 @@ export default function VedOrderDetailClient(
                       `${formatNumber(
                         selectedItem
                           .total_volume_m3,
-                        6
+                        2
                       )} м³`
                     }
                   />
@@ -4693,7 +4667,7 @@ export default function VedOrderDetailClient(
                     : `${formatNumber(
                         selectedItem
                           .total_price_cny,
-                        2
+                        0
                       )} CNY`
                 }
               />
@@ -4705,7 +4679,7 @@ export default function VedOrderDetailClient(
                   `${formatNumber(
                     selectedItem
                       .total_volume_m3,
-                    6
+                    2
                   )} м³`
                 }
               />
@@ -4832,7 +4806,7 @@ export default function VedOrderDetailClient(
           <div><dt>Позиций</dt><dd>{formatNumber(items.length)}</dd></div>
           <div><dt>Коробов</dt><dd>{formatNumber(totals.total_cartons)}</dd></div>
           <div><dt>Единиц</dt><dd>{formatNumber(totals.total_units)}</dd></div>
-          <div><dt>Стоимость</dt><dd>{formatNumber(totals.total_price_cny, 2)} CNY
+          <div><dt>Стоимость</dt><dd>{formatNumber(totals.total_price_cny, 0)} CNY
             {pricePartial && <small>Частично</small>}</dd></div>
           <div><dt>Расчётный вес</dt><dd>{formatNumber(totals.total_weight_tons, 3)} т
             {weightPartial && <small>Частично</small>}</dd></div>
@@ -4914,7 +4888,7 @@ export default function VedOrderDetailClient(
                         <td className="ved-order-numeric">{formatNumber(item.cartons)}</td>
                         <td className="ved-order-numeric"><strong>{formatNumber(item.order_quantity)}</strong></td>
                         <td className="ved-order-numeric">
-                          {item.total_price_cny === null ? "—" : formatNumber(item.total_price_cny, 2) + " CNY"}
+                          {item.total_price_cny === null ? "—" : formatNumber(item.total_price_cny, 0) + " CNY"}
                         </td>
                         <td><span className="ved-order-item-status" data-status={displayStatus}>
                           {displayStatus}
@@ -5010,28 +4984,28 @@ export default function VedOrderDetailClient(
               {" · "}{targetDays} дней
             </p>}
             {chinaVehicle ? <>
-              <strong className="ved-order-volume">{formatNumber(chinaVolume, 3)} / {chinaVehicle.capacity} м³</strong>
+              <strong className="ved-order-volume">{displayNumber(chinaVolume, "shipmentVolume", "", { card: true })} / {chinaVehicle.capacity} м³</strong>
               <progress aria-label="Заполняемость транспорта" value={Math.min(chinaVolume, chinaVehicle.capacity)}
                 max={chinaVehicle.capacity} />
               <div className="ved-order-volume-labels">
                 <span>Цель {formatNumber(chinaVehicle.capacity - 1.5, 1)}–{chinaVehicle.capacity} м³</span>
                 <span>{chinaVolume > chinaVehicle.capacity ? "Превышение" : "Свободно"}{" "}
-                  {formatNumber(Math.abs(chinaVehicle.capacity - chinaVolume), 3)} м³</span>
+                  {chinaVolume > chinaVehicle.capacity ? exactSurplus(chinaVolume, chinaVehicle.capacity) : displayNumber(chinaVehicle.capacity - chinaVolume, "shipmentVolume")} м³</span>
               </div>
               {unknownVolume.length > 0 && <p className="ved-order-error">
                 Уточните параметры коробов: {unknownVolume.map(item =>
                   item.our_article_snapshot || item.product_name_snapshot).join(", ")}.
               </p>}
               {chinaVolume < chinaVehicle.capacity - 10 && <p>
-                До минимальной загрузки {formatNumber(chinaVehicle.capacity - 10 - chinaVolume, 3)} м³
+                До минимальной загрузки {displayNumber(chinaVehicle.capacity - 10 - chinaVolume, "shipmentVolume")} м³
               </p>}
               <p className="ved-order-transport-caption">
                 {preparationEditable && <>{targetDays} дней · </>}Укладка по габаритам не проверена
               </p>
-            </> : totals && <strong className="ved-order-volume">{formatNumber(totals.total_volume_m3, 3)} м³</strong>}
-            <p className="ved-order-transport-caption">Вес {formatNumber(payload.kg, 4)} / {formatNumber(payloadKg, 0)} кг{payload.missing ? " · частично" : ""}</p>
+            </> : totals && <strong className="ved-order-volume">{formatNumber(totals.total_volume_m3, 2)} м³</strong>}
+            <p className="ved-order-transport-caption">Вес {displayNumber(payload.kg, "weight", "", { card: true })} / {formatNumber(payloadKg, 0)} кг{payload.missing ? " · частично" : ""}</p>
             {payload.missing > 0 && <p className="ved-order-error">Нужно проверить вес и количество коробов у {payload.missing} поз.</p>}
-            {payload.overweight && <p className="ved-order-error" role="alert">Превышение на {formatNumber(payload.kg - payloadKg, 4)} кг. Лимит любого транспорта — 20 т.</p>}
+            {payload.overweight && <p className="ved-order-error" role="alert">Превышение на {exactSurplus(payload.kg, payloadKg)} кг. Лимит любого транспорта — 20 т.</p>}
             {transportError && <p className="ved-order-error" role="alert">{transportError}</p>}
           </section>
 

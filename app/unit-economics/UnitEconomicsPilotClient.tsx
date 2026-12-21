@@ -1,5 +1,6 @@
 "use client";
 
+import { displayNumber, exactNumber } from "@/lib/number-display";
 import SettingsIcon from "../ui/SettingsIcon";
 import {useEffect,useMemo,useRef,useState,type MouseEvent} from "react";
 import Image from "next/image";
@@ -8,7 +9,6 @@ import {WORKBOOK_URL,type Marketplace,type ModelKey} from "@/lib/unit-economics/
 import pilot from "@/data/unit-economics-pilot.json";
 import {calculatePilotFbs,pilotFbsMinPrice} from "@/lib/unit-economics/pilot-fbs";
 import {displayNewProductName} from "@/lib/products/new-product-identity";
-import {formatUnitNumber,formatUnitPercent} from "@/lib/unit-economics/financial-results";
 import {recalculateFinancialReference,recalculateOzonReferenceInputs,recalculateMarketplaceVolume,LAYOUT} from "@/lib/unit-economics/financial-reference";
 import {compareLogisticsReference} from "@/lib/unit-economics/logistics/reference";
 import VedUnitEconomicsLive from "./VedUnitEconomicsLive";
@@ -110,7 +110,9 @@ const GROUPS:Record<string,{name:string;cells:number[]}[]>={
  ]
 };
 const FINANCE:Record<string,{commission:number;logistics:number[];ads:number}>={"ozon-fbo":{commission:17,logistics:[22,25],ads:36},"ozon-fbs":{commission:14,logistics:[19,22,25],ads:34},"wb-fbw":{commission:17,logistics:[23],ads:29},"wb-fbs":{commission:17,logistics:[23],ads:29},"ym-fby":{commission:16,logistics:[20,21],ads:26},"ym-fbs":{commission:16,logistics:[20,21],ads:34}};
-const rub=(n:number)=>Number.isFinite(n)?new Intl.NumberFormat("ru-RU",{maximumFractionDigits:2}).format(n)+" ₽":"—";
+const formatUnitNumber = (n:number,suffix="") => displayNumber(n,suffix==="₽"?"unitExpense":3,suffix);
+const formatUnitPercent = (n:number) => displayNumber(n,"percent","%",{ratio:true});
+const rub=(n:number)=>displayNumber(n,"unitExpense","₽");
 const GIDS:Record<string,string>={"ozon-fbo":"261268990","wb-fbw":"524833130","wb-fbs":"806114489","ym-fby":"395305505"};
 function entryFor(p:Product,m:ModelKey,price?:number):Entry|undefined{
  const current=(m==="ozon-fbs"||m==="ym-fbs")?calculatePilotFbs(p,m,price):p.models[m];
@@ -230,7 +232,19 @@ function entryFor(p:Product,m:ModelKey,price?:number):Entry|undefined{
     (check.status==="roi-method-changed"?"; ROI Яндекса стандартизирован":check.status==="matched"?" без расхождений":"; обнаружены расхождения");
   }else auditStatus+="; Недостаточно исходных данных для финрезультата: "+check.missingColumns.join(", ");
  }catch(error){auditStatus+="; Ошибка финансового расчёта: "+(error instanceof Error?error.message:String(error))}
+ const cols=COLS[m];
+ for (const [i,v] of values.entries()) {
+  if (typeof v !== "number") continue;
+  if (i===cols.price || i===cols.buyer) display[i]=displayNumber(v,"price","₽");
+  else if (i===cols.cost || i===cols.profit || display[i]?.includes("₽")) display[i]=rub(v);
+  else if (i===cols.margin || i===cols.roi) display[i]=formatUnitPercent(v);
+  else if (display[i]?.includes("%")) display[i]=displayNumber(v,/рентабельность/i.test(HEADERS[m]?.[i]??"")?"profitability":"percent","%",{ratio:true});
+ }
  return {...current,values,display,engineFormulas,auditStatus,oldYandexRoi,volumeAudit,ozonSppFormula,vatAudit,logisticsAudit};
+}
+function summaryProfitability(row:Entry|undefined, index:number) {
+ const ratio=row?.values[index];
+ return typeof ratio==="number" ? displayNumber(ratio,"profitability","%",{ratio:true}) : fmt(row,index);
 }
 const fmt=(r:Entry|undefined,i:number|null)=>r&&i!==null&&r.display[i]?r.display[i]:"—";
 const numeric=(r:Entry|undefined,i:number)=>typeof r?.values[i]==="number"?r.values[i] as number:Number(String(r?.values[i]??"0").replace(",",".").replace(/[^0-9.-]/g,""));
@@ -541,7 +555,7 @@ export default function UnitEconomicsPilotClient(){
    <th>Фото</th><th>Наименование</th>
    {visibleModelColumns.map(column=><th key={column} hidden={hiddenColumns.includes(column)}>{column}</th>)}
   </tr></thead><tbody>{list.map(p=>{const r=entryFor(p,model);return <tr key={p.sku} className={r?"clickable":""} tabIndex={r?0:-1} onClick={()=>r&&selectProduct(p.sku)} onKeyDown={e=>{if(r&&e.key==="Enter")selectProduct(p.sku)}}>
-   <td><div className="unit-pilot-thumb" onMouseEnter={e=>openPhoto(e,p)} onMouseLeave={()=>setPhotoPreview(null)}>{PHOTOS[p.sku]?<Image src={PHOTOS[p.sku]} width={46} height={46} alt={displayNewProductName(p.name,p.sku)} unoptimized/>:<span>Нет фото</span>}</div></td><td className="unit-pilot-name">{displayNewProductName(p.name,p.sku)}<small>{p.sku}</small></td><td hidden={hiddenColumns.includes(metricColumns[0])} className={r&&numeric(r,c.roi)<0?"unit-pilot-red":"unit-pilot-green"}>{fmt(r,c.roi)}</td><td hidden={hiddenColumns.includes(metricColumns[1])}>{fmt(r,c.margin)}</td><td hidden={hiddenColumns.includes(metricColumns[2])} className={r&&numeric(r,c.profit)<0?"unit-pilot-red":""}>{fmt(r,c.profit)}</td><td hidden={hiddenColumns.includes(metricColumns[3])}>{fmt(r,c.cost)}</td><td hidden={hiddenColumns.includes(metricColumns[4])}>{fmt(r,c.volume)}</td><td hidden={hiddenColumns.includes(metricColumns[5])}>{fmt(r,c.price)}</td><td hidden={hiddenColumns.includes(metricColumns[6])}>{fmt(r,c.buyer)}</td>{model==="ozon-fbo"&&<td hidden={hiddenColumns.includes(metricColumns[7])}>Не определена</td>}
+   <td><div className="unit-pilot-thumb" onMouseEnter={e=>openPhoto(e,p)} onMouseLeave={()=>setPhotoPreview(null)}>{PHOTOS[p.sku]?<Image src={PHOTOS[p.sku]} width={46} height={46} alt={displayNewProductName(p.name,p.sku)} unoptimized/>:<span>Нет фото</span>}</div></td><td className="unit-pilot-name">{displayNewProductName(p.name,p.sku)}<small>{p.sku}</small></td><td hidden={hiddenColumns.includes(metricColumns[0])} className={r&&numeric(r,c.roi)<0?"unit-pilot-red":"unit-pilot-green"}>{summaryProfitability(r,c.roi)}</td><td hidden={hiddenColumns.includes(metricColumns[1])}>{fmt(r,c.margin)}</td><td hidden={hiddenColumns.includes(metricColumns[2])} className={r&&numeric(r,c.profit)<0?"unit-pilot-red":""}>{fmt(r,c.profit)}</td><td hidden={hiddenColumns.includes(metricColumns[3])}>{fmt(r,c.cost)}</td><td hidden={hiddenColumns.includes(metricColumns[4])}>{fmt(r,c.volume)}</td><td title={c.price==null?undefined:exactNumber(r?.values[c.price] as number)} hidden={hiddenColumns.includes(metricColumns[5])}>{fmt(r,c.price)}</td><td title={c.buyer==null?undefined:exactNumber(r?.values[c.buyer] as number)} hidden={hiddenColumns.includes(metricColumns[6])}>{fmt(r,c.buyer)}</td>{model==="ozon-fbo"&&<td hidden={hiddenColumns.includes(metricColumns[7])}>Не определена</td>}
   </tr>})}
   {vedList.map(p=>{
    const calc=p.schemes[model];
@@ -565,13 +579,13 @@ export default function UnitEconomicsPilotClient(){
       <small>{p.article} <span className="unit-pilot-status">· {status}</span></small>
       <small>{calc?.settings?.categoryId?(calc.settings.categorySource==="panda-auto"?"Авто · ":"")+(calc.settings.categoryType||calc.settings.categoryId):"Уточнить категорию"}</small>
      </td>
-     <td hidden={hiddenColumns.includes(metricColumns[0])} className={calc?.roi!==null&&calc?.roi!==undefined&&calc.roi<0?"unit-pilot-red":"unit-pilot-green"}>{ratio(calc?.roi)}</td>
+     <td hidden={hiddenColumns.includes(metricColumns[0])} className={calc?.roi!==null&&calc?.roi!==undefined&&calc.roi<0?"unit-pilot-red":"unit-pilot-green"}>{displayNumber(calc?.roi,"profitability","%",{ratio:true})}</td>
      <td hidden={hiddenColumns.includes(metricColumns[1])}>{ratio(calc?.margin)}</td>
      <td hidden={hiddenColumns.includes(metricColumns[2])} className={calc?.profitRub!==null&&calc?.profitRub!==undefined&&calc.profitRub<0?"unit-pilot-red":""}>{money(calc?.profitRub)}</td>
      <td hidden={hiddenColumns.includes(metricColumns[3])}>{money(calc?.costGrossRub??p.cost_gross_rub)}</td>
      <td hidden={hiddenColumns.includes(metricColumns[4])}>{calc?.volumeLiters===null||calc?.volumeLiters===undefined?"—":formatUnitNumber(calc.volumeLiters)}</td>
-     <td hidden={hiddenColumns.includes(metricColumns[5])}>{money(calc?.priceRub)}</td>
-     <td hidden={hiddenColumns.includes(metricColumns[6])}>{money(calc?.priceAfterSppRub)}</td>
+     <td title={exactNumber(calc?.priceRub)} hidden={hiddenColumns.includes(metricColumns[5])}>{displayNumber(calc?.priceRub,"price","₽")}</td>
+     <td title={exactNumber(calc?.priceAfterSppRub)} hidden={hiddenColumns.includes(metricColumns[6])}>{displayNumber(calc?.priceAfterSppRub,"price","₽")}</td>
      {model==="ozon-fbo"&&<td hidden={hiddenColumns.includes(metricColumns[7])}>Требует уточнения</td>}
     </tr>;
   })}
@@ -636,7 +650,7 @@ export default function UnitEconomicsPilotClient(){
      <dl><div><dt>Исходящий НДС</dt><dd>{formatVat(row,c.output)}</dd></div>
       <div><dt>Входящий НДС</dt><dd>{formatVat(row,c.input)}</dd></div></dl>
     </details><div className="unit-pilot-total">Чистая прибыль <b>{fmt(row,c.profit)}</b></div></section></div>
-    <section className="unit-pilot-panel"><h3>Подбор цены по ROI <small>Цель 15,001%</small></h3><div className="unit-pilot-price"><span>Текущая цена <b>{fmt(row,c.price)}</b></span><span>Рекомендуемая цена <b>{recommended===null?"Ожидает независимого расчёта":rub(recommended)}</b></span></div></section>
+    <section className="unit-pilot-panel"><h3>Подбор цены по ROI <small>Цель 15,001%</small></h3><div className="unit-pilot-price"><span>Текущая цена <b>{fmt(row,c.price)}</b></span><span>Рекомендуемая цена <b>{recommended===null?"Ожидает независимого расчёта":displayNumber(recommended,"price","₽")}</b></span></div></section>
    </>:<><p className="unit-pilot-note">Разделы содержат исходные значения и полные формулы каждой ячейки Google Sheets.</p>{(GROUPS[model]||[]).map(g=><details key={g.name} className="unit-pilot-group"><summary><strong>{g.name}</strong><span>Раскрыть</span></summary><div>{g.cells.map(i=><Field key={i} row={row} model={model} index={i}/>)}</div></details>)}<details className="unit-pilot-group"><summary><strong>Все остальные поля исходного расчёта</strong><span>Раскрыть</span></summary><div>{row.values.map((_,i)=><Field key={i} row={row} model={model} index={i}/>)}</div></details></>}</div>:<div className="unit-pilot-no-data">Для этого товара нет расчёта по выбранной схеме продаж в исходной книге.</div>}
   </div></div>}
  </section>;

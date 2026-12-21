@@ -1,10 +1,11 @@
 'use client';
+import { displayNumber } from "@/lib/number-display";
 import {useMemo,useState} from 'react';
 import BiChart from './BiChart';
 export type WbAdRow={nm_id:number;date:string;campaign_id:number;spend:number;views:number;clicks:number;orders:number;sum_price:number;atbs:number};
 type Metric='spend'|'views'|'clicks'|'carts'|'orders'|'orderRevenue'|'ctr'|'cartCR'|'cr'|'cpc'|'cpo'|'drr';
 const options:Record<Metric,{label:string;unit:string}>={spend:{label:'Расходы',unit:'₽'},views:{label:'Показы',unit:'шт.'},clicks:{label:'Клики',unit:'шт.'},carts:{label:'Корзины',unit:'шт.'},orders:{label:'Заказы с рекламы',unit:'шт.'},orderRevenue:{label:'Стоимость заказов с рекламы',unit:'₽'},ctr:{label:'CTR',unit:'%'},cartCR:{label:'Клики → корзина',unit:'%'},cr:{label:'Клики → заказ',unit:'%'},cpc:{label:'CPC',unit:'₽'},cpo:{label:'CPO',unit:'₽'},drr:{label:'ДРР',unit:'%'}};
-const money=(n:number)=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(n);
+const money=(n:number)=>displayNumber(n,"amount");
 export default function WbAdvertisingCharts({rows,from,to,complete=false,nmId,revenues}:{rows:WbAdRow[];from:string;to:string;complete?:boolean;nmId?:string;revenues?:Record<string,number>}){
  const [metric,setMetric]=useState<Metric>('spend');
  const filtered=useMemo(()=>nmId?rows.filter(r=>String(r.nm_id)===nmId):rows,[rows,nmId]);

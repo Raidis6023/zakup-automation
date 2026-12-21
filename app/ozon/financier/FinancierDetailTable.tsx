@@ -1,4 +1,5 @@
 "use client";
+import { displayNumber, exactNumber } from "@/lib/number-display";
 import {useFinanceState} from '../../components/finance/finance-view';
 import FinanceDynamics,{type FinanceMetric} from '../../components/finance/FinanceDynamics';
 import FinancePanel from '../../components/finance/FinancePanel';
@@ -43,10 +44,9 @@ type SortKey =
   "storage"|"orders"|"cancelled"|"buyout"|"roas"|"transit"|"transit_revenue"|
   "transit_drr"|"ozon_stock"|"crossdock"|"main"|"ox"|"stock"|"margin"|
   "mayak"|"china"|"abc"|"discontinued";
-const money=(v:number|null|undefined)=>v==null?"—":(Math.sign(v)*Math.round(Math.abs(v))||0).toLocaleString("ru-RU",{style:"currency",currency:"RUB",minimumFractionDigits:0,maximumFractionDigits:0});
-const qty=(v:number|null|undefined)=>v==null?"—":v.toLocaleString("ru-RU");
-const pct=(v:number|null|undefined)=>v==null||!Number.isFinite(v)?"—":
-  (v*100).toLocaleString("ru-RU",{maximumFractionDigits:2})+"%";
+const money=(v:number|null|undefined)=>displayNumber(v,"amount","₽");
+const qty=(v:number|null|undefined)=>displayNumber(v,"count");
+const pct=(v:number|null|undefined)=>displayNumber(v,"percent","%",{ratio:true});
 const round=(v:number)=>Math.round(v*100)/100;
 function moneyTone(value:number|null|undefined):string{
   if(value==null)return "";
@@ -231,7 +231,7 @@ export default function FinancierDetailTable({
         const ad=advertising(r),hold=storage(r),share=adShare(r);
         return {"Код товара":r.master_code,"КМ":r.manager,"Артикул":r.offer_id,"Товар":r.name,
           "Прибыль от продаж, ₽":r.estimated_result,"Выручка, ₽":r.revenue,"Начисления Ozon, ₽":r.ozon_amount,
-          "Реклама, ₽":ad,"ДРР, %":share===null?null:Number((share*100).toFixed(4)),
+          "Реклама, ₽":ad,"ДРР, %":share===null?null:share*100,
           "Хранение, ₽":hold,"Заказы, шт":r.order_count,"Отмены, шт":r.cancelled_units,"Выкупы, шт":r.buyout_units,
           "Себестоимость, ₽":r.cogs,"Себестоимость, ₽/шт":r.unit_cost,"ТК Маяк, ₽":r.mayak_expense,
           "ТК Маяк, ₽/шт":r.mayak_unit,"Чего не хватает":r.data_gaps.join("; ")};
@@ -261,7 +261,7 @@ export default function FinancierDetailTable({
     {name:"Выручка",value:money(sumRevenue),tone:""},
     {name:profitIsPartial?"Прибыль от продаж (предв.)":"Прибыль от продаж",
       value:money(operatingProfit),tone:moneyTone(operatingProfit)},
-    {name:profitIsPartial?"Рентабельность (предв.)":"Рентабельность",value:pct(profitability),tone:moneyTone(profitability)},
+    {name:profitIsPartial?"Рентабельность (предв.)":"Рентабельность",value:displayNumber(profitability,"profitability","%",{ratio:true}),tone:moneyTone(profitability)},
     {name:"Реклама",
       value:money(adAmount),tone:adAmount==null?"":Math.abs(adAmount)>0?"ozf-bad":"ozf-good"},
     {name:"Платное хранение",value:money(storageAmount),tone:storageAmount==null?"":Math.abs(storageAmount)>0?"ozf-bad":"ozf-good"},
@@ -352,24 +352,24 @@ export default function FinancierDetailTable({
             <td><button type="button" className="ozf-article-btn" aria-haspopup="dialog"
               onClick={()=>setSelectedOffer(r.offer_id)}>
               <span>{selectedOffer===r.offer_id?"▾":"▸"}</span> {r.offer_id}</button><CopyArticle article={r.offer_id}/></td>
-            <td className={moneyTone(r.estimated_result)}
+            <td title={exactNumber(r.estimated_result)} className={moneyTone(r.estimated_result)}
               aria-description={r.estimated_result===null
                 ?(r.data_gaps?.length?r.data_gaps.join("; "):"Недостаточно данных для полного расчёта")
                 :undefined}>
               {r.estimated_result===null?"Нет расчёта":money(r.estimated_result)}
             </td>
-            <td>{money(r.revenue)}</td>
-            <td className={adTone(fig.drr)}>{money(fig.ad)}</td>
+            <td title={exactNumber(r.revenue)}>{money(r.revenue)}</td>
+            <td title={exactNumber(fig.ad)} className={adTone(fig.drr)}>{displayNumber(fig.ad,"amount")}</td>
             <td className={adTone(fig.drr)}>{pct(fig.drr)}</td>
-            <td className={storageTone(fig.hold)}>{money(fig.hold)}</td>
+            <td title={exactNumber(fig.hold)} className={storageTone(fig.hold)}>{displayNumber(fig.hold,"amount")}</td>
             <td>{qty(r.order_count)}</td><td>{qty(r.cancelled_units)}</td><td>{qty(r.buyout_units)}</td>
             <td className={roasClass}>{pct(fig.roas)}</td>
             <td>{qty(r.in_transit)}</td><td>{money(r.transit_revenue)}</td>
             <td>{pct(r.transit_drr)}</td><td>{qty(r.ozon_stock)}</td><td>{qty(r.in_crossdock)}</td>
             <td>{qty(r.main_stock)}</td><td>{qty(r.ox_stock)}</td><td>{qty(stockTotal)}</td>
-            <td className={moneyTone(margin)}>{money(margin)}</td>
+            <td title={exactNumber(margin)} className={moneyTone(margin)}>{displayNumber(margin,"unitExpense","₽")}</td>
             <td>
-              {r.mayak_expense==null?"—":money(-Math.abs(r.mayak_expense))}</td>
+              {r.mayak_expense==null?"—":displayNumber(-Math.abs(r.mayak_expense),"amount")}</td>
             <td>{qty(r.in_china)}</td><td>{abc.get(r.offer_id)??"—"}</td>
             <td className="ozf-checkbox-cell"><label className="ozf-inline-checkbox">
               <input type="checkbox" checked={r.discontinued} disabled={!r.master_code}
@@ -385,9 +385,9 @@ export default function FinancierDetailTable({
           <td aria-description={profitIsPartial?'Прибыль известна не для всех артикулов: это промежуточная сумма':'Сверка по всем выбранным артикулам'}>{profitIsPartial?'Итого (неполное)':'Итого за период'}</td><td colSpan={2}>{qty(rows.length)} артикулов</td>
           <td className={moneyTone(operatingProfit)}>{money(operatingProfit)}</td>
           <td>{money(sumRevenue)}</td>
-          <td>{money(marketingBySku)}</td>
+          <td>{displayNumber(marketingBySku,"amount")}</td>
           <td>{sumRevenue&&marketingBySku!=null?pct(Math.abs(marketingBySku)/sumRevenue):"—"}</td>
-          <td>{money(storageAmount)}</td>
+          <td>{displayNumber(storageAmount,"amount")}</td>
           <td>{qty(numericSum(rows,r=>r.order_count))}</td>
           <td>{qty(numericSum(rows,r=>r.cancelled_units))}</td>
           <td>{qty(numericSum(rows,r=>r.buyout_units))}</td>
@@ -398,8 +398,8 @@ export default function FinancierDetailTable({
           <td>{qty(numericSum(rows,r=>r.in_crossdock))}</td>
           <td>{qty(totalMain)}</td>
           <td>{qty(totalOx)}</td>
-          <td>{qty(totalBalance)}</td><td>{money(profitPerUnit)}</td>
-          <td>{money(numericSum(rows,r=>r.mayak_expense==null?null:-Math.abs(r.mayak_expense)))}</td>
+          <td>{qty(totalBalance)}</td><td>{displayNumber(profitPerUnit,"unitExpense","₽")}</td>
+          <td>{displayNumber(numericSum(rows,r=>r.mayak_expense==null?null:-Math.abs(r.mayak_expense)),"amount")}</td>
           <td>{qty(totalChina)}</td><td>—</td><td>{qty(rows.filter(r=>r.discontinued).length)}</td>
         </tr></tfoot>
       </table>

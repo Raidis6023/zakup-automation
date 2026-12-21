@@ -1,5 +1,6 @@
 "use client";
 
+import { displayNumber, exactNumber, exactSurplus } from "@/lib/number-display";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Button from "../ui/Button";
 import ProductDetailsDialog from "../ui/ProductDetailsDialog";
@@ -9,8 +10,8 @@ import { useChinaDraft } from "./useChinaDraft";
 import { track } from "@/lib/usage/client";
 import { cargoWeight, payloadKg, dateAt, evaluateDispatch, projectDispatchLine, reviewDays, vehicles, type Dispatch, type PlanLine } from "@/lib/procurement/china-plan";
 
-const volume = (value: number) => value.toLocaleString("ru-RU", { maximumFractionDigits: 3 });
-const number = (value: number) => value.toLocaleString("ru-RU", { maximumFractionDigits: 1 });
+const volume = (value: number) => displayNumber(value, "shipmentVolume", "", { card: true });
+const number = (value: number) => displayNumber(value, "count");
 const dateLabel = (today: string, day: number) => dateAt(today, day).split("-").reverse().join(".");
 
 export default function ChinaTransportPlanClient({ today, runId, plans, calculation, seasonalCount }: {
@@ -104,13 +105,13 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
             </div>
           {selected && <>
             <progress aria-label="Загрузка выбранного транспорта" value={Math.min(selectedVolume, capacity)} max={capacity} />
-            <small className="china-plan-load">Вес {volume(weight.kg)} / {number(payloadKg)} кг</small>
+            <small className="china-plan-load">Вес {displayNumber(weight.kg, "weight", "", { card: true })} / {number(payloadKg)} кг</small>
             <small className="china-plan-load">{selectedCartons} кор. · {selectedLines.length} ЕНОТ · вне отправки {outsideLines} ЕНОТ</small>
           </>}
         </div>
         <div>
           <span>{selectedVolume > capacity ? "Превышение" : "Свободно"}</span>
-          <strong>{selected ? volume(Math.abs(capacity - selectedVolume)) + " м³" : "—"}</strong>
+          <strong>{selected ? (selectedVolume > capacity ? exactSurplus(selectedVolume, capacity) : volume(capacity - selectedVolume)) + " м³" : "—"}</strong>
           <small>{!selected ? "Нет расчёта" : selectedVolume > capacity ? "Превышена вместимость" :
             volumeMissing > 0 ? "До минимума: " + volume(volumeMissing) + " м³" :
             selectedVolume >= capacity - 1.5 ? "Целевая загрузка · до минимума 0 м³" : "Минимум достигнут · до минимума 0 м³"}</small>
@@ -121,7 +122,7 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
           {!selected && <small>Нет расчёта</small>}
         </div>
       </div>
-      {weight.overweight && <p role="alert" className="china-plan-notice">Превышен лимит в 20 т. Уменьшите груз на {volume(weight.kg - payloadKg)} кг.</p>}
+      {weight.overweight && <p role="alert" className="china-plan-notice">Превышен лимит в 20 т. Уменьшите груз на {exactSurplus(weight.kg, payloadKg)} кг.</p>}
       {seasonalCount > 0 && <p className="china-plan-notice">Исключено из автоматического закупа по признаку «Сезонный» — {seasonalCount}.</p>}
       {missingPackaging > 0 && <p className="china-plan-notice">
         Не хватает данных о весе, объёме или вложимости у {missingPackaging} ЕНОТ. Они не вошли в загрузку.{" "}
@@ -170,11 +171,11 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
                 <td><button className="china-plan-item" type="button" aria-haspopup="dialog"
                   data-usage="proc.transport" onClick={() => { setSelectedProductId(product.id); track("proc.transport","details"); }}>{product.name}</button>
                   <small>{product.enot} · {product.article}</small></td>
-                <td>{number(line.rate)}
+                <td title={exactNumber(line.rate)}>{displayNumber(line.rate, "dailySales")}
                   {change !== 0 && <small className="china-plan-rate-change" data-direction={change > 0 ? "up" : "down"}
                     aria-description={line.adjustment ? "Корректировка расчётного темпа" : "Темп последней полной недели к расчётному темпу"}>
                     <span aria-hidden="true">{change > 0 ? "↑" : "↓"} </span>
-                    {change > 0 ? "+" : "−"}{number(Math.abs(change) * 100)}%
+                    {displayNumber(change,"change","%",{ratio:true,signed:true})}
                   </small>}
                 </td>
                 <td>{number(product.stock)} / {number(product.arrivals.reduce((sum, entry) => sum + entry.units, 0))}
@@ -198,7 +199,7 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
                         href={"/zakup/reference?edit=" + encodeURIComponent(product.enot)}
                         aria-label={missingCarton + " для " + product.article + ". Открыть карточку упаковки"}>{missingCarton}</Link>
                     : "—")}</td>
-                <td>{canEdit ? volume(cartons * product.cartonM3) : "—"}</td>
+                <td title={canEdit ? exactNumber(cartons * product.cartonM3) : undefined}>{canEdit ? displayNumber(cartons * product.cartonM3, "shipmentVolume") : "—"}</td>
               </tr>;
           })}</tbody>
         </table>
@@ -256,10 +257,10 @@ function StockProjection({ today, plan, line }: { today: string; plan: Dispatch;
     </div>
     <dl className="china-plan-forecast-summary">
       <div><dt>Остаток на складах</dt><dd>{number(line.product.stock)} шт.</dd></div>
-      <div><dt>Расчётный темп продаж</dt><dd>{number(line.rate)} шт. в день</dd></div>
+      <div><dt>Расчётный темп продаж</dt><dd>{displayNumber(line.rate, "dailySales")} шт. в день</dd></div>
       <div><dt>Продажи за 4 недели, от старой к новой</dt><dd>{line.product.weeks.map(number).join(" / ")} шт.</dd></div>
       <div><dt>В транспортном коробе</dt><dd>{line.product.cartonUnits ? number(line.product.cartonUnits) + " шт." : "Нет данных"}</dd></div>
-      <div><dt>Вес короба</dt><dd>{line.product.cartonKg > 0 ? volume(line.product.cartonKg) + " кг" : "Нет данных"}</dd></div>
+      <div><dt>Вес короба</dt><dd>{line.product.cartonKg > 0 ? displayNumber(line.product.cartonKg, "weight", "", { card: true }) + " кг" : "Нет данных"}</dd></div>
       <div><dt>Первый день нехватки</dt><dd>{projection.firstGap ? dateLabel(today, projection.firstGap.start) : "Нет в пределах прогноза"}</dd></div>
       <div><dt>Ожидаемая нехватка до {dateLabel(today, lastDay)}</dt><dd>{number(projection.loss)} шт.</dd></div>
     </dl>

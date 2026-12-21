@@ -1,5 +1,6 @@
 "use client";
 
+import { displayNumber } from "@/lib/number-display";
 import Button from "./ui/Button";
 
 import {
@@ -207,30 +208,8 @@ type CreateOrderResponse = {
 // FORMAT
 // ============================================================
 
-function formatNumber(
-  value: number | null | undefined,
-  maximumFractionDigits = 3
-) {
-
-  if (
-    value === null
-    ||
-    value === undefined
-  ) {
-
-    return "—";
-
-  }
-
-
-  return Number(value)
-    .toLocaleString(
-      "ru-RU",
-      {
-        maximumFractionDigits,
-      }
-    );
-
+function formatNumber(value: number | null | undefined, digits = 2) {
+  return displayNumber(value, digits);
 }
 
 
@@ -1996,7 +1975,7 @@ export default function ChinaTransportClient() {
                           <strong>
                             {formatNumber(
                               item.order_volume_m3,
-                              6
+                              2
                             )}
                           </strong>
 

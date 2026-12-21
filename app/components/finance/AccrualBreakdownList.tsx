@@ -1,11 +1,12 @@
 'use client';
+import { displayNumber } from "@/lib/number-display";
 import {useEffect,useState} from 'react';
 
 export type AccrualDay={date:string;amount:number;count?:number};
 export type AccrualItem={name:string;amount:number;typeId?:string;category?:string;daily?:AccrualDay[]};
 type Source='ozon'|'yandex'|'wb';
 type Op={id:string;orderId?:string|null;article?:string|null;amount:number;type?:string};
-const rubles=(value:number)=>(Math.sign(value)*Math.round(Math.abs(value))||0).toLocaleString('ru-RU',{style:'currency',currency:'RUB',minimumFractionDigits:0,maximumFractionDigits:0});
+const rubles=(value:number)=>displayNumber(value,"amount","₽");
 function DayOperations({market,name,typeId,category,day,from,to,minorUnits,invert}:{market:Source;name:string;typeId?:string;category?:string;day:string;from:string;to:string;minorUnits:boolean;invert:boolean}){
  const [rows,setRows]=useState<Op[]|null>(null),[error,setError]=useState(''),[more,setMore]=useState(false),[page,setPage]=useState(0),[busy,setBusy]=useState(false);
  useEffect(()=>{const abort=new AbortController();const p=new URLSearchParams({market,name,day,from,to,typeId:typeId??'',category:category??'',page:String(page)});

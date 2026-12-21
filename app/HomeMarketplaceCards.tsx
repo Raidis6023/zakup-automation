@@ -1,5 +1,6 @@
 "use client";
 
+import { displayNumber } from "@/lib/number-display";
 import {
   useEffect, useMemo, useRef, useState,
   type PointerEvent as ReactPointerEvent,
@@ -56,10 +57,8 @@ const PERIODS: { value: HomePeriod; label: string }[] = [
   { value: "2026-09", label: "Сентябрь" },
   { value: "2026-10", label: "Октябрь" },
 ];
-const moneyFormatter = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 0 });
-
 function formatRubles(value: number) {
-  return moneyFormatter.format(value) + " ₽";
+  return displayNumber(value, "amount", "₽");
 }
 function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), max);

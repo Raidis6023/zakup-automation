@@ -1,4 +1,5 @@
 "use client";
+import { displayNumber } from "@/lib/number-display";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { DateField } from "../ui/WorkspaceDateFields";
 import { dailyChanges, type FinanceMetric, type FinancePoint } from "../components/finance/finance-series";
@@ -40,7 +41,7 @@ function toggle(active: Market[], market: Market) {
 function change(value: number | null, base: number | null | undefined) {
   if (value == null || !base) return null;
   const delta = (value - base) / Math.abs(base);
-  return delta.toLocaleString("ru-RU", { style: "percent", signDisplay: "exceptZero", maximumFractionDigits: 1 }) + " к предыдущему периоду";
+  return displayNumber(delta, "change", "%", { signed: true, ratio: true }) + " к предыдущему периоду";
 }
 
 function Download({ reports, period, catalog, disabled }: { disabled: boolean; reports: MarketReport[]; period: Period; catalog: Catalog["names"] }) {
@@ -83,7 +84,7 @@ function Download({ reports, period, catalog, disabled }: { disabled: boolean; r
   </>;
 }
 
-const rub=(v:number|null|undefined)=>v==null?"—":v.toLocaleString("ru-RU",{maximumFractionDigits:2})+" ₽";
+const rub=(v:number|null|undefined)=>displayNumber(v,"amount","₽");
 const financePaths={ozon:"ozon",wb:"wildberries",yandex:"yandex-market"};
 function ReportDetails({reports}:{reports:MarketReport[]}) {
   const [query,search]=useState("");
@@ -250,7 +251,7 @@ export default function Manager({ scope, yesterday }: Props) {
           {m.key==="profit"&&figures.profit==null?<><strong>{rub(coverage.partial)}</strong>
             <small>{coverage.partial==null?"Неполные данные":"Предварительно"} · {coverage.known} из {coverage.count} строк</small></>:<>
           <strong>{figures[m.key] == null ? "—" :
-            figures[m.key]?.toLocaleString("ru-RU", { maximumFractionDigits: 0 }) + " " + m.unit}</strong>
+            displayNumber(figures[m.key], m.unit === "шт." ? "count" : "amount", m.unit, { card: true })}</strong>
             {comparison && <small>{comparison}</small>}</>}
             {m.key==="advertising"&&(figures.advertising==null
               ? <small>Нет полных начислений · {current.reports.filter(r=>r.totals.advertising==null).map(r=>names[r.market]).join(", ")}</small>

@@ -1,5 +1,6 @@
 "use client";
 
+import { displayNumber } from "@/lib/number-display";
 import { DateField } from "@/app/ui/WorkspaceDateFields";
 import {useMemo} from "react";
 import {
@@ -8,8 +9,8 @@ import {
   type DutyMode,type SpecificDutyUnit,
 } from "@/lib/ved-calculation/engine";
 
-const money=(n:number)=>new Intl.NumberFormat("ru-RU",{maximumFractionDigits:2}).format(n);
-const number=(n:number)=>new Intl.NumberFormat("ru-RU",{maximumFractionDigits:3}).format(n);
+const money=(n:number)=>displayNumber(n,"amount");
+const number=(n:number)=>displayNumber(n,"count");
 
 function NumberField({ title, value, change }: { title: string; value?: number; change: (next: number | undefined) => void }) {
   return <label className="ved-calc-field">
@@ -23,9 +24,9 @@ function Result({ title, result }: { title: string; result: VedScenarioResult })
   return <div className="ved-calc-result">
     <div className="ved-calc-result-top">
       <strong>{title}</strong>
-      <span>{number(result.units)} шт. · {number(result.volumeM3)} м³</span>
+      <span>{number(result.units)} шт. · {displayNumber(result.volumeM3,"shipmentVolume","",{card:true})} м³</span>
     </div>
-    <div className="ved-calc-cost">{money(result.managementCostPerUnitRub)} ₽ <small>/ шт.</small></div>
+    <div className="ved-calc-cost">{displayNumber(result.managementCostPerUnitRub,"unitCost","",{card:true})} ₽ <small>/ шт.</small></div>
     <div className="ved-calc-mini">
       <span>Товар с маркировкой: {money(result.goodsRub)} ₽</span>
       <span>Логистика: {money(result.freightBeforeBorderRub + result.freightAfterBorderRub)} ₽</span>
@@ -180,7 +181,7 @@ export function VedCalculatorWorkspace({
         {preview.data ? <>
           <div className="ved-calc-average">
             <span>Средняя себестоимость 40HQ и MOQ</span>
-            <strong>{money(preview.data.averageCostPerUnitRub)} ₽/шт.</strong>
+            <strong>{displayNumber(preview.data.averageCostPerUnitRub,"unitCost","",{card:true})} ₽/шт.</strong>
             <small>1 м³ в среднее не входит</small>
           </div>
           <div className="ved-calc-results">

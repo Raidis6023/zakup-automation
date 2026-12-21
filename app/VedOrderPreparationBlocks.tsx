@@ -1,5 +1,6 @@
 "use client";
 
+import { displayNumber } from "@/lib/number-display";
 import { useState } from "react";
 import "./ved-preparation-blocks.css";
 
@@ -43,8 +44,7 @@ type TermsForm = { moq: string; priceCny: string; cartons: string };
 const val = (n: number | null) => n == null ? "" : String(n);
 const num = (s: string) => Number(s.trim().replace(/\s/g, "").replace(",", "."));
 const positive = (s: string) => s.trim() !== "" && Number.isFinite(num(s)) && num(s) > 0;
-const format = (n: number, decimals = 2) => Number.isFinite(n) ?
-  n.toLocaleString("ru-RU", { maximumFractionDigits: decimals }) : "—";
+const format = (n: number, decimals = 0) => displayNumber(n, decimals, "", { card: true });
 
 function initialCharacteristics(item: PreparationItem): CharacteristicsForm {
   return {
@@ -255,7 +255,7 @@ export default function VedOrderPreparationBlocks({
           <div><span>Минимум по MOQ</span><strong>{minBoxes ? format(minBoxes, 0) + " кор." : "—"}</strong></div>
           <div><span>Выбрано к заказу</span><strong>{quantity ? format(quantity, 0) + " шт." : "—"}</strong></div>
           <div><span>Стоимость</span><strong>{cost ? format(cost) + " CNY" : "—"}</strong></div>
-          <div><span>Объём</span><strong>{vol ? format(vol, 6) + " м³" : "—"}</strong></div>
+          <div><span>Объём</span><strong>{vol ? format(vol, 2) + " м³" : "—"}</strong></div>
           <div><span>Вес</span><strong>{weight ? format(weight, 6) + " т" : "—"}</strong></div>
         </div>
         {item.selected_demand_units != null && (

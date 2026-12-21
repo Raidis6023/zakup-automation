@@ -1,3 +1,4 @@
+import { displayNumber } from "@/lib/number-display";
 // Docker server credentials are only available at request time.
 export const dynamic = "force-dynamic";
 
@@ -843,33 +844,8 @@ function formatDate(
 }
 
 
-function formatNumber(
-  value:
-    number
-    |
-    null
-    |
-    undefined,
-
-  digits =
-    0
-) {
-
-  return Number(
-    value
-    ??
-    0
-  ).toLocaleString(
-    "ru-RU",
-    {
-      minimumFractionDigits:
-        digits,
-
-      maximumFractionDigits:
-        digits,
-    }
-  );
-
+function formatNumber(value: number | null | undefined, digits = 0) {
+  return displayNumber(value, digits);
 }
 
 
@@ -1614,7 +1590,7 @@ export default async function VedPage() {
                                   {
                                     formatNumber(
                                       orderTotals.priceCny,
-                                      2
+                                      0
                                     )
                                   }
                                 </td>
@@ -1624,7 +1600,7 @@ export default async function VedPage() {
                                   {
                                     formatNumber(
                                       orderTotals.volumeM3,
-                                      3
+                                      2
                                     )
                                   }
                                 </td>

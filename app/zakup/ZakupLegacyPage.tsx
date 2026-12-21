@@ -1,3 +1,4 @@
+import { displayNumber } from "@/lib/number-display";
 // Docker server credentials are only available at request time.
 import PageHeader from "../ui/PageHeader";
 import { getSupabaseServerSecretKey, getSupabaseServerUrl } from "@/lib/supabase/server-credentials";
@@ -454,44 +455,8 @@ function transportName(
 // ФОРМАТИРОВАНИЕ
 // ============================================================
 
-function formatNumber(
-  value:
-    number
-    |
-    null
-    |
-    undefined,
-
-  digits =
-    0
-) {
-
-  if (
-    value ===
-      null
-    ||
-    value ===
-      undefined
-  ) {
-
-    return "—";
-
-  }
-
-
-  return Number(
-    value
-  ).toLocaleString(
-    "ru-RU",
-    {
-      minimumFractionDigits:
-        digits,
-
-      maximumFractionDigits:
-        digits,
-    }
-  );
-
+function formatNumber(value: number | null | undefined, digits = 0) {
+  return displayNumber(value, digits);
 }
 
 
@@ -842,7 +807,7 @@ export default async function Home() {
                     {
                       formatNumber(
                         containerTotalVolume,
-                        3
+                        2
                       )
                     } м³
                   </strong>
@@ -889,7 +854,7 @@ export default async function Home() {
                     {
                       formatNumber(
                         truckTotalVolume,
-                        3
+                        2
                       )
                     } м³
                   </strong>
@@ -936,7 +901,7 @@ export default async function Home() {
                     {
                       formatNumber(
                         selectedTransportVolume,
-                        3
+                        2
                       )
                     } м³
                   </strong>

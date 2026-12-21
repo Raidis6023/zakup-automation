@@ -1,4 +1,5 @@
 "use client";
+import { displayNumber, exactNumber } from "@/lib/number-display";
 import Button from "@/app/ui/Button";
 import WorkspaceCollapsiblePanel from "@/app/WorkspaceCollapsiblePanel";
 import { ChoiceField, DateField } from "@/app/ui/WorkspaceDateFields";
@@ -19,9 +20,7 @@ const groups = ["Курсы", ...editableGroups] as const;
 const historyGroups = [{value:"",label:"Все разделы"}, ...editableGroups.map(group => ({value:group,label:group}))];
 const groupFor = (section: string) => section === "Контейнер" || section === "Фуры" ? "Контейнеры и фуры" : section;
 const byKey = new Map(VED_TARIFFS.map(item => [item.key,item]));
-const fmt = (n: number, currency = false) => new Intl.NumberFormat("ru-RU", {
-  minimumFractionDigits: currency ? 2 : 0, maximumFractionDigits: currency ? 2 : 6,
-}).format(n);
+const fmt = (n: number, currency = false) => currency ? displayNumber(n, "exchangeRate") : exactNumber(n);
 const today = () => new Date().toLocaleDateString("sv-SE",{timeZone:"Europe/Moscow"});
 
 export default function VedTariffEditor() {

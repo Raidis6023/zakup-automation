@@ -1,10 +1,18 @@
 'use client';
+import { displayNumber } from "@/lib/number-display";
 import {useEffect,useId,useRef,useState} from 'react';
 import './bi-charts.css';
 import {observeWorkspaceGeometry} from '../../ui/sidebar-motion';
 export type ChartPoint={day:string;values:Record<string,number|null>};
 export type ChartSeries={key:string;label:string;color:string;negativeColor?:string;unit?:string};
-export const chartNumber=(n:number|null,unit:string,compact=false)=>n===null?'Нет данных':new Intl.NumberFormat('ru-RU',{maximumFractionDigits:compact?1:2,...(compact?{notation:'compact' as const}:{})}).format(n)+(unit?' '+unit:'');
+function metricFor(unit:string,key:string) {
+ if (unit === "%") return /^(ctr|cr|cartCR|orderCR|conversion)$/i.test(key) ? "conversion"
+  : key === "profitability" ? "profitability" : "percent";
+ if (unit === "₽") return /^(cpc|cpm|cpo)$/i.test(key) ? "clickCost" : "amount";
+ return unit === "шт." ? "count" : "coefficient";
+}
+export const chartNumber=(n:number|null,unit:string,card=false,key="")=>n===null?"Нет данных":
+ displayNumber(n,metricFor(unit,key),unit,{card});
 export function chartDomain(values:number[],zero=false){if(!values.length)return [0,1];const min=Math.min(...values),max=Math.max(...values),pad=(max-min||Math.max(Math.abs(max)*.1,1))*.16;return [zero?Math.min(0,min-pad):min>=0?Math.max(0,min-pad):min-pad,Math.max(max+pad,zero?1:-Infinity)];}
 export default function BiChart({points,series,unit='₽',stacked=false,zero=false,label,compact=false,lineOnly=false,insidePercent=false,fit=false}:{points:ChartPoint[];series:ChartSeries[];unit?:string;stacked?:boolean;zero?:boolean;label:string;compact?:boolean;lineOnly?:boolean;insidePercent?:boolean;fit?:boolean}){
  const ref=useRef<HTMLDivElement>(null),[width,setWidth]=useState(900),[active,setActive]=useState<number|null>(null),id=useId().replace(/:/g,'');
@@ -21,15 +29,9 @@ export default function BiChart({points,series,unit='₽',stacked=false,zero=fal
  },[fit]);
  // Fitted charts keep every point, thinning only labels and markers.
  const count=Math.max(1,points.length),measured=Math.max(320,width);
- const w=fit?Math.max(220,width):Math.max(measured,140+count*(stacked&&insidePercent?44:24));
  const h=fit?height:compact?270:!stacked&&count<=8?340:476;
  const axes=stacked?[unit]:Array.from(new Set(series.map(item=>item.unit??unit)));
  const axisUnit=axes[0]??unit, rightUnit=axes[1];
- const left=fit&&!stacked?94:76,right=rightUnit?94:20,top=fit?14:22,bottom=fit?36:48,plot=w-left-right;
- const labelInterval=Math.max(1,Math.ceil(count/Math.max(1,Math.floor(plot/55))));
- const showDate=(i:number)=>i===count-1||(
-  i%labelInterval===0&&(!fit||i===0||count-1-i>=labelInterval)
- );
  const domainFor=(axis:string)=>{
   if(stacked)return [0,100];
   const values=points.flatMap(p=>series.filter(s=>(s.unit??unit)===axis).map(s=>p.values[s.key])
@@ -41,13 +43,25 @@ export default function BiChart({points,series,unit='₽',stacked=false,zero=fal
  const tickLabels=(axis:string)=>{
   const [lo,hi]=domains.get(axis)??[0,1];
   const values=ticks.map(t=>lo+(hi-lo)*t);
-  const labels=values.map(v=>chartNumber(v,axis,true));
-  if(!fit||new Set(labels).size===labels.length)return labels;
-  // A tight automatic scale can otherwise round every tick to the same number.
-  const precise=new Intl.NumberFormat('ru-RU',{notation:'compact',maximumSignificantDigits:5});
-  return values.map(v=>precise.format(v)+' '+axis);
+  const key=series.find(s=>(s.unit??unit)===axis)?.key??"";
+  const labels=values.map(v=>chartNumber(v,axis,true,key));
+  // Tight ranges need extra decimal places on the scale to keep ticks distinct.
+  if(new Set(labels).size===labels.length)return labels;
+  for(let d=1;d<=12;d++){
+   const precise=values.map(v=>displayNumber(v,d,axis,{card:true}));
+   if(new Set(precise).size===values.length)return precise;
+  }
+  return labels;
  };
  const leftTicks=tickLabels(axisUnit),rightTicks=rightUnit?tickLabels(rightUnit):null;
+ const gutter=(labels:string[])=>Math.max(76,18+Math.max(...labels.map(s=>s.length))*7);
+ const left=gutter(leftTicks),right=rightTicks?gutter(rightTicks):20,top=fit?14:22,bottom=fit?36:48;
+ const w=Math.max(left+right+100,fit?width:Math.max(measured,140+count*(stacked&&insidePercent?44:24)));
+ const plot=w-left-right;
+ const labelInterval=Math.max(1,Math.ceil(count/Math.max(1,Math.floor(plot/55))));
+ const showDate=(i:number)=>i===count-1||(
+  i%labelInterval===0&&(!fit||i===0||count-1-i>=labelInterval)
+ );
  const x=(i:number)=>left+(i+.5)/Math.max(1,points.length)*plot;
  const y=(v:number,axis=axisUnit)=>{
   const [lo,hi]=domains.get(axis)??[0,1];
@@ -55,7 +69,7 @@ export default function BiChart({points,series,unit='₽',stacked=false,zero=fal
  };
  const selected=active===null?null:points[active],barWidth=plot/Math.max(1,points.length);
  const missing=points.some(p=>series.some(s=>p.values[s.key]===null||p.values[s.key]===undefined));
- return <div className="bi-chart-viewport" ref={ref}><div className="bi-chart-canvas" style={{width:fit?'100%':w,height:fit?'100%':h,margin:"0 auto"}}>
+ return <div className="bi-chart-viewport" ref={ref}><div className="bi-chart-canvas" style={{width:w,height:fit?'100%':h,margin:"0 auto"}}>
  <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} role="img" aria-label={label} tabIndex={0}
   onKeyDown={e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();setActive(i=>Math.max(0,Math.min(points.length-1,(i??0)+(e.key==='ArrowRight'?1:-1))))}if(e.key==='Escape')setActive(null)}}
   onPointerMove={e=>{const r=e.currentTarget.getBoundingClientRect();setActive(Math.max(0,Math.min(points.length-1,Math.floor(((e.clientX-r.left)*(fit&&r.width?w/r.width:1)-left)/plot*points.length))))}}
@@ -121,14 +135,14 @@ export default function BiChart({points,series,unit='₽',stacked=false,zero=fal
     const percent=selected.values[item.key];
     return <div className="bi-structure-metric" key={item.key}>
      <div className="bi-structure-metric-label"><i style={{background:item.color}} aria-hidden="true"/><span>{item.label}</span></div>
-     <strong>{percent===null||percent===undefined?'Нет данных':new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(percent)+' %'}</strong>
+     <strong>{percent===null||percent===undefined?'Нет данных':chartNumber(percent,"%",true,item.key)}</strong>
     </div>;
    })}</div>
   </div>
  </div>}
  {(!stacked||insidePercent)&&selected&&active!==null&&<div className="bi-tooltip" role="status" style={{left:Math.max(8,Math.min(w-235,x(active)+14)),top:12}}>
  <time>{selected.day.split('-').reverse().join('.')}</time>
- {series.map(s=><div key={s.key}><span><i style={{background:s.color}}/>{s.label}</span><b>{chartNumber(selected.values[s.key]??null,s.unit??unit)}</b></div>)}</div>}
+ {series.map(s=><div key={s.key}><span><i style={{background:s.color}}/>{s.label}</span><b>{chartNumber(selected.values[s.key]??null,s.unit??unit,true,s.key)}</b></div>)}</div>}
  {missing&&<span className="bi-screenreader">Некоторые дни ещё не получены из источника, пропуски не заменены нулями.</span>}
  </div></div>;
 }
