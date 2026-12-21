@@ -1,3 +1,4 @@
+import { localJournal } from "@/lib/usage/journal";
 import { NextResponse } from "next/server";
 import { limitedJson,parseBatch } from "@/lib/usage/protocol";
 import { production,sessionAccess,version } from "@/lib/usage/server";
@@ -9,6 +10,8 @@ export async function GET(){
   try{
     const session=await sessionAccess();
     if(!session)return reply(401);
+    const local=await localJournal?.status();
+    if(local!=null)return reply(200,local);
     const result=await session.db.rpc("panda_usage_status");
     return reply(200,!result.error&&result.data===true);
   }catch{return reply(503);}
@@ -22,7 +25,13 @@ export async function POST(request:Request){
     if(!session)return reply(401);
     const rows=parseBatch(body,session.admin);
     if(!rows)return reply(400);
-    const result=await session.db.rpc("panda_usage_write",{p_user:session.user,p_events:rows,p_version:version});
+    if(localJournal&&await localJournal.status()!==null){
+      const ok=await localJournal.record(session.user,session.role,session.admin,
+        rows.map(r=>r.stage==="ack"?{...r,stage:"result"}:r));
+      return reply(ok?200:410,ok);
+    }
+    // Existing database collectors already observe task mutations directly.
+    const result=await session.db.rpc("panda_usage_write",{p_user:session.user,p_events:rows.filter(r=>r.stage!=="ack"),p_version:version});
     if(result.error)return reply(503);
     return result.data?reply(200,true):reply(410);
   }catch{return reply(503);}

@@ -8,9 +8,26 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 let source:Entry="direct";
 export function setSource(value:Entry) { source=value; }
 export function setEnabled(value:boolean | undefined) {
+  const started=value&&!enabled;
   enabled=value;
   if (!value) queue=[];
   else schedule();
+  if(started&&typeof window!=="undefined")window.dispatchEvent(new Event("panda-usage-started"));
+}
+export function observeAppearance(code:string) {
+  let last="";
+  function show(){
+    if(!enabled||document.hidden)return;
+    const today=new Date(Date.now()+7*3600000).toISOString().slice(0,10);
+    if(last!==today){last=today;track("settings.appearance",code,"result",{entry:"direct"});}
+  }
+  function start(){last="";show();}
+  const frame=requestAnimationFrame(show);
+  const timer=setInterval(show,300000);
+  document.addEventListener("visibilitychange",show);
+  window.addEventListener("panda-usage-started",start);
+  return ()=>{cancelAnimationFrame(frame);clearInterval(timer);
+    document.removeEventListener("visibilitychange",show);window.removeEventListener("panda-usage-started",start);};
 }
 export function operation() {
   try {
@@ -54,6 +71,7 @@ export function markTaskClient(request: {setHeader(name:string,value:string):unk
   const ui=path==="/"||path==="/admin"?"home":path==="/tasks"||path==="/admin/tasks"?"tasks":"link";
   try { request.setHeader("x-client-info","panda-"+ui); }
   catch { /* A missing source must not block a task. */ }
+  return ()=>track("task.manage",action,"ack",{entry:ui});
 }
 
 export function marketCode(m:string): Market {

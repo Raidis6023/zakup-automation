@@ -188,9 +188,10 @@ export default function TasksBoard() {
       const request = supabase.rpc("workspace_task_action_v2", {
         p_mode: adminMode ? "admin" : "work", p_action: name, p_payload: payload,
       });
-      markTaskClient(request, name);
+      const completed=markTaskClient(request, name);
       const { error: actionError } = await request;
       if (actionError) throw actionError;
+      completed?.();
       await refresh();
       if ([
         "create",

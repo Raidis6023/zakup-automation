@@ -2,7 +2,8 @@
 
 import { useEffect, useRef } from "react";
 import { routeTool } from "@/lib/usage/routes";
-import { flush, setEnabled, setSource, track } from "@/lib/usage/client";
+import { flush, setEnabled, setSource, track, observeAppearance } from "@/lib/usage/client";
+import { useThemePreferences } from "./ui/theme-preferences";
 import type { Entry } from "@/lib/usage/catalog";
 
 function entry(anchor:HTMLAnchorElement):Entry {
@@ -12,6 +13,8 @@ function entry(anchor:HTMLAnchorElement):Entry {
 }
 
 export default function UsageObserver({pathname}:{pathname:string}) {
+  const {palette}=useThemePreferences();
+  useEffect(()=>observeAppearance("palette."+palette),[palette]);
   const target=useRef<{path:string;entry:Entry}|null>(null);
   const last=useRef("");
   useEffect(()=>{

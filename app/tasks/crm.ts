@@ -151,7 +151,7 @@ export async function api<T>(
     p_action: action,
     p_payload: payload,
   });
-  markTaskClient(request, action);
+  const completed=markTaskClient(request, action);
   const r = await request;
   if (r.error)
     throw new Error(
@@ -159,6 +159,7 @@ export async function api<T>(
         ? r.error.message
         : "Не удалось выполнить действие. Проверьте подключение и обновите список.",
     );
+  completed?.();
   return r.data as T;
 }
 export function stored<T>(key: string, fallback: T): T {

@@ -2,7 +2,7 @@ import {
   NextRequest,
   NextResponse,
 } from "next/server";
-import { verifiedActor } from "@/lib/usage/server";
+import { verifiedActor, recordBusiness } from "@/lib/usage/server";
 
 
 // ============================================================
@@ -180,6 +180,7 @@ export async function POST(
     }
 
 
+    const actor=await verifiedActor();
     const actorRole =
       body.actorRole
         ?.trim()
@@ -230,7 +231,7 @@ export async function POST(
                 p_actor_name:
                   actorName,
 
-                p_actor_user_id: await verifiedActor(),
+                p_actor_user_id: actor,
 
                 p_actor_role:
                   actorRole,
@@ -313,6 +314,7 @@ export async function POST(
     }
 
 
+    recordBusiness(actor,"ved.accept","accept",orderId);
     return NextResponse.json(
       result,
       {

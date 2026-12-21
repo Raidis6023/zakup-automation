@@ -142,7 +142,7 @@ function PickerPopover({
       if (!popup.current?.contains(node) && !anchor.current?.contains(node)) onClose();
     }
     function escape(event: KeyboardEvent) {
-      if (event.key === "Escape") { event.stopPropagation(); onClose(); anchor.current?.focus(); }
+      if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onClose(); anchor.current?.focus(); }
     }
     document.addEventListener("pointerdown", outside, true);
     document.addEventListener("keydown", escape, true);
@@ -161,7 +161,7 @@ function PickerPopover({
       data-workspace-choices={choice ? "" : undefined}
       role={choice ? undefined : "dialog"}
       aria-label={choice ? undefined : "Выбор даты или времени"}
-    >{children}</div>, document.body
+    >{children}</div>, anchor.current?.closest("dialog[open]") ?? document.body
   );
 }
 
