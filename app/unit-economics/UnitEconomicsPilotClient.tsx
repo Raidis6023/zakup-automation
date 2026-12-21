@@ -26,6 +26,7 @@ type Entry={tab:string;row:number;values:(string|number|null)[];display:string[]
 };
 type Product={sku:string;name:string;models:Record<string,Entry>};
 type VedScheme={
+ settings?:{categorySource?:string;categoryId?:string;categoryType?:string};
  status:"calculated"|"estimated"|"needs_input"|"invalid_ved";
  missing:string[];costGrossRub:number|null;volumeLiters:number|null;
  costPolicyVersion?:number;pricePolicyVersion?:number;
@@ -271,15 +272,20 @@ export default function UnitEconomicsPilotClient(){
  const [vedLoading,setVedLoading]=useState(true);
  const [vedError,setVedError]=useState("");
  const [vedRevision,setVedRevision]=useState(0);
+ const [canClassify,setCanClassify]=useState(false);
+ const [classRun,setClassRun]=useState(0);
+ const [classifying,setClassifying]=useState(false);
+ const [classStatus,setClassStatus]=useState("");
+ const [classError,setClassError]=useState("");
  const [vedBusy,setVedBusy]=useState(false);
  const [vedSelected,setVedSelected]=useState<string|null>(null);
  useEffect(()=>{
   const controller=new AbortController();
   fetch("/api/unit-economics/prospective?limit=150",{cache:"no-store",signal:controller.signal})
    .then(async response=>{
-    const body=await response.json() as {ok?:boolean;products?:VedProduct[];error?:string};
+    const body=await response.json() as {ok?:boolean;products?:VedProduct[];canClassify?:boolean;error?:string};
     if(!response.ok||!body.ok)throw Error(body.error||"Не удалось прочитать расчёты ВЭД");
-    if(!controller.signal.aborted){setVedProducts(body.products||[]);setVedError("");}
+    if(!controller.signal.aborted){setVedProducts(body.products||[]);setCanClassify(!!body.canClassify);setVedError("");}
    })
    .catch(error=>{if(!controller.signal.aborted)setVedError(error instanceof Error?error.message:String(error))})
    .finally(()=>{if(!controller.signal.aborted)setVedLoading(false)});
@@ -320,6 +326,36 @@ export default function UnitEconomicsPilotClient(){
   })();
   return()=>{cancelled=true};
  },[vedProducts]);
+ // Scan all saved products once per page opening, independent of filtering and the refresh timer.
+ useEffect(()=>{
+  if(!canClassify||costUpdating||vedBusy)return;
+  const controller=new AbortController();
+  void(async()=>{
+   setClassifying(true);setClassError("");setClassStatus("");
+   let after:string|null=null,checked=0,changed=0;
+   try{
+    do{
+     const response:Response=await fetch("/api/unit-economics/prospective",{
+      method:"POST",headers:{"Content-Type":"application/json"},signal:controller.signal,
+      body:JSON.stringify({action:"classify-existing",after})
+     });
+     const result=await response.json();
+     if(!response.ok||!result.ok)throw Error(result.error||"Ошибка классификатора");
+     checked+=result.checked;changed+=result.changed;after=result.next;
+     if(!controller.signal.aborted)setClassStatus("Проверено товаров — "+checked+". Категории добавлены у "+changed+".");
+    }while(after&&!controller.signal.aborted);
+    if(!controller.signal.aborted&&!changed&&!classRun)setClassStatus("");
+   }catch(e){
+    if(!controller.signal.aborted)setClassError(e instanceof Error?e.message:"Ошибка подбора категорий");
+   }finally{
+    if(!controller.signal.aborted){
+     setClassifying(false);
+     if(changed)setVedRevision(n=>n+1);
+    }
+   }
+  })();
+  return()=>controller.abort();
+ },[canClassify,costUpdating,classRun,vedBusy]);
  // Resolve signed URLs for all listed source-KP offers in one request.
  // For missing offers, extract thumbnails once per entire Excel, not once per SKU.
  const photoOfferKey=[...new Set(vedProducts.map(p=>p.source_offer_id).filter(
@@ -459,13 +495,18 @@ export default function UnitEconomicsPilotClient(){
   <div className="unit-market-row">
    {filters}
    <div className="unit-pilot-top-actions">
+    {canClassify&&<button className="unit-button" type="button" disabled={classifying||vedBusy||costUpdating}
+     title="Подобрать недостающие категории на трёх площадках" onClick={()=>setClassRun(n=>n+1)}>
+     {classifying?"Подбор категорий…":"Проверить категории"}
+    </button>}
     <button className="unit-button" type="button" disabled={vedLoading||vedBusy} onClick={()=>{setVedLoading(true);setVedRevision(x=>x+1)}}>Обновить</button>
-    <button className="unit-button" type="button" disabled={vedBusy} onClick={()=>void reloadPendingVed()}>
+    <button className="unit-button" type="button" disabled={vedBusy||classifying} onClick={()=>void reloadPendingVed()}>
      {vedBusy?"Синхронизация…":"Загрузить из ВЭД"}
     </button>
    </div>
   </div>
 
+  {classError?<p className="unit-pilot-error" role="alert">{classError}</p>:classStatus&&<p className="unit-pilot-notice" role="status">{classStatus}</p>}
   {vedError&&<p className="unit-pilot-error" role="alert"><strong>Синхронизация ВЭД:</strong> {vedError}</p>}
   {costUpdating&&<p className="unit-pilot-notice" role="status">Пересчитываем себестоимость и подбор цен по тарифным ступеням…</p>}
   {costUpdateError&&<p className="unit-pilot-error" role="alert"><strong>Пересчёт себестоимости:</strong> {costUpdateError}</p>}
@@ -522,6 +563,7 @@ export default function UnitEconomicsPilotClient(){
      </div></td>
      <td className="unit-pilot-name">{displayNewProductName(p.name,p.article)}
       <small>{p.article} <span className="unit-pilot-status">· {status}</span></small>
+      <small>{calc?.settings?.categoryId?(calc.settings.categorySource==="panda-auto"?"Авто · ":"")+(calc.settings.categoryType||calc.settings.categoryId):"Уточнить категорию"}</small>
      </td>
      <td hidden={hiddenColumns.includes(metricColumns[0])} className={calc?.roi!==null&&calc?.roi!==undefined&&calc.roi<0?"unit-pilot-red":"unit-pilot-green"}>{ratio(calc?.roi)}</td>
      <td hidden={hiddenColumns.includes(metricColumns[1])}>{ratio(calc?.margin)}</td>

@@ -19,6 +19,7 @@ export type Scheme={
  settings:Record<string,unknown>;computedAt:string;
 };
 type Product={
+ suggestions?:{ozon:OtherCategory[];ym:OtherCategory[];wb:WbCategory[]};
  id:string;article:string;name:string;full_name:string|null;attributes?:Record<string,string>;
  source_description?:string|null;ved_created_at:string;edit_revision:number;
  overrides?:{name?:string;fullName?:string;productType?:string;costGrossRub?:number;product?:Record<string,number>};
@@ -100,7 +101,6 @@ export default function VedUnitEconomicsLive({modalProductId,activeModel,onClose
  const [otherSelected,setOtherSelected]=useState<OtherCategory|null>(null);
  const [otherBusy,setOtherBusy]=useState(false);
  const [otherError,setOtherError]=useState("");
- const autoAttempt=useRef("");
  const calc=product?.schemes[model];
  const market=groupName(model);
  useEffect(()=>{
@@ -162,45 +162,6 @@ export default function VedUnitEconomicsLive({modalProductId,activeModel,onClose
  // Intentional initialization after a new product loads.
  // eslint-disable-next-line react-hooks/exhaustive-deps
  },[product]);
- useEffect(()=>{
-  if(!product||product.id!==modalProductId)return;
-  const type=product.overrides?.productType?.trim();
-  if(!type)return;
-  const missing=(["ozon","ym"] as const).filter(m=>salesModels[m].every(k=>{const saved=product.schemes[k]?.settings;return !saved?.categoryId&&saved?.categoryCommissionRate==null&&!saved?.ozonCommissionRates}));
-  if(!missing.length)return;
-  const signature=product.id+"|"+type+"|"+missing.join(",");
-  if(autoAttempt.current===signature)return;
-  autoAttempt.current=signature;
-  const controller=new AbortController();
-  void (async()=>{
-   const picks:{market:"ozon"|"ym";key:string}[]=[];
-   for(const m of missing){
-    const response=await fetch("/api/unit-economics/marketplace-categories?market="+m+
-     "&q="+encodeURIComponent(type),{cache:"no-store",signal:controller.signal});
-    const value=await response.json() as {ok:boolean;items?:OtherCategory[]};
-    if(!response.ok||!value.ok)continue;
-    const norm=(s:string)=>s.toLocaleLowerCase("ru-RU").replace(/ё/g,"е").trim();
-    const exact=(value.items||[]).filter(c=>norm(c.name)===norm(type));
-    if(exact.length===1&&!exact[0].conflict&&(m!=="ozon"||!!exact[0].insuranceFactors))
-     picks.push({market:m,key:exact[0].key});
-   }
-   if(!picks.length||controller.signal.aborted)return;
-   const response=await fetch("/api/unit-economics/prospective",{
-    method:"PATCH",headers:{"Content-Type":"application/json"},signal:controller.signal,
-    body:JSON.stringify({productId:product.id,marketCategories:picks})
-   });
-   const result=await response.json();
-   if(!response.ok||!result.saved)throw Error(result.error||"Ошибка автоподбора категорий");
-   if(!controller.signal.aborted){
-    setActionMessage("Автоматически определены категории: "+
-     picks.map(x=>x.market==="ozon"?"Ozon":"Яндекс Маркет").join(", ")+".");
-    setRevision(x=>x+1);onSaved?.();
-   }
-  })().catch(e=>{if(!controller.signal.aborted)setActionMessage(
-   "Не удалось подобрать категории автоматически: "+(e instanceof Error?e.message:String(e)))});
-  return()=>controller.abort();
- // eslint-disable-next-line react-hooks/exhaustive-deps
- },[product,modalProductId]);
  useEffect(()=>{
   setOtherQuery(product?.overrides?.productType||"");
   setOtherSelected(null);setOtherMatches([]);
@@ -303,7 +264,7 @@ export default function VedUnitEconomicsLive({modalProductId,activeModel,onClose
     setMappingOpen(true);
     const wb= p.schemes["wb-fbw"]?.settings||{};
     if(!mpstatsQuery)setMpstatsQuery(
-     typeof wb.categoryId==="string"?wb.categoryId:"Ватные палочки"
+     typeof wb.categoryId==="string"?wb.categoryId:""
     );
    }
   }finally{setMpstatsBusy(false)}
@@ -409,6 +370,10 @@ export default function VedUnitEconomicsLive({modalProductId,activeModel,onClose
  if(!modalProductId)return null;
  const settings=calc?.settings||{};
  const category=typeof settings.categoryId==="string"?settings.categoryId:null;
+ const automatic=settings.categorySource==="panda-auto";
+ const proposedOther=market!=="wb"&&!category&&!otherSelected&&!otherMatches.length?
+  product?.suggestions?.[market]||[]:[];
+ const proposedWb=!category&&!categorySelected&&!categoryMatches.length?product?.suggestions?.wb||[]:[];
  const commission=rateValue(settings.categoryCommissionRate);
  const buyout=rateValue(settings.buyoutRate);
  const spp=rateValue(settings.wbSppRate);
@@ -460,7 +425,8 @@ export default function VedUnitEconomicsLive({modalProductId,activeModel,onClose
        <section className="unit-pilot-panel"><h3>Исходные данные</h3>
         <div className="unit-ved-facts">
          <div><span>Тип товара</span><strong>{product.overrides?.productType||"Не указан"}</strong></div>
-         <div><span>Категория {market==="wb"?"WB":market==="ozon"?"Ozon":"Яндекс"}</span><strong>{category||"Требует подтверждения"}</strong></div>
+         <div><span>Категория {market==="wb"?"WB":market==="ozon"?"Ozon":"Яндекс"}</span><strong>{automatic?"Авто · ":""}{category||"Уточнить в разделе «Исходные данные»"}</strong></div>
+         {typeof settings.categoryPath==="string"&&<div><span>Путь категории</span><strong>{settings.categoryPath}</strong></div>}
          <div><span>Себестоимость с НДС</span><strong>{money(calc?.costGrossRub)}</strong></div>
          <div><span>Цена продажи, ₽</span>
           <input className="unit-ved-summary-price-input" type="number" min="0.01" max="1000000000"
@@ -620,7 +586,7 @@ export default function VedUnitEconomicsLive({modalProductId,activeModel,onClose
       </div>
       {market!=="wb"&&<section className="unit-pilot-panel unit-ved-category-panel">
        <h3>Категория {market==="ozon"?"Ozon":"Яндекс Маркета"}</h3>
-       <p className="unit-pilot-note">Однозначное точное совпадение назначается автоматически.
+       <p className="unit-pilot-note">Категория подбирается по типу, названию и описанию товара.
         Неоднозначные категории можно подтвердить вручную. Комиссии сохраняются сразу для двух схем.</p>
        <label>Поиск категории
         <input className="unit-pilot-price-input workspace-search-field" aria-label="Поиск категории Ozon или Яндекс Маркета" value={otherQuery}
@@ -628,8 +594,9 @@ export default function VedUnitEconomicsLive({modalProductId,activeModel,onClose
 />
        </label>
        {otherError&&<p className="unit-pilot-error" role="alert">{otherError}</p>}
-       {!!otherMatches.length&&<div className="unit-ved-category-list">
-        {otherMatches.map(c=><button type="button" key={c.key}
+       {!!proposedOther.length&&<p className="unit-pilot-note">Возможные категории. Выберите подходящую и проверьте ставку.</p>}
+       {!!(otherMatches.length||proposedOther.length)&&<div className="unit-ved-category-list">
+        {(otherMatches.length?otherMatches:proposedOther).map(c=><button type="button" key={c.key}
          onClick={()=>{setOtherSelected(c);setOtherMatches([]);setOtherQuery(c.name)}}>
          <span>{c.name}<small>{c.path}</small></span>
          <small>{c.market==="ozon"?"FBO "+(c.rates.fbo||[]).map(v=>percent(v)).join(" / ")+
@@ -663,13 +630,14 @@ export default function VedUnitEconomicsLive({modalProductId,activeModel,onClose
         <input className="unit-pilot-price-input workspace-search-field" aria-label="Поиск категории Wildberries" value={categoryQuery}
          onChange={e=>{setCategoryQuery(e.target.value);setCategorySelected(null)}}/>
        </label>
-       {!!categoryMatches.length&&<div className="unit-ved-category-list">
-        {categoryMatches.map((c,i)=><button type="button" key={c.name+":"+c.group+":"+i}
+       {!!proposedWb.length&&<p className="unit-pilot-note">Возможные предметы WB. Выберите подходящий для подтверждения.</p>}
+       {!!(categoryMatches.length||proposedWb.length)&&<div className="unit-ved-category-list">
+        {(categoryMatches.length?categoryMatches:proposedWb).map((c,i)=><button type="button" key={c.name+":"+c.group+":"+i}
          onClick={()=>{setCategorySelected(c);setCategoryQuery(c.name);setCategoryMatches([])}}>
          <span>{c.name}<small>{c.group}</small></span><small>FBW {percent(c.fbw)} · FBS {percent(c.fbs)}</small>
         </button>)}
        </div>}
-       <p className="unit-pilot-note">Текущая подтверждённая категория: <strong>
+       <p className="unit-pilot-note">Текущая категория: <strong>
         {typeof settings.categoryId==="string"?settings.categoryId:"не выбрана"}</strong></p>
        {categorySelected&&<div className="unit-ved-category-choice">
         Выбрано: <strong>{categorySelected.name}</strong> ({categorySelected.group}),

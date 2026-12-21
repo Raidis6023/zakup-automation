@@ -50,7 +50,7 @@ function registry(market:CategoryMarket){
  cache.set(market,result);
  return result;
 }
-export async function marketplaceCategories(market:CategoryMarket){return registry(market).items}
+export function marketplaceCategories(market:CategoryMarket){return registry(market).items}
 export function matchProduct(market:CategoryMarket,title:string){
  const base=norm(title.split(/[,;\n]/)[0]);
  const name=base==="набор ватных палочек"?"ватные палочки":base;

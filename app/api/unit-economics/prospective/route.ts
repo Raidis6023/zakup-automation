@@ -1,3 +1,5 @@
+import {classifyExisting} from "@/lib/unit-economics/classify-existing";
+import {productSuggestions} from "@/lib/unit-economics/product-classifier";
 import {NextRequest,NextResponse} from "next/server";
 import {createClient} from "@/lib/supabase/server";
 import {createAdminClient} from "@/lib/supabase/admin";
@@ -107,9 +109,10 @@ export async function GET(req:NextRequest){
   const existing=byProduct.get(item.product_id)||{};
   existing[item.model]=detail;byProduct.set(item.product_id,existing);
  }
- return NextResponse.json({ok:true,models:PRELIMINARY_MODELS,
+ return NextResponse.json({ok:true,models:PRELIMINARY_MODELS,canClassify:auth.canRetry,
   products:(products||[]).map(p=>({...p,source_offer_id:sourceOfferIds.get(p.source_item_id||"")||null,
     source_description:requestedId?sourceDescriptions.get(p.source_item_id||"")||null:null,
+    suggestions:requestedId?productSuggestions(p):undefined,
     schemes:byProduct.get(p.id)||{}}))},{headers});
 }
 export async function POST(request:NextRequest){
@@ -118,8 +121,14 @@ export async function POST(request:NextRequest){
  if(!auth.canRetry)return NextResponse.json({ok:false,error:"Недостаточно прав для повторного расчёта"},
   {status:403,headers});
  const body=await request.json().catch(()=>null) as {
-  action?:string;sourceType?:string;sourceVersionId?:string
+  action?:string;sourceType?:string;sourceVersionId?:string;after?:string|null
  }|null;
+ if(body?.action==="classify-existing"){
+  if(body.after!=null&&(typeof body.after!=="string"||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(body.after)))
+   return NextResponse.json({ok:false,error:"Некорректное продолжение списка"},{status:400,headers});
+  try{return NextResponse.json({ok:true,...await classifyExisting(auth.admin,body.after??null)},{headers})}
+  catch{return NextResponse.json({ok:false,error:"Подбор категорий прерван. Повторите проверку."},{status:503,headers})}
+ }
  if(body?.action==="recalculate-cost-policy"){
   const sourceType=body.sourceType,versionId=body.sourceVersionId;
   if((sourceType!=="whole"&&sourceType!=="single")||
@@ -218,6 +227,7 @@ export async function PATCH(request:NextRequest){
     {status:409,headers});
   }
   if(onlyNames){
+   await classifyExisting(auth.admin,null,product.id);
    return NextResponse.json({ok:true,saved:true,processed:1,
     name:effective.name,fullName:overrides.fullName||product.full_name||effective.name
    },{headers});
@@ -225,18 +235,19 @@ export async function PATCH(request:NextRequest){
   if(hasShared&&Object.prototype.hasOwnProperty.call(body.productPatch,"productType")&&
    String(((product.overrides||{}) as Record<string,unknown>).productType||"").trim()!==
    String(overrides.productType||"").trim()){
-   for(const oldModel of ["ozon-fbo","ozon-fbs","ym-fby","ym-fbs"]){
+   for(const oldModel of PRELIMINARY_MODELS){
     const {data:old,error:oldErr}=await auth.admin.from("unit_ved_settings")
      .select("data,revision").eq("product_id",product.id).eq("model",oldModel).maybeSingle();
     if(oldErr)throw oldErr;
     if(!old)continue;
     const data={...((old.data||{}) as Record<string,unknown>)};
-    for(const field of ["categoryId","categoryType","categoryGroup","categoryPath",
+    if(data.categorySource!=="panda-auto")continue;
+    for(const field of ["autoBatch","categoryMatchedBy","categoryId","categoryType","categoryGroup","categoryPath",
      "categoryCommissionRate","ozonCommissionRates","ozonInsuranceFactors",
-     "insuranceFactor","categorySource","categoryConfirmedAt","categoryVersion"])delete data[field];
+     "categorySource","categoryConfirmedAt","categoryVersion"])delete data[field];
     const {error}=await auth.admin.from("unit_ved_settings").update({
      data,revision:Number(old.revision||0)+1,updated_at:new Date().toISOString()
-    }).eq("product_id",product.id).eq("model",oldModel);
+    }).eq("product_id",product.id).eq("model",oldModel).eq("revision",old.revision);
     if(error)throw error;
    }
   }
@@ -248,7 +259,8 @@ export async function PATCH(request:NextRequest){
      const {data:old,error:oldErr}=await auth.admin.from("unit_ved_settings")
       .select("data,revision").eq("product_id",product.id).eq("model",modelName).maybeSingle();
      if(oldErr)throw oldErr;
-     const data={...((old?.data||{}) as Record<string,unknown>),...categoryData};
+     const data:Record<string,unknown>={...((old?.data||{}) as Record<string,unknown>),...categoryData};
+     delete data.autoBatch;delete data.categoryMatchedBy;
      const {error}=await auth.admin.from("unit_ved_settings").upsert({
       product_id:product.id,model:modelName,data,revision:Number(old?.revision||0)+1,
       updated_at:new Date().toISOString()
@@ -292,8 +304,9 @@ export async function PATCH(request:NextRequest){
       delete data[field];
      }
     }
+    delete data.autoBatch;delete data.categoryMatchedBy;
     Object.assign(data,{
-     categoryId:confirmedCategory.name,categoryGroup:confirmedCategory.group,
+     categoryId:confirmedCategory.name,categoryGroup:confirmedCategory.group,categorySource:"panda-local",
      categoryCommissionRate:rate,wbCategoryConfirmedAt:new Date().toISOString()
     });
     const {error}=await auth.admin.from("unit_ved_settings").upsert({
@@ -357,6 +370,7 @@ export async function PATCH(request:NextRequest){
   const synced=await syncUnitFromVedVersion(
    auth.admin,product.source_type as "single"|"whole",product.source_version_id,{force:true}
   );
+  if(synced.ok&&hasShared)await classifyExisting(auth.admin,null,product.id);
   return NextResponse.json({
    ok:synced.ok,
    saved:true,
