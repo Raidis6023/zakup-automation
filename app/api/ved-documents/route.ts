@@ -1,0 +1,156 @@
+import { requireVedAccess, VedAccessError } from "@/lib/ved-calculation/server-access";
+import { MAX_FILE, fileError, validName } from "@/lib/ved-documents/model";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+const bucket = "ved-documents";
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const headers = { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" };
+const fail = (error: string, status = 400) => Response.json({ error }, { status, headers });
+const notFound = () => fail("Документ недоступен. Обновите список.", 404);
+function databaseError(err: { message: string; code: string }) {
+  if (err.code === "23505") return fail("Такое имя уже есть в папке. Выберите другое название.", 409);
+  if (err.message.includes("folder_cycle"))
+    return fail("Папку нельзя переместить в саму себя или её подпапку.");
+  if (err.message.includes("extension_changed")) return fail("Расширение файла менять нельзя.");
+  if (err.message.includes("stale_item"))
+    return fail("Другой сотрудник изменил документ. Обновите список.", 409);
+  if (err.message.includes("missing_")) return notFound();
+  console.error("VED drive database", err.code);
+  return fail("Хранилище документов недоступно. Повторите позже.", 503);
+}
+function handle(error: unknown) {
+  if (error instanceof VedAccessError)
+    return fail(error.status === 401 ? "Войдите в ПАНДУ." : "Нет доступа к документам ВЭД.", error.status);
+  return fail("Не удалось связаться с хранилищем. Обновите список.", 503);
+}
+export async function GET(request: Request) {
+  try {
+    const { admin, user, canEdit } = await requireVedAccess();
+    const id = new URL(request.url).searchParams.get("id");
+    if (id === null) {
+      const { data, error } = await admin.rpc("ved_drive_list", { p_user: user.id, p_edit: canEdit });
+      if (error) return databaseError(error);
+      return Response.json({ items: data, canEdit }, { headers });
+    }
+    if (!uuid.test(id)) return notFound();
+    const active = await admin.rpc("ved_drive_active", { p_id: id });
+    if (active.error) return databaseError(active.error);
+    if (!active.data) return notFound();
+    const { data: item, error } = await admin
+      .from("ved_drive_nodes")
+      .select("name,bytes")
+      .eq("id", id)
+      .is("deleted_at", null)
+      .maybeSingle();
+    if (error) return databaseError(error);
+    if (!item?.bytes) return notFound();
+    const file = await admin.storage.from(bucket).download(id);
+    if (file.error || file.data.size !== item.bytes)
+      return fail("Не удалось получить оригинал целиком.", 502);
+    return new Response(file.data, {
+      headers: {
+        ...headers,
+        "Content-Type": "application/octet-stream",
+        "Content-Length": String(item.bytes),
+        "Content-Security-Policy": "default-src 'none'; sandbox",
+        "Content-Disposition":
+          "attachment; filename*=UTF-8''" +
+          encodeURIComponent(item.name).replace(/['()*]/g, (c) => "%" + c.charCodeAt(0).toString(16)),
+      },
+    });
+  } catch (e) {
+    return handle(e);
+  }
+}
+
+// Bound both chunked uploads and JSON before allocating a contiguous buffer.
+async function body(req: Request, limit: number) {
+  if (Number(req.headers.get("content-length")) > limit || !req.body) return null;
+  const reader = req.body.getReader(),
+    parts: Uint8Array[] = [];
+  let size = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > limit) {
+      await reader.cancel();
+      return null;
+    }
+    parts.push(value);
+  }
+  return Buffer.concat(parts, size);
+}
+
+export async function POST(req: Request) {
+  try {
+    if (req.headers.get("x-panda-drive") !== "1" || req.headers.get("sec-fetch-site") === "cross-site")
+      return fail("Запрос отклонён.", 403);
+    const type = req.headers.get("content-type")?.split(";")[0];
+    const upload = type === "application/octet-stream";
+    if (!upload && type !== "application/json") return fail("Неверный тип запроса.", 415);
+    const session = await requireVedAccess(upload);
+    const { admin, user } = session;
+    const bytes = await body(req, upload ? MAX_FILE : 4096);
+    if (!bytes) return fail("Превышен допустимый размер запроса.", 413);
+    let data;
+    try {
+      data = upload
+        ? {
+            op: "upload",
+            parent: req.headers.get("x-folder") || null,
+            name: decodeURIComponent(req.headers.get("x-file-name") || ""),
+          }
+        : JSON.parse(bytes.toString("utf8"));
+    } catch {
+      return fail("Неверное имя или параметры запроса.");
+    }
+    const op = data?.op;
+    if (!upload && !["folder", "rename", "move", "trash", "restore", "star", "unstar"].includes(op))
+      return fail("Неизвестное действие.");
+    if (!session.canEdit && op !== "star" && op !== "unstar")
+      return fail("Изменения доступны только сотрудникам ВЭД.", 403);
+    const creating = upload || op === "folder";
+    const id = creating ? crypto.randomUUID() : data.id;
+    const parent = data.parent ?? null;
+    if (
+      typeof id !== "string" ||
+      !uuid.test(id) ||
+      (parent !== null && (typeof parent !== "string" || !uuid.test(parent)))
+    )
+      return fail("Неверный адрес.");
+    if (op === "move" && !Object.hasOwn(data, "parent")) return fail("Выберите папку назначения.");
+    const name = typeof data.name === "string" ? data.name.normalize("NFC").trim() : "";
+    if ((creating || op === "rename") && !validName(name))
+      return fail("Укажите корректное название до 220 знаков.");
+    if (upload) {
+      const problem = fileError(name, bytes.length);
+      if (problem) return fail(problem);
+      const result = await admin.storage
+        .from(bucket)
+        .upload(id, bytes, { contentType: "application/octet-stream", upsert: false });
+      if (result.error) return fail("Файл не загружен. Проверьте соединение и размер файла.", 502);
+    }
+    const result = await admin.rpc("ved_drive_change", {
+      p_user: user.id,
+      p_op: op,
+      p_id: id,
+      p_parent: parent,
+      p_name: name || null,
+      p_bytes: upload ? bytes.length : null,
+      p_version: !creating && typeof data.version === "string" ? data.version : null,
+    });
+    if (result.error) {
+      // A lost response is ambiguous. Never remove an object after a possible commit.
+      if (upload && ["23505", "23514", "P0001", "23503"].includes(result.error.code)) {
+        const cleanup = await admin.storage.from(bucket).remove([id]);
+        if (cleanup.error) console.error("VED drive unlinked upload", id);
+      }
+      return databaseError(result.error);
+    }
+    return Response.json({ id }, { headers });
+  } catch (e) {
+    return handle(e);
+  }
+}
