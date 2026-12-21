@@ -133,6 +133,7 @@ for (const [market,products,unlinked] of salesComponents) {
 }
 const wbSalesProducts = read("app/wildberries/WbProductsTableClient.tsx");
 assert.doesNotMatch(wbSalesProducts, /TaskLauncher|ShareToChat|В чат|\+ Задача/);
+assert.doesNotMatch(read("app/ui/MarketplaceSalesBreakdown.tsx"), /TaskLauncher|ShareToChat|В чат|\+ Задача/);
 assert.match(wbSalesProducts, /wb-products-product-cell"\s*>\s*<div\s+className="wb-products-product-name"/);
 assert.match(read("app/ui/useWorkspaceDisclosure.ts"),/initiallyExpanded = false/);
 assert.doesNotMatch(read("app/yandex-market/YandexSyncActionsClient.tsx"),/fetch\(|<button|Обновить данные/);
