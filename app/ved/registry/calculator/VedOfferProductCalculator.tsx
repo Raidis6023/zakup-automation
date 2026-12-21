@@ -1,5 +1,6 @@
 "use client";
 
+import { displayNumber } from "@/lib/number-display";
 import type {VedCalculationInput,VedCalculationResult,VedScenarioResult} from "@/lib/ved-calculation/engine";
 
 type InputGroup=keyof VedCalculationInput;
@@ -16,11 +17,11 @@ type Props={
  source?:SourceInfo;
  onChange:Change;
 };
-const format=(n:number)=>new Intl.NumberFormat("ru-RU",{maximumFractionDigits:2}).format(n);
-const exact=(n:number)=>new Intl.NumberFormat("ru-RU",{maximumFractionDigits:6}).format(n);
+const format=(n:number)=>displayNumber(n,"unitCost");
+const exact=(n:number)=>displayNumber(n,"shipmentVolume","",{card:true});
 const scenarios=["40hq","moq","one-cbm"] as const;
 const columns=["Контейнер 40HQ","MOQ","1 м³ (справочно)"] as const;
-type Item={label:string;value:(x:VedScenarioResult)=>number;emphasis?:boolean};
+type Item={label:string;value:(x:VedScenarioResult)=>number;metric?:"count"|"unitCost"|"shipmentVolume"|"weight"|"coefficient";emphasis?:boolean};
 const expenseRows:Item[]=[
  {label:"Стоимость товара",value:x=>x.goodsRub},
  {label:"Таможенная стоимость для расчёта",value:x=>x.customsValueEstimateRub},
@@ -36,18 +37,18 @@ const expenseRows:Item[]=[
  {label:"Косвенные платежи",value:x=>x.indirectPaymentsRub},
  {label:"Дополнительные расходы",value:x=>x.additionalRub},
  {label:"Прочие общие расходы",value:x=>x.otherSharedRub},
- {label:"Прочие расходы на штуку",value:x=>x.otherPerUnitRub},
+ {label:"Прочие расходы на штуку",metric:"unitCost",value:x=>x.otherPerUnitRub},
  {label:"Всего с НДС, ₽",value:x=>x.totalCostIncludingVatRub,emphasis:true},
  {label:"Управленческая себестоимость партии, ₽",value:x=>x.managementCostRub,emphasis:true},
- {label:"Управленческая себестоимость 1 шт., ₽",value:x=>x.managementCostPerUnitRub,emphasis:true},
+ {label:"Управленческая себестоимость 1 шт., ₽",metric:"unitCost",value:x=>x.managementCostPerUnitRub,emphasis:true},
  {label:"Денежная потребность, ₽",value:x=>x.cashRequirementRub},
  {label:"Возвратное обеспечение, ₽",value:x=>x.refundableSecurityRub},
 ];
 const physicalRows:Item[]=[
- {label:"Количество, шт.",value:x=>x.units},
- {label:"Эквивалент транспортных коробок",value:x=>x.theoreticalCartons},
- {label:"Объём, м³",value:x=>x.volumeM3},
- {label:"Вес брутто, кг",value:x=>x.grossKg},
+ {label:"Количество, шт.",metric:"count",value:x=>x.units},
+ {label:"Эквивалент транспортных коробок",metric:"coefficient",value:x=>x.theoreticalCartons},
+ {label:"Объём, м³",metric:"shipmentVolume",value:x=>x.volumeM3},
+ {label:"Вес брутто, кг",metric:"weight",value:x=>x.grossKg},
 ];
 export default function VedOfferProductCalculator({input,result,errors,source,onChange}:Props){
  const p=input.product,e=input.expenses,c=input.customs;
@@ -87,7 +88,7 @@ export default function VedOfferProductCalculator({input,result,errors,source,on
    </tr></thead>
    <tbody>{items.map(item=><tr key={item.label} className={item.emphasis?"ved-offer-calculation-total":""}>
     <td>{item.label}</td>
-    {scenarios.map(code=><td key={code}>{result?format(item.value(result.scenarios[code])):"—"}</td>)}
+    {scenarios.map(code=><td key={code}>{result?displayNumber(item.value(result.scenarios[code]),item.metric??"amount"):"—"}</td>)}
    </tr>)}</tbody>
   </table></div>;
  return <div className="ved-offer-full-calculator">
@@ -184,7 +185,7 @@ export default function VedOfferProductCalculator({input,result,errors,source,on
      <h4>Статьи расходов и себестоимость</h4>{table(expenseRows)}
      <p className="ved-offer-help">Расходы по каждому сценарию показаны в рублях, за исключением специально отмеченной цены за штуку. Значения пересчитываются при изменении полей выше.</p>
      {result.warnings.length>0&&<p className="ved-offer-calc-warnings">{result.warnings.join("; ")}</p>}
-     <p className="ved-offer-help">Физический предел 40HQ: {format(result.feasibility.maxWholeCartons40hq)} коробок, {format(result.feasibility.maxWholeUnits40hq)} шт. Минимум для MOQ: {format(result.feasibility.moqRequiredWholeCartons)} полных коробок. Объём MOQ: {exact(result.feasibility.moqRealVolumeM3)} м³.</p>
+     <p className="ved-offer-help">Физический предел 40HQ: {displayNumber(result.feasibility.maxWholeCartons40hq,"count")} коробок, {displayNumber(result.feasibility.maxWholeUnits40hq,"count")} шт. Минимум для MOQ: {displayNumber(result.feasibility.moqRequiredWholeCartons,"count")} полных коробок. Объём MOQ: {exact(result.feasibility.moqRealVolumeM3)} м³.</p>
     </>}
   </section>
  </div>;

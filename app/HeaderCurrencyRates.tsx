@@ -1,5 +1,6 @@
 "use client";
 
+import { displayNumber } from "@/lib/number-display";
 import { useEffect, useState } from "react";
 import styles from "./HeaderCurrencyRates.module.css";
 
@@ -13,11 +14,7 @@ type Rate = {
 };
 type Reply = { ok: boolean; rates?: Record<Currency, Rate>; error?: string };
 
-const fmt = (n: number) =>
-  new Intl.NumberFormat("ru-RU", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(n);
+const fmt = (n: number) => displayNumber(n, "exchangeRate");
 
 export default function HeaderCurrencyRates() {
   const [reply, setReply] = useState<Reply | null>(null);

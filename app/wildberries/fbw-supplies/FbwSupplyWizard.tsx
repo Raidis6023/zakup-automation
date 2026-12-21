@@ -1,5 +1,6 @@
 "use client";
 
+import { displayNumber } from "@/lib/number-display";
 import {useMemo,useRef,useState} from "react";
 import styles from "./fbw-flow.module.css";
 import SupplyIssueList from "../../ui/SupplyIssueList";
@@ -33,7 +34,7 @@ type Choices={
   optionsVerified:boolean;ratesVerified:boolean;errors:string[];fetchedAt:string;
   fallback?:{used:boolean;source:string;updated:string;total:number;note:string};
 };
-const num=(v:number)=>new Intl.NumberFormat("ru-RU",{maximumFractionDigits:1}).format(v);
+const num=(v:number)=>displayNumber(v,"count");
 const dateUTC=(iso:string)=>new Date(iso+"T12:00:00Z");
 function dayInKrasnoyarsk(){
  const pieces=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Krasnoyarsk",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
@@ -210,15 +211,15 @@ export default function FbwSupplyWizard(){
        <h3>Физическая укладка: транспортировочные короба на европаллетах</h3>
        <div className={styles.packingMetrics}>
          <div><b>{num(totals.boxes)}</b><span>Коробов</span></div>
-         <div><b>{packing.result?num(packing.result.volumeM3)+" м³":"—"}</b>
+         <div><b>{packing.result?displayNumber(packing.result.volumeM3,"shipmentVolume")+" м³":"—"}</b>
            <span>{packing.result?.volumeComplete?"Объём всех коробов":"Объём известных коробов (не полный)"}</span></div>
-         <div><b>{packing.result?num(packing.result.cargoWeightKg)+" кг":"—"}</b>
+         <div><b>{packing.result?displayNumber(packing.result.cargoWeightKg,"weight")+" кг":"—"}</b>
            <span>{packing.result?.weightComplete?"Вес всех коробов":"Вес известных коробов (не полный)"}</span></div>
          <div><b>{packing.result?.pallets.length??"—"}</b>
            <span>{packing.result?.packingComplete?"Паллет":"Рассчитано паллет (без коробов без габаритов)"}</span></div>
-         <div><b>{packing.result?.maxHeightCm!==null&&packing.result?.maxHeightCm!==undefined?num(packing.result.maxHeightCm)+" см":"—"}</b>
+         <div><b>{packing.result?.maxHeightCm!==null&&packing.result?.maxHeightCm!==undefined?displayNumber(packing.result.maxHeightCm,"dimension")+" см":"—"}</b>
            <span>{packing.result?.packingComplete?"Макс. высота с поддоном":"Макс. высота рассчитанных паллет"}</span></div>
-         <div><b>{packing.result?num(packing.result.grossWeightKg)+" кг":"—"}</b>
+         <div><b>{packing.result?displayNumber(packing.result.grossWeightKg,"weight")+" кг":"—"}</b>
            <span>{packing.result?.packingComplete&&packing.result?.weightComplete?"Вес с поддонами (15 кг/шт.)":"Известный вес + рассчитанные поддоны (не полный)"}</span></div>
        </div>
        <p className={styles.hint}>Основание паллеты 120 × 80 см, высота поддона 14,5 см, <b>вес каждого поддона всегда {PALLET_TARE_KG} кг</b>. {type==="mono"?
@@ -234,7 +235,7 @@ export default function FbwSupplyWizard(){
            <b>Паллета №{p.index}</b>
            <span>{p.cartons} коробов · {p.skuCount} SKU · {p.heightCm} см с поддоном</span>
            <span>Объём {p.volumeM3} м³ · Вес коробов {p.cargoWeightKg??"нет данных"} кг</span>
-           <span>Вес с поддоном: {p.totalWeightKg!==null?num(p.totalWeightKg)+" кг":"часть весов неизвестна"}</span>
+           <span>Вес с поддоном: {p.totalWeightKg!==null?displayNumber(p.totalWeightKg,"weight")+" кг":"часть весов неизвестна"}</span>
            <span>Состав: {p.contents.map(x=>x.sku+" × "+x.boxes+" кор.").join(", ")}</span>
            <span className={p.validHeight?styles.ok:styles.warning}>{type==="mono"?(p.validHeight?"Высота монопаллеты допустима":"Высота монопаллеты вне 50–180 см"):"Предварительная укладка, проверить высоту кузова"}</span>
          </div>)}

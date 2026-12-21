@@ -1,4 +1,5 @@
 "use client";
+import { displayNumber } from "@/lib/number-display";
 import Button from "@/app/ui/Button";
 import { DateField } from "@/app/ui/WorkspaceDateFields";
 import {useCallback,useEffect,useMemo,useRef,useState} from "react";
@@ -17,7 +18,7 @@ type Version={id:string;version_no:number;calculation_date:string;created_at:str
 type Response={ok:boolean;error?:string};
 type TariffResponse=Response&{selected?:Partial<Record<VedTariffKey,TariffRow>>;canEdit?:boolean;fxError?:string|null};
 const dateMoscow=()=>new Date().toLocaleDateString("sv-SE",{timeZone:"Europe/Moscow"});
-const rub=(n:number)=>new Intl.NumberFormat("ru-RU",{maximumFractionDigits:2}).format(n);
+const rub=(n:number)=>displayNumber(n,"unitCost");
 const get=(obj:Record<string,string|number|null>,key:string)=>typeof obj[key]==="number"?Number(obj[key]):0;
 function inputFromQuote(item:Product,tariff:TariffResponse["selected"],asOf:string):VedCalculationInput{
  const p=item.detected_data;

@@ -2,8 +2,11 @@ import ExcelJS from "exceljs";
 import { identity, labels, markets, products, ratio, sum, total, profitCoverage, type Figures, type MarketReport, type Period } from "./report";
 
 type Value = string | number | null | undefined;
-const rub = '#,##0.00;[Red](#,##0.00);0.00';
-const pct = '0.00%;[Red](0.00%);0.00%';
+const rub = '#,##0;[Red](#,##0);0';
+const unit = '#,##0.00;[Red](#,##0.00);0.00';
+const price = '#,##0.0;[Red](#,##0.0);0.0';
+const pct = '0.0%;[Red](0.0%);0.0%';
+const profitability = '0%;[Red](0%);0%';
 const qty = '#,##0;[Red](#,##0);0';
 const colors = {
   regular: "FFFFFF", amount: "D8E4BC", ads: "B8CCE4", storage: "F2DCDB",
@@ -74,7 +77,7 @@ export function buildWorkbook(input: MarketReport[], period: Period, catalog: Re
   line("По всем начислениям", () => "", "summary", undefined, true);
   line("Выручка, ₽", g => g.totals.revenue, "amount", rub);
   line("Прибыль от продаж, ₽", g => g.totals.profit, "regular", rub, true);
-  line("Рентабельность", g => ratio(g.totals.profit, g.totals.revenue), "regular", pct);
+  line("Рентабельность", g => ratio(g.totals.profit, g.totals.revenue), "regular", profitability);
   line("Заказы, шт.", g => g.totals.orders, "units", qty);
   line("Расчётные выкупы, шт.", g => g.totals.buyouts, "units", qty);
   line("Реклама по начислениям, ₽", g => g.totals.advertising, "ads", rub);
@@ -101,9 +104,9 @@ export function buildWorkbook(input: MarketReport[], period: Period, catalog: Re
       ["ЕНОТ", "regular"], ["Артикул", "regular", undefined, 26], ["КМ", "regular"], ["Товар", "regular", undefined, 52],
       ["% от оборота", "units", pct], ...finance,
       ["Заказы, шт.", "units", qty], ["Отмены, шт.", "units", qty],
-      ["Себестоимость, ₽", "cost", rub], ["Цена закупа, ₽/шт.", "cost", rub],
-      ["ТК Маяк, ₽", "cost", rub], ["ТК Маяк, ₽/шт.", "cost", rub],
-      ["Рентабельность", "regular", pct], ["ROAS", "stock", "0.00"], ["Прибыль, ₽/шт.", "regular", rub],
+      ["Себестоимость, ₽", "cost", rub], ["Цена закупа, ₽/шт.", "cost", price],
+      ["ТК Маяк, ₽", "cost", rub], ["ТК Маяк, ₽/шт.", "cost", unit],
+      ["Рентабельность", "regular", profitability], ["ROAS", "stock", "0.00"], ["Прибыль, ₽/шт.", "regular", unit],
       ["ABC по ЕНОТу", "regular"], ["Недостающие данные", "regular", undefined, 42],
       ...extra.map(extraColumn),
     ];

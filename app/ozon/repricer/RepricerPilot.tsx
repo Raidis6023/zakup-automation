@@ -1,11 +1,12 @@
 "use client";
 
+import { displayNumber } from "@/lib/number-display";
 import { useEffect, useState } from "react";
 import type { PilotReport } from "@/lib/ozon/repricer-pilot";
 import styles from "./repricer.module.css";
 import Button from "../../ui/Button";
 
-const rubles = new Intl.NumberFormat("ru-RU", { style: "currency", currency: "RUB", maximumFractionDigits: 2, minimumFractionDigits: 0 });
+const price = (value: number) => displayNumber(value, "price", "₽");
 const moscowTime = new Intl.DateTimeFormat("ru-RU", {
   timeZone: "Europe/Moscow", dateStyle: "short", timeStyle: "medium",
 });
@@ -76,15 +77,15 @@ export default function RepricerPilot({ canRun, offers }: {
               let decision = "Ожидает замера";
               if (row && !row.belowTarget) decision = "Пропустить";
               if (row?.belowTarget) {
-                if (row.proposal !== null) decision = "Расчёт повышения до " + rubles.format(row.proposal);
+                if (row.proposal !== null) decision = "Расчёт повышения до " + price(row.proposal);
                 else decision = row.sellerPrice === null ? "Нужна цена продавца" : "Достигнут потолок";
               }
               return (
                 <tr key={offer.sku}>
-                  <td>{offer.offerId}</td><td>{offer.sku}</td><td>{rubles.format(offer.target)}</td>
-                  <td>{rubles.format(offer.target * 0.99)}</td>
-                  <td>{row ? rubles.format(row.buyerPrice) + " · " + row.buyerColumn : "—"}</td>
-                  <td>{row?.sellerPrice != null ? rubles.format(row.sellerPrice) + " · " + row.sellerColumn : "—"}</td>
+                  <td>{offer.offerId}</td><td>{offer.sku}</td><td>{price(offer.target)}</td>
+                  <td>{price(offer.target * 0.99)}</td>
+                  <td>{row ? price(row.buyerPrice) + " · " + row.buyerColumn : "—"}</td>
+                  <td>{row?.sellerPrice != null ? price(row.sellerPrice) + " · " + row.sellerColumn : "—"}</td>
                   <td><span className={styles.decision} data-raise={row?.belowTarget || undefined}>{decision}</span></td>
                 </tr>
               );

@@ -54,8 +54,8 @@
 }
 .manager-page .mgr-scroll table {
   width: 100%;
-  min-width: 960px;
-  table-layout: fixed;
+  min-width: 1100px;
+  table-layout: auto;
   border-spacing: 0;
   border-collapse: separate;
   font-size: clamp(11px, 1.05cqw, 13px);
@@ -123,7 +123,6 @@
 .manager-page .mgr-export label { display: flex; gap: 10px; align-items: center; padding-block: 9px; cursor: pointer; }
 .manager-page .mgr-export input { accent-color: var(--button); }
 .manager-page .mgr-export .mgr-bar { margin-top: 14px; }
-.manager-page .mgr-short { display: none; }
 .manager-page .mgr-loading {
   display: inline-flex;
   align-items: center;
@@ -156,7 +155,7 @@
 }
 .mgr-chart-bar .bi-legend { justify-content: center; margin: 0; gap: 6px 16px; }
 .mgr-chart-bar .bi-legend i { width: 9px; height: 9px; }
-.manager-page .bi-chart-viewport { height: clamp(176px, 26dvh, 340px); overflow: visible; }
+.manager-page .bi-chart-viewport { height: clamp(176px, 26dvh, 340px); overflow: auto; }
 .manager-page .bi-tooltip { box-sizing: border-box; width: 226px; min-width: 0; max-width: calc(100% - 16px); padding: 8px; }
 .manager-page .bi-tooltip > div { gap: 6px; margin-top: 5px; }
 .home-shell[data-accent-area] .manager-page .mgr-products > .ozf-section-tools { margin-top: 0; }
@@ -171,8 +170,6 @@
   .manager-page .mgr-loading { position: absolute; right: 0; }
 }
 @container (max-width: 1220px) {
-  .manager-page .mgr-full { display: none; }
-  .manager-page .mgr-short { display: inline; }
   .manager-page .mgr-scroll :is(th,td) { padding-inline: 3px; }
   .manager-page .mgr-kpis button { padding: 10px; }
 }
@@ -191,8 +188,6 @@
 /* Let the document scroll. A long product list gets its own readable viewport. */
 @media (min-width: 1100px) {
   .manager-page .mgr-scroll { max-height: clamp(420px, 54dvh, 760px); }
-  .manager-page .mgr-scroll table { min-width: 0; }
-  .manager-page .mgr-scroll :is(th, td) { white-space: normal; overflow-wrap: anywhere; }
 }
 @media (min-width: 1100px) and (max-height: 920px) {
   .manager-page .mgr-container { --ui-surface-section-padding: 10px; --ui-surface-grid-gap: 8px; }

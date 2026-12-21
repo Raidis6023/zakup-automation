@@ -1,4 +1,5 @@
 'use client';
+import { displayNumber } from "@/lib/number-display";
 import { marketplaceHref } from "../../ui/marketplace-navigation";
 import { DateField } from "@/app/ui/WorkspaceDateFields";
 import {useEffect,useState} from 'react';
@@ -22,7 +23,7 @@ export default function KeywordAnalyticsClient({market,article,from,to}:{market:
   return()=>ac.abort();
  },[counter]);
  const fields=selectedMarket==='wb'?wbColumns:selectedMarket==='ozon'?ozonColumns:[];
- const fmt=(n:number|null|undefined,unit:string)=>n==null?'—':new Intl.NumberFormat('ru-RU',{maximumFractionDigits:unit==='шт.'?0:2}).format(n)+(unit==='₽'?' ₽':unit==='%'?' %':'');
+ const fmt=(n:number|null|undefined,unit:string,key:string)=>displayNumber(n,unit==="%"?"conversion":key==="cpc"?"clickCost":unit==="₽"?"amount":"count",unit==="шт."?"":unit);
  return <main className="ozf-page ozf-workspace-finance ozf-keywords"><section className="ozf-panel">
   <a className="ozf-btn" href={marketplaceHref(selectedMarket==='wb'?'wildberries':selectedMarket==='ozon'?'ozon':'yandex-market','financier')}>К финансисту</a>
   <h1>Поисковые запросы по товару</h1>
@@ -43,7 +44,7 @@ export default function KeywordAnalyticsClient({market,article,from,to}:{market:
       {fields.map(([key,name])=><th key={key} style={{minWidth:108,textAlign:'right'}}>{name}</th>)}</tr></thead>
       <tbody>{report.items.map((item,i)=><tr key={item.query+'-'+i}>
         <td style={{minWidth:280,textAlign:'left',fontWeight:600}}>{item.query||'—'}</td>
-        {fields.map(([key,,unit])=><td key={key} style={{textAlign:'right',fontVariantNumeric:'tabular-nums'}}>{fmt(item.values[key],unit)}</td>)}
+        {fields.map(([key,,unit])=><td key={key} style={{textAlign:'right',fontVariantNumeric:'tabular-nums'}}>{fmt(item.values[key],unit,key)}</td>)}
       </tr>)}
       {!report.items.length&&<tr><td colSpan={fields.length+1}>У площадки нет подтверждённых данных по запросам для этого периода.</td></tr>}
       </tbody>

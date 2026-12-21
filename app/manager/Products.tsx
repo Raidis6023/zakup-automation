@@ -1,4 +1,5 @@
 "use client";
+import { displayNumber, exactNumber } from "@/lib/number-display";
 import { useMemo } from "react";
 import { ratio, type Product } from "./report";
 import type { TableView } from "./report-session";
@@ -19,23 +20,15 @@ const fields = [
   ["ABC ВБ", (r: Product) => r.ranks.wb],
   ["ABC ЯМ", (r: Product) => r.ranks.yandex],
 ] as const;
-const plain = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 0 });
-const short = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 });
-const small = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 3 });
-const percent = new Intl.NumberFormat("ru-RU", { style: "percent", maximumFractionDigits: 2 });
 const money = [5, 6, 7, 9];
 
 function cell(v: string | number | null | undefined, i: number) {
   if (v == null || v === "") return "—";
   if (i > 10) return <span className={"mgr-rank mgr-" + v}>{v}</span>;
   if (typeof v === "string") return v;
-  if (i === 8) return percent.format(v);
-  if (!money.includes(i)) return plain.format(v);
-  return <span className={i === 5 ? (v < 0 ? "ozf-bad" : "ozf-good") : undefined}
-    aria-description={v.toLocaleString("ru-RU") + " ₽"}>
-    <span className="mgr-full">{plain.format(v)} ₽</span>
-    <span className="mgr-short">{v !== 0 && Math.abs(v) < 1 ? (v > 0 ? "<0,001" : ">−0,001")
-      : (Math.abs(v) < 1000 ? small : short).format(v / 1000)}</span>
+  const amount = money.includes(i);
+  return <span title={exactNumber(v)} className={i === 5 ? (v < 0 ? "ozf-bad" : "ozf-good") : undefined}>
+    {i === 8 ? displayNumber(v, "percent", "", { ratio: true }) : displayNumber(v, amount ? "amount" : "count")}
   </span>;
 }
 
@@ -71,7 +64,7 @@ export default function Products({ rows, view, onChange }: Props) {
         <thead><tr>{columns.map(([name], i) => <th scope="col" key={name}
           aria-sort={sort.col === i ? sort.dir === 1 ? "ascending" : "descending" : "none"}>
           <button onClick={() => onChange({ ...view, sort: { col: i, dir: sort.col === i ? -sort.dir : money.includes(i) || i === 8 || i === 10 ? -1 : 1 } })}>
-            {name}{money.includes(i) && <span className="mgr-short">, тыс. ₽</span>}
+            {name}{money.includes(i) && ", ₽"}
             {sort.col !== i ? " ↕" : sort.dir === 1 ? " ↑" : " ↓"}
           </button></th>)}</tr></thead>
         <tbody>{filtered.length ? filtered.map(r => <tr key={r.id}>{columns.map(([name, get], i) =>

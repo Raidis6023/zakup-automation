@@ -1,4 +1,5 @@
 "use client";
+import { displayNumber } from "@/lib/number-display";
 import Button from "@/app/ui/Button";
 import ButtonLink from "@/app/ui/ButtonLink";
 import RefreshIcon from "@/app/ui/RefreshIcon";
@@ -10,7 +11,6 @@ type Item={id:string;offer_id:string;source_sheet:string;source_row:number;suppl
  description_original:string;detected_data:Record<string,string|number|null>;
  missing_fields:string[];warnings:string[]};
 type Response={ok:boolean;error?:string;offers?:Offer[];items?:Item[]};
-const rub=(v:number)=>new Intl.NumberFormat("ru-RU",{maximumFractionDigits:2}).format(v);
 export default function VedCommercialOffersList(){
  const [data,setData]=useState<Response|null>(null);
  const [open,setOpen]=useState<string|null>(null);
@@ -88,8 +88,8 @@ export default function VedCommercialOffersList(){
         return <tr key={item.id}>
          <td><strong>{item.supplier_article||"—"}</strong><small>{item.source_sheet}:{item.source_row}</small></td>
          <td aria-description={item.description_original}>{item.description_original.split("\n")[0]?.slice(0,120)||"—"}</td>
-         <td>{typeof p.unitPriceCny==="number"?rub(p.unitPriceCny):"—"}</td>
-         <td>{typeof p.moqUnits==="number"?rub(p.moqUnits):"Не задано"}</td>
+         <td>{typeof p.unitPriceCny==="number"?displayNumber(p.unitPriceCny,"purchasePrice"):"—"}</td>
+         <td>{typeof p.moqUnits==="number"?displayNumber(p.moqUnits,"count"):"Не задано"}</td>
          <td>{typeof p.unitsPerCarton==="number"?p.unitsPerCarton+" шт/кор.":"—"}</td>
          <td>{item.missing_fields.length?
           <span aria-description={item.missing_fields.join(", ")} className="ved-quote-warning">Уточнить: {item.missing_fields.length}</span>:

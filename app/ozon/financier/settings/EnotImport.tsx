@@ -1,4 +1,5 @@
 "use client";
+import { displayNumber } from "@/lib/number-display";
 import {useRef,useState} from "react";
 import {clearFinanceSeries} from "../../../components/finance/finance-series-cache";
 import {invalidateReportView} from "../../../manager/report-session";
@@ -9,7 +10,7 @@ import {FINANCE_TARIFF_EFFECTIVE_FROM} from "@/lib/finance-tariff-date";
 type Summary={saved:boolean;repeated?:boolean;rates:number;mayak:number;parts:number;
   links:number;hidden:number;skipped:string[];pending:string[];different:string[];newCodes:number;start:string};
 type Check={name:string;profit?:string;coverage?:string;notes:string[];sample:string[]};
-const rub=(v:number|null)=>v==null?"—":v.toLocaleString("ru-RU",{maximumFractionDigits:2})+" ₽";
+const rub=(v:number|null)=>displayNumber(v,"unitCost","₽");
 export default function EnotImport(){
  const [record,setRecord]=useState<{data:unknown;preview:string;result:Summary}>();
  const [busy,setBusy]=useState("");
@@ -49,8 +50,8 @@ export default function EnotImport(){
       const incomplete=r.items.filter(i=>i.profit==null);
       const notes=[...r.warnings,...incomplete.map(i=>[i.code,i.article,...i.gaps].filter(Boolean).join(" · "))];
       const sample=r.items.filter(i=>i.buyouts||i.cost||i.mayak).map(i=>
-       [i.code||"Без ЕНОТ",i.article,"выкупы "+(i.buyouts??"—"),"себес "+rub(i.cost),"Маяк "+rub(i.mayak),"прибыль "+rub(i.profit)].join(" · "));
-      const row={name,profit:rub(r.totals.profit),coverage:(r.items.length-incomplete.length)+" из "+r.items.length,notes,sample};
+       [i.code||"Без ЕНОТ",i.article,"выкупы "+(i.buyouts??"—"),"себес "+rub(i.cost),"Маяк "+rub(i.mayak),"прибыль "+displayNumber(i.profit,"amount","₽")].join(" · "));
+      const row={name,profit:displayNumber(r.totals.profit,"amount","₽"),coverage:(r.items.length-incomplete.length)+" из "+r.items.length,notes,sample};
       setChecks(list=>[...list,row]);
      }catch(e){
       if(controller.signal.aborted)return;

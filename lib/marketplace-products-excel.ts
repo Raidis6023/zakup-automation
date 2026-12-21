@@ -137,8 +137,9 @@ export function buildProductsWorkbook(
   for(const n of [6,7,13])sh.getColumn(n).hidden=true;
  }
  for(const n of [2,3,4])sh.getColumn(n).numFmt="@";
- for(const n of [8,10,11])sh.getColumn(n).numFmt='#,##0;[Red](#,##0);"-"';
- for(const n of [9,12])sh.getColumn(n).numFmt='#,##0.0;[Red](#,##0.0);"-"';
+ for(const n of [8,10,11])sh.getColumn(n).numFmt='#,##0;[Red](#,##0);0';
+ sh.getColumn(9).numFmt='#,##0.00;[Red](#,##0.00);0.00';
+ sh.getColumn(12).numFmt='#,##0.0;[Red](#,##0.0);0.0';
  sh.getColumn(13).numFmt="0.0%";
  for(let i=8;i<=sh.rowCount;i++){
   for(const n of [8,9,10,11,12,13]){

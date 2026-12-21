@@ -1,5 +1,6 @@
 "use client";
 
+import { displayNumber, exactNumber } from "@/lib/number-display";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { saveChinaManualAdjustment } from "../actions";
@@ -12,16 +13,7 @@ type DemandItem = ZakupTableItem & {
   transport_carton_volume_m3?: number | null;
 };
 
-function formatInteger(value: number | null | undefined) {
-  return value == null ? "—" : Math.round(value).toLocaleString("ru-RU");
-}
-
-function formatDecimal(value: number | null | undefined, digits: number) {
-  return value == null ? "—" : Number(value).toLocaleString("ru-RU", {
-    maximumFractionDigits: digits,
-    minimumFractionDigits: digits,
-  });
-}
+const formatInteger = (value: number | null | undefined) => displayNumber(value, "count");
 
 function isPending(item: DemandItem, scenario: Scenario) {
   return scenario === "container"
@@ -85,11 +77,11 @@ function PurchaseRow({ item, scenario }: { item: DemandItem; scenario: Scenario 
     <tr data-task-item={item.calculation_item_id} className={excluded ? "zakup-demand-row--excluded" : pending ? "zakup-demand-row--pending" : ""}>
       <td className="left"><strong>{item.offer_id}</strong></td>
       <td className="left">{item.name ?? "—"}</td>
-      <td className="center">{formatDecimal(item.avg_sales_per_day, 1)}</td>
-      <td className="center">{formatInteger(item.effective_stock)}</td>
-      <td className="center">{item.coverage_days == null ? "—" : formatInteger(item.coverage_days) + " дн."}</td>
-      <td className="center">{formatInteger(demand)}</td>
-      <td className="center">{perCarton > 0 ? formatInteger(perCarton) : "Нет данных"}</td>
+      <td className="right" title={exactNumber(item.avg_sales_per_day)}>{displayNumber(item.avg_sales_per_day, "dailySales")}</td>
+      <td className="right">{formatInteger(item.effective_stock)}</td>
+      <td className="right">{item.coverage_days == null ? "—" : displayNumber(item.coverage_days, "coverage", "дн.")}</td>
+      <td className="right">{formatInteger(demand)}</td>
+      <td className="right">{perCarton > 0 ? formatInteger(perCarton) : "Нет данных"}</td>
       <td className="center">
         <label className="zakup-demand-quantity">
           <input
@@ -107,8 +99,8 @@ function PurchaseRow({ item, scenario }: { item: DemandItem; scenario: Scenario 
           <span className="zakup-demand-current">Сохранено: {formatInteger(selectedQuantity)}</span>
         ) : null}
       </td>
-      <td className="center">
-        {included ? formatDecimal(selectedVolume, 3) : "—"}
+      <td className="right" title={included ? exactNumber(selectedVolume) : undefined}>
+        {included ? displayNumber(selectedVolume, "shipmentVolume") : "—"}
       </td>
       <td className="center">
         <div className="zakup-demand-decision">

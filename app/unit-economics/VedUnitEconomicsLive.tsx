@@ -1,4 +1,5 @@
 "use client";
+import { displayNumber } from "@/lib/number-display";
 import Image from "next/image";
 import {useEffect,useRef,useState,type FormEvent,type MouseEvent} from "react";
 
@@ -41,21 +42,9 @@ const INPUTS=[
  {key:"unitsPerCarton",label:"Количество штук в коробке",integer:true},
  {key:"moqUnits",label:"MOQ, шт.",integer:true}
 ] as const;
-function fmt(n:number|null|undefined,suffix=""){
- if(n===null||n===undefined||!Number.isFinite(n))return "—";
- if(n===0)return "0"+suffix;
- for(let d=0;d<=12;d++){
-  const factor=10**d;
-  const rounded=Math.round((Math.abs(n)+Number.EPSILON*Math.abs(n))*factor)/factor;
-  if(rounded!==0)return(n<0?"−":"")+new Intl.NumberFormat("ru-RU",{
-   minimumFractionDigits:d,maximumFractionDigits:d}).format(rounded)+suffix;
- }
- return String(n)+suffix;
-}
-const money=(v:number|null|undefined)=>fmt(v," ₽");
-const priceMoney=(v:number|null|undefined)=>v===null||v===undefined||!Number.isFinite(v)?"—":
- new Intl.NumberFormat("ru-RU",{minimumFractionDigits:Number.isInteger(v)?0:2,maximumFractionDigits:2}).format(v)+" ₽";
-const percent=(v:number|null|undefined)=>fmt(v===null||v===undefined?null:v*100,"%");
+const money=(v:number|null|undefined)=>displayNumber(v,"unitExpense","₽",{card:true});
+const priceMoney=(v:number|null|undefined)=>displayNumber(v,"price","₽",{card:true});
+const percent=(v:number|null|undefined)=>displayNumber(v,"percent","%",{ratio:true,card:true});
 const rateValue=(v:unknown)=>typeof v==="number"&&Number.isFinite(v)?v:null;
 const groupName=(m:Model)=>m.startsWith("ozon")?"ozon":m.startsWith("wb")?"wb":"ym";
 
@@ -434,8 +423,8 @@ export default function VedUnitEconomicsLive({modalProductId,activeModel,onClose
            disabled={priceBusy||saving} value={manualPrice}
            onChange={e=>{setManualPrice(e.target.value);setManualPriceDirty(true);setPriceError("")}}/>
          </div>
-         <div><span>Литраж ИУ</span><strong>{fmt(calc?.volumeLiters," л")}</strong></div>
-         <div><span>Вес единицы (расчётный)</span><strong>{fmt(calc?.unitWeightKg," кг")}</strong></div>
+         <div><span>Литраж ИУ</span><strong>{displayNumber(calc?.volumeLiters,3,"л",{card:true})}</strong></div>
+         <div><span>Вес единицы (расчётный)</span><strong>{displayNumber(calc?.unitWeightKg,"weight","кг",{card:true})}</strong></div>
          {market==="wb"&&<>
           <div><span>Выкуп WB по предмету</span><strong>{percent(buyout)}</strong></div>
           <div><span>СПП WB</span><strong>{percent(spp)}</strong></div>
@@ -514,7 +503,7 @@ export default function VedUnitEconomicsLive({modalProductId,activeModel,onClose
         <div><span>Себестоимость с НДС</span><strong>{money(calc?.costGrossRub)}</strong></div>
         <div><span>Себестоимость без входящего НДС</span><strong>{money(calc?.costNetRub)}</strong></div>
         <div><span>Входящий НДС закупки</span><strong>{money(calc?.purchaseVatCreditRub)}</strong></div>
-        <div><span>Объём ИУ и источник</span><strong>{fmt(calc?.volumeLiters," л")} · {calc?.volumeSource||"нет источника"}</strong></div>
+        <div><span>Объём ИУ и источник</span><strong>{displayNumber(calc?.volumeLiters,3,"л",{card:true})} · {calc?.volumeSource||"нет источника"}</strong></div>
         <div><span>Формула литража</span><strong>{calc?.volumeFormula||"Не определена"}</strong></div>
         <div><span>Вес единицы</span><strong>{calc?.unitWeightFormula||calc?.unitWeightWarning||"Не рассчитан"}</strong></div>
         <div><span>Ставка комиссии</span><strong>{percent(calc?.commissionRate)}</strong></div>
@@ -574,7 +563,7 @@ export default function VedUnitEconomicsLive({modalProductId,activeModel,onClose
        <label>Вес товара, кг · нередактируемое поле
         <output className="unit-ved-derived">
          {Number(draft.cartonGrossKg)>0&&Number.isSafeInteger(Number(draft.unitsPerCarton))&&Number(draft.unitsPerCarton)>0?
-          fmt(Number(draft.cartonGrossKg)/Number(draft.unitsPerCarton)," кг"):"Нет данных"}
+          displayNumber(Number(draft.cartonGrossKg)/Number(draft.unitsPerCarton),"weight","кг",{card:true}):"Нет данных"}
         </output>
        </label>
       </div>

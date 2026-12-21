@@ -1,5 +1,6 @@
 "use client";
 
+import { displayNumber, exactNumber } from "@/lib/number-display";
 import { useMemo, useState, type ReactNode } from "react";
 import { dateAt } from "@/lib/procurement/china-plan";
 
@@ -243,19 +244,11 @@ function getValue(item: ZakupTableItem, key: SortKey): SortValue {
 }
 
 function formatInteger(value: SortValue): string {
-  return typeof value === "number" && Number.isFinite(value)
-    ? Math.round(value).toLocaleString("ru-RU")
-    : "—";
+  return displayNumber(typeof value === "number" ? value : null, "count");
 }
 
 function formatDaily(value: SortValue): string {
-  if (typeof value !== "number" || !Number.isFinite(value)) return "—";
-  if (value === 0) return "0";
-  const decimals = Math.abs(value) < 0.1 ? 2 : 1;
-  return value.toLocaleString("ru-RU", {
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals,
-  });
+  return displayNumber(typeof value === "number" ? value : null, "dailySales");
 }
 
 function renderCell(item: ZakupTableItem, key: SortKey, today?: string): ReactNode {
@@ -275,7 +268,7 @@ function renderCell(item: ZakupTableItem, key: SortKey, today?: string): ReactNo
     key === "wb_daily_sales" ||
     key === "yandex_daily_sales"
   ) {
-    return formatDaily(value);
+    return <span title={typeof value === "number" ? exactNumber(value) : undefined}>{formatDaily(value)}</span>;
   }
   return formatInteger(value);
 }
@@ -447,7 +440,7 @@ export default function ZakupProductsTableClient({ items, today }: { items: Zaku
             {sortedItems.map(item => (
               <tr key={item.calculation_item_id} data-task-item={item.calculation_item_id}>
                 {visibleColumns.map(column => (
-                  <td key={column.key} className={column.align}>
+                  <td key={column.key} className={column.align === "center" && column.key !== "coverage_days" ? "right" : column.align}>
                     {renderCell(item, column.key, today)}
                   </td>
                 ))}

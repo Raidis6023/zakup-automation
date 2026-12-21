@@ -591,3 +591,10 @@ html:has(body > .home-shell[data-accent-area]) {
   background-color: var(--panda-table-scroll-hover);
 }
 }
+/* Числа в таблицах. Заголовки и текстовые столбцы сохраняют своё выравнивание. */
+.home-shell[data-accent-area] table td:is(.right, .ved-order-numeric, .sku-list-number-cell),
+.home-shell[data-accent-area] table.ozf-financial-table tbody > tr > td:nth-child(n+4):nth-last-child(n+3):not([colspan]),
+.home-shell[data-accent-area] table.china-plan-demand tbody > tr > td:is(:nth-child(2), :nth-child(3), :nth-child(6), :last-child):not([colspan]) {
+  text-align: right !important;
+  font-variant-numeric: tabular-nums;
+}

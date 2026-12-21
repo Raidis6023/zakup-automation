@@ -1,5 +1,6 @@
 "use client";
 
+import { displayNumber } from "@/lib/number-display";
 import { useConfirmAction } from "@/app/ui/ConfirmAction";
 import {useFinanceState,useInitialReport} from '../../components/finance/finance-view';
 import { DateField } from "@/app/ui/WorkspaceDateFields";
@@ -50,8 +51,6 @@ type FinanceReport = {
 import { publicMarketplacePath } from "../../ui/marketplace-navigation";
 
 const API = "/api/agents/ozon-finance";
-const currency = (v: number | null | undefined) =>
-  v == null ? "Нет данных" : (Math.sign(v)*Math.round(Math.abs(v))||0).toLocaleString("ru-RU", { style: "currency", currency: "RUB", minimumFractionDigits: 0, maximumFractionDigits: 0 });
 function isoShift(delta: number): string {
   const d = new Date(Date.now() + 7 * 3_600_000);
   d.setUTCDate(d.getUTCDate() + delta);
@@ -231,8 +230,7 @@ export default function FinancierClient() {
         item.master_code===r.master_code?{...item,discontinued:checked}:item)}):current);
     }catch(error){setError(error instanceof Error?error.message:String(error))}
   }
-  const pct=(value:number|null|undefined)=>
-    value==null||!Number.isFinite(value)?"—":(value*100).toLocaleString("ru-RU",{maximumFractionDigits:1})+"%";
+  const pct=(value:number|null|undefined)=>displayNumber(value,"percent","%",{ratio:true});
   const qty=(value:number|null|undefined)=>value==null?"—":value.toLocaleString("ru-RU");
 
   async function preflight(): Promise<void> {
@@ -446,8 +444,8 @@ export default function FinancierClient() {
       ["Артикул", "master_code", "КМ", "Начисления Ozon, ₽", "Продажи, шт (предварительно)",
         "Цена закупа, руб/шт", "ТК Маяк, ₽/шт", "ТК Маяк, расход, ₽", "Предварительный результат"].join(";"),
       ...rows.map(r => [r.offer_id, r.master_code ?? "", r.manager,
-        Math.round(r.ozon_amount),
-        r.sold_units ?? "", ...[r.unit_cost,r.mayak_unit,r.mayak_expense,r.estimated_result].map(v=>v==null?"":Math.round(v))].map(x => '"' + String(x).replaceAll('"', '""') + '"').join(";")),
+        r.ozon_amount,
+        r.sold_units ?? "", ...[r.unit_cost,r.mayak_unit,r.mayak_expense,r.estimated_result].map(v=>v==null?"":v)].map(x => '"' + String(x).replaceAll('"', '""') + '"').join(";")),
     ].join("\r\n");
     const url = URL.createObjectURL(new Blob(["\ufeff" + content], { type: "text/csv;charset=utf-8" }));
     const a = document.createElement("a"); a.href = url;
@@ -469,7 +467,7 @@ export default function FinancierClient() {
           onClick={()=>void formReport()}>{busy?"Формируем…":"Сформировать"}</button>
         <button className="ozf-btn" disabled={!data||loading||busy} onClick={()=>void load()}>Обновить расчёт</button>
         <button className="ozf-btn" onClick={()=>void queueFinance()} disabled={loading||busy}>Загрузить / продолжить из Ozon</button><button className="ozf-btn" disabled={adsBusy} onClick={async()=>{setAdsBusy(true);setAdsStatus('Обработка очереди рекламы…');setAdsErrors(old=>({...old,[appliedKey]:""}));try{const r=await fetch('/api/agents/ozon-finance-ads',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({from:appliedFrom,to:appliedTo})}),j=await r.json();if(!r.ok||j.ok===false)throw Error(j.error??'Не удалось загрузить рекламу');const daily=j.daily_sku as {ok?:boolean;day?:string;rows_saved?:number;expense_rub?:number;error?:string}|undefined;
-setAdsStatus((daily?(daily.ok?'CPC по SKU за '+daily.day+': '+String(daily.rows_saved??0)+' строк, '+Number(daily.expense_rub??0).toLocaleString('ru-RU')+' ₽. ':'Оперативная реклама: '+String(daily.error??'ошибка')+'. '):'')+
+setAdsStatus((daily?(daily.ok?'CPC по SKU за '+daily.day+': '+String(daily.rows_saved??0)+' строк, '+displayNumber(Number(daily.expense_rub??0),"amount")+' ₽. ':'Оперативная реклама: '+String(daily.error??'ошибка')+'. '):'')+
  'История кампаний: '+String(j.phase??j.error??'неизвестно')+'. Загружено отчётов: '+String(j.reports_processed??0)+'.');
 if(daily?.ok||['report_saved','complete','already_cached'].includes(String(j.phase))){clearFinanceSeries();void load();}}catch(e){setAdsStatus(String(e));setAdsErrors(old=>({...old,[appliedKey]:e instanceof Error?e.message:String(e)}))}finally{setAdsBusy(false)}}}>{adsBusy?'Выгружаем рекламу…':'Продолжить рекламу Ozon'}</button>
         <Link href={publicMarketplacePath("/ozon/financier/settings")} className="ozf-btn">Настройки</Link>
@@ -486,7 +484,7 @@ if(daily?.ok||['report_saved','complete','already_cached'].includes(String(j.pha
        if(!latest)return null;
        return <p className="ozf-progress" role="status">
         Оперативная реклама Ozon по SKU: {latest.day}. {latest.status==='complete'?
-         'Загружено '+latest.rows_saved+' строк, '+Number(latest.expense_rub).toLocaleString('ru-RU')+' ₽.':
+         'Загружено '+latest.rows_saved+' строк, '+displayNumber(Number(latest.expense_rub),"amount")+' ₽.':
          'Оперативный отчёт недоступен, используем историческую выгрузку. '}
         {latest.status==='complete'?'':'Расходы не приравниваются к нулю.'}
        </p>})():null}

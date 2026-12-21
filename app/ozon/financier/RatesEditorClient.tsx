@@ -1,5 +1,6 @@
 "use client";
 
+import { displayNumber, exactNumber } from "@/lib/number-display";
 import { useConfirmAction } from "@/app/ui/ConfirmAction";
 import { DateField } from "@/app/ui/WorkspaceDateFields";
 import { FINANCE_TARIFF_EFFECTIVE_FROM } from '@/lib/finance-tariff-date';
@@ -155,8 +156,8 @@ export default function RatesEditorClient() {
         </tr></thead><tbody>
           {filtered.map(r=><tr key={r.master_code} className={selected===r.master_code?"ozf-row-active":""} onClick={()=>choose(r)} tabIndex={0} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();choose(r);}}}>
             <td><b>{r.master_code}</b></td><td>{r.offer_id}<small>{r.name||""}</small></td>
-            <td>{r.manager}</td><td>{r.cost===null?"Не задана":Math.round(r.cost).toLocaleString("ru-RU")}</td>
-            <td>{r.mayak===null?"Не задан":Math.round(r.mayak).toLocaleString("ru-RU")}</td>
+            <td>{r.manager}</td><td title={exactNumber(r.cost)}>{displayNumber(r.cost,"purchasePrice")}</td>
+            <td title={exactNumber(r.mayak)}>{displayNumber(r.mayak,"unitCost")}</td>
             <td>{r.cost===null || r.mayak===null
               ? <span className="ozf-missing-tag">{[r.cost===null?"Себестоимость":null,r.mayak===null?"ТК Маяк":null].filter(Boolean).join(", ")}</span>
               : "Заполнено"}</td>

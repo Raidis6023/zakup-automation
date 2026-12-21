@@ -5,7 +5,34 @@ const moduleRef={exports:{}};
 const motionRef={exports:{}};
 const motionJs=ts.transpileModule(source('app/ui/sidebar-motion.ts'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
 new Function('module','exports',motionJs)(motionRef,motionRef.exports);
-new Function('require','module','exports',transpiled)(id=>id.endsWith('.css')?{}:id==='../../ui/sidebar-motion'?motionRef.exports:require(id),moduleRef,moduleRef.exports);
+const displayRef={exports:{}};
+const displayJs=ts.transpileModule(source('lib/number-display.ts'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+new Function('module','exports',displayJs)(displayRef,displayRef.exports);
+new Function('require','module','exports',transpiled)(id=>id==='@/lib/number-display'?displayRef.exports:id.endsWith('.css')?{}:id==='../../ui/sidebar-motion'?motionRef.exports:require(id),moduleRef,moduleRef.exports);
+const {displayNumber:format,exactSurplus}=displayRef.exports;
+const check=(expected,...args)=>assert.equal(format(...args),expected);
+check("1 249,9 ₽",1249.85,"price","₽");
+check("12,6",12.55,"purchasePrice");
+check("25 %",0.245,"profitability","%",{ratio:true});
+check("24,5 %",0.245,"roi","%",{ratio:true});
+check("11,40",11.4,"exchangeRate","",{card:true});
+check("148,50",148.5,"unitCost");
+check("148,5",148.5,"unitCost","",{card:true});
+check("0,00",-0,"dailySales");
+check("—",null,"amount");
+check("—",NaN,"amount");
+check("−3",-2.5,"amount");
+check("+1,5 %",0.015,"change","%",{signed:true,ratio:true});
+check("<0,01 %",0.001,"conversion","%");
+check(">−0,01",-0.0001,"dailySales");
+check("0,001245",0.001245,"unitVolume");
+check("0,1245",0.1245,"cartonVolume");
+check("1,245",1.245,"weight");
+check("68,00",68.004,"shipmentVolume");
+assert.equal(exactSurplus(68.004,68),"0,004");
+assert.equal(moduleRef.exports.chartNumber(28456789,"₽",true),"28 456 789 ₽");
+assert.equal(moduleRef.exports.chartNumber(12.345,"%",false,"ctr"),"12,35 %");
+assert.equal(moduleRef.exports.chartNumber(12.345,"%",false,"drr"),"12,3 %");
 const html=renderToStaticMarkup(React.createElement(moduleRef.exports.default,{
  points:[{day:'2026-11-03',values:{drr:null}},{day:'2026-11-04',values:{drr:16.55}},{day:'2026-11-05',values:{drr:null}}],
  series:[{key:'drr',label:'ДРР',color:'#A99BFF'}],unit:'%',label:'ДРР'

@@ -1,4 +1,5 @@
 "use client";
+import { displayNumber } from "@/lib/number-display";
 import {useFinanceState,useInitialReport} from '../../components/finance/finance-view';
 import { DateField } from "@/app/ui/WorkspaceDateFields";
 import { FINANCE_TARIFF_EFFECTIVE_FROM } from "@/lib/finance-tariff-date";
@@ -62,7 +63,7 @@ function WbBreakdown({row}:{row:Row}){
   {name:'Себестоимость',amount:row.cogs},{name:'ТК Маяк',amount:row.mayak_expense}
  ]}/></div>;
 }
-const money=(v:number|null)=>v==null?"—":v.toLocaleString("ru-RU",{minimumFractionDigits:2,maximumFractionDigits:2});
+const money=(v:number|null)=>displayNumber(v,"amount");
 const day=(offset:number)=>{const d=new Date(Date.now()+7*3600000);d.setUTCDate(d.getUTCDate()+offset);return d.toISOString().slice(0,10);};
 export default function WbFinancierClient(){
 const [reportCache]=useState(()=>new Map<string,{at:number;data:Data}>());
@@ -149,8 +150,9 @@ const display=(r:Row,k:Key)=>{
  if(k==='master_code'||k==='manager'||k==='nm_id')return String(v||'—');
  if(k==='abc'||k==='discontinued')return v===null?'—':String(v);
  if(['orders','cancels','buyouts','inTransit','wbStock','crossdock','mainStock','oxStock','totalStock','china'].includes(k))return v===null?'—':qty(Number(v));
- if(k==='drr')return typeof v==='number'?v.toLocaleString('ru-RU',{maximumFractionDigits:2})+' %':'—';
- if(k==='roas')return typeof v==='number'?v.toLocaleString('ru-RU',{maximumFractionDigits:2})+' ×':'—';
+ if(k==='drr'||k==='transitDrr')return displayNumber(typeof v==='number'?v:null,"percent","%");
+  if(k==='roas')return displayNumber(typeof v==='number'?v:null,"coefficient","×");
+  if(k==='perUnit')return displayNumber(typeof v==='number'?v:null,"unitExpense");
  if(k==='article')return r.article||r.nm_id;
  if(v===null)return k==='profit'||k==='cogs'||k==='mayak'?'Нужны ставки':'Нет данных';
  if(typeof v!=='number')return String(v);
@@ -302,7 +304,7 @@ return <div className="ozf-layout">
 </div></td></tr>}</Fragment>)}</tbody>
 <tfoot><tr><th colSpan={4}>Итого · {rows.length} артикулов</th>
 {columns.slice(4).map(([k])=><th key={k}>
-{totalFor(k)===null?'Нет данных':k==='drr'?totalFor(k)!.toLocaleString('ru-RU',{maximumFractionDigits:2})+' %':k==='orders'||k==='cancels'||k==='buyouts'?qty(totalFor(k)!):money(['advertising','adStats','storage','delivery','acceptance','penalty','cogs','mayak'].includes(k)?-totalFor(k)!:totalFor(k)!)}
+{totalFor(k)===null?'Нет данных':k==='drr'?displayNumber(totalFor(k),"percent","%"):k==="perUnit"?displayNumber(totalFor(k),"unitExpense"):k==='orders'||k==='cancels'||k==='buyouts'?qty(totalFor(k)!):money(['advertising','adStats','storage','delivery','acceptance','penalty','cogs','mayak'].includes(k)?-totalFor(k)!:totalFor(k)!)}
 </th>)}</tr></tfoot>
 </table></div>
 </FinancePanel>

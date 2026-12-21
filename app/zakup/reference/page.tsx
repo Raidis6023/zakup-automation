@@ -1,3 +1,4 @@
+import { displayNumber } from "@/lib/number-display";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import PageHeader from "@/app/ui/PageHeader";
@@ -52,11 +53,11 @@ async function TransportReferences() {
           <tbody>{vehicles.map((vehicle, index) => <tr key={vehicle.id}>
             <td>{vehicle.label}</td>
             <td>{vehicle.days} <small>40 производство + {vehicle.id === "container" ? 40 : 30} доставка + 10 буфер</small></td>
-            <td>{vehicle.capacity}</td>
-            <td>{(vehicle.capacity - 1.5).toLocaleString("ru-RU")}–{vehicle.capacity}</td>
-            <td>{vehicle.capacity - 10}</td>
-            <td>{tariffs[volumeKeys[index]]?.amount.toLocaleString("ru-RU") ?? "—"}</td>
-            <td>{payloadKg.toLocaleString("ru-RU")}</td>
+            <td>{displayNumber(vehicle.capacity,"shipmentVolume")}</td>
+            <td>{displayNumber(vehicle.capacity - 1.5,"shipmentVolume")}–{displayNumber(vehicle.capacity,"shipmentVolume")}</td>
+            <td>{displayNumber(vehicle.capacity - 10,"shipmentVolume")}</td>
+            <td>{displayNumber(tariffs[volumeKeys[index]]?.amount,"shipmentVolume")}</td>
+            <td>{displayNumber(payloadKg,"weight")}</td>
           </tr>)}</tbody>
         </table>
       </div>

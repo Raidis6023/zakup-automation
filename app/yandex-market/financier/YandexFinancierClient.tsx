@@ -1,4 +1,5 @@
 'use client';
+import { displayNumber } from "@/lib/number-display";
 import {useFinanceState,useInitialReport} from '../../components/finance/finance-view';
 import { DateField } from "@/app/ui/WorkspaceDateFields";
 import {useEffect,useRef,useState} from 'react';
@@ -10,7 +11,7 @@ import {downloadFinanceWorkbook} from '../../components/finance/export-xlsx';
 import {clearFinanceSeries} from '../../components/finance/finance-series-cache';
 import OrderFulfillmentPanels from '../../components/finance/OrderFulfillmentPanels';
 type Data=NonNullable<Awaited<ReturnType<typeof readFinance>>>&{partial_coverage?:boolean;requested_from?:string;requested_to?:string;coverage_warning?:string};
-const money=(n:number)=>new Intl.NumberFormat('ru-RU',{minimumFractionDigits:0,maximumFractionDigits:0}).format(Math.sign(n)*Math.round(Math.abs(n)/100)||0)+' ₽';
+const money=(n:number)=>displayNumber(n/100,"amount","₽");
 const localDay=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Krasnoyarsk',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const shift=(day:string,delta:number)=>new Date(Date.parse(day+'T00:00:00Z')+delta*86400000).toISOString().slice(0,10);
 const moneyExact=(n:number|null)=>n===null?'—':(n/100).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2})+' ₽';

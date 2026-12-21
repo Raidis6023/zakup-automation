@@ -17,6 +17,19 @@ export async function downloadFinanceWorkbook(filename:string,sheets:ExcelSheet[
   const normalized=rows.map(row=>Object.fromEntries(Object.entries(row).map(([key,value])=>[key,safe(value)])));
   const sheet=XLSX.utils.json_to_sheet(normalized,{cellDates:false});
   const headers=Object.keys(normalized[0]??{});
+  headers.forEach((header,c)=>{
+   // Percent columns here already contain percentage points, not ratios.
+   const format=/рентабельность/i.test(header) ? "0"
+    : /CTR|конверси|CPC|CPM/i.test(header) ? "#,##0.00"
+    : /цена (закуп|продаж)|ДРР|маржинальность|ROI/i.test(header) ? "#,##0.0"
+    : /₽\s*\/\s*шт|на единицу/i.test(header) ? "#,##0.00"
+    : /₽|, шт/i.test(header) ? "#,##0" : null;
+   if(!format)return;
+   for(let r=1;r<=normalized.length;r++){
+    const cell=sheet[XLSX.utils.encode_cell({r,c})];
+    if(cell?.t==="n")cell.z=format;
+   }
+  });
   sheet['!cols']=headers.map(header=>({
    wch:Math.min(42,Math.max(12,header.length+2,...normalized.map(row=>String(row[header]??'').length+2)))
   }));

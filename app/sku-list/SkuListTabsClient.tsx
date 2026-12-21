@@ -1,5 +1,6 @@
 "use client";
 
+import { displayNumber, exactNumber } from "@/lib/number-display";
 import { marketCode, onRead, track } from "@/lib/usage/client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -24,8 +25,7 @@ type Sort = "enot" | "sku" | "article" | "name" | "revenue" | "purchases";
 
 const number = new Intl.NumberFormat("ru-RU");
 const emptyCatalog: CatalogArticle[] = [];
-const money = new Intl.NumberFormat("ru-RU", { style: "currency", currency: "RUB" });
-const moneyText = (value: number | null) => value === null ? "—" : money.format(value);
+const moneyText = (value: number | null) => value === null ? "—" : displayNumber(value, "amount", "₽");
 const purchasesText = (value: number | null) => value === null ? "—" : number.format(value) + " шт.";
 const keyOf = (card: CatalogArticle) => card.marketplace + ":" + card.item;
 function sum(values: (number | null)[]) {
@@ -313,7 +313,7 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo }: {
                       {statusButton(row)}
                     </div>
                   </td>
-                  <td className="sku-list-number-cell">{moneyText(row.revenue)}</td><td className="sku-list-number-cell">{purchasesText(row.purchases)}</td>
+                  <td className="sku-list-number-cell" title={exactNumber(row.revenue)}>{displayNumber(row.revenue,"amount")}</td><td className="sku-list-number-cell">{displayNumber(row.purchases,"count")}</td>
                 </tr>)}
               </tbody>
             </table>

@@ -1,5 +1,6 @@
 "use client";
 
+import { displayNumber } from "@/lib/number-display";
 import { useConfirmAction } from "@/app/ui/ConfirmAction";
 
 import {
@@ -3687,13 +3688,7 @@ export default function OzonFboSupplyClient({
                           {
                             summary.total_volume_m3 !==
                               undefined
-                              ? `${summary.total_volume_m3.toLocaleString(
-                                  "ru-RU",
-                                  {
-                                    maximumFractionDigits:
-                                      3,
-                                  }
-                                )} м³`
+                              ? `${displayNumber(summary.total_volume_m3, "shipmentVolume", "", { card: true })} м³`
                               : "—"
                           }
                         </strong>
@@ -3708,13 +3703,7 @@ export default function OzonFboSupplyClient({
                             &&
                             summary.total_weight_kg !==
                               undefined
-                              ? `${summary.total_weight_kg.toLocaleString(
-                                  "ru-RU",
-                                  {
-                                    maximumFractionDigits:
-                                      1,
-                                  }
-                                )} кг`
+                              ? `${displayNumber(summary.total_weight_kg, "weight", "", { card: true })} кг`
                               : `${(
                                   summary.known_weight_kg
                                   ??
@@ -3739,13 +3728,7 @@ export default function OzonFboSupplyClient({
                             &&
                             summary.max_height_cm !==
                               undefined
-                              ? `${summary.max_height_cm.toLocaleString(
-                                  "ru-RU",
-                                  {
-                                    maximumFractionDigits:
-                                      1,
-                                  }
-                                )} см`
+                              ? `${displayNumber(summary.max_height_cm, "dimension", "", { card: true })} см`
                               : "—"
                           }
                         </strong>

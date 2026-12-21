@@ -1,6 +1,7 @@
 'use client';
+import { displayNumber } from "@/lib/number-display";
 export type UnitCostItem={name:string;amount:number|null};
-const fmt=(v:number|null)=>v===null?'—':new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2,minimumFractionDigits:Math.abs(v)<1?2:0}).format(v)+' ₽';
+const fmt=(v:number|null)=>displayNumber(v,"unitExpense","₽");
 export default function CostPerUnitComparison({units,items,market}:{units:number|null;items:UnitCostItem[];market:string}){
  const list=items.filter(x=>x.amount===null||Number.isFinite(x.amount)&&Math.abs(x.amount)>0.005);
  const total=list.some(x=>x.amount===null)?null:list.reduce((sum,x)=>sum+(x.amount??0),0);
