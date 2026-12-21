@@ -1,5 +1,7 @@
 "use client";
 
+import { useConfirmAction } from "@/app/ui/ConfirmAction";
+
 import {useMemo,useState} from "react";
 import Link from "next/link";
 import {useRouter,useSearchParams} from "next/navigation";
@@ -23,13 +25,14 @@ const linkTo=(row:VedRegistryRow,version?:VedRegistryHistory)=>{
 export default function VedRegistryTable({rows:initialRows,limited,canEdit}:{
  rows:VedRegistryRow[];limited:boolean;canEdit:boolean;
 }){
+  const ask = useConfirmAction();
  const router=useRouter();
  const [hidden,setHidden]=useState<ReadonlySet<string>>(new Set());
  const [removing,setRemoving]=useState<string|null>(null);
  const [actionError,setActionError]=useState("");
  const rows=useMemo(()=>initialRows.filter(row=>!hidden.has(registryRowKey(row))),[initialRows,hidden]);
  async function hideRow(row:VedRegistryRow){
-  if(removing || !window.confirm(`Убрать «${row.article||row.title}» из реестра? Исходное КП и версии расчётов сохранятся.`))return;
+  if(removing || !await ask("Убрать из реестра", `Убрать «${row.article||row.title}» из реестра? Исходное КП и версии расчётов сохранятся.`))return;
   const key=registryRowKey(row);
   setRemoving(key);
   setActionError("");

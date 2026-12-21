@@ -11,6 +11,8 @@ type FieldProps = {
   onChange: ChangeValue;
   disabled?: boolean;
   required?: boolean;
+  /** Messaging uses the device timezone. Business deadlines default to Krasnoyarsk. */
+  localTime?: boolean;
   min?: string;
   max?: string;
   step?: number;
@@ -57,6 +59,16 @@ function displayLongDate(value: string) {
   return new Date(year, month - 1, day).toLocaleDateString("ru-RU", {
     day: "numeric", month: "long", year: "numeric",
   });
+}
+function todayKey(localTime?: boolean) {
+  if (!localTime) return todayKrasnoyarsk();
+  const now = new Date();
+  return formatKey(now.getFullYear(), now.getMonth(), now.getDate());
+}
+function timeKey(localTime?: boolean) {
+  if (!localTime) return currentTimeKrasnoyarsk();
+  const now = new Date();
+  return two(now.getHours()) + ":" + two(now.getMinutes());
 }
 function initialMonth(value: string) {
   const key = isDateKey(value) ? value : todayKrasnoyarsk();
@@ -166,17 +178,24 @@ function PickerPopover({
 }
 
 function CalendarPanel({
-  value, min, max, choose, clear,
+  value, min, max, choose, clear, localTime,
 }: {
   value: string;
   min?: string;
   max?: string;
+  localTime?: boolean;
   choose: (next: string) => void;
   clear?: () => void;
 }) {
-  const [month, setMonth] = useState(() => initialMonth(value));
-  useEffect(() => setMonth(initialMonth(value)), [value]);
-  const today = todayKrasnoyarsk();
+  const today = todayKey(localTime);
+  const [month, setMonth] = useState(() => initialMonth(value || today));
+  const [cursor, setCursor] = useState(value || today);
+  const focusDay = useRef(true);
+  const active = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (focusDay.current) active.current?.focus({ preventScroll: true });
+    focusDay.current = false;
+  }, [cursor, month]);
   const cells = useMemo(() => {
     const year = month.getFullYear(), mon = month.getMonth();
     const mondayOffset = (new Date(year, mon, 1).getDay() + 6) % 7;
@@ -189,9 +208,14 @@ function CalendarPanel({
       };
     });
   }, [month]);
-  const shift = (delta: number) => setMonth(current =>
-    new Date(current.getFullYear(), current.getMonth() + delta, 1));
+  const shift = (delta: number) => {
+    const next = new Date(month.getFullYear(), month.getMonth() + delta, 1);
+    setMonth(next);
+    setCursor(formatKey(next.getFullYear(), next.getMonth(), 1));
+  };
   const allowed = (date: string) => (!min || date >= min) && (!max || date <= max);
+  const focusKey = allowed(cursor) ? cursor : cells.find(d => !d.other && allowed(d.key))?.key;
+  const offsets: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
   return <>
     <div className={styles.monthHeader}>
       <button type="button" className={styles.arrow} aria-label="Предыдущий месяц"
@@ -205,6 +229,21 @@ function CalendarPanel({
       <button
         type="button"
         key={item.key}
+        ref={item.key === focusKey ? active : undefined}
+        tabIndex={item.key === focusKey ? 0 : -1}
+        onKeyDown={event => {
+          const offset = offsets[event.key];
+          if (!offset) return;
+          event.preventDefault();
+          event.stopPropagation();
+          const [y, m, d] = item.key.split("-").map(Number);
+          const next = new Date(y, m - 1, d + offset);
+          const key = formatKey(next.getFullYear(), next.getMonth(), next.getDate());
+          if (!allowed(key)) return;
+          focusDay.current = true;
+          setCursor(key);
+          if (next.getMonth() !== month.getMonth()) setMonth(initialMonth(key));
+        }}
         className={[
           styles.day,
           item.other ? styles.otherMonth : "",
@@ -226,7 +265,7 @@ function CalendarPanel({
 
 export function DateField({
   value, onChange, disabled = false, className = "", style, placeholder = "дд.мм.гггг",
-  min, max, title, required, variant = "default", "aria-label": ariaLabel,
+  min, max, title, required, localTime, variant = "default", "aria-label": ariaLabel,
 }: FieldProps & { variant?: "default" | "compact" | "inline" }) {
   const button = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
@@ -243,12 +282,14 @@ export function DateField({
       {variant !== "inline" && <CalendarGlyph />}
     </button>
     {open && !disabled && <PickerPopover anchor={button} onClose={() => setOpen(false)}>
-      <CalendarPanel value={value} min={min} max={max} choose={next => {
+      <CalendarPanel localTime={localTime} value={value} min={min} max={max} choose={next => {
         onChange({ target: { value: next } });
         setOpen(false);
+        button.current?.focus({ preventScroll: true });
       }} clear={!required ? () => {
         onChange({ target: { value: "" } });
         setOpen(false);
+        button.current?.focus({ preventScroll: true });
       } : undefined} />
     </PickerPopover>}
   </>;
@@ -257,7 +298,8 @@ export function DateField({
 const HOURS = Array.from({ length: 24 }, (_, i) => two(i));
 const MINUTES = Array.from({ length: 60 }, (_, i) => two(i));
 
-function TimePanel({ value, onPick, onDone, clear }: {
+function TimePanel({ value, onPick, onDone, clear, localTime }: {
+  localTime?: boolean;
   value: string;
   onPick: (next: string) => void;
   onDone: () => void;
@@ -271,11 +313,12 @@ function TimePanel({ value, onPick, onDone, clear }: {
   const [minute, setMinute] = useState(initialMinute);
   const hourList = useRef<HTMLDivElement>(null), minuteList = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    hourList.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus({ preventScroll: true });
     if (hourList.current) hourList.current.scrollTop = Math.max(0, Number(hour) * 32 - 85);
     if (minuteList.current) minuteList.current.scrollTop = Math.max(0, Number(minute) * 32 - 85);
   }, []);
   return <>
-    <div className={styles.timeHeader}>Время напоминания <strong>{hour}:{minute}</strong></div>
+    <div className={styles.timeHeader}>{localTime ? "Время отправки" : "Время по Красноярску"} <strong>{hour}:{minute}</strong></div>
     <div className={styles.timeColumns}>
       <div className={styles.timeColumn}>
         <span>Часы</span>
@@ -297,8 +340,8 @@ function TimePanel({ value, onPick, onDone, clear }: {
       </div>
     </div>
     <button type="button" className={styles.todayButton}
-      onClick={() => { onPick(currentTimeKrasnoyarsk()); onDone(); }}>
-      Сейчас по Красноярску
+      onClick={() => { onPick(timeKey(localTime)); onDone(); }}>
+      {localTime ? "Сейчас" : "Сейчас по Красноярску"}
     </button>
     {value && clear && <button type="button" className={styles.clearButton}
       onClick={clear}>Очистить время</button>}
@@ -307,12 +350,13 @@ function TimePanel({ value, onPick, onDone, clear }: {
 
 export function TimeField({
   value, onChange, disabled = false, className = "", style,
-  placeholder = "--:--", title, required, "aria-label": ariaLabel,
+  placeholder = "--:--", title, required, localTime, "aria-label": ariaLabel,
 }: FieldProps) {
   const button = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   return <>
     <button ref={button} type="button"
+      data-workspace-field="time"
       className={[styles.trigger, className].filter(Boolean).join(" ")}
       style={style} aria-description={title}
       aria-label={ariaLabel || "Выберите время"}
@@ -324,9 +368,9 @@ export function TimeField({
       <ClockGlyph />
     </button>
     {open && !disabled && <PickerPopover anchor={button} width={270} onClose={() => setOpen(false)}>
-      <TimePanel value={value}
+      <TimePanel value={value} localTime={localTime}
         onPick={next => onChange({ target: { value: next } })}
-        onDone={() => setOpen(false)}
+        onDone={() => { setOpen(false); button.current?.focus({ preventScroll: true }); }}
         clear={!required ? () => {
           onChange({ target: { value: "" } });
           setOpen(false);
@@ -337,23 +381,23 @@ export function TimeField({
 
 /** A local, controlled YYYY-MM-DDTHH:mm value, compatible with the former datetime-local input. */
 export function DateTimeField({ value, onChange, disabled = false, className = "", style,
-  "aria-label": ariaLabel,
+  localTime, "aria-label": ariaLabel,
 }: FieldProps) {
   const day = /^\d{4}-\d{2}-\d{2}T/.test(value) ? value.slice(0, 10) : "";
   const clock = isTimeKey(value.slice(11, 16)) ? value.slice(11, 16) : "";
   const update = (next: string) => onChange({ target: { value: next } });
   return <div className={[styles.dateTime, className].filter(Boolean).join(" ")} style={style}>
     <div className={styles.dateSegment}>
-      <DateField value={day} disabled={disabled}
+      <DateField localTime={localTime} value={day} disabled={disabled}
         aria-label={(ariaLabel || "Дата и время") + ": дата"}
         onChange={event => update(event.target.value
           ? event.target.value + "T" + (clock || "09:00") : "")} />
     </div>
     <div className={styles.timeSegment}>
-      <TimeField value={clock} disabled={disabled}
+      <TimeField localTime={localTime} value={clock} disabled={disabled}
         aria-label={(ariaLabel || "Дата и время") + ": время"}
         onChange={event => update(event.target.value
-          ? (day || todayKrasnoyarsk()) + "T" + event.target.value : "")} />
+          ? (day || todayKey(localTime)) + "T" + event.target.value : "")} />
     </div>
   </div>;
 }

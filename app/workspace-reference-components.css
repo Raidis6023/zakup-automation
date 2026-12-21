@@ -1826,8 +1826,7 @@ html[data-theme="dark"]
     .zakup-reference-page .zakup-products-toggle-title,
     .yandex-reference-page .ym-products-toggle-title) {
   color: var(--ws-text);
-  font-size: var(--ui-panel-title-size);
-  font-weight: 750;
+  font: var(--ui-font-panel);
 }
 
 :is(.ozon-reference-page .ozon-products-toggle-copy > span,

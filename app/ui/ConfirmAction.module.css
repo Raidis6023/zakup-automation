@@ -1,0 +1,23 @@
+.dialog {
+  box-sizing: border-box;
+  margin: auto;
+  width: min(var(--ui-dialog-small), calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--ui-theme-border);
+  border-radius: var(--ui-surface-radius);
+  background: var(--ui-theme-surface);
+  color: var(--ui-theme-text);
+  font: var(--ui-font-body);
+}
+
+.dialog::backdrop { background: rgb(0 0 0 / 55%); }
+.body { padding: var(--ui-space-4); overflow-wrap: anywhere; }
+.body header, .body footer { display: flex; align-items: center; gap: var(--ui-control-gap); }
+.body header { justify-content: space-between; }
+.body h2 { margin: 0; font: var(--ui-font-section); }
+.body p { margin: 12px 0 24px; white-space: pre-line; }
+.body footer { justify-content: flex-end; flex-wrap: wrap; }
+.body footer button { white-space: normal; }

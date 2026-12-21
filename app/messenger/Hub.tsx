@@ -1,4 +1,8 @@
 "use client";
+
+import { DateField, DateTimeField } from "@/app/ui/WorkspaceDateFields";
+
+import { useConfirmAction } from "@/app/ui/ConfirmAction";
 import { createContext, useContext, useRef, useState, useEffect, useLayoutEffect, type ReactNode } from "react";
 import type { createClient } from "@/lib/supabase/client";
 import { MessageText } from "./Emoji";
@@ -430,8 +434,7 @@ export function SearchPanel({
         </select>
         <label>
           С
-          <input
-            type="date"
+          <DateField localTime aria-label="С даты"
             value={from}
             onChange={(e) => {
               reset();
@@ -441,8 +444,7 @@ export function SearchPanel({
         </label>
         <label>
           По
-          <input
-            type="date"
+          <DateField localTime aria-label="По дату"
             value={to}
             onChange={(e) => {
               reset();
@@ -913,10 +915,10 @@ export function Schedule({
   return (
     <Modal title="Отложенная отправка" close={close}>
       <div className={s.excerpt}>{body}</div>
-      <label>
+      <div className={s.scheduleTime}>
         Дата и время · {Intl.DateTimeFormat().resolvedOptions().timeZone}
-        <input type="datetime-local" value={due} onChange={(e) => D(e.target.value)} />
-      </label>
+        <DateTimeField localTime aria-label="Время отправки" value={due} onChange={(e) => D(e.target.value)} />
+      </div>
       {notice}
       <button
         disabled={busy || !due || Date.parse(due) <= now}
@@ -986,6 +988,7 @@ export function ForwardPanel({items,source,client,chats,user,close,done}:Props&{
 
 type Entry={request:string;chat?:string;due?:string;body:string};
 export function ScheduledList({client,chat,version}:{client:Client;chat:string;version:number}){
+  const ask = useConfirmAction();
   const [items,set]=useState<Entry[]>([]),[open,show]=useState(false),[failed,fail]=useState(false);
   const [dates,change]=useState<Record<string,string>>({});
   const {busy,run,notice}=useAction(()=>{});
@@ -1005,7 +1008,7 @@ export function ScheduledList({client,chat,version}:{client:Client;chat:string;v
   },[client,chat,version,open]);
   function update(item:Entry,date?:string){
     void run(async()=>{
-      if(!date&&!window.confirm("Отменить отправку этого сообщения?"))return;
+      if(!date&&!await ask("Отменить отправку", "Отменить отправку этого сообщения?"))return;
       const due=date?new Date(date).toISOString():undefined;
       await hub(client,date?"reschedule":"unqueue",{chat,request:item.request,due});
       set(prev=>prev.flatMap(e=>e.request!==item.request?[e]:due?[{...e,due}]:[]));
@@ -1020,7 +1023,7 @@ export function ScheduledList({client,chat,version}:{client:Client;chat:string;v
       {items.map(e=><section key={e.request} className={s.scheduled}>
         <strong>{e.due?new Date(e.due).toLocaleString("ru-RU",{dateStyle:"short",timeStyle:"long"}):"Отправка приостановлена"}</strong>
         <p>{e.body}</p>
-        <input aria-label="Новое местное время" type="datetime-local" value={dates[e.request]||""} onChange={a=>change({...dates,[e.request]:a.target.value})}/>
+        <DateTimeField localTime aria-label="Новое местное время" value={dates[e.request]||""} onChange={a=>change({...dates,[e.request]:a.target.value})}/>
         <button disabled={busy||!(Date.parse(dates[e.request])>Date.now())} onClick={()=>update(e,dates[e.request])}>Изменить время</button>
         <button disabled={busy} onClick={()=>update(e)}>Отменить отправку</button>
       </section>)}
@@ -1028,6 +1031,7 @@ export function ScheduledList({client,chat,version}:{client:Client;chat:string;v
   </>
 }
 export function Notebook({ client, chats, close }: Props & { chats: ChatInfo[] }) {
+  const ask = useConfirmAction();
   type Entry = { request: string; chat?: string; due?: string; body: string; created: string; tag?: string };
   const [items, set] = useState<Entry[]>([]),
     [value, V] = useState(""),
@@ -1084,8 +1088,9 @@ export function Notebook({ client, chats, close }: Props & { chats: ChatInfo[] }
             <MessageText text={e.body} large={null} />
             <button
               disabled={busy}
-              onClick={() => {
-                if (confirm(e.chat ? "Отменить отправку?" : "Удалить заметку?"))
+              onClick={async () => {
+                if (await ask(e.chat ? "Отменить отправку" : "Удалить заметку",
+                  e.chat ? "Сообщение не будет отправлено." : "Восстановить эту заметку будет нельзя."))
                   void run(async () => {
                     await hub(client, "unqueue", { request: e.request });
                     await load();

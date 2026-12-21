@@ -1,6 +1,6 @@
 .ved-registry-panel{grid-column:1/-1;min-width:0}
 .ved-registry-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap;margin-bottom:17px}
-.ved-registry-heading h2{margin:0 0 7px;font-size:17px}
+.ved-registry-heading h2{margin:0 0 7px;font:var(--ui-font-panel)}
 .ved-registry-heading p{font-size:12px;color:var(--ws-text-muted)}
 .ved-registry-actions{display:flex;flex-wrap:wrap;gap:9px}
 .ved-registry-actions button,.ved-registry-actions a,.ved-registry-open{
@@ -12,10 +12,10 @@
 .ved-registry-actions button:hover,.ved-registry-actions a:hover,.ved-registry-open:hover{
  border-color:#37c98e;background:rgba(55,201,142,.17)
 }
-.ved-registry-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-bottom:17px}
-.ved-registry-kpis>div{display:grid;gap:6px;padding:12px;border:1px solid var(--ws-border);border-radius:10px;background:var(--ws-surface-soft,var(--ws-surface))}
+.ved-registry-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:var(--ui-space-3);margin-bottom:17px}
+.ved-registry-kpis>div{display:grid;gap:6px;padding:12px;border:1px solid var(--ws-border);border-radius:var(--ui-surface-radius);background:var(--ws-surface-soft,var(--ws-surface))}
 .ved-registry-kpis small{font-size:11px;color:var(--ws-text-muted)}
-.ved-registry-kpis strong{font-size:22px;font-variant-numeric:tabular-nums}
+.ved-registry-kpis strong{font:var(--ui-font-metric);font-variant-numeric:tabular-nums}
 .ved-registry-filters{display:grid;grid-template-columns:minmax(210px,2fr) minmax(155px,1fr) minmax(135px,1fr);gap:11px;margin-bottom:14px}
 .ved-registry-filters label{display:grid;gap:6px;min-width:0}
 .ved-registry-filters span{font-size:11px;color:var(--ws-text-muted)}

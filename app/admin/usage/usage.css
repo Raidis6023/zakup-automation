@@ -18,6 +18,7 @@
   border:1px solid var(--ws-border); border-radius:var(--ui-control-radius,8px);
   background-color:var(--ws-surface-soft);color:var(--ws-text);padding:7px 11px;min-height:34px;
 }
+.usage-toolbar button {font:var(--ui-font-control);min-height:var(--ui-control-height)}
 .usage-toolbar :is(button,select),.usage-config summary,.usage-row,.usage-row button {cursor:pointer}
 .usage-toolbar button:hover,.usage-row:hover {background-color:var(--ws-surface-hover)}
 .usage .usage-toolbar button[aria-pressed=true] {background:var(--button);color:var(--button-text);border-color:var(--button)}

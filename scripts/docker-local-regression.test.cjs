@@ -13,9 +13,11 @@ const ci = read(".github/workflows/docker-local.yml");
 const authSmoke = read("infra/migration/supabase-stack-smoke.mjs");
 const persistenceSmoke = read("infra/migration/supabase-persistence-smoke.mjs");
 assert.match(compose, /include:/);
-// Compose extends inherits web mounts but does not import named volumes.
-assert.match(compose, /^  panda_usage:$/m);
-assert.match(read("compose.yaml"), /panda_usage:\/var\/lib\/panda-usage/);
+// No additional mount or host-side provisioning for statistics.
+assert.match(compose, /^  panda_next_cache:$/m);
+assert.ok(read("compose.yaml").includes("panda_next_cache:/app/.next/cache"));
+assert.doesNotMatch(compose + read("compose.yaml"), /panda_usage:|\/var\/lib\/panda-usage/);
+assert.ok(read("infra/docker/entrypoint.mjs").includes('process.env.PANDA_USAGE_DIRECTORY ??= "/app/.next/cache/panda-usage"'));
 assert.match(compose, /docker-compose\.panda\.yml/);
 assert.match(compose, /docker-compose\.local\.yml/);
 const authOverlay = read("infra/supabase/docker-compose.local.yml");

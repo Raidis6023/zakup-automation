@@ -1,5 +1,5 @@
 import { createHmac, randomBytes } from "node:crypto";
-import { readFile, readdir, rename, unlink, writeFile, access, constants } from "node:fs/promises";
+import { readFile, readdir, rename, unlink, writeFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { dayAt, shift, type Snapshot, type UsageEvent } from "./report";
 import { matchesReset, type Reset } from "./reset";
@@ -52,7 +52,6 @@ export function journal(dir:string) {
     return removed;
   }
   async function readState(){
-    await access(dir,constants.R_OK|constants.W_OK);
     const state=await get<State|null>(filename,null);
     if(state?.pending)await erase(state,state.pending);
     return state;
@@ -101,6 +100,11 @@ export function journal(dir:string) {
       if(cmd==="start"){
         if(s?.enabled)return true;
         if(!users.length)return false;
+        // Create just our private child on explicit start. A missing parent
+        // must not silently turn the journal into transient container data.
+        await mkdir(dir,{mode:0o700}).catch(error=>{
+          if(error.code!=="EEXIST")throw error;
+        });
         const state:State={salt:s?.salt??randomBytes(32).toString("hex"),started:Date.now(),enabled:true,
           verified:false,checked:null,resets:s?.resets??[]};
         await members(state,users);

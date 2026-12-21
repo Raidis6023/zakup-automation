@@ -1,4 +1,6 @@
 "use client";
+
+import { DateField } from "@/app/ui/WorkspaceDateFields";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type DragEvent } from "react";
 import {
   active,
@@ -421,7 +423,7 @@ export default function Workspace({
                 ).map(([k, l]) => (
                   <label key={k}>
                     {l}
-                    <input type="date" value={f[k]} onChange={(e) => filter({ [k]: e.target.value })} />
+                    <DateField aria-label={l} value={f[k]} onChange={(e) => filter({ [k]: e.target.value })} />
                   </label>
                 ))}
                 <label>

@@ -1,4 +1,6 @@
 "use client";
+
+import { DateField, TimeField } from "@/app/ui/WorkspaceDateFields";
 import { useLayoutEffect, useRef, useState, useEffect, type ReactNode } from "react";
 import {
   api,
@@ -276,8 +278,8 @@ export function TaskComposer({
           <div className="crm-pair">
             <label>
               Срок · Красноярск
-              <input
-                type="date"
+              <DateField
+                aria-label="Срок · Красноярск"
                 max="9999-12-31"
                 value={v.due.slice(0, 10)}
                 onChange={(e) =>
@@ -287,8 +289,8 @@ export function TaskComposer({
             </label>
             <label>
               Время
-              <input
-                type="time"
+              <TimeField
+                aria-label="Время · Красноярск"
                 disabled={!v.due}
                 required={!!v.due}
                 value={v.due.slice(11)}

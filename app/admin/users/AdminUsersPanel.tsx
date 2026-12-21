@@ -1,5 +1,7 @@
 "use client";
 
+import { useConfirmAction } from "@/app/ui/ConfirmAction";
+
 import {
   useCallback,
   useEffect,
@@ -370,6 +372,7 @@ function TrashIcon() {
 // ============================================================
 
 export default function AdminUsersPanel() {
+  const ask = useConfirmAction();
 
   const router =
     useRouter();
@@ -1118,7 +1121,7 @@ export default function AdminUsersPanel() {
 
 
     const actionConfirmed =
-      window.confirm(
+      await ask(nextBlocked ? "Заблокировать" : "Разблокировать",
         nextBlocked
 
           ? `Заблокировать пользователя ${targetUser.first_name} ${targetUser.last_name}?`
@@ -1292,7 +1295,7 @@ export default function AdminUsersPanel() {
     }
 
     const confirmed =
-      window.confirm(
+      await ask("Удалить пользователя",
         `Удалить пользователя ${targetUser.first_name} ${targetUser.last_name} полностью? Будут удалены имя, фамилия, email, пароль, фото и доступ к WorkSpace. Действие необратимо.`
       );
 

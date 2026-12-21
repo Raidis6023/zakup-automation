@@ -1,5 +1,7 @@
 "use client";
 
+import { useConfirmAction } from "@/app/ui/ConfirmAction";
+
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent } from "react";
 import { createClient } from "@/lib/supabase/client";
@@ -122,6 +124,7 @@ function Conversation({ returnToResults, chats, prefs, onQuick, detailsOpen, set
   onDraftChange: (draft: Draft) => void; onFileChange: (file: DraftAttachment[]) => void;
   onBack: () => void; onChanged: () => void;
 }) {
+  const ask = useConfirmAction();
   const [menu,setMenu]=useState<Message|null>(null);
   const [point,anchor]=useState<Point>({x:0,y:0});
   const [selection,select]=useState<number[]>([]);
@@ -819,7 +822,7 @@ function Conversation({ returnToResults, chats, prefs, onQuick, detailsOpen, set
                     {!!outgoing.body&&!outgoing.sticker&&<button type="button" disabled={!!body||!!file||!!quote||!!outgoing.needs||!!outgoing.rest?.length}
                       onClick={()=>{changeDraft({body:outgoing.body,quote:outgoing.quote,mentions:outgoing.mentions});
                       if(outgoing.attachment)onFileChange([outgoing.attachment]);setOutgoing(null);setActionError("");textarea.current?.focus()}}>Исправить</button>}
-                    <button type="button" onClick={() => { if(window.confirm("Убрать неотправленное сообщение и оставшиеся вложения?")){setOutgoing(null);setActionError("")} }}>Убрать</button>
+                    <button type="button" onClick={async () => { if(await ask("Убрать сообщение", "Убрать неотправленное сообщение и оставшиеся вложения?")){setOutgoing(null);setActionError("")} }}>Убрать</button>
                   </>}
                 </footer>
               </article>

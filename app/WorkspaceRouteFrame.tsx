@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 
 import { usePathname } from "next/navigation";
 
+import ConfirmProvider from "./ui/ConfirmAction";
 import WorkspaceShell from "./WorkspaceShell";
 import { workspaceTabTitle } from "./ui/workspace-breadcrumb-routes";
 import UsageObserver from "./UsageObserver";
@@ -63,12 +64,12 @@ export default function WorkspaceRouteFrame({
   // Главная имеет собственный заголовок; другие страницы получают общий путь.
 
   return (
-    <WorkspaceShell
-      module={pathname !== "/"}
-    >
-      {children}
-      <UsageObserver pathname={pathname} />
-      <WorkspaceFileDrop key={pathname} />
-    </WorkspaceShell>
+    <ConfirmProvider>
+      <WorkspaceShell module={pathname !== "/"}>
+        {children}
+        <UsageObserver pathname={pathname} />
+        <WorkspaceFileDrop key={pathname} />
+      </WorkspaceShell>
+    </ConfirmProvider>
   );
 }

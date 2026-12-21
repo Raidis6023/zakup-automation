@@ -567,7 +567,7 @@ assert.doesNotMatch(chinaPage+chinaClient,/<summary>(?:Снимки остатк
 assert.doesNotMatch(chinaPage+chinaClient,/Снимки остатков|Сравнить варианты/);
 assert.match(chinaCss,/\.china-plan-actions \.zakup-v2-action-controls\s*\{ align-items: flex-start; \}/);
 assert.match(chinaCss,/\.china-plan-actions \.zakup-calc-info\s*\{ margin: 0; \}/);
-assert.match(chinaCss,/\.china-plan-actions \.zakup-calc-info-trigger,\s*\.china-plan-actions \.zakup-calculate-form > \.primary-button\s*\{[^}]*height: var\(--ui-control-height-compact\);/);
+assert.match(chinaCss,/\.china-plan-actions \.zakup-calc-info-trigger,\s*\.china-plan-actions \.zakup-calculate-form > \.primary-button\s*\{[^}]*height: var\(--ui-control-height\);/);
 assert.match(chinaCss,/\.china-plan-panel progress\s*\{[^}]*cursor: default;[^}]*pointer-events: none;/);
 assert.match(chinaClient,/<progress aria-label="Загрузка выбранного транспорта"/);
 assert.match(chinaClient,/<Link className="china-plan-arrival-link" href=\{"\/ved\/orders\/" \+ entry.orderId\}>/);

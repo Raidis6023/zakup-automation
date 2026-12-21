@@ -224,13 +224,7 @@
   color:
     var(--ws-text);
 
-  font-size: var(--ui-panel-title-size);
-
-  font-weight:
-    750;
-
-  line-height:
-    1.25;
+  font: var(--ui-font-panel);
 
   text-overflow:
     ellipsis;
