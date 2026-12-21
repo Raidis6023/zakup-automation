@@ -1,3 +1,6 @@
+import {after} from "next/server";
+import {getMpStatsToken} from "@/lib/integrations/secrets";
+import {fillVersionMetrics} from "@/lib/unit-economics/auto-mpstats";
 import {syncUnitFromVedVersion} from "@/lib/unit-economics/prospective-sync";
 import { NextResponse } from "next/server";
 import {getCbrRates} from "@/lib/cbr/rates";
@@ -104,6 +107,10 @@ export async function POST(request: Request) {
     // ВЭД сохранён независимо от результата последующего расчёта юнитки.
     // Событие поставлено в очередь триггером БД в одной транзакции с INSERT.
     const unitEconomics=await syncUnitFromVedVersion(admin,"single",data.id);
+    if(unitEconomics.ok)after(async()=>{
+     try{await fillVersionMetrics(admin,{type:"single",versionId:data.id},getMpStatsToken)}
+     catch{console.warn("MPStats: повтор при открытии новых товаров")}
+    });
     if(!unitEconomics.ok)console.error("VED unit sync queued for retry:",unitEconomics.error);
     return NextResponse.json({ok:true,snapshot:data,unitEconomics,
       ...(unitEconomics.ok?{}:{warning:"Расчёт ВЭД сохранён. Юнит-экономика ожидает повторной обработки: "+unitEconomics.error})

@@ -1,3 +1,6 @@
+import {after} from "next/server";
+import {getMpStatsToken} from "@/lib/integrations/secrets";
+import {fillVersionMetrics} from "@/lib/unit-economics/auto-mpstats";
 import {syncUnitFromVedVersion} from "@/lib/unit-economics/prospective-sync";
 import {NextResponse} from "next/server";
 import {requireVedAccess,VedAccessError} from "@/lib/ved-calculation/server-access";
@@ -102,6 +105,10 @@ export async function POST(request:Request){
    if(insertError)throw insertError;
    // Обновляем расчётную юнитку по всем позициям КП. При сбое событие остаётся в очереди БД.
    const unitEconomics=await syncUnitFromVedVersion(admin,"whole",created.id);
+   if(unitEconomics.ok)after(async()=>{
+    try{await fillVersionMetrics(admin,{type:"whole",versionId:created.id},getMpStatsToken)}
+    catch{console.warn("MPStats: повтор при открытии новых товаров")}
+   });
    if(!unitEconomics.ok)console.error("Whole VED unit sync queued for retry:",unitEconomics.error);
    return NextResponse.json({ok:true,version:created,readyCount,totalCount:entries.length,unitEconomics,
     warning:!unitEconomics.ok?"ВЭД сохранён. Юнит-экономика в очереди повторной обработки: "+unitEconomics.error:

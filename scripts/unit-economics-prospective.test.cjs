@@ -516,3 +516,104 @@ test("Старые карточки: обработка за пределами 
  assert.equal((await classifyExisting(db,batch.next)).changed,0);
  assert.equal(writes,before);
 });
+
+// Use the real classifier, MPStats parser and pricing engine, with only the database and HTTP mocked.
+function metricsFixture(n=1){
+ const {automaticSettings}=require("../lib/unit-economics/product-classifier.ts");
+ const f=source(),name="Бритвенный набор, 4 шт. в упаковке, 5 лезвий, 4×12 см";
+ const products=Array.from({length:n},(_,i)=>({id:String(i).padStart(3,"0"),article:"TEST-"+i,name,
+  source_type:"whole",source_version_id:"v1",edit_revision:1,input_data:f.input,result_data:f.result}));
+ const settings=products.flatMap(p=>["wb","ozon"].flatMap(m=>automaticSettings(p,m))
+  .map(x=>({...x,revision:1,product_id:p.id})));
+ const calculations=settings.map(s=>({product_id:s.product_id,model:s.model,source_version_id:"v1",
+  computed_at:"initial",...calculatePreliminary(f,s.model,s.data)}));
+ const history=[],links=[];
+ const tables={unit_ved_products:products,unit_ved_settings:settings,unit_ved_calculations:calculations,
+  unit_ved_history:history,unit_wb_mpstats_mappings:links};
+ const db={from(table){
+  const base=tables[table];let rows=base.slice(),update=null;
+  return {select(){return this},eq(k,v){rows=rows.filter(r=>r[k]===v);return this},
+   gt(k,v){rows=rows.filter(r=>r[k]>v);return this},order(){return this},
+   in(k,v){rows=rows.filter(r=>v.includes(r[k]));return this},limit(n){rows=rows.slice(0,n);return this},
+   maybeSingle(){return {data:rows[0]}},
+   update(v){update=v;return this},upsert(v){base.push(v);return this},
+   get data(){if(update)rows.forEach(r=>Object.assign(r,update));return structuredClone(rows)}};
+ }};
+ return {db,products,settings,calculations,history,links};
+}
+function mockReports(t,report){
+ const calls=[];
+ t.mock.method(global,"fetch",async url=>{
+  calls.push(url.pathname);
+  if(url.pathname.endsWith("/subjects"))return Response.json([{id:71,category:"Красота",name:"Бритвенные наборы"}]);
+  assert.equal(url.pathname,"/api/analytics/v1/wb/subject/71");
+  return report();
+ });
+ return calls;
+}
+// Load after the commission test has isolated the store in its temporary directory.
+const fillMetricsPage=(...args)=>require("../lib/unit-economics/auto-mpstats.ts").fillMetricsPage(...args);
+const fillVersionMetrics=(...args)=>require("../lib/unit-economics/auto-mpstats.ts").fillVersionMetrics(...args);
+const scope={versionId:"v1",type:"whole"};
+const completeReport=()=>Response.json({purchase:{purchase:91},spp:{fbo:20,fbs:24}});
+test("MPStats: 24 товара за две страницы, один отчёт, четыре схемы и повтор без записей",async t=>{
+ const {db,settings,calculations,history}=metricsFixture(24);
+ const calls=mockReports(t,completeReport);
+ assert.ok(calculations.every(c=>!c.missing.some(x=>x.includes("страхования"))));
+ await fillVersionMetrics(db,scope,async()=>"test-complete");
+ assert.equal(calls.length,2);
+ assert.equal(history.length,96);
+ assert.ok(calculations.every(c=>c.result_data.roi>=.15001&&c.result_data.priceRub>0));
+ assert.ok(settings.every(s=>s.data.buyoutRate===.91&&
+  (s.model.startsWith("wb")?s.data.wbSppRate===.22:s.data.wbSppRate===undefined)));
+ await fillVersionMetrics(db,scope,async()=>{throw Error("unexpected call")});
+ assert.equal(history.length,96);
+});
+test("MPStats: недоступен ключ, частичный отчёт, сохранение ручной цены и выкупа",async t=>{
+ const {db,settings,calculations,history}=metricsFixture();
+ const calls=mockReports(t,()=>Response.json({purchase:{purchase:84}}));
+ const missing=await fillMetricsPage(db,null,async()=>null);
+ assert.match(missing.warning,/не подключён/);
+ assert.equal(calls.length,0);
+ const fbo=settings.find(x=>x.model==="ozon-fbo");
+ fbo.data.priceRub=1100;
+ settings.find(x=>x.model==="wb-fbw").data.buyoutRate=.95;
+ const summary=await fillMetricsPage(db,null,async()=>"test-partial");
+ assert.equal(summary.remaining,1);
+ assert.equal(summary.updated,1);
+ assert.equal(settings[0].data.buyoutRate,.95);
+ assert.equal(calculations.find(x=>x.model==="ozon-fbo").result_data.priceRub,1100);
+ assert.ok(calculations.filter(x=>x.model.startsWith("wb")).every(x=>x.status==="needs_input"));
+ const writes=history.length;
+ await fillMetricsPage(db,null,async()=>"test-partial");
+ assert.equal(history.length,writes);
+ assert.equal(calls.length,2);
+});
+test("MPStats: изменение предмета во время запроса отменяет запись и в Ozon",async t=>{
+ const {db,settings,history}=metricsFixture();
+ mockReports(t,()=>{settings[0].data.categoryId="Другой предмет";return completeReport()});
+ await fillMetricsPage(db,null,async()=>"test-race");
+ assert.equal(history.length,0);
+ assert.ok(settings.every(s=>s.revision===1));
+});
+test("MPStats: два одновременных запуска используют один отчёт, 429 не подменяется нулями",async t=>{
+ const {db,history}=metricsFixture();
+ const calls=mockReports(t,()=>new Response("",{status:429}));
+ const results=await Promise.all([1,2].map(()=>fillMetricsPage(db,null,async()=>"test-limit")));
+ assert.ok(results.every(x=>x.warning.includes("лимит")));
+ assert.equal(calls.length,2);
+ assert.equal(history.length,0);
+});
+test("MPStats: чередующиеся предметы и версии ВЭД не смешиваются, верный курсор и СПП 0%",async t=>{
+ const {db,products,settings,history}=metricsFixture(4);
+ products[3].source_version_id="v2";
+ for(const s of settings.filter(x=>x.product_id==="001"&&x.model.startsWith("wb")))s.data.categoryId="Другой предмет";
+ const calls=mockReports(t,()=>Response.json({purchase:{purchase:92},spp:{fbo:0,fbs:0}}));
+ await fillVersionMetrics(db,scope,async()=>"test-mixed");
+ assert.equal(calls.filter(x=>x.endsWith("/71")).length,1);
+ assert.equal(history.length,8);
+ for(const s of settings){
+  if(["001","003"].includes(s.product_id))assert.equal(s.revision,1);
+  else if(s.model.startsWith("wb"))assert.equal(s.data.wbSppRate,0);
+ }
+});
