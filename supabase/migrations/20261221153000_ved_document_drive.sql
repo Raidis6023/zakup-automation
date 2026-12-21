@@ -1,3 +1,4 @@
+begin;
 -- VED originals are addressable only through the authenticated application.
 insert into storage.buckets (id, name, public, file_size_limit)
 values ('ved-documents', 'ved-documents', false, 10000000);
@@ -124,3 +125,4 @@ revoke execute on function public.ved_drive_active(uuid), public.ved_drive_list(
 grant execute on function public.ved_drive_active(uuid), public.ved_drive_list(uuid,boolean),
   public.ved_drive_change(uuid,text,uuid,uuid,text,integer,timestamptz) to service_role;
 notify pgrst, 'reload schema';
+commit;

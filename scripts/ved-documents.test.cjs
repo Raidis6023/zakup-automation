@@ -46,7 +46,11 @@ test("VED API + migration: access, original bytes, isolation, versioning, moves 
  grant usage on schema storage to authenticated;
  grant select on storage.objects to authenticated;
  insert into storage.objects values ('ved-documents'),('other');`);
-  await db.exec(readFileSync("supabase/migrations/20261221153000_ved_document_drive.sql", "utf8"));
+  const sql = readFileSync("supabase/migrations/20261221153000_ved_document_drive.sql", "utf8");
+  // The deployment preflight checks the first and last lines before running SQL.
+  assert.match(sql, /^begin;\r?\n/i);
+  assert.match(sql, /\ncommit;(?:\r?\n)?$/i);
+  await db.exec(sql);
   const query = async (sql, params = []) => (await db.query(sql, params)).rows;
   assert.equal((await query("select public from storage.buckets where id='ved-documents'"))[0].public, false);
   await db.exec("set role authenticated");
