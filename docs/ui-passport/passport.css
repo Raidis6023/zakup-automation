@@ -1,0 +1,134 @@
+@font-face {
+  font-family: "Golos Text";
+  src: url("../../public/fonts/golos-text.woff2") format("woff2");
+  font-weight: 400 900;
+  font-display: swap;
+}
+:root {
+  color-scheme: dark;
+  --page:#171819; --chrome:#1e1f21; --surface:#222426; --border:#3b3e42;
+  --text:#f3f0ed; --muted:#b8b8bc; --primary:#e39468; --accent:#e39468;
+  --selection:#4b342d; --primary-text:#261811; --rail:232px;
+}
+:root[data-theme=light] {
+  color-scheme: light;
+  --page:#eceef0; --chrome:#e2e4e7; --surface:#fafafb; --border:#cdd1d6;
+  --text:#24272b; --muted:#595d65; --accent:#984523; --selection:#f2d8ca;
+}
+* { box-sizing:border-box }
+body { margin:0; color:var(--text); background:var(--page); font:400 14px/20px "Golos Text",Arial,sans-serif }
+button,input { font:600 13px/18px "Golos Text",Arial,sans-serif; color:inherit }
+button,a { cursor:pointer }
+button { background:none; border:0; padding:0 }
+a { color:var(--accent); text-decoration:none }
+a:hover { text-decoration:underline }
+:focus-visible { outline:2px solid var(--accent); outline-offset:3px }
+aside { position:fixed; inset:0 auto 0 0; width:var(--rail); background:var(--chrome); border-right:1px solid var(--border); display:flex; flex-direction:column; overflow:auto }
+.brand,header { height:54px; display:flex; align-items:center; border-bottom:1px solid var(--border) }
+.brand { justify-content:center; flex-shrink:0 }
+.brand span { width:44px; overflow:hidden; display:block }
+.brand span img { width:auto; height:39px; display:block }
+nav { display:grid; padding:22px 12px; gap:4px }
+nav a { color:var(--text); font-weight:600; padding:11px 16px; border-radius:24px; border:1px solid transparent }
+nav a:hover,.standard:hover,.choices button:hover,.segment button:hover { background:var(--page); text-decoration:none }
+nav a[aria-current],button[aria-pressed=true] { background:var(--selection); color:var(--accent); border-color:var(--accent) }
+footer { margin-top:auto; border-top:1px solid var(--border); padding:20px 24px; font-size:12px; color:var(--muted) }
+header { position:sticky; top:0; z-index:2; background:var(--chrome); justify-content:space-between; margin-left:var(--rail); padding:0 26px }
+header b { margin:0 8px; color:var(--muted) }
+header strong { color:var(--accent) }
+.segment,.choices { display:flex; gap:5px; flex-wrap:wrap; align-items:center }
+.segment button,.choices button,.standard { min-height:32px; padding:6px 13px; border-radius:8px; border:1px solid var(--border) }
+.segment button[aria-pressed=true],.choices button[aria-pressed=true] { color:var(--accent); border-color:var(--accent); background:var(--selection) }
+main { margin-left:var(--rail); padding:0 32px 72px }
+section { max-width:1096px; margin:auto; padding:32px 0; scroll-margin-top:52px }
+section + section { border-top:1px solid var(--border) }
+h1,h2,h3 { margin:0; text-wrap:balance; font-weight:650 }
+h1 { font-size:24px; line-height:30px }
+h2 { font-size:20px; line-height:26px }
+h3 { font-size:16px; line-height:22px }
+p { color:var(--muted); margin:8px 0 16px; max-width:86ch; text-wrap:pretty }
+.eyebrow { color:var(--accent); font-weight:600; margin-bottom:6px; font-size:12px }
+.lead { margin-bottom:22px; font-size:15px; line-height:22px }
+figure { margin:0 }
+.frame,article,.type,.files label { border:1px solid var(--border); background:var(--surface); border-radius:12px; overflow:hidden }
+.zoom { display:grid; place-items:center; width:100%; cursor:zoom-in; background:var(--page); min-width:0 }
+.zoom:focus-visible { outline-offset:-3px }
+.zoom img { max-width:100%; display:block; height:auto }
+figcaption { display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px; padding:10px 16px; color:var(--muted); font-size:12px; border-top:1px solid var(--border) }
+.guides,#cards,.files { display:grid; gap:12px }
+.guides { grid-template-columns:repeat(3,1fr); margin-top:16px }
+.guides article { border:0; background:none; padding:4px 16px 0 0; border-radius:0 }
+.guides h3 { color:var(--accent); font-size:14px }
+.guides p { margin:5px 0 0 }
+.row { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px }
+input[type=search] { min-height:36px; padding:6px 12px; background:var(--surface); border:1px solid var(--border); border-radius:8px; width:min(100%,284px); font-weight:400 }
+.choices { margin:16px 0; gap:8px }
+#results { font-size:12px; margin:-3px 0 12px }
+#cards,.files { grid-template-columns:repeat(2,minmax(0,1fr)) }
+#cards .wide { grid-column:1/-1 }
+#cards article { display:flex; flex-direction:column; min-width:0 }
+#cards .zoom { min-height:94px; background:var(--chrome); padding:12px; border-bottom:1px solid var(--border); flex:1 }
+#cards .zoom img { max-height:288px; object-fit:contain }
+#cards .info { padding:15px 18px 18px }
+#cards p { margin-bottom:10px }
+.meta { display:flex; flex-wrap:wrap; gap:3px 15px; font-size:12px; line-height:18px; overflow-wrap:anywhere }
+.meta span { color:var(--muted) }
+#widths .zoom { background:var(--chrome); padding:10px }
+#responsive { max-height:590px }
+#colors { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:10px; margin:18px 0 }
+.swatch { font-size:13px; display:grid; gap:3px; overflow-wrap:anywhere }
+.swatch::before { content:""; display:block; background:var(--sample); height:48px; border:1px solid var(--border); border-radius:8px; margin-bottom:4px }
+code { color:var(--muted); font:12px/18px Consolas,monospace }
+.type>div,.type label { padding:11px 16px; display:flex; align-items:center; gap:10px; justify-content:space-between }
+.type>*+* { border-top:1px solid var(--border) }
+.type strong { font-weight:600 }
+.type div:nth-child(1) strong { font:650 24px/30px "Golos Text" }
+.type div:nth-child(2) strong { font:650 18px/24px "Golos Text" }
+.type div:nth-child(3) strong { font:600 16px/22px "Golos Text" }
+.type div:nth-child(4) strong { font-weight:400 }
+.type div:nth-child(5) strong { font:600 13px/18px "Golos Text" }
+.type div:nth-child(6) strong { font:400 13px/18px "Golos Text" }
+.type div:nth-child(7) strong { font:500 12px/16px "Golos Text" }
+.type div:nth-child(8) strong { font:400 11px/15px "Golos Text" }
+.type code { flex-shrink:0 }
+.files { margin:16px 0 }
+.files label { padding:16px; font-weight:600 }
+input[type=file] { display:block; max-width:100%; margin-top:8px; font-weight:400 }
+input::file-selector-button { font:inherit; background:var(--primary); color:#261811; border:0; border-radius:8px; padding:8px 12px; margin-right:10px; cursor:pointer }
+input { accent-color:var(--accent) }
+#split { width:100%; margin:14px 0 }
+#stack { position:relative; overflow:hidden; border:1px solid var(--border); border-radius:8px }
+canvas { display:block; width:100% }
+#over,#cursor { position:absolute; top:0; left:0 }
+#cursor { width:2px; bottom:0; background:var(--primary); box-shadow:0 0 2px #171819 }
+#checks label { justify-content:start; cursor:pointer }
+#checks input { width:17px; height:17px; flex-shrink:0 }
+dialog { color:var(--text); border:1px solid var(--border); padding:14px; background:var(--surface); border-radius:12px; max-height:92dvh; max-width:94vw }
+dialog::backdrop { background:#000a }
+dialog .row { margin-bottom:10px }
+.full { max-height:calc(92dvh - 96px); overflow:auto }
+#original { display:block; margin:auto }
+@media(max-width:1020px) {
+  :root { --rail:0px }
+  aside { position:static; width:100%; border:0 }
+  .brand,footer { display:none }
+  nav { display:flex; overflow:auto; padding:8px 12px 0 }
+  nav a { white-space:nowrap; font-size:13px; padding:7px 10px }
+  main { padding:0 20px 32px }
+  header { padding:0 16px }
+}
+@media(max-width:670px) {
+  main { padding:0 14px 24px }
+  .guides,#cards,.files { grid-template-columns:1fr }
+  .guides article { padding-right:0 }
+  section { padding:22px 0 }
+  #colors { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  header span { font-size:0 }
+  header b { display:none }
+  header strong { font-size:13px }
+  .segment button { padding:5px 8px; font-size:12px }
+  #query { width:100% }
+  .type>div { flex-wrap:wrap }
+  .type div:first-child strong { font-size:21px }
+  h1 { font-size:22px }
+}

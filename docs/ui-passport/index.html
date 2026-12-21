@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="ru" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file: blob:; style-src 'self' file:; font-src 'self' file:; script-src 'self' file:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>ПАНДА · Визуальный паспорт</title>
+<link rel="stylesheet" href="passport.css">
+<script defer src="compare.js"></script>
+<script defer src="passport.js"></script>
+</head>
+<body>
+<aside>
+  <a class="brand" href="#overview" aria-label="ПАНДА, к началу">
+    <span><img src="../../public/panda/panda-workspace-brand.webp" alt="" width="194" height="65"></span>
+    <img src="../../public/panda/panda-workspace-wordmark-gradient.svg" width="108" height="26" alt="ПАНДА">
+  </a>
+  <nav aria-label="Содержание">
+    <a href="#overview">Компоновка</a>
+    <a href="#catalog">Элементы</a>
+    <a href="#widths">Ширина экрана</a>
+    <a href="#styles">Цвет и шрифт</a>
+    <a href="#compare">До и после</a>
+    <a href="#review">Приёмка</a>
+  </nav>
+  <footer>Редакция 1 · 21.12.2026<br><a href="https://github.com/Raidis6023/zakup-automation/tree/90ac6f4a6b5da666bf41ea91a028808888aaf2ae">Исходники 90ac6f4 ↗</a></footer>
+</aside>
+<header>
+  <span>ПАНДА <b>›</b> <strong>Визуальный паспорт</strong></span>
+  <div class="segment" id="themes" role="group" aria-label="Цветовая тема">
+    <button data-mode="light" aria-pressed="false">Светлая</button>
+    <button data-mode="dark" aria-pressed="true">Тёмная</button>
+  </div>
+</header>
+<main>
+  <noscript>Для просмотра без JavaScript откройте README.md в папке паспорта.</noscript>
+  <section id="overview">
+    <div class="eyebrow">Рабочие экраны · Графит и медь</div>
+    <h1>Куда добавить новый элемент</h1>
+    <p class="lead">Определите, чем он управляет. Действие над одной строкой остаётся в ней, фильтр — над таблицей, а создание объекта — в шапке раздела.</p>
+    <figure class="frame">
+      <button class="zoom" data-pair="orders" aria-label="Увеличить снимок заказов ВЭД"><img src="shots/orders-dark.jpg" alt="Заказы ВЭД, сводка и начало таблицы"></button>
+      <figcaption><span>ВЭД · Заказы &nbsp; / &nbsp; 1366 px</span><a href="https://mpvm.gctitan.net/ved/orders">Открыть в ПАНДЕ ↗</a></figcaption>
+    </figure>
+    <div class="guides">
+      <article><h3>01 &nbsp; Страница</h3><p>Один заголовок. Описание поясняет задачу. Путь уже есть в верхней панели.</p></article>
+      <article><h3>02 &nbsp; Сводка</h3><p>Название, число, короткая подпись. Внутри ряда 12 px, до следующей секции 18 px.</p></article>
+      <article><h3>03 &nbsp; Таблица</h3><p>Счётчик и действия рядом с заголовком. Широкие данные прокручиваются внутри панели.</p></article>
+    </div>
+  </section>
+  <section id="catalog">
+    <div class="row"><h2>Элементы интерфейса</h2><input id="query" type="search" aria-label="Найти образец" placeholder="Поиск по названию или файлу"></div>
+    <div id="groups" class="choices" role="group" aria-label="Группа образцов"></div>
+    <p id="results" role="status"></p>
+    <div id="cards"></div>
+  </section>
+  <section id="widths">
+    <h2>Один экран на пяти ширинах</h2>
+    <p>Заказы ВЭД в Edge. Значение в пикселях обозначает ширину окна. На снимке оставлена рабочая область.</p>
+    <div class="choices" id="sizes" role="group" aria-label="Ширина окна"></div>
+    <figure class="frame">
+      <button class="zoom" aria-label="Увеличить образец адаптивной раскладки"><img id="responsive" src="shots/ved-1050.jpg" alt="Карточки ВЭД"></button>
+      <figcaption id="layoutNote" aria-live="polite"></figcaption>
+    </figure>
+  </section>
+  <section id="styles">
+    <h2>Цвет и шрифт</h2>
+    <p>В ПАНДЕ выбрана палитра «Графит и медь». В компонентах используйте переменные, чтобы работали все палитры и обе темы.</p>
+    <div id="colors"></div>
+    <div class="type">
+      <div><strong>Заголовок страницы</strong><code>650 · 24/30</code></div>
+      <div><strong>Заголовок раздела</strong><code>650 · 18/24</code></div>
+      <div><strong>Заголовок панели</strong><code>600 · 16/22</code></div>
+      <div><strong>Основной текст</strong><code>400 · 14/20</code></div>
+      <div><strong>Кнопка или поле</strong><code>600 · 13/18</code></div>
+      <div><strong>Строка таблицы</strong><code>400 · 13/18</code></div>
+      <div><strong>Подпись</strong><code>500 · 12/16</code></div>
+      <div><strong>Метаданные</strong><code>400 · 11/15</code></div>
+    </div>
+    <p>Golos Text · вес и размер / высота строки в px · <a href="../../app/ui/tokens.css">tokens.css</a> · <a href="../../app/ui/theme-palettes.ts">theme-palettes.ts</a></p>
+  </section>
+  <section id="compare">
+    <h2>До и после</h2>
+    <p>Выберите два снимка одной области в одинаковом масштабе. Сравнение выполняется в браузере. Файлы остаются на устройстве.</p>
+    <div class="files">
+      <label>До изменения<input type="file" accept="image/jpeg,image/png,image/webp" id="before"></label>
+      <label>После изменения<input type="file" accept="image/jpeg,image/png,image/webp" id="after"></label>
+    </div>
+    <div class="row"><button class="standard" id="demo">Пример на двух темах ВЭД</button><button class="standard" id="reset">Очистить</button></div>
+    <p id="status" role="status">Сначала зафиксируйте ширину окна, фильтры и состояние меню.</p>
+    <div id="viewer" hidden>
+      <div class="row"><label for="split">Граница сравнения</label><label><input type="checkbox" id="pixels"> Показать различия</label></div>
+      <input type="range" min="0" max="100" value="50" id="split">
+      <div id="stack"><canvas id="under"></canvas><canvas id="over"></canvas><div id="cursor"></div></div>
+      <p>Слева — до, справа — после. На карте различий отмечены пиксели, у которых хотя бы один канал отличается больше чем на 24 из 255. Даты, счётчики и сжатие JPEG тоже могут дать разницу.</p>
+    </div>
+  </section>
+  <section id="review">
+    <h2>Приёмка изменения</h2>
+    <p>Сверьте целый экран и отметьте применимые проверки. Отметки действуют до перезагрузки.</p>
+    <div class="type" id="checks">
+      <label><input type="checkbox">Есть исходный кадр и пример из того же раздела.</label>
+      <label><input type="checkbox">Действие видно рядом с объектом. У соседей сохранились отступы и приоритет.</label>
+      <label><input type="checkbox">Проверены обе темы, длинный текст, пустая выдача, загрузка и ошибка.</label>
+      <label><input type="checkbox">Меню, таблица и последняя кнопка доступны на узком экране.</label>
+      <label><input type="checkbox">Фокус видим. Escape закрывает окно и возвращает к вызвавшему его элементу.</label>
+      <label><input type="checkbox">Проверены соседние страницы, если затронут общий компонент.</label>
+    </div>
+    <p><a href="./README.md">Инструкции и источники</a> · 10 страниц проверены выборочно в Edge. В обеих темах сняты ВЭД, КП, Закуп, список артикулов и элементы Wildberries. Полный ряд ширин относится к заказам ВЭД. Хеш указывает на исходники.</p>
+  </section>
+</main>
+<dialog aria-label="Снимок интерфейса">
+  <div class="row"><strong id="caption"></strong><button class="standard" id="close">Закрыть</button></div>
+  <div class="full"><img id="original" alt=""></div>
+</dialog>
+</body>
+</html>
