@@ -92,6 +92,12 @@ near(r.scenarios.moq.cashRequirementRub, r.scenarios.moq.totalCostIncludingVatRu
 input = base(); input.product.cartonVolumeM3 = 0; input.currency.cnyRub = -1;
 assert.ok(validateVedInput(input).length >= 2);
 assert.throws(() => calculateVed(input), VedInputError);
+const heavyCargo = base();
+heavyCargo.product.cartonVolumeM3 = 0.05;
+heavyCargo.product.cartonGrossKg = 20;
+assert.equal(calculateVed(heavyCargo).feasibility.maxWholeCartons40hq, 1000);
+heavyCargo.container.maxPayloadKg = 18000;
+assert.equal(calculateVed(heavyCargo).feasibility.maxWholeCartons40hq, 900);
 console.log("PASS VED: 40HQ, MOQ fractional, 1cbm, duties (4 modes), VAT, volume fees, security, limits, validation");
 
 

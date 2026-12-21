@@ -7,6 +7,8 @@ import { getSupabaseServerSecretKey, getSupabaseServerUrl } from "@/lib/supabase
 import Button from "../ui/Button";
 import ButtonLink from "../ui/ButtonLink";
 import ExternalVedStatus from "./ExternalVedStatus";
+import ArchiveOrder from "./ArchiveOrder";
+import { archiveAccess } from "./archive";
 import { workflowStatusClass } from "./workflow-status-style";
 import Link
 from "next/link";
@@ -395,6 +397,7 @@ Promise<VedOrder[]> {
   const url = [
     `${supabaseUrl}/rest/v1/ved_orders`,
     `?workflow_status=in.(${statuses})`,
+    "&china_archive_reason=is.null",
     visibleVedOrdersQuery,
     `&select=${select}`,
     `&order=created_at.desc`,
@@ -1003,6 +1006,7 @@ Map<
 // ============================================================
 
 export default async function VedPage() {
+  const canArchive = !!(await archiveAccess());
 
   let orders:
     VedOrder[] =
@@ -1676,6 +1680,11 @@ export default async function VedPage() {
 
                                       )
                                   }
+                                  {canArchive && order.order_number &&
+                                    (order.order_number.startsWith("TEST-") ||
+                                     (order.created_by_name === "Импорт внешних заказов" &&
+                                      ["ved_in_work", "production_confirmed", "in_transit", "arrived"].includes(order.workflow_status))) &&
+                                    <ArchiveOrder id={order.id} number={order.order_number} status={order.workflow_status} />}
 
                                 </td>
 

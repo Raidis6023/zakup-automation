@@ -16,7 +16,7 @@ import {
 const initial: VedCalculationInput = {
   product: { productName:"",tnVedCode:"",incoterm:"FOB",departurePort:"",unitPriceCny: 4.77, unitsPerCarton: 100, cartonVolumeM3: 0.1031745, cartonGrossKg: 16.8, moqUnits: 2000, markingCnyPerUnit: 0 },
   currency: { cnyRub: 13.5, eurRub: 95 },
-  container: { usableVolumeM3: 68, maxPayloadKg: 22000 },
+  container: { usableVolumeM3: 68, maxPayloadKg: 20000 },
   expenses: {
     freightBeforeBorderRub: 500000, freightAfterBorderRub: 500000,
     bankCommissionRub: 10000, brokerServicesRub: 15000,

@@ -49,7 +49,9 @@ export default async function ZakupPage() {
     } catch (issue) {
       if (issue instanceof ChinaPlanningUnavailable) return <ZakupLegacyPage />;
       console.error("[ZAKUP_TRANSPORT_INPUTS]", issue);
-      problem = "Транспортный прогноз недоступен. Проверьте источники продаж и пересчитайте потребность.";
+      problem = run.sales_date_to && run.sales_date_to.slice(0,10) < new Date(Date.parse(today) - 4*86400000).toISOString().slice(0,10)
+        ? "Сохранённый расчёт устарел. Обновите потребность после выгрузки продаж."
+        : "Транспортный прогноз недоступен. Проверьте источники продаж и пересчитайте потребность.";
     }
   }
 
@@ -69,6 +71,7 @@ export default async function ZakupPage() {
       {problem && <p role="alert" className="china-plan-panel">{problem}</p>}
       <div className="china-plan-workspace">
         <ChinaTransportPlanClient key={run?.id ?? "new"} today={today} runId={run?.id ?? null} plans={plans}
+        seasonalCount={products.filter(p => p.seasonal).length}
         calculation={<>
           <div className="zakup-v2-action-controls">
             <ZakupCalculationInfo />

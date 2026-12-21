@@ -5,6 +5,26 @@ export const vehicles = [
 ] as const;
 
 export const reviewDays = 14;
+export const payloadKg = 20_000;
+// Carton weights can have four decimal places in the order editor.
+const massScale = 10_000;
+const maxMass = payloadKg * massScale;
+function boxMass(kg: number) {
+  if (!Number.isFinite(kg) || kg <= 0) return 0;
+  const scaled = kg * massScale;
+  return Math.max(1, Math.ceil(scaled - 1e-7));
+}
+
+export function cargoWeight(rows: { cartons: number; kg: number }[]) {
+  let mass = 0, missing = 0;
+  for (const { cartons, kg } of rows) {
+    if (!cartons) continue;
+    const perBox = boxMass(kg);
+    if (!perBox || !Number.isSafeInteger(cartons) || cartons < 0) missing++;
+    else mass += perBox * cartons;
+  }
+  return { kg: mass / massScale, missing, overweight: mass > maxMass };
+}
 const volumeScale = 1_000_000;
 const evaluationDays = reviewDays + 2 * vehicles[0].days;
 const dayMs = 86_400_000;
@@ -19,6 +39,8 @@ export type PlanProduct = {
   stock: number;
   cartonUnits: number;
   cartonM3: number;
+  cartonKg: number;
+  seasonal?: boolean;
   weeks: number[];
   arrivals: Arrival[];
   /** A lower sales rate is only used when in-stock history supports it. */
@@ -128,13 +150,13 @@ function toPlanLine(input: ReturnType<typeof prepare>, vehicle: Vehicle, orderDa
   return { product, rate, recentRate, adjustment, dueDay, need, cartons: 0, firstGap: base.firstGap };
 }
 
-type Pack = { volume: number; benefit: number; picks: Map<string, number> };
+type Pack = { volume: number; mass: number; benefit: number; picks: Map<string, number> };
 
 function pack(lines: PlanLine[], vehicle: Vehicle, orderDay: number, inputs: Map<string, ReturnType<typeof prepare>>) {
   const max = vehicle.capacity * volumeScale;
   const minimum = (vehicle.capacity - 10) * volumeScale;
   const options = lines.filter(({ product, need, dueDay }) =>
-    product.cartonUnits > 0 && product.cartonM3 > 0 && need > 0 &&
+    product.cartonUnits > 0 && product.cartonM3 > 0 && boxMass(product.cartonKg) > 0 && need > 0 &&
     dueDay !== null && dueDay <= orderDay + reviewDays);
   const arrivalDay = orderDay + vehicle.days;
   const priority = (a: PlanLine, b: PlanLine) =>
@@ -143,6 +165,7 @@ function pack(lines: PlanLine[], vehicle: Vehicle, orderDay: number, inputs: Map
   const getVolume = (line: PlanLine) => Math.round(line.product.cartonM3 * volumeScale);
   const getLimit = (line: PlanLine) => Math.min(
     Math.ceil(line.need / line.product.cartonUnits), Math.floor(max / getVolume(line)),
+    Math.floor(maxMass / boxMass(line.product.cartonKg)),
   );
   const benefit = (line: PlanLine, cartons: number) => {
     const { product, arrivals, base } = inputs.get(line.product.id)!;
@@ -152,17 +175,21 @@ function pack(lines: PlanLine[], vehicle: Vehicle, orderDay: number, inputs: Map
   const makePack = (ordered: PlanLine[]) => {
     const picks = new Map<string, number>();
     let volume = 0;
+    let mass = 0;
     let saved = 0;
     for (const line of ordered) {
       const perBox = getVolume(line);
       if (perBox <= 0) continue;
-      const count = Math.min(getLimit(line), Math.floor((max - volume) / perBox));
+      const weight = boxMass(line.product.cartonKg);
+      const count = Math.min(getLimit(line), Math.floor((max - volume) / perBox),
+        Math.floor((maxMass - mass) / weight));
       if (!count) continue;
       picks.set(line.product.id, count);
       volume += perBox * count;
+      mass += weight * count;
       saved += benefit(line, count);
     }
-    return { volume, benefit: saved, picks };
+    return { volume, mass, benefit: saved, picks };
   };
   const importance = new Map(ranked.map(line => {
     const count = getLimit(line);
@@ -170,6 +197,8 @@ function pack(lines: PlanLine[], vehicle: Vehicle, orderDay: number, inputs: Map
   }));
   const candidates: Pack[] = [
     makePack(ranked),
+    makePack([...ranked].sort((a, b) => a.product.cartonKg / a.product.cartonM3 -
+      b.product.cartonKg / b.product.cartonM3 || priority(a, b))),
     makePack([...ranked].sort((a, b) =>
       importance.get(b.product.id)! - importance.get(a.product.id)! || priority(a, b))),
     makePack([...ranked].sort((a, b) => getVolume(b) - getVolume(a) || priority(a, b))),
@@ -180,13 +209,13 @@ function pack(lines: PlanLine[], vehicle: Vehicle, orderDay: number, inputs: Map
     (a.volume < minimum && b.volume < minimum ? b.volume - a.volume : b.benefit - a.benefit) ||
     b.volume - a.volume;
 
-  // Sparse integer search. Retain the best result per *exact* volume.
+  // Keep alternatives of equal volume but different mass for later cartons.
   // A bounded search budget keeps a large catalog responsive. The tested
   // feasible compositions above remain available if the budget is exhausted.
   const budget = orderDay === 0 ? 28_000 : 3_000;
   let transitions = 0;
   let limited = false;
-  let states = new Map<number, Pack>([[0, { volume: 0, benefit: 0, picks: new Map() }]]);
+  let states = new Map<string, Pack>([["0:0", { volume: 0, mass: 0, benefit: 0, picks: new Map() }]]);
   for (const line of ranked) {
     const perBox = getVolume(line);
     if (perBox <= 0) continue;
@@ -199,13 +228,15 @@ function pack(lines: PlanLine[], vehicle: Vehicle, orderDay: number, inputs: Map
       const volume = perBox * count;
       for (const state of states.values()) {
         const totalVolume = state.volume + volume;
-        if (totalVolume > max) continue;
+        const mass = state.mass + count * boxMass(line.product.cartonKg);
+        if (totalVolume > max || mass > maxMass) continue;
         const saved = state.benefit + improved;
-        const old = next.get(totalVolume);
+        const key = totalVolume + ":" + mass;
+        const old = next.get(key);
         if (!old || saved > old.benefit + 1e-8) {
           const picks = new Map(state.picks);
           picks.set(line.product.id, count);
-          next.set(totalVolume, { volume: totalVolume, benefit: saved, picks });
+          next.set(key, { volume: totalVolume, mass, benefit: saved, picks });
         }
       }
     }
@@ -219,7 +250,7 @@ function pack(lines: PlanLine[], vehicle: Vehicle, orderDay: number, inputs: Map
 }
 
 export function planDispatch(today: string, products: PlanProduct[], vehicle: Vehicle, orderDay = 0, previous?: Dispatch): Dispatch {
-  const input = products.map(product => prepare(today, product, previous));
+  const input = products.filter(product => !product.seasonal).map(product => prepare(today, product, previous));
   const byId = new Map(input.map(i => [i.product.id, i]));
   const lines = input.map(item => toPlanLine(item, vehicle, orderDay));
   const selection = pack(lines, vehicle, orderDay, byId);

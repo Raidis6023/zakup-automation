@@ -1,6 +1,7 @@
 CREATE ROLE anon;
 CREATE ROLE authenticated;
 CREATE ROLE service_role;
+CREATE TABLE sku_product_flags (master_code text, flag text, PRIMARY KEY (master_code,flag));
 CREATE TABLE china_calculation_runs (id uuid PRIMARY KEY, sales_date_from date, sales_date_to date,
   calculated_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE china_calculation_items (id uuid PRIMARY KEY, calculation_run_id uuid, product_id uuid);

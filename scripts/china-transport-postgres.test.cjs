@@ -10,6 +10,9 @@ const { PGlite } = require("@electric-sql/pglite");
       "supabase/migrations/20261209_china_transport_planning.sql",
       "supabase/migrations/20261209_china_transport_planning.sql",
       "scripts/china-transport-acceptance.sql",
+      "supabase/migrations/20261221092500_china_payload_seasons_archive.sql",
+      "supabase/migrations/20261221092500_china_payload_seasons_archive.sql",
+      "scripts/china-payload-acceptance.sql",
       "supabase/migrations/20261215082000_procurement_packaging_updated_at.sql",
     ]) {
       process.stdout.write(file + "\n");

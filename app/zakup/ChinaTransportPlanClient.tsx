@@ -9,13 +9,14 @@ import { ChoiceField } from "../ui/WorkspaceDateFields";
 import Link from "next/link";
 import { useChinaDraft } from "./useChinaDraft";
 import { track } from "@/lib/usage/client";
-import { dateAt, evaluateDispatch, projectDispatchLine, reviewDays, vehicles, type Dispatch, type PlanLine } from "@/lib/procurement/china-plan";
+import { cargoWeight, payloadKg, dateAt, evaluateDispatch, projectDispatchLine, reviewDays, vehicles, type Dispatch, type PlanLine } from "@/lib/procurement/china-plan";
 
 const volume = (value: number) => value.toLocaleString("ru-RU", { maximumFractionDigits: 3 });
 const number = (value: number) => value.toLocaleString("ru-RU", { maximumFractionDigits: 1 });
 const dateLabel = (today: string, day: number) => dateAt(today, day).split("-").reverse().join(".");
 
-export default function ChinaTransportPlanClient({ today, runId, plans, calculation }: {
+export default function ChinaTransportPlanClient({ today, runId, plans, calculation, seasonalCount }: {
+  seasonalCount: number;
   calculation: ReactNode;
   today: string;
   runId: string | null;
@@ -35,10 +36,12 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
   })), selected.arrivalDay), [today, selected, picked, quantities]);
   const selectedLines = selected?.lines.filter(line => getCartons(line) > 0) ?? [];
   const selectedVolume = selectedLines.reduce((sum, line) => sum + getCartons(line) * line.product.cartonM3, 0);
+  const weight = cargoWeight(selectedLines.map(line => ({ cartons: getCartons(line), kg: line.product.cartonKg })));
+  const blocked = !selected || !selectedLines.length || weight.missing > 0 || weight.overweight || selectedVolume > capacity + 1e-8;
   const outsideLines = selected?.lines.filter(line => line.dueDay !== null &&
     line.dueDay <= reviewDays && line.need > getCartons(line) * line.product.cartonUnits).length ?? 0;
   const missingPackaging = selected?.lines.filter(({ product, need, dueDay }) => need > 0 &&
-    dueDay !== null && dueDay <= reviewDays && (!product.cartonUnits || !product.cartonM3)).length ?? 0;
+    dueDay !== null && dueDay <= reviewDays && (!product.cartonUnits || !product.cartonM3 || !(product.cartonKg > 0))).length ?? 0;
   const selectedCartons = selectedLines.reduce((sum, line) => sum + getCartons(line), 0);
   const volumeMissing = Math.max(0, capacity - 10 - selectedVolume);
   const queryText = query.trim().toLocaleLowerCase("ru");
@@ -71,7 +74,7 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
   return <>
     <div className="china-plan-actions">
       {calculation}
-      <Button type="button" data-usage="proc.draft" disabled={pending} onClick={() => openDraft({
+      <Button type="button" data-usage="proc.draft" disabled={pending || blocked} onClick={() => openDraft({
         runId, vehicleId: picked,
         items: selectedLines.map(line => ({ calculationItemId: line.product.id, cartons: getCartons(line) })),
       })}>
@@ -103,6 +106,7 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
             </div>
           {selected && <>
             <progress aria-label="Загрузка выбранного транспорта" value={Math.min(selectedVolume, capacity)} max={capacity} />
+            <small className="china-plan-load">Вес {volume(weight.kg)} / {number(payloadKg)} кг</small>
             <small className="china-plan-load">{selectedCartons} кор. · {selectedLines.length} ЕНОТ · вне отправки {outsideLines} ЕНОТ</small>
           </>}
         </div>
@@ -119,8 +123,10 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
           {!selected && <small>Нет расчёта</small>}
         </div>
       </div>
+      {weight.overweight && <p role="alert" className="china-plan-notice">Превышен лимит в 20 т. Уменьшите груз на {volume(weight.kg - payloadKg)} кг.</p>}
+      {seasonalCount > 0 && <p className="china-plan-notice">Исключено из автоматического закупа по признаку «Сезонный» — {seasonalCount}.</p>}
       {missingPackaging > 0 && <p className="china-plan-notice">
-        Без данных короба: {missingPackaging} ЕНОТ. Эти товары не входят в расчёт загрузки.{" "}
+        Не хватает данных о весе, объёме или вложимости у {missingPackaging} ЕНОТ. Они не вошли в загрузку.{" "}
         <Link href="/zakup/reference?filter=missing">Открыть «Товары и упаковка»</Link>
       </p>}
     </section>
@@ -144,7 +150,8 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
           </div>
         </div>
       </div>
-      {visible.length === 0 ? <p>Нет позиций по выбранному фильтру</p> :
+      {!selected ? <p>Для отображения потребности нужен актуальный расчёт.</p> :
+        visible.length === 0 ? <p>Нет позиций по выбранному фильтру</p> :
         <div className="china-plan-scroll china-plan-demand-scroll" tabIndex={0} role="region" aria-label="Таблица потребности в закупке">
         <table className="china-plan-table china-plan-demand" aria-label="Потребность в закупке">
           <colgroup><col />{Array.from({ length: 7 }, (_, index) => <col key={index} />)}</colgroup>
@@ -153,14 +160,14 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
           <tbody>{visible.map(line => {
             const { product, firstGap, dueDay } = line;
             const key = picked + ":" + product.id;
-            const canEdit = product.cartonM3 > 0 && product.cartonUnits > 0 && line.need > 0;
+            const canEdit = product.cartonM3 > 0 && product.cartonUnits > 0 && product.cartonKg > 0 && line.need > 0;
             const cartons = getCartons(line);
             const recentChange = line.recentRate - line.rate;
             const showRecentChange = line.rate > 0 && Math.abs(recentChange) >= Math.max(3 / 7, line.rate * 0.3);
             const change = line.adjustment || (showRecentChange ? recentChange / line.rate : 0);
             const missingCarton = product.cartonUnits <= 0
               ? (product.cartonM3 > 0 ? "Нет вложимости" : "Нет вложимости и объёма")
-              : "Нет объёма короба";
+              : product.cartonM3 <= 0 ? "Нет объёма короба" : "Нет веса короба";
             return <tr key={key}>
                 <td><button className="china-plan-item" type="button" aria-haspopup="dialog"
                   data-usage="proc.transport" onClick={() => { setSelectedProductId(product.id); track("proc.transport","details"); }}>{product.name}</button>
@@ -255,6 +262,7 @@ function StockProjection({ today, plan, line }: { today: string; plan: Dispatch;
       <div><dt>Расчётный темп продаж</dt><dd>{number(line.rate)} шт. в день</dd></div>
       <div><dt>Продажи за 4 недели, от старой к новой</dt><dd>{line.product.weeks.map(number).join(" / ")} шт.</dd></div>
       <div><dt>В транспортном коробе</dt><dd>{line.product.cartonUnits ? number(line.product.cartonUnits) + " шт." : "Нет данных"}</dd></div>
+      <div><dt>Вес короба</dt><dd>{line.product.cartonKg > 0 ? volume(line.product.cartonKg) + " кг" : "Нет данных"}</dd></div>
       <div><dt>Первый день нехватки</dt><dd>{projection.firstGap ? dateLabel(today, projection.firstGap.start) : "Нет в пределах прогноза"}</dd></div>
       <div><dt>Ожидаемая нехватка до {dateLabel(today, lastDay)}</dt><dd>{number(projection.loss)} шт.</dd></div>
     </dl>

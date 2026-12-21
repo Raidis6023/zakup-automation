@@ -32,5 +32,6 @@ export function packagingGaps(item: Packaging) {
   return [
     ...(!item.units_per_carton || item.units_per_carton < 0 ? ["Нет вложимости"] : []),
     ...(!item.transport_carton_volume_m3 || item.transport_carton_volume_m3 < 0 ? ["Нет объёма короба"] : []),
+    ...(!(Number(item.carton_weight_kg) > 0) ? ["Нет веса короба"] : []),
   ];
 }

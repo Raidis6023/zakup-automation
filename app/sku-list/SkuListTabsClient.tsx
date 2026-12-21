@@ -111,6 +111,7 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo }: {
     const indexes = new Map(markets.map(market => [market.id, new Map(metrics?.[market.id].rows.map(row => [row.item, row]))]));
     for (const card of cards) {
       if (activeTab !== "all" && card.marketplace !== activeTab) continue;
+      if (card.procurementOnly && !searchQuery.trim() && statusFilter !== "Сезонный" && statusFilter !== "FBS") continue;
       const key = activeTab === "all" && card.enot ? card.enot : keyOf(card);
       const group = groups.get(key);
       if (group) group.push(card);
@@ -330,6 +331,7 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo }: {
               <p>{statusProduct.name ?? statusProduct.article}</p>
               {activeTab !== "all" && <small>Артикул {statusProduct.article || "—"}</small>}
               <small>ЕНОТ {statusEnot || "—"}</small>
+              {statusCards.some(c => c.procurementOnly) && <small>Справочник закупа · нет остатков в основном списке</small>}
             </div>
             <CloseButton onClick={closeStatuses} aria-label="Закрыть статусы и признаки"/>
           </header>

@@ -11,7 +11,7 @@ type SnapshotItem = {
 
 export class ChinaPlanningUnavailable extends Error {}
 
-type Input = { weeks: number[]; arrivals: Arrival[]; canReduceRate?: boolean };
+type Input = { weeks: number[]; arrivals: Arrival[]; canReduceRate?: boolean; cartonKg: number | null; seasonal: boolean };
 
 export function procurementDay() {
   const values = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Krasnoyarsk",
@@ -54,12 +54,14 @@ export async function readChinaPlanProducts(runId: string, items: SnapshotItem[]
   return products.map(item => {
     const carton = packaging.get(item.calculation_item_id);
     const input = inputs[item.calculation_item_id];
-    if (!input || input.weeks?.length !== 4 || !Array.isArray(input.arrivals)) {
+    if (!input || input.weeks?.length !== 4 || !Array.isArray(input.arrivals) ||
+        typeof input.seasonal !== "boolean" || !("cartonKg" in input)) {
       throw new Error("Не удалось сопоставить ЕНОТ со снимком продаж");
     }
     return {
       id: item.calculation_item_id, enot: item.master_code!, article: item.offer_id,
       name: item.name ?? item.offer_id, stock: Number(item.physical_stock),
+      cartonKg: Number(input.cartonKg ?? 0), seasonal: input.seasonal,
       cartonUnits: Number(carton?.units_per_carton ?? 0), cartonM3: Number(carton?.transport_carton_volume_m3 ?? 0),
       weeks: input.weeks.map(Number), arrivals: input.arrivals.map(arrival => ({ ...arrival,
         orderNumber: arrival.orderId ? orderNumbers.get(arrival.orderId) : undefined,

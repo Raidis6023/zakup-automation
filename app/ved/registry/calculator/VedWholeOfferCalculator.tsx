@@ -37,7 +37,7 @@ function inputFromQuote(item:Product,tariff:TariffResponse["selected"],asOf:stri
    individualWidthCm:get(p,"individualWidthCm")||undefined,
    individualHeightCm:get(p,"individualHeightCm")||undefined,
   },
-  container:{usableVolumeM3:rate("usableVolumeM3",68),maxPayloadKg:rate("maxPayloadKg",22000)},
+  container:{usableVolumeM3:rate("usableVolumeM3",68),maxPayloadKg:Math.min(20000,rate("maxPayloadKg",20000))},
   currency:{cnyRub:rate("cnyRub"),eurRub:rate("eurRub")},
   expenses:{
    freightBeforeBorderRub:rate("freightBeforeBorderRub"),freightAfterBorderRub:rate("freightAfterBorderRub"),

@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { forecast, planDispatch, recommendDispatch, salesRate, vehicles } from "../lib/procurement/china-plan.ts";
+import { cargoWeight, forecast, planDispatch, recommendDispatch, salesRate, vehicles } from "../lib/procurement/china-plan.ts";
 
 const today = "2026-12-09";
 const base = {
   id: "p", enot: "A00001", article: "ABC", name: "Товар",
-  stock: 0, cartonUnits: 10, cartonM3: 1, weeks: [70, 70, 70, 70], arrivals: [],
+  stock: 0, cartonUnits: 10, cartonM3: 1, cartonKg: 10, weeks: [70, 70, 70, 70], arrivals: [],
 };
 
 assert.equal(salesRate([70, 70, 21, 21]).adjustment, 0);
@@ -41,4 +41,19 @@ const first = planDispatch(today, [splitProduct], vehicles[0]);
 const second = planDispatch(today, [splitProduct], vehicles[0], 0, first);
 assert.ok(second.lines[0].need < first.lines[0].need);
 assert.ok(first.volume <= 68 && second.volume <= 68);
+const heavy = { ...base, cartonKg: 20, cartonM3: 0.05, cartonUnits: 1, weeks: [140,140,140,140] };
+for (const vehicle of vehicles) {
+  const plan = planDispatch(today, [heavy, { ...base, id: "s", seasonal: true },
+    { ...base, id: "no", cartonKg: 0 }], vehicle);
+  assert.equal(plan.lines.length, 2);
+  assert.equal(plan.lines[0].cartons, 1000);
+  assert.equal(plan.lines[1].cartons, 0);
+  assert.equal(plan.volume, 50);
+  const mixed = planDispatch(today, [heavy, { ...base, id:"b", cartonKg: 3.2345 }], vehicle);
+  assert.ok(mixed.volume <= vehicle.capacity);
+  assert.ok(!cargoWeight(mixed.lines.map(l => ({cartons:l.cartons,kg:l.product.cartonKg}))).overweight);
+}
+assert.equal(cargoWeight([{cartons:1000,kg:20}]).overweight,false);
+assert.equal(cargoWeight([{cartons:1000,kg:20},{cartons:1,kg:0.0001}]).overweight,true);
+assert.equal(cargoWeight([{cartons:1,kg:0}]).missing,1);
 console.log("PASS Закуп Китая: медиана, дефицит, пороги, коробность и последовательные отправки");

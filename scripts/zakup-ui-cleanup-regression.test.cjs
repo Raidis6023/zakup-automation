@@ -55,7 +55,7 @@ async function verifyCartonSnapshot() {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   }).outputText;
   const admin = {
-    rpc: async () => ({ data: { row: { weeks: [1, 2, 3, 4], arrivals: [] } }, error: null }),
+    rpc: async () => ({ data: { row: { weeks: [1, 2, 3, 4], arrivals: [], cartonKg: "4.35", seasonal: true } }, error: null }),
     from(table) {
       assert.equal(table, "china_calculation_items");
       return { select: () => ({ eq: (field, run) => {
@@ -79,6 +79,8 @@ async function verifyCartonSnapshot() {
   }]);
   assert.equal(product.cartonUnits, 30);
   assert.equal(product.cartonM3, 0.075);
+  assert.equal(product.cartonKg, 4.35);
+  assert.equal(product.seasonal, true);
   console.log("PASS Закуп: вложимость и кубатура берутся из снимка даже при отсутствии полей в дашборде");
 }
 

@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import PageHeader from "@/app/ui/PageHeader";
 import ButtonLink from "@/app/ui/ButtonLink";
 import { readProcurementAccess } from "@/lib/procurement/access";
-import { reviewDays, vehicles } from "@/lib/procurement/china-plan";
+import { payloadKg, reviewDays, vehicles } from "@/lib/procurement/china-plan";
 import {
   readPackagingProducts, readProcurementStockSources, readProcurementTransportReferences,
 } from "@/lib/procurement/reference-data";
@@ -19,11 +19,11 @@ const tabs = [
 const cases = [
   ["Продажи", "Берём четыре полные недели и рассчитываем медиану. Если она равна нулю, используем среднее."],
   ["Тренд", "Устойчивый рост повышает темп на 10%. Устойчивое падение снижает темп на 10%, если история подтверждает наличие товара в продаже."],
-  ["Отбор товаров", "В расчёте участвуют активные товары собственного импорта с ЕНОТом и включёнными в закуп размещениями."],
+  ["Отбор товаров", "Учитываем активные товары собственного импорта с ЕНОТом и включёнными в закуп размещениями. Признак «Сезонный» в списке артикулов исключает ЕНОТ из автоматической закупки."],
   ["Ближайшая потребность", "Позиция попадает в ближайшую закупку, когда до крайнего срока осталось " + reviewDays + " календарных дней или меньше."],
   ["Остаток и поступления", "Запас уменьшается по расчётному темпу продаж и пополняется по будущим датам поставок. Заказы без даты остаются видны в закупе."],
   ["Коробность", "Потребность округляется вверх до целого транспортного короба. Например, 65 штук при вложимости 24 штуки — это 3 короба."],
-  ["Данные упаковки", "Для подбора загрузки нужны вложимость и объём транспортного короба. Исправьте пропуски в «Товарах и упаковке» и пересчитайте потребность."],
+  ["Данные упаковки", "Для загрузки нужны вложимость, вес и объём транспортного короба. Для всех видов транспорта действует ограничение 20 000 кг на одну отправку."],
 ] as const;
 const date = (value?: string | null) => value
   ? new Date(value).toLocaleDateString("ru-RU", { timeZone: "Asia/Krasnoyarsk" }) : "—";
@@ -48,7 +48,7 @@ async function TransportReferences() {
       <div className="procurement-scroll workspace-scrollport" tabIndex={0} role="region" aria-label="Транспорт и сроки">
         <table className="procurement-table">
           <thead><tr><th>Транспорт</th><th>Срок и покрытие, дн.</th><th>Объём в расчёте, м³</th>
-            <th>Целевая загрузка, м³</th><th>Минимум, м³</th><th>Объём по ВЭД, м³</th><th>Лимит по ВЭД, кг</th></tr></thead>
+            <th>Целевая загрузка, м³</th><th>Минимум, м³</th><th>Объём по ВЭД, м³</th><th>Лимит закупа, кг</th></tr></thead>
           <tbody>{vehicles.map((vehicle, index) => <tr key={vehicle.id}>
             <td>{vehicle.label}</td>
             <td>{vehicle.days} <small>40 производство + {vehicle.id === "container" ? 40 : 30} доставка + 10 буфер</small></td>
@@ -56,7 +56,7 @@ async function TransportReferences() {
             <td>{(vehicle.capacity - 1.5).toLocaleString("ru-RU")}–{vehicle.capacity}</td>
             <td>{vehicle.capacity - 10}</td>
             <td>{tariffs[volumeKeys[index]]?.amount.toLocaleString("ru-RU") ?? "—"}</td>
-            <td>{tariffs[vehicle.id === "container" ? "maxPayloadKg" : "truckPayloadKg"]?.amount.toLocaleString("ru-RU") ?? "—"}</td>
+            <td>{payloadKg.toLocaleString("ru-RU")}</td>
           </tr>)}</tbody>
         </table>
       </div>

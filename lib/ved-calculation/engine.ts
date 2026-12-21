@@ -282,15 +282,17 @@ export function calculateVed(input: VedCalculationInput): VedCalculationResult {
   const moq = scenario(input, "moq", p.moqUnits);
   const one = scenario(input, "one-cbm", 1 / p.cartonVolumeM3 * p.unitsPerCarton);
   const volumeLimit = c.usableVolumeM3 / p.cartonVolumeM3;
-  const weightLimit = c.maxPayloadKg === undefined ? Infinity : c.maxPayloadKg / p.cartonGrossKg;
+  // Physical feasibility is capped independently of historical tariff inputs.
+  const payloadKg = Math.min(c.maxPayloadKg ?? 20_000, 20_000);
+  const weightLimit = payloadKg / p.cartonGrossKg;
   const maxWholeCartons40hq = Math.max(0, Math.floor(Math.min(volumeLimit, weightLimit)));
   const moqRequiredWholeCartons = Math.ceil(p.moqUnits / p.unitsPerCarton);
   const moqRealVolumeM3 = moqRequiredWholeCartons * p.cartonVolumeM3;
   const fitsCarton = p.cartonVolumeM3 <= c.usableVolumeM3 &&
-    (c.maxPayloadKg === undefined || p.cartonGrossKg <= c.maxPayloadKg);
+    p.cartonGrossKg <= payloadKg;
   const minContainersByVolume = fitsCarton ? Math.ceil(moqRealVolumeM3 / c.usableVolumeM3) : null;
-  const minContainersByWeight = !fitsCarton || c.maxPayloadKg === undefined
-    ? null : Math.ceil(moqRequiredWholeCartons * p.cartonGrossKg / c.maxPayloadKg);
+  const minContainersByWeight = !fitsCarton
+    ? null : Math.ceil(moqRequiredWholeCartons * p.cartonGrossKg / payloadKg);
   // Lower bound only: does not solve 3D packing or mixed-container arrangement.
   const estimatedMinContainers = !fitsCarton ? null : Math.max(minContainersByVolume!, minContainersByWeight ?? 1);
   const warnings: string[] = [
@@ -299,6 +301,8 @@ export function calculateVed(input: VedCalculationInput): VedCalculationResult {
     "Таможенный сбор: оценочная ступень отдельного сценария, а не сбор по неизвестной смешанной декларации.",
     "Особые ставки таможенного сбора, коды ТН ВЭД и таможенная стоимость требуют проверки ВЭД.",
   ];
+  if (volumeLimit > weightLimit) warnings.push("Вместимость ограничена весом. На одну отправку доступно до " +
+    payloadKg.toLocaleString("ru-RU") + " кг, максимум " + maxWholeCartons40hq + " целых коробов.");
   if (!fitsCarton) warnings.push("Одна транспортная коробка не помещается в 40HQ по объёму или весу. Требуется уточнение упаковки или способа перевозки.");
   if (moqRequiredWholeCartons * p.unitsPerCarton !== p.moqUnits) warnings.push("MOQ не кратен количеству штук в коробке: для физического заказа потребуется округление.");
   if (p.cartonNetKg === undefined) warnings.push("Вес нетто не указан: для ряда кодов ТН ВЭД он может быть обязательным.");

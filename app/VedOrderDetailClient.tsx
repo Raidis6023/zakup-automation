@@ -6,7 +6,7 @@ import { TaskLauncher } from "@/app/tasks/TaskComposer";
 import Button from "./ui/Button";
 import VedOrderAddItemsDialog from "./VedOrderAddItemsDialog";
 import VedOrderPreparationBlocks from "./VedOrderPreparationBlocks";
-import { vehicles } from "@/lib/procurement/china-plan";
+import { cargoWeight, payloadKg, vehicles } from "@/lib/procurement/china-plan";
 import "./ved-order-detail.css";
 
 import {
@@ -3391,8 +3391,11 @@ export default function VedOrderDetailClient(
   const unknownVolume = shipmentItems.filter(item => !(Number(item.carton_volume_m3_snapshot) > 0) || !(Number(item.cartons) > 0));
   const chinaVolume = shipmentItems.reduce((sum, item) =>
     sum + Number(item.carton_volume_m3_snapshot ?? 0) * Number(item.cartons ?? 0), 0);
-  const chinaLoadReady = !chinaVehicle || (!unknownVolume.length &&
-    chinaVolume >= chinaVehicle.capacity - 10 - 1e-8 && chinaVolume <= chinaVehicle.capacity + 1e-8);
+  const payload = cargoWeight(shipmentItems.map(item => ({
+    cartons: Number(item.cartons) || -1, kg: Number(item.carton_weight_kg_snapshot),
+  })));
+  const chinaLoadReady = !payload.missing && !payload.overweight && (!chinaVehicle || (!unknownVolume.length &&
+    chinaVolume >= chinaVehicle.capacity - 10 - 1e-8 && chinaVolume <= chinaVehicle.capacity + 1e-8));
 
   const pricePartial = shipmentItems.some(item => !(Number(item.unit_price_cny) > 0));
   const weightPartial = shipmentItems.some(item => !(Number(item.carton_weight_kg_snapshot) > 0));
@@ -5025,6 +5028,9 @@ export default function VedOrderDetailClient(
                 {preparationEditable && <>{targetDays} дней · </>}Укладка по габаритам не проверена
               </p>
             </> : totals && <strong className="ved-order-volume">{formatNumber(totals.total_volume_m3, 3)} м³</strong>}
+            <p className="ved-order-transport-caption">Вес {formatNumber(payload.kg, 4)} / {formatNumber(payloadKg, 0)} кг{payload.missing ? " · частично" : ""}</p>
+            {payload.missing > 0 && <p className="ved-order-error">Нужно проверить вес и количество коробов у {payload.missing} поз.</p>}
+            {payload.overweight && <p className="ved-order-error" role="alert">Превышение на {formatNumber(payload.kg - payloadKg, 4)} кг. Лимит любого транспорта — 20 т.</p>}
             {transportError && <p className="ved-order-error" role="alert">{transportError}</p>}
           </section>
 

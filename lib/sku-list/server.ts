@@ -2,7 +2,7 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { netDeliveredEntries, type ConfirmedReturn, type Line } from "@/lib/yandex/finance";
-import type { CatalogArticle, MarketPeriod, Metrics, PeriodMetrics } from "./model";
+import type { CatalogArticle, GlobalFlag, MarketPeriod, Metrics, PeriodMetrics } from "./model";
 
 type Db = ReturnType<typeof createAdminClient>;
 type QueryPage<T> = { data: T[] | null; error: unknown };
@@ -30,7 +30,31 @@ export async function skuListUser() {
 }
 
 export async function readSkuCatalog(): Promise<CatalogArticle[]> {
-  return unwrap(await createAdminClient().rpc("sku_list_live_catalog"));
+  const admin = createAdminClient();
+  const cards: CatalogArticle[] = unwrap(await admin.rpc("sku_list_live_catalog"));
+  // The live catalog contains only in-stock rows. Keep flags editable by ENOT
+  // for imports that have sold out, without adding zero rows to the default view.
+  try {
+    const [products, flags] = await Promise.all([
+      pages<{master_code: string; offer_id: string; name: string | null}>((start, end) =>
+        admin.from("products").select("master_code,offer_id,name").eq("is_active", true)
+          .eq("supply_origin", "own_import").not("master_code", "is", null).order("id").range(start, end)),
+      pages<{master_code: string; flag: GlobalFlag}>((start, end) =>
+        admin.from("sku_product_flags").select("master_code,flag").order("master_code").order("flag").range(start, end)),
+    ]);
+    const known = new Set(cards.map(c => c.enot));
+    for (const row of products) {
+      const enot = row.master_code.trim();
+      if (!enot || known.has(enot)) continue;
+      known.add(enot);
+      cards.push({ marketplace: "warehouse", procurementOnly: true, enot, item: enot,
+        article: row.offer_id || enot, name: row.name, photo: null, sku: null, status: "Активный",
+        flags: flags.filter(f => f.master_code === enot).map(f => f.flag) });
+    }
+  } catch (error) {
+    console.error("[SKU PROCUREMENT SEARCH]", error);
+  }
+  return cards;
 }
 
 function increment(rows: Map<string, Metrics>, item: string, key: "revenue" | "purchases", amount: number) {
