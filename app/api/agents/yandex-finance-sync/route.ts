@@ -2,7 +2,7 @@ import { getIntegrationSecret } from "@/lib/integrations/secrets";
 import {NextRequest,NextResponse} from 'next/server';
 import {financeAccess} from '../../../../lib/yandex/finance-access';
 import {parseWorkbooks,readFinanceWorkbook} from '../../../../lib/yandex/finance-parser';
-import {orderQuantities} from '../../../../lib/yandex/finance-orders';
+import {orderQuantities,savePrograms} from '../../../../lib/yandex/finance-orders';
 import {validDate} from '../../../../lib/yandex/finance';
 import {scheduledYandexFinance,YandexFinanceFault,financeHttpFault,financeProviderPath,financeRetryTime,financeFaultDetails,financeWait,financeTransportFault} from '@/lib/yandex/finance-sync-diagnostics';
 export const runtime='nodejs';export const dynamic='force-dynamic';export const maxDuration=300;
@@ -136,7 +136,9 @@ export async function POST(req:NextRequest){
     diagnosticStep='orders_parse';
     const quantities=orderQuantities(response).filter(o=>o.order_date>=windowFrom&&o.order_date<windowEnd);
     diagnosticStep='orders_write';
-    if(quantities.length){const {error}=await db.from('yandex_finance_order_quantities').upsert(quantities.map(o=>({...o,report_id:id})),{onConflict:'report_id,order_id,item_id'});if(error)throw error;}
+    if(quantities.length){
+     await savePrograms(db,response,new Set(quantities.map(o=>o.order_id)));
+     const {error}=await db.from('yandex_finance_order_quantities').upsert(quantities.map(o=>({...o,report_id:id})),{onConflict:'report_id,order_id,item_id'});if(error)throw error;}
     const next=response.paging?.nextPageToken,pages=(state.pages??0)+1;
     diagnosticStep='orders_parse';
     if(next&&next===state.pageToken)throw new Error('ЯМ повторил токен страницы заказов');

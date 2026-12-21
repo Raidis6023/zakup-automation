@@ -1,7 +1,7 @@
 import {calculate,yandexCommonAdvertisingSheets,netDeliveredEntries,type ConfirmedReturn,type Line,type Product} from './finance';
 export type Rate={master_code:string|null;article?:string;valid_from:string;cost_cents:number|null;mayak_cents:number|null;version:number};
 export type Listing={offer_id:string;master_code:string|null;name:string|null};
-export type OrderQuantity={order_id:string;item_id:string;article:string;name:string;order_date:string;quantity:number;status:string;fulfillment?:'fby'|'fbs'|'unknown';in_transit_quantity?:number|null;realization_total_cents?:number|null};
+export type OrderQuantity={order_id:string;item_id:string;article:string;name:string;order_date:string;quantity:number;status:string;fulfillment?:'fby'|'fbs'|'unknown'|'other';in_transit_quantity?:number|null;realization_total_cents?:number|null};
 export type Detail={name:string;category:string;count:number|null;amount:number|null};
 export type FinancialProduct=Omit<Product,'result'>&{master_code:string|null;orders:number|null;cancelledTotal:number;unitCost:number|null;mayakUnit:number|null;cogs:number|null;mayak:number|null;packing:number|null;result:number|null;advertising:number;storage:number;drr:number|null;roas:number|null;profitPerUnit:number|null;inTransit:number|null;transitRevenue:number|null;transitDrr:number|null;dataGaps:string[];details:Detail[];rateHistory:Rate[]};
 export function financialReport(lines:Line[],from:string,to:string,rates:Rate[],listings:Listing[],orders:OrderQuantity[],ordersComplete:boolean,returns:ConfirmedReturn[]=[]){

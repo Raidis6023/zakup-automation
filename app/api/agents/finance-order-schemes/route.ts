@@ -1,3 +1,4 @@
+import {loadPrograms,orderModel} from '../../../../lib/yandex/finance-orders';
 import {NextRequest,NextResponse} from 'next/server';
 import {financeAccess} from '../../../../lib/yandex/finance-access';
 import {createAdminClient} from '../../../../lib/supabase/admin';
@@ -42,16 +43,18 @@ export async function GET(req:NextRequest){
    type Order={order_id:string;status:string};
    const orders=await pages<Order>(async(a,c)=>{const r=await db.from('yandex_orders').select('order_id,status').gte('creation_date',from).lte('creation_date',to).order('order_id').range(a,c);return r;});
    const statusById=new Map(orders.map(x=>[x.order_id,x.status])),ids=orders.map(x=>x.order_id);
+   const programs=await loadPrograms(db,ids.map(String));
    type Line={order_id:string;shop_sku:string;quantity:number;warehouse_name:string;buyer_price:number|null};
    for(let i=0;i<ids.length;i+=150){
     const lines=await pages<Line>(async(a,c)=>{const r=await db.from('yandex_order_items').select('order_id,shop_sku,quantity,warehouse_name,buyer_price').in('order_id',ids.slice(i,i+150)).order('order_id').range(a,c);return r;});
-    for(const x of lines){const kind=/яндекс.?маркет/i.test(x.warehouse_name)?'fbo':/продавц/i.test(x.warehouse_name)?'fbs':null;if(!kind)continue;
+    for(const x of lines){const model=orderModel(programs.get(String(x.order_id)),x.warehouse_name);
+     const kind=model==='fby'?'fbo':model==='fbs'?'fbs':null;if(!kind)continue;
      const quantity=Math.max(0,Number(x.quantity)||0),cancelled=/CANCELLED|отмен/i.test(statusById.get(x.order_id)??'');
      const price=x.buyer_price===null?null:Number(x.buyer_price);
      add(b[kind],x.shop_sku,price!==null&&Number.isFinite(price)&&!cancelled?price*quantity:null,cancelled,quantity);
     }
    }
-   note='ЯМ: оперативные заказы, стоимость по цене покупателя без отмен. Схема определена по имени склада; непроверенные схемы не распределены.';source='yandex_orders';
+   note='ЯМ: оперативные заказы, стоимость по цене покупателя без отмен. Схема по данным заказа ЯМ, при их отсутствии — по складу; непроверенные схемы не распределены.';source='yandex_orders';
   }else{
    type Accrual={day:string;unit_number:string;sku:string;amount:number;raw:{accrual_id?:number|string;posting?:{delivery_schema?:string}}};
    const mappings=await pages<{sku:string;offer_id:string}>(async(a,c)=>{const r=await db.from('ozon_finance_sku_map').select('sku,offer_id').eq('account_key','main').order('sku').range(a,c);return r;});

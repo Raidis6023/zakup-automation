@@ -1,3 +1,4 @@
+import {loadPrograms,orderModel,type Model} from './finance-orders';
 import {enotLinks,enotPrices,mergeEnotPrices} from '../enot-finance';
 import {attributeAdvertising,advertisingReview,campaignAmounts,type AdBasis} from './advertising-review';
 import {createAdminClient} from '../supabase/admin';
@@ -64,19 +65,26 @@ export async function readFinance(from:string,to:string,scheme?:'fbo'|'fbs',adBa
   report={id:'daily-history',date_from:from,date_to:to,status:'ready',line_count:lines.length,completed_at:snapshots![snapshots!.length-1].captured_at,order_units_complete:true,error:warningFromReady};
  }
  if(!report)return null;
- if(scheme){
-  const ids=[...new Set([...orders.map(o=>o.order_id),...lines.filter(l=>l.orderId).map(l=>l.orderId)])];
-  const matching=new Set<string>();
-  for(let i=0;i<ids.length;i+=150){
-   const r=await db.from('yandex_order_items').select('order_id,warehouse_name').in('order_id',ids.slice(i,i+150));
-   if(r.error)throw r.error;
-   for(const x of r.data??[]){
-    const kind=/яндекс.?маркет/i.test(x.warehouse_name??'')?'fbo':/продавц/i.test(x.warehouse_name??'')?'fbs':null;
-    if(kind===scheme)matching.add(String(x.order_id));
-   }
+ // The business report covers more stores than the operational feed.
+ // Prefer the order's own program even if there is no warehouse record.
+ const modelIds=[...new Set([...orders.map(o=>String(o.order_id)),...(scheme?lines.map(l=>l.orderId).filter(Boolean):[])])];
+ const verified=await loadPrograms(db,modelIds);
+ const models=new Map<string,Model>();
+ const fallback=modelIds.filter(id=>!verified.has(id));
+ for(const [id,program] of verified)models.set(id,orderModel(program,null));
+ for(let i=0;i<fallback.length;i+=150){
+  const r=await db.from('yandex_order_items').select('order_id,warehouse_name').in('order_id',fallback.slice(i,i+150));
+  if(r.error)throw r.error;
+  for(const item of r.data??[]){
+   const id=String(item.order_id),mode=orderModel(undefined,item.warehouse_name);
+   const old=models.get(id);
+   models.set(id,old&&old!==mode?'unknown':mode);
   }
-  const selected=lines.filter(l=>l.orderId&&matching.has(l.orderId));lines.length=0;lines.push(...selected);
-  const own=orders.filter(o=>matching.has(o.order_id));orders.length=0;orders.push(...own);
+ }
+ if(scheme){
+  const matches=(id:string)=>models.get(String(id))===(scheme==='fbo'?'fby':'fbs');
+  const selected=lines.filter(l=>l.orderId&&matches(l.orderId));lines.length=0;lines.push(...selected);
+  const own=orders.filter(o=>matches(o.order_id));orders.length=0;orders.push(...own);
  }
  let rates:Rate[]=[];for(let offset=0;;offset+=1000){const {data,error}=await db.from('yandex_finance_rates').select('master_code,valid_from,cost_cents,mayak_cents,version').order('master_code').order('valid_from').range(offset,offset+999);if(error)throw error;rates.push(...data as Rate[]);if(data.length<1000)break;}
  for(let offset=0;;offset+=1000){const {data,error}=await db.from('yandex_finance_article_rates').select('article,valid_from,cost_cents,mayak_cents,version').order('article').order('valid_from').range(offset,offset+999);if(error)throw error;rates.push(...data.map(r=>({...r,master_code:null})));if(data.length<1000)break;}
@@ -102,17 +110,7 @@ export async function readFinance(from:string,to:string,scheme?:'fbo'|'fbs',adBa
   if(found.error)throw found.error;
   for(const r of found.data??[])verifiedReturns.push({return_id:r.return_id,order_id:r.order_id,article:r.shop_sku,quantity:r.quantity});
  }
- const fulfillmentByOrder=new Map<string,'fby'|'fbs'|'unknown'>();
- const orderIds=[...new Set(orders.map(o=>o.order_id))];
- for(let i=0;i<orderIds.length;i+=150){
-  const r=await db.from('yandex_order_items').select('order_id,warehouse_name').in('order_id',orderIds.slice(i,i+150));
-  if(r.error)throw r.error;
-  for(const item of r.data??[]){
-   const wh=String(item.warehouse_name??''),mode=/яндекс.?маркет/i.test(wh)?'fby':/продавц/i.test(wh)?'fbs':'unknown';
-   const old=fulfillmentByOrder.get(String(item.order_id));
-   fulfillmentByOrder.set(String(item.order_id),old&&old!==mode?'unknown':mode);
-  }
- }
+ const orderIds=[...new Set(orders.map(o=>String(o.order_id)))];
  // Preserve the detailed cancellation stage from operational orders. The
  // financial order sheet usually collapses every cancellation into CANCELLED,
  // losing the distinction between pre-packaging and in-delivery returns.
@@ -124,8 +122,8 @@ export async function readFinance(from:string,to:string,scheme?:'fbo'|'fbs',adBa
   for(const item of lookup.data??[])orderStatus.set(String(item.order_id),String(item.status??''));
  }
  for(const o of orders){
-  o.fulfillment=fulfillmentByOrder.get(o.order_id)??'unknown';
-  if(o.fulfillment==='fbs'&&orderStatus.get(o.order_id))o.status=orderStatus.get(o.order_id)!;
+  o.fulfillment=models.get(String(o.order_id))??'unknown';
+  if(o.fulfillment==='fbs'&&orderStatus.get(String(o.order_id)))o.status=orderStatus.get(String(o.order_id))!;
  }
  const projected=attributeAdvertising(lines,adBasis);
  const adReview=advertisingReview(lines,from,to,adBasis,scheme?[]:await campaignAmounts(db,from,to));

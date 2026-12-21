@@ -18,6 +18,7 @@ export default function EnotImport(){
  const [checks,setChecks]=useState<Check[]>([]);
  const [from,setFrom]=useState<string>(FINANCE_TARIFF_EFFECTIVE_FROM);
  const [to,setTo]=useState(()=>shift(new Date(Date.now()+7*3600000).toISOString().slice(0,10),-1));
+ const [summary,setSummary]=useState("");
  const abort=useRef<AbortController|null>(null);
  async function upload(file?:File){
   const apply=!file;
@@ -34,6 +35,36 @@ export default function EnotImport(){
    setRecord({data,...result});setFrom(result.result.start);
   }catch(e){setError(e instanceof Error?e.message:"Ошибка загрузки");}
   finally{setBusy("");}
+ }
+ async function reconcileYandex(){
+  if(!from||!to||from>to||shift(from,366)<to){setError("Выберите диапазон до года.");return;}
+  const controller=new AbortController();abort.current=controller;
+  setChecks([]);setSummary("");setError("");
+  let fby=0,fbs=0,unknown=0,other=0,restored=0;
+  const unresolved:string[]=[];
+  try{
+   for(let end=to;end>=from;end=shift(end,-7)){
+    const start=shift(end,-6)<from?from:shift(end,-6);
+    let after="";
+    do{
+     setBusy("Сверка ЯМ · "+start+" — "+end);
+     const response=await fetch("/api/agents/yandex-program-history",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({from:start,to:end,after}),signal:controller.signal});
+     const r=await response.json();
+     if(!response.ok)throw Error(r.error);
+     if(r.next&&r.next<=after)throw Error("Повтор страницы заказов ЯМ");
+     after=r.next;
+     fby+=r.fby;fbs+=r.fbs;unknown+=r.unknown;other+=r.other;restored+=r.restored;unresolved.push(...r.unresolved);
+     setSummary("Яндекс · Новые подтверждения FBY "+fby+" · FBS "+fbs+" · Другие схемы "+other+" · Без ответа "+unknown+
+      " · Восстановлено строк "+restored+(unresolved.length?" · Требуется проверка дней "+unresolved.join(", "):""));
+    }while(after);
+   }
+   setSummary(s=>s+" · Сверка завершена");
+  }catch(e){
+   setError(controller.signal.aborted?"Сверка прервана. Подтверждения сохранены.":e instanceof Error?e.message:"Ошибка сверки");
+  }finally{
+   invalidateReportView();clearFinanceSeries();abort.current=null;setBusy("");
+  }
  }
  async function recalculate(){
   if(!from||!to||from>to||shift(from,366)<to){setError("Выберите диапазон до года.");return;}
@@ -80,9 +111,12 @@ export default function EnotImport(){
   <fieldset disabled={!!busy}>
    <label>С <input type="date" value={from} onChange={e=>setFrom(e.target.value)}/></label>
    <label>По <input type="date" value={to} onChange={e=>setTo(e.target.value)}/></label>
+   <button className="ozf-btn" onClick={reconcileYandex}>Сверить заказы Яндекса</button>
    <button className="ozf-btn" onClick={recalculate}>Пересчитать прибыль за период</button>
   </fieldset>
-  <div role="status">{busy}{busy.startsWith("Пересчёт")&&<button className="ozf-btn" onClick={()=>abort.current?.abort()}>Остановить</button>}</div>
+  <p>Сверка запрашивает у Маркета схемы доставки по сохранённым заказам и восстанавливает недостающие строки из проверенных отчётов. После сверки пересчитайте прибыль.</p>
+  {summary&&<p>{summary}</p>}
+  <div role="status">{busy}{(busy.startsWith("Пересчёт")||busy.startsWith("Сверка ЯМ"))&&<button className="ozf-btn" onClick={()=>abort.current?.abort()}>Остановить</button>}</div>
   {error&&<p role="alert">{error}</p>}
   {checks.map(c=><details key={c.name}>
     <summary>{c.name} · {c.coverage?"Рассчитано "+c.coverage+" · Прибыль "+c.profit:"Нет расчёта"}{c.notes.length?" · Есть замечания":""}</summary>

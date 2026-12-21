@@ -21,3 +21,45 @@ export function orderQuantities(payload:unknown):OrderQuantity[]{
   }
  }return out;
 }
+
+type Db=ReturnType<typeof import('../supabase/admin').createAdminClient>;
+type Program='FBY'|'FBS'|'EXPRESS'|'DBS'|'LAAS';
+const programs=new Set<string>(['FBY','FBS','EXPRESS','DBS','LAAS']);
+
+export function confirmedPrograms(payload:unknown,requested:Set<string>){
+ const found=new Map<string,Program>();
+ const orders=(payload as {orders?:unknown})?.orders;
+ if(!Array.isArray(orders))throw Error('ЯМ не вернул список заказов');
+ for(const row of orders){
+  const id=String(row?.orderId),program=row?.programType;
+  if(!requested.has(id)||row.fake||!programs.has(program))continue;
+  if(found.has(id)&&found.get(id)!==program)throw Error('ЯМ передал разные схемы одного заказа');
+  found.set(id,program);
+ }
+ return Array.from(found,([order_id,program])=>({order_id,program}));
+}
+
+export async function savePrograms(db:Db,payload:unknown,requested:Set<string>){
+ const rows=confirmedPrograms(payload,requested);
+ if(rows.length){
+  const {error}=await db.from('yandex_finance_programs').upsert(rows,{onConflict:'order_id',ignoreDuplicates:true});
+  if(error)throw error;
+ }
+ return rows;
+}
+
+export type Model='fby'|'fbs'|'unknown'|'other';
+export function orderModel(program:string|undefined,warehouse:string|null):Model{
+ if(program)return program==='FBY'?'fby':program==='FBS'?'fbs':'other';
+ return /яндекс.?маркет/i.test(warehouse??'')?'fby':/продавц/i.test(warehouse??'')?'fbs':'unknown';
+}
+
+export async function loadPrograms(db:Db,ids:string[]){
+ const map=new Map<string,string>();
+ for(let i=0;i<ids.length;i+=150){
+  const {data,error}=await db.from('yandex_finance_programs').select('order_id,program').in('order_id',ids.slice(i,i+150));
+  if(error)throw error;
+  for(const item of data??[])map.set(String(item.order_id),item.program);
+ }
+ return map;
+}
