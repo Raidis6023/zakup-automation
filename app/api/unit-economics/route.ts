@@ -1,3 +1,4 @@
+import {currentBook,updateBook,StaleBook} from "@/lib/unit-economics/commission-store";
 import {NextRequest,NextResponse} from "next/server";
 import {createClient} from "@/lib/supabase/server";
 import {createAdminClient} from "@/lib/supabase/admin";
@@ -18,6 +19,12 @@ export async function GET(req:NextRequest){
  if(!access)return NextResponse.json({error:"Требуется авторизация"},{status:401,headers:noStore});
  const kind=req.nextUrl.searchParams.get("kind")??"meta";
  if(kind==="meta")return NextResponse.json({analyst:access.analyst,googleConnected:googleEnabled()},{headers:noStore});
+ if(kind==="commissions"){
+  const market=req.nextUrl.searchParams.get("market");
+  if(market!=="ozon"&&market!=="ym")return NextResponse.json({error:"Неизвестная площадка"},{status:400});
+  try{return NextResponse.json(currentBook(market),{headers:noStore})}
+  catch{return NextResponse.json({error:"Не удалось прочитать справочник комиссий"},{status:503,headers:noStore})}
+ }
  if(kind==="model"){
   const key=req.nextUrl.searchParams.get("model");
   if(!MODEL_KEYS.includes(key as ModelKey))return NextResponse.json({error:"Неверная модель"},{status:400});
@@ -34,6 +41,17 @@ export async function POST(req:NextRequest){
  const access=await getAccess();
  if(!access)return NextResponse.json({error:"Требуется авторизация"},{status:401,headers:noStore});
  if(!access.analyst)return NextResponse.json({error:"Изменять тарифы может только Аналитик"},{status:403,headers:noStore});
+ if(req.nextUrl.searchParams.get("kind")==="commissions"){
+  if(!req.headers.get("content-type")?.startsWith("application/json"))return NextResponse.json({error:"Неверный формат"},{status:415});
+  const body=await req.json().catch(()=>null);
+  if(!body||(body.market!=="ozon"&&body.market!=="ym"))return NextResponse.json({error:"Неизвестная площадка"},{status:400});
+  try{
+   const book=updateBook(body.market,body.version,body.edits);
+   return NextResponse.json({version:book.version,asOf:book.asOf},{headers:noStore});
+  }catch(e){
+   return NextResponse.json({error:e instanceof Error&&!("code" in e)?e.message:"Ошибка сохранения справочника"},{status:e instanceof StaleBook?409:400,headers:noStore});
+  }
+ }
  let body:{action?:string;model?:string;cell?:string;value?:number};
  try{body=await req.json()}catch{return NextResponse.json({error:"Неверный JSON"},{status:400})}
  if(body.action!=="constant"||!MODEL_KEYS.includes(body.model as ModelKey)||typeof body.cell!=="string"||typeof body.value!=="number")return NextResponse.json({error:"Недопустимая операция"},{status:400});

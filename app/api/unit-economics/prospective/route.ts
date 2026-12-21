@@ -6,7 +6,7 @@ import {mergeProductOverrides,applyProductOverrides,type ProductOverrides} from 
 import {calculatePreliminary,suggestPreliminaryTargetPrice,type PreliminarySource,type PreliminarySettings} from "@/lib/unit-economics/prospective-engine";
 import {PRELIMINARY_MODELS} from "@/lib/unit-economics/prospective-engine";
 import {findWbCategory} from "@/lib/unit-economics/wb-category-registry";
-import {findMarketplaceCategory,type CategoryMarket} from "@/lib/unit-economics/marketplace-category-registry";
+import {categorySettings,findMarketplaceCategory,type CategoryMarket} from "@/lib/unit-economics/marketplace-category-registry";
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
 export const maxDuration=60;
@@ -172,7 +172,7 @@ export async function PATCH(request:NextRequest){
  const hasOther=Array.isArray(choices)&&choices.length>0;
  if(choices!==undefined&&(!Array.isArray(choices)||choices.length>2||
   new Set(choices.map(x=>x?.market)).size!==choices.length||
-  choices.some(x=>!x||(x.market!=="ozon"&&x.market!=="ym")||typeof x.key!=="string"||x.key.length>450)))
+  choices.some(x=>!x||(x.market!=="ozon"&&x.market!=="ym")||typeof x.key!=="string"||x.key.length>600)))
   return NextResponse.json({ok:false,error:"Некорректные категории"},{status:400,headers});
  const model=body.model||"";
  const confirmedCategory=hasWbCategory?findWbCategory(body.wbCategory!.name,body.wbCategory!.group):null;
@@ -233,7 +233,7 @@ export async function PATCH(request:NextRequest){
     const data={...((old.data||{}) as Record<string,unknown>)};
     for(const field of ["categoryId","categoryType","categoryGroup","categoryPath",
      "categoryCommissionRate","ozonCommissionRates","ozonInsuranceFactors",
-     "insuranceFactor","categorySource","categoryConfirmedAt"])delete data[field];
+     "insuranceFactor","categorySource","categoryConfirmedAt","categoryVersion"])delete data[field];
     const {error}=await auth.admin.from("unit_ved_settings").update({
      data,revision:Number(old.revision||0)+1,updated_at:new Date().toISOString()
     }).eq("product_id",product.id).eq("model",oldModel);
@@ -244,28 +244,11 @@ export async function PATCH(request:NextRequest){
    for(const choice of choices!){
     const category=await findMarketplaceCategory(choice.market,choice.key);
     if(!category)throw Error("Категория отсутствует в справочнике "+choice.market);
-    const modelRates=category.market==="ozon"
-     ?[["ozon-fbo",category.rates.fbo],["ozon-fbs",category.rates.fbs]] as const
-     :[["ym-fby",category.rates.fby],["ym-fbs",category.rates.ymFbs]] as const;
-    for(const [modelName,commission] of modelRates){
+    for(const {model:modelName,data:categoryData} of categorySettings(category)){
      const {data:old,error:oldErr}=await auth.admin.from("unit_ved_settings")
       .select("data,revision").eq("product_id",product.id).eq("model",modelName).maybeSingle();
      if(oldErr)throw oldErr;
-     const data={...((old?.data||{}) as Record<string,unknown>)};
-     Object.assign(data,{categoryId:category.category,categoryType:category.name,
-      categoryGroup:category.group,categoryPath:category.path,
-      categorySource:category.live?"google-live":"tariff-snapshot",
-      categoryConfirmedAt:new Date().toISOString()});
-     if(category.market==="ozon"){
-      if(!Array.isArray(commission)||commission.length!==3)throw Error("Нет комиссии Ozon");
-      data.ozonCommissionRates={upTo100:commission[0],upTo300:commission[1],above300:commission[2]};
-      data.categoryCommissionRate=commission[2];
-      if(category.insuranceFactors)data.ozonInsuranceFactors=category.insuranceFactors;
-      else delete data.ozonInsuranceFactors;
-     }else{
-      if(typeof commission!=="number")throw Error("Нет комиссии Яндекс Маркета");
-      data.categoryCommissionRate=commission;
-     }
+     const data={...((old?.data||{}) as Record<string,unknown>),...categoryData};
      const {error}=await auth.admin.from("unit_ved_settings").upsert({
       product_id:product.id,model:modelName,data,revision:Number(old?.revision||0)+1,
       updated_at:new Date().toISOString()

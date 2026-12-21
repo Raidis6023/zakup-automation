@@ -1,25 +1,19 @@
 "use client";
+import CommissionTable from "./CommissionTable";
 import { UnitEconomicsFilters } from "./UnitEconomicsControls";
 import {useEffect,useMemo,useState} from "react";
 import type {ChangeEvent} from "react";
 import {MARKET_NAMES,type Marketplace} from "@/lib/unit-economics/model-config";
 type TariffPayload={data:{name:string;rows:(string|null)[][]};live:boolean;asOf:string;partial:boolean};
-const getKeys=(market:Marketplace,kind:"commissions"|"logistics")=>kind==="logistics"?[market+"-logistics"] :market==="ozon"?["ozon-fbo","ozon-fbs"]:market==="wb"?["wb"]:["ym-fby","ym-fbs"];
 type ViewData={columns:string[];rows:string[][]};
 function clean(v:string|null|undefined){return String(v??"").trim().replace(/\s+/g," ")}
 function merge(market:Marketplace,kind:"commissions"|"logistics",payloads:TariffPayload[]):ViewData{
- const primary=payloads[0]?.data.rows??[],secondary=payloads[1]?.data.rows??[];
+ const primary=payloads[0]?.data.rows??[];
  if(kind==="logistics"){
   if(market==="wb")return {columns:["Параметр","Тариф / значение","Условия","Источник"],rows:primary.slice(1).filter(r=>r.some(Boolean)).map(r=>[clean(r[0]),clean(r[1]),clean(r[2]),clean(r[3]??r[5])])};
   return {columns:["Объём, л","> 300 ₽, логистика","Объём, л","До 300 ₽, логистика","Зона приёмки","Точка приёма","Кластер","Склад"],rows:primary.slice(2).filter(r=>r.some(Boolean)).map(r=>[clean(r[0]),clean(r[1]),clean(r[3]),clean(r[4]),clean(r[8]),clean(r[9]),clean(r[10]),clean(r[11])])};
  }
- if(market==="ozon"){
-  return {columns:["Тип товара","Категория","Группа","FBO до 100 ₽","FBO 100–300 ₽","FBO от 300 ₽","FBS до 100 ₽","FBS 100–300 ₽","FBS от 300 ₽"],rows:primary.slice(2).filter(r=>r[0]).map((r,i)=>{const b=secondary[i+2]??[];return [clean(r[0]),clean(r[1]),clean(r[2]),clean(r[3]),clean(r[4]),clean(r[5]),clean(b[3]),clean(b[4]),clean(b[5])]})};
- }
- if(market==="wb"){
-  return {columns:["Предмет","Категория","FBW, %","FBS, %","Средняя комиссия, %"],rows:primary.slice(1).filter(r=>r[0]).map(r=>r.slice(0,5).map(clean))};
- }
- return {columns:["Категория","FBY, %","FBS, %"],rows:primary.slice(1).filter(r=>r[0]).map((r,i)=>[clean(r[0]),clean(r[9]),clean(secondary[i+1]?.[10]??secondary[i+1]?.[8])])};
+ return {columns:["Предмет","Категория","FBW, %","FBS, %","Средняя комиссия, %"],rows:primary.slice(1).filter(r=>r[0]).map(r=>r.slice(0,5).map(clean))};
 }
 export default function TariffTablesClient({initialKind}:{initialKind:"commissions"|"logistics"}){
  const [kind,setKind]=useState(initialKind);
@@ -35,7 +29,8 @@ export default function TariffTablesClient({initialKind}:{initialKind:"commissio
  useEffect(()=>{fetch("/api/unit-economics?kind=meta",{cache:"no-store"}).then(r=>r.json()).then(x=>setAnalyst(x.analyst===true)).catch(()=>{})},[]);
  useEffect(()=>{
   let active=true;setLoading(true);setError("");setData([]);setPreview(null);setSearch("");
-  Promise.all(getKeys(market,kind).map(key=>fetch("/api/unit-economics?kind=rates&table="+key,{cache:"no-store"}).then(async res=>{const j=await res.json();if(!res.ok)throw Error(j.error||"Ошибка чтения тарифов");return j as TariffPayload})))
+  if(kind==="commissions"&&market!=="wb")return;
+  Promise.all([kind==="logistics"?market+"-logistics":"wb"].map(key=>fetch("/api/unit-economics?kind=rates&table="+key,{cache:"no-store"}).then(async res=>{const j=await res.json();if(!res.ok)throw Error(j.error||"Ошибка чтения тарифов");return j as TariffPayload})))
    .then(values=>{if(active){setData(values);setLoading(false)}}).catch(err=>{if(active){setError(String(err));setLoading(false)}});
   return()=>{active=false};
  },[market,kind]);
@@ -67,6 +62,7 @@ export default function TariffTablesClient({initialKind}:{initialKind:"commissio
   <div className="unit-market-row">
    <UnitEconomicsFilters market={market} onMarket={setMarket}/>
   </div>
+  {kind==="commissions"&&market!=="wb"?<CommissionTable key={market} market={market} analyst={analyst}/>:<>
   <div className="unit-table-toolbar"><div className="unit-table-title">{kind==="commissions"?"Комиссии по категориям":"Логистика и хранение"} <span>{rows.length} строк</span></div><div className="unit-toolbar-right"><input className="workspace-search-field" value={search} onChange={e=>setSearch(e.target.value)} aria-label="Поиск по тарифам"/></div></div>
   {loading?<p className="unit-loading">Загружаю справочники...</p>:error?<p className="unit-warning">{error}</p>:<div className="unit-table-scroller"><table className="unit-data-table"><thead><tr>{view.columns.map((c,i)=><th key={i}>{c}</th>)}</tr></thead><tbody>{rows.map((row,i)=><tr key={i}>{row.map((v,j)=><td key={j}>{v}</td>)}</tr>)}{!rows.length&&<tr><td colSpan={view.columns.length}>Нет данных</td></tr>}</tbody></table></div>}
   <div className="unit-import-section"><h2>Загрузка файлов тарифов {MARKET_NAMES[market]}</h2><p>Форматы исходных выгрузок площадок. Сначала проверяется структура файла; существующие тарифы при выборе файла не изменяются.</p>
@@ -75,5 +71,6 @@ export default function TariffTablesClient({initialKind}:{initialKind:"commissio
   {fileError&&<p className="unit-warning" role="alert">{fileError}</p>}
   {preview&&<div className="unit-preview"><b>Файл: {preview.name}</b><p>Строк: {preview.rows}, столбцов: {preview.columns}. Предварительная проверка выполнена. <strong>Новые комиссии ещё не применены.</strong></p><div className="unit-table-scroller"><table className="unit-data-table"><tbody>{preview.sample.map((row,i)=><tr key={i}>{row.slice(0,10).map((v,j)=><td key={j}>{v}</td>)}</tr>)}</tbody></table></div><p>{analyst?"Окончательное обновление следует выполнять после сверки ставок в исходной Google-таблице.":"Обновление тарифов доступно только роли «Аналитик»."}</p></div>}
   </div>
+  </>}
  </section>;
 }

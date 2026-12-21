@@ -375,3 +375,69 @@ test("Существующие КП: правильные падежи, касс
  assert.equal(cotton.attributes["Количество палочек"],"1000 шт.");
  assert.match(cotton.fullName,/в общей ПЭ упаковке/);
 });
+
+test("Локальные справочники, ставки на границах цен и сохранённые расчёты",async t=>{
+ const cwd=process.cwd();
+ const tmp=fs.mkdtempSync(path.join(require("node:os").tmpdir(),"panda-rates-"));
+ process.chdir(tmp);
+ t.after(()=>{process.chdir(cwd);fs.rmSync(tmp,{recursive:true,force:true})});
+ const {currentBook,updateBook}=require("../lib/unit-economics/commission-store.ts");
+ const {compareSheet,exportHeader}=require("../lib/unit-economics/commission-format.ts");
+ const {matchProduct,categorySettings,searchMarketplaceCategories,marketplaceCategories}=require("../lib/unit-economics/marketplace-category-registry.ts");
+ const oz=currentBook("ozon"),ym=currentBook("ym");
+ assert.equal(oz.rows.length,9308);
+ assert.equal(ym.rows.length,13429);
+ assert.equal((await marketplaceCategories("ozon")).length,9113);
+ assert.equal((await marketplaceCategories("ym")).length,13164);
+ const cotton="Набор ватных палочек, 1200 шт., 3 зип-лок по 400 шт.";
+ const ozon=matchProduct("ozon",cotton),yandex=matchProduct("ym",cotton);
+ assert.equal(ozon.category,"Ватно-бумажная продукция");
+ assert.deepEqual(ozon.insuranceFactors,{upTo300:.58,above300:.30});
+ assert.equal(yandex.name,"Ватные палочки");
+ assert.equal(matchProduct("ym","Шатры"),null);
+ assert.equal(matchProduct("ym","Бритвы и лезвия"),null);
+ assert.equal(matchProduct("ym","Ватные палочки и диски"),null);
+ assert.equal(matchProduct("ozon","Чехол для бритвы и ватные палочки"),null);
+ const tents=await searchMarketplaceCategories("ym","Шатры");
+ assert.deepEqual(tents.items.filter(x=>x.conflict).map(x=>x.rates.fby).sort(),[.49,.495]);
+ const preserved=[];
+ for(const {model,data} of [...categorySettings(ozon),...categorySettings(yandex)]){
+  for(const [priceRub,tier] of [[100,.17],[100.01,.23],[300,.23],[300.01,.52],[949.44,.52]]){
+   const manual={...full,priceRub,categoryCommissionRate:model.startsWith("ozon")?tier:.47,
+    insuranceFactor:priceRub<300?.58:.3};
+   const settings={...full,...data,priceRub};
+   const baseline=calculatePreliminary(source(),model,manual);
+   const actual=calculatePreliminary(source(),model,settings);
+   assert.equal(actual.commissionRate,model.startsWith("ym")&&priceRub<=300?.42:manual.categoryCommissionRate);
+   assert.deepEqual(actual,baseline);
+   preserved.push({model,settings,actual});
+  }
+ }
+ const xlsx=require("xlsx");
+ for(const book of [oz,ym]){
+  const file=xlsx.utils.book_new();
+  const sheet=xlsx.utils.aoa_to_sheet([exportHeader(book),...book.rows.map((row,i)=>[i+1,...row])]);
+  xlsx.utils.book_append_sheet(file,sheet,"Комиссии");
+  const input=xlsx.read(xlsx.write(file,{type:"buffer",bookType:"xlsx"}),{type:"buffer",raw:true,sheets:0});
+  const restored=xlsx.utils.sheet_to_json(input.Sheets[input.SheetNames[0]],{header:1,raw:false,defval:"",blankrows:true});
+  assert.deepEqual(compareSheet(book,restored),[]);
+ }
+ const grid=[exportHeader(oz),...oz.rows.map((v,i)=>[String(i+1),...v])];
+ assert.deepEqual(compareSheet(oz,grid),[]);
+ assert.throws(()=>compareSheet(oz,grid.slice(0,1600)),/отсутствуют/);
+ assert.throws(()=>compareSheet(ym,grid),/актуальный/);
+ const n=grid.findIndex(r=>r[1]==="Ватные палочки");
+ grid[n][6]="200%";
+ assert.throws(()=>compareSheet(oz,grid),/проценты/);
+ grid[n][6]="51%";
+ const edits=compareSheet(oz,grid);
+ assert.equal(edits.length,1);
+ assert.throws(()=>updateBook("ozon",oz.version,[{index:1,values:["51%"]}]));
+ assert.equal(currentBook("ozon").version,oz.version);
+ updateBook("ozon",oz.version,edits);
+ assert.equal(matchProduct("ozon",cotton).rates.fbo[2],.51);
+ assert.equal(matchProduct("ozon",cotton).rates.fbs[2],.52);
+ assert.throws(()=>updateBook("ozon",oz.version,edits),/изменился/);
+ for(const {model,settings,actual} of preserved)
+  assert.deepEqual(calculatePreliminary(source(),model,settings),actual);
+});
