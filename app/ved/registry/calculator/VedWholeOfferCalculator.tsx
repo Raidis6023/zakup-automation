@@ -1,5 +1,4 @@
 "use client";
-import { DiscussionLinks } from "@/app/messenger/DiscussionLinks";
 import Button from "@/app/ui/Button";
 import { DateField } from "@/app/ui/WorkspaceDateFields";
 import {useCallback,useEffect,useMemo,useRef,useState} from "react";
@@ -244,7 +243,6 @@ export default function VedWholeOfferCalculator({offerId,initialItemId,initialVe
  if(error&&!offer)return <p className="ved-offer-error">{error}</p>;
  return <div className="ved-whole-offer">
   <div className="ved-offer-heading">
-   <DiscussionLinks path={"/ved/registry/calculator?offerId="+encodeURIComponent(offerId)}/>
    <div><h2>{offer?.quote_code} · общий расчёт</h2>
     <p>{offer?.supplier_code} · КП от {offer?.quote_date}. Один расчёт на всё КП, один товар на лист Excel.</p></div>
    <a href="/ved/commercial-offers">К списку КП</a>

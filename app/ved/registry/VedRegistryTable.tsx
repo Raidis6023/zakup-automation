@@ -1,5 +1,4 @@
 "use client";
-import { DiscussionLinks } from "@/app/messenger/DiscussionLinks";
 
 import {useMemo,useState} from "react";
 import Link from "next/link";
@@ -87,7 +86,6 @@ export default function VedRegistryTable({rows:initialRows,limited,canEdit}:{
     <option value="review">Требуют доработки</option>
     <option value="new">Без расчёта</option>
    </select></label>
-   {supplier!=="all"&&<DiscussionLinks path={"/ved/registry?supplier="+encodeURIComponent(supplier)}/>}
    <label><span>Поставщик</span><select value={supplier} onChange={e=>setSupplier(e.target.value)}>
     <option value="all">Все поставщики</option>
     {suppliers.map(s=><option value={s} key={s}>{s}</option>)}
