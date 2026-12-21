@@ -17,29 +17,32 @@ function stem(s:string){
  return base.length>=3?base:s;
 }
 const tokens=(s:string)=>[...new Set(words(s).map(stem))];
-const caches=new Map<Marketplace,{rows:Entry[];index:Map<string,Term[]>}>();
+const caches=new Map<Marketplace,{rows:Entry[];labels:Set<string>;index:Map<string,Term[]>}>();
 function indexFor(market:Marketplace){
  const rows:Entry[]=market==="wb"?wb.records:marketplaceCategories(market);
  const old=caches.get(market);
- if(old?.rows===rows)return old.index;
+ if(old?.rows===rows)return old;
  const parents=new Set<string>();
  if(market==="ym")for(const row of rows){
   if(!("path" in row))continue;
   const parts=row.path.split(" / ");
   for(let i=1;i<parts.length;i++)parents.add(normalize(parts.slice(0,i).join(" / ")));
  }
+ const labels=new Set<string>();
  const index=new Map<string,Term[]>();
  for(const item of rows){
   const term:Term={item,label:normalize(item.name),tokens:tokens(item.name),
    context:new Set(tokens("path" in item?item.path:item.group)),
    parent:"path" in item&&parents.has(normalize(item.path))};
+  labels.add(term.label);
   for(const word of term.tokens){
    if(!index.has(word))index.set(word,[]);
    index.get(word)!.push(term);
   }
  }
- caches.set(market,{rows,index});
- return index;
+ const catalog={rows,labels,index};
+ caches.set(market,catalog);
+ return catalog;
 }
 const broad=new Set(["все товары","прочее","другое","комплект","набор","наборы","аксессуары","запчасти","товары","разное"]);
 const synonyms:Record<string,string>={
@@ -49,9 +52,22 @@ const synonyms:Record<string,string>={
  "нож кухонный":"кухонный нож","сковородка":"сковорода",
  "кухонный смеситель":"смеситель","смеситель для кухни":"смеситель","смеситель для раковины":"смеситель"
 };
-function query(p:ProductText,market:Marketplace){
+// Catalog names may themselves contain commas and parentheses. Prefer the longest
+// matching name before removing packaging, sizes and other trailing details.
+function catalogPrefix(title:string,labels:Set<string>){
+ const text=normalize(title);
+ if(labels.has(text))return text;
+ const breaks=[...title.slice(0,500).matchAll(/[,;\n(]/g)];
+ for(const sep of breaks.reverse()){
+  const prefix=normalize(title.slice(0,sep.index));
+  if(labels.has(prefix))return prefix;
+ }
+ return null;
+}
+function query(p:ProductText,market:Marketplace,labels:Set<string>){
  const title=p.overrides?.productType?.trim()||p.overrides?.name||p.name;
- const base=normalize(title.split(/[,;\n(]/)[0])
+ const catalogName=catalogPrefix(title,labels);
+ const base=catalogName??normalize(title.split(/[,;\n(]/)[0])
   .replace(/\s+\d+(?:[хx×*]\d+)*\s*(?:шт\.?|штук|см|мм|мл|л|кг|г|вт|м)(?:\s+в упаковке)?$/,"")
   .replace(/\s+(?:белый|белая|белое|черная|черный|черное|серый|серая)$/,"").trim();
  const details=normalize([title,p.overrides?.fullName||p.full_name,...Object.values(p.attributes??{})].join(" ").slice(0,8000));
@@ -71,12 +87,13 @@ function query(p:ProductText,market:Marketplace){
   }
  }
  if(/животн|кошек|собак/.test(details)&&!/животн|кошек|собак/.test(label))review=true;
+ if(catalogName&&!razorSet)label=catalogName;
  const shave=market==="ym"&&razorSet;
  return {label,details,review,shave};
 }
 export function classifyProduct(p:ProductText,market:Marketplace){
- const index=indexFor(market);
- const {label,details,review,shave}=query(p,market);
+ const {index,labels}=indexFor(market);
+ const {label,details,review,shave}=query(p,market,labels);
  const input=tokens(label).slice(0,24);
  const context=new Set(tokens(details));
  const terms=new Set<Term>();

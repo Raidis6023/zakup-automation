@@ -458,6 +458,10 @@ test("Классификатор проверяет все три каталог
  ];
  for(const [name,expected] of cases)
   assert.deepEqual(markets.map(m=>classifyProduct({name},m).chosen?.name??null),expected,name);
+ assert.equal(classifyProduct({name:"Холодильник, морозильник медицинский, 10 л"},"ozon").chosen.name,
+  "Холодильник, морозильник медицинский");
+ assert.equal(classifyProduct({name:"Ремни, шнуры и резинки для багажа"},"ym").chosen.name,
+  "Ремни, шнуры и резинки для багажа");
  const razor={name:"Бритвенный набор, 3 лезвия"};
  const uncertain=classifyProduct(razor,"ym");
  assert.equal(uncertain.chosen,null);
