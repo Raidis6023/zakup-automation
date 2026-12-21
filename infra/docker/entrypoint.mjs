@@ -8,9 +8,6 @@ for (const name of ["SUPABASE_SECRET_KEY", "CRON_SECRET"]) {
   process.env[name] = value;
 }
 
-// Keep the opt-in journal on the existing persistent web volume. Never use /tmp.
-process.env.PANDA_USAGE_DIRECTORY ??= "/app/.next/cache/panda-usage";
-
 // Import Next.js only after server-only credentials are loaded.
 // They must never be present during the public frontend build.
 await import("../../server.js");

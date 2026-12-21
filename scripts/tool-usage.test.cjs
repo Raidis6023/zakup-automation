@@ -225,6 +225,15 @@ test("Section demand separates views from commands, visitors from visits, and ab
 const {parseReset,scopes,matchesReset}=require("../lib/usage/reset");
 const {appearanceCounts}=require("../lib/usage/appearance");
 const {journal}=require("../lib/usage/journal");
+const {usageDirectory}=require("../lib/usage/directory");
+test("Web journal uses the persistent cache at runtime and respects operator settings",()=>{
+  const web=Object.freeze({NODE_ENV:"production",PANDA_RELEASE_SHA:"f66d189"});
+  assert.equal(usageDirectory(web),"/app/.next/cache/panda-usage");
+  assert.equal(usageDirectory({...web,PANDA_USAGE_DIRECTORY:"/data/custom"}),"/data/custom");
+  assert.equal(usageDirectory({...web,PANDA_USAGE_DIRECTORY:""}),null);
+  assert.equal(usageDirectory({NODE_ENV:"production"}),null);
+  assert.equal(usageDirectory({...web,NODE_ENV:"development"}),null);
+});
 test("Reset scopes follow menu pages, market and Krasnoyarsk calendar boundaries",()=>{
   const now=Date.parse("2026-12-21T05:32:00Z");
   for(const [period,days] of [["24h",1],["7d",7],["28d",28]]){

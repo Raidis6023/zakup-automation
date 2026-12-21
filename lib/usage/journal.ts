@@ -3,6 +3,7 @@ import { readFile, readdir, rename, unlink, writeFile, mkdir } from "node:fs/pro
 import { join } from "node:path";
 import { dayAt, shift, type Snapshot, type UsageEvent } from "./report";
 import { matchesReset, type Reset } from "./reset";
+import { usageDirectory } from "./directory";
 import type { EventRow } from "./protocol";
 
 type Member={user_id:string;system_role:string;admin_level:string|null};
@@ -197,4 +198,5 @@ export function journal(dir:string) {
     }),
   };
 }
-export const localJournal=process.env.PANDA_USAGE_DIRECTORY?journal(process.env.PANDA_USAGE_DIRECTORY):null;
+const directory = usageDirectory();
+export const localJournal = directory ? journal(directory) : null;
