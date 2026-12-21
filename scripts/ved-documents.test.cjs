@@ -1,0 +1,194 @@
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const { readFileSync } = require("node:fs");
+const { randomUUID } = require("node:crypto");
+const { PGlite } = require("@electric-sql/pglite");
+const ts = require("typescript");
+
+function load(path, imports = {}) {
+  const js = ts.transpileModule(readFileSync(path, "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const out = {};
+  new Function("exports", "require", js)(out, (k) => {
+    assert.ok(Object.hasOwn(imports, k), k);
+    return imports[k];
+  });
+  return out;
+}
+const model = load("lib/ved-documents/model.ts");
+test("VED file rules, paths, natural ordering and global search", () => {
+  assert.ok(model.fileError("invalid/test.pdf", 100));
+  assert.ok(model.fileError("abc.exe", 20));
+  assert.ok(model.fileError("invoice.pdf", 0));
+  assert.ok(model.fileError("invoice.pdf", 10000001));
+  assert.equal(model.fileError("Счёт.XLSX", 10000000), "");
+  const items = [
+    { id: "1", parent: null, size: null, name: "AVD-11" },
+    { id: "2", parent: null, size: null, name: "AVD-2" },
+    { id: "3", parent: "1", size: 100, name: "Инвойс.pdf", star: true },
+  ];
+  assert.deepEqual(model.trail(new Map(items.map((x) => [x.id, x])), "1"), [items[0]]);
+  assert.deepEqual(model.rows(items, null, "folder", "", "name", 1), [items[1], items[0]]);
+  assert.deepEqual(model.rows(items, null, "folder", "ИНВОЙС", "name", 1), [items[2]]);
+  assert.deepEqual(model.rows(items, null, "stars", "", "name", 1), [items[2]]);
+});
+
+test("VED API + migration: access, original bytes, isolation, versioning, moves and recovery", async (t) => {
+  const db = new PGlite();
+  t.after(() => db.close());
+  await db.exec(`create role anon; create role authenticated; create role service_role bypassrls;
+ create schema storage;
+ create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint);
+ create table storage.objects(bucket_id text);
+ alter table storage.objects enable row level security;
+ create policy existing on storage.objects using (true);
+ grant usage on schema storage to authenticated;
+ grant select on storage.objects to authenticated;
+ insert into storage.objects values ('ved-documents'),('other');`);
+  await db.exec(readFileSync("supabase/migrations/20261221153000_ved_document_drive.sql", "utf8"));
+  const query = async (sql, params = []) => (await db.query(sql, params)).rows;
+  assert.equal((await query("select public from storage.buckets where id='ved-documents'"))[0].public, false);
+  await db.exec("set role authenticated");
+  assert.deepEqual(await query("select bucket_id from storage.objects"), [{ bucket_id: "other" }]);
+  await assert.rejects(query("select * from ved_drive_nodes"), /permission denied/);
+  await assert.rejects(query("select ved_drive_list(null,true)"), /permission denied/);
+  await db.exec("reset role; set role service_role");
+  const files = new Map();
+  const admin = {
+    async rpc(fn, p) {
+      const params = Object.values(p);
+      try {
+        return {
+          data: (
+            await query(
+              "select " + fn + "(" + params.map((_, i) => "$" + (i + 1)).join(",") + ") as val",
+              params,
+            )
+          )[0].val,
+        };
+      } catch (error) {
+        return { error };
+      }
+    },
+    from(table) {
+      assert.equal(table, "ved_drive_nodes");
+      return {
+        select: () => ({
+          eq: (_, id) => ({
+            is: () => ({
+              maybeSingle: async () => ({
+                data: (
+                  await query("select name,bytes from ved_drive_nodes where id=$1 and deleted_at is null", [
+                    id,
+                  ])
+                )[0],
+              }),
+            }),
+          }),
+        }),
+      };
+    },
+    storage: {
+      from(bucket) {
+        assert.equal(bucket, "ved-documents");
+        return {
+          upload(id, bytes, opts) {
+            assert.equal(opts.upsert, false);
+            files.set(id, bytes);
+            return {};
+          },
+          remove(ids) {
+            ids.forEach((id) => files.delete(id));
+            return {};
+          },
+          download(id) {
+            return { data: new Blob([files.get(id)]) };
+          },
+        };
+      },
+    },
+  };
+  const editor = randomUUID(),
+    viewer = randomUUID();
+  let actor = editor;
+  class VedAccessError extends Error {
+    constructor(status) {
+      super();
+      this.status = status;
+    }
+  }
+  const api = load("app/api/ved-documents/route.ts", {
+    "@/lib/ved-documents/model": model,
+    "@/lib/ved-calculation/server-access": {
+      VedAccessError,
+      requireVedAccess(write) {
+        if (!actor || (write && actor !== editor)) throw new VedAccessError(actor ? 403 : 401);
+        return { admin, user: { id: actor }, canEdit: actor === editor };
+      },
+    },
+  });
+  const url = "http://localhost/api/ved-documents";
+  const read = (id) => api.GET(new Request(url + (id ? "?id=" + id : "")));
+  const list = async () => (await (await read()).json()).items;
+  const post = (body, headers = {}) =>
+    api.POST(
+      new Request(url, {
+        method: "POST",
+        headers: { "x-panda-drive": "1", "content-type": "application/json", ...headers },
+        body: Buffer.isBuffer(body) ? body : JSON.stringify(body),
+      }),
+    );
+  const change = async (data, status = 200) => {
+    const res = await post(data),
+      json = await res.json();
+    assert.equal(res.status, status, JSON.stringify(json));
+    return json.id;
+  };
+  const root = await change({ op: "folder", name: "Supplier" });
+  await change({ op: "folder", name: "supplier" }, 409);
+  const child = await change({ op: "folder", name: "Заказ", parent: root });
+  const item = async (id) => (await list()).find((t) => t.id === id);
+  const version = (await item(root)).updated;
+  await change({ op: "move", id: root, parent: child, version }, 400);
+  const original = Buffer.from([80, 75, 0, 255, 1]);
+  const upload = (size = original.length) =>
+    post(original, {
+      "content-type": "application/octet-stream",
+      "x-file-size": String(size),
+      "x-folder": child,
+      "x-file-name": encodeURIComponent("Расчёт.xlsx"),
+    });
+  assert.equal((await upload(original.length + 1)).status, 400);
+  assert.equal(files.size, 0);
+  const file = (await (await upload()).json()).id;
+  assert.ok(file);
+  assert.equal((await upload()).status, 409);
+  assert.equal(files.size, 1);
+  const d = await read(file);
+  assert.match(d.headers.get("content-disposition"), /^attachment/);
+  assert.deepEqual(Buffer.from(await d.arrayBuffer()), original);
+  await change({ op: "rename", id: file, name: "Файл.pdf", version: (await item(file)).updated }, 400);
+  actor = viewer;
+  await change({ op: "folder", name: "Bad" }, 403);
+  assert.equal((await upload()).status, 403);
+  await change({ op: "star", id: file });
+  assert.equal((await item(file)).star, true);
+  actor = null;
+  assert.equal((await read(file)).status, 401);
+  actor = editor;
+  assert.equal((await item(file)).star, false);
+  await change({ op: "trash", id: root, version });
+  assert.equal((await read(file)).status, 404);
+  assert.equal((await list()).length, 1);
+  assert.equal((await upload()).status, 404);
+  assert.equal(files.size, 1);
+  actor = viewer;
+  assert.deepEqual(await list(), []);
+  actor = editor;
+  await change({ op: "restore", id: root, version }, 409);
+  await change({ op: "restore", id: root, version: (await item(root)).updated });
+  await change({ op: "move", id: file, parent: null, version: (await item(file)).updated });
+  assert.equal((await item(file)).parent, null);
+  assert.deepEqual(Buffer.from(await (await read(file)).arrayBuffer()), original);
+});
