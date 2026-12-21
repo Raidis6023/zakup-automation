@@ -1159,6 +1159,8 @@ export default async function YandexMarketPage() {
     );
 
 
+  // The catalog, Excel export and ENOT counters share the active set.
+  // Historical sales and stock totals above still use the original ledger.
   const activeProducts =
     products.filter(
       product =>
@@ -1167,7 +1169,7 @@ export default async function YandexMarketPage() {
 
 
   const unlinkedProducts =
-    products.filter(
+    activeProducts.filter(
       product =>
         !product.master_code
         ?.trim()
@@ -1175,7 +1177,7 @@ export default async function YandexMarketPage() {
 
 
   const linkedProductsCount =
-    products.length
+    activeProducts.length
     -
     unlinkedProducts.length;
 
@@ -1295,7 +1297,7 @@ export default async function YandexMarketPage() {
   const productTableItems:
     YandexProductsTableItem[] =
 
-      products.map(
+      activeProducts.map(
         product => {
 
           const metrics =
