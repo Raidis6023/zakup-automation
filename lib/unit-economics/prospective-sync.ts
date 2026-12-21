@@ -1,4 +1,4 @@
-import {matchProduct,categorySettings} from "./marketplace-category-registry";
+import {automaticSettings} from "./product-classifier";
 /**
  * Синхронизация сохранённых версий ВЭД с расчётной юнит-экономикой.
  * Вызывается после POST обоих калькуляторов и повторно из очереди.
@@ -41,6 +41,13 @@ function extractInputs(type:VedEventKind,data:Record<string,unknown>):Pending[]{
    itemId:typeof v.itemId==="string"?v.itemId:null
   };
  });
+}
+export function calculateWithSettings(source:PreliminarySource,model:typeof PRELIMINARY_MODELS[number],settings:PreliminarySettings){
+ const target=suggestPreliminaryTargetPrice(source,model,settings);
+ const selectedPrice=typeof settings.priceRub==="number"&&settings.priceRub>0?settings.priceRub:target.priceRub;
+ const result=calculatePreliminary(source,model,{...settings,...(selectedPrice===null?{}:{priceRub:selectedPrice})});
+ result.targetPriceRub=target.priceRub;
+ return result;
 }
 function reason(e:unknown){return e instanceof Error?e.message:String(e)}
 const ready=(results:readonly{ok:boolean}[])=>results.every(x=>x.ok);
@@ -150,12 +157,10 @@ export async function syncUnitFromVedVersion(db:Db,type:VedEventKind,versionId:s
    for(const p of products){
     if(before.has(p.article))continue;
     const item=relevant.find(x=>x.article===p.article)!;
-    for(const market of ["ozon","ym"] as const){
-     const category=matchProduct(market,item.name);
-     if(!category)continue;
-     const pair=categorySettings(category);
+    for(const market of ["ozon","wb","ym"] as const){
+     const pair=automaticSettings({name:item.name,full_name:item.naming?.fullName,attributes:item.naming?.attributes},market);
      if(pair.some(x=>settingsMap.has(p.id+":"+x.model)))continue;
-     for(const {model,data} of pair)seed.push({product_id:p.id,model,data:{...data,categorySource:"panda-auto"},revision:1});
+     for(const {model,data} of pair)seed.push({product_id:p.id,model,data,revision:1});
     }
    }
    if(seed.length){
@@ -178,13 +183,7 @@ export async function syncUnitFromVedVersion(db:Db,type:VedEventKind,versionId:s
      let result:ReturnType<typeof calculatePreliminary>;
      try{
       const settings=(config?.data||{}) as PreliminarySettings;
-      const target=suggestPreliminaryTargetPrice(source,model,settings);
-      const selectedPrice=typeof settings.priceRub==="number"&&settings.priceRub>0
-        ?settings.priceRub:target.priceRub;
-      result=calculatePreliminary(source,model,{
-       ...settings,...(selectedPrice===null?{}:{priceRub:selectedPrice})
-      });
-      result.targetPriceRub=target.priceRub;
+      result=calculateWithSettings(source,model,settings);
      }catch(e){
       const fallback=calculatePreliminary(source,model,{});
       result={...fallback,status:"needs_input",missing:[...fallback.missing,"Ошибка настроек: "+reason(e)]};

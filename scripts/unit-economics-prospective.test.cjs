@@ -441,3 +441,74 @@ test("Локальные справочники, ставки на границ�
  for(const {model,settings,actual} of preserved)
   assert.deepEqual(calculatePreliminary(source(),model,settings),actual);
 });
+
+test("Классификатор проверяет все три каталога, а не угадывает ставку по похожему слову",()=>{
+ const {classifyProduct}=require("../lib/unit-economics/product-classifier.ts");
+ const markets=["ozon","wb","ym"];
+ const cases=[
+  ["Смеситель для кухни",["Смеситель","Смесители","Смесители"]],
+  ["Ножницы для кухни",["Ножницы кухонные","Ножницы кухонные","Ножницы кухонные"]],
+  ["Подставка для ноутбука",["Подставка для ноутбука","Подставки для ноутбуков","Подставки для ноутбуков"]],
+  ["Электрочайник, 2 л",["Электрический чайник","Чайники электрические","Чайники электрические"]],
+  ["Сковорода, 24 см",["Сковорода","Сковороды","Сковороды"]],
+  ["Набор ватных палочек, 1200 шт.",Array(3).fill("Ватные палочки")],
+  ["Бритвенный набор, 4 шт. в упаковке, 6 лезвий",["Набор для бритья","Бритвенные наборы",null]],
+  ["Чехол для бритвы",[null,"Чехлы для бритв",null]],
+  ["Неизвестный предмет ABC-987654",[null,null,null]]
+ ];
+ for(const [name,expected] of cases)
+  assert.deepEqual(markets.map(m=>classifyProduct({name},m).chosen?.name??null),expected,name);
+ const razor={name:"Бритвенный набор, 3 лезвия"};
+ const uncertain=classifyProduct(razor,"ym");
+ assert.equal(uncertain.chosen,null);
+ assert.deepEqual(uncertain.suggestions.map(s=>s.name),["Бритвенные станки мужские","Бритвы и лезвия"]);
+ assert.equal(classifyProduct({...razor,attributes:{назначение:"для мужчин"}},"ym").chosen.name,"Бритвенные станки мужские");
+ assert.equal(classifyProduct({...razor,full_name:"женский"},"ym").chosen,null);
+ assert.equal(classifyProduct({name:"Шатры"},"ym").chosen,null);
+ assert.equal(classifyProduct({name:"Кружка"},"ozon").chosen,null);
+ assert.equal(classifyProduct({name:"Товар",overrides:{productType:"Сковорода"}},"wb").chosen.name,"Сковороды");
+});
+
+test("Старые карточки: обработка за пределами таблицы, цены и ручные категории, повтор без записей",async()=>{
+ const {classifyExisting}=require("../lib/unit-economics/classify-existing.ts");
+ const f=source();
+ const products=Array.from({length:21},(_,i)=>({id:String(i).padStart(2,"0"),article:"test"+i,
+  name:i===20?"Бритвенный набор, 4 шт. в упаковке, 6 лезвий":"Неизвестное изделие",
+  input_data:f.input,result_data:f.result,source_version_id:"version",source_type:"whole",edit_revision:3}));
+ const settings=[
+  {model:"ozon-fbo",product_id:"20",revision:4,data:{priceRub:859,buyoutRate:.9}},
+  {model:"wb-fbw",product_id:"20",revision:5,data:{categoryId:"Вручную",categoryCommissionRate:.33}},
+ ];
+ const manual=JSON.stringify(settings[1]);
+ const calculations=PRELIMINARY_MODELS.map(model=>({model,product_id:"20",source_version_id:"version",
+  computed_at:"initial",status:"needs_input",missing:calculatePreliminary(f,model,{}).missing}));
+ const history=[];
+ const tables={unit_ved_products:products,unit_ved_settings:settings,unit_ved_calculations:calculations,unit_ved_history:history};
+ let writes=0;
+ const db={from(table){
+  const base=tables[table];let rows=base.slice(),update=null;
+  return {select(){return this},eq(k,v){rows=rows.filter(r=>r[k]===v);return this},
+   gt(k,v){rows=rows.filter(r=>r[k]>v);return this},order(){return this},
+   in(k,v){rows=rows.filter(r=>v.includes(r[k]));return this},limit(n){rows=rows.slice(0,n);return this},
+   update(v){update=v;return this},upsert(v){base.push(v);rows=[v];writes++;return this},
+   get data(){if(update){rows.forEach(r=>Object.assign(r,update));writes+=rows.length}return rows}};
+ }};
+ const batch=await classifyExisting(db,null);
+ assert.equal(batch.checked,20);
+ assert.equal(batch.changed,0);
+ assert.equal(writes,0);
+ const last=await classifyExisting(db,batch.next);
+ assert.equal(last.changed,1);
+ assert.equal(last.next,null);
+ assert.equal(JSON.stringify(settings[1]),manual);
+ assert.equal(settings[0].data.priceRub,859);
+ assert.equal(settings[0].data.categoryType,"Набор для бритья");
+ assert.equal(settings[0].data.buyoutRate,.9);
+ assert.equal(settings.length,3);
+ assert.equal(history.length,2);
+ assert.equal(calculations[0].result_data.priceRub,859);
+ assert.equal(calculations[0].result_data.commissionRate,settings[0].data.ozonCommissionRates.above300);
+ const before=writes;
+ assert.equal((await classifyExisting(db,batch.next)).changed,0);
+ assert.equal(writes,before);
+});
