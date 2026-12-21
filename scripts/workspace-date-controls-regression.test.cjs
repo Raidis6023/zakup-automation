@@ -17,6 +17,9 @@ assert.ok(shared.includes('role="listbox"'), "Year/month must expose listbox");
 assert.ok(css.includes("background: var(--picker-accent)"), "Selected dates use shared accent");
 assert.ok(css.includes("var(--ws-surface"), "Calendar follows theme tokens");
 const targets = [
+  "app/tasks/TaskComposer.tsx",
+  "app/tasks/Workspace.tsx",
+  "app/messenger/Hub.tsx",
   "app/ozon/financier/OzonRowRates.tsx",
   "app/ved/references/VedTariffEditor.tsx",
   "app/components/finance/KeywordAnalyticsClient.tsx",
@@ -36,6 +39,10 @@ for (const file of targets) {
   assert.ok(content.includes("DateField"), file + " must use shared calendar");
   assert.ok(!content.includes('type="date"'), file + " must not open native browser calendar");
 }
+const messaging = get("app/messenger/Hub.tsx");
+assert.equal(messaging.match(/<DateTimeField localTime/g)?.length, 2, "Schedule and reschedule use local time");
+assert.doesNotMatch(messaging, /type="datetime-local"/);
+assert.match(get("app/tasks/TaskComposer.tsx"), /<TimeField/);
 const notes = get("app/tasks/TasksBoard.tsx");
 assert.ok(notes.includes("<DateTimeField"), "Notes must use shared date/time");
 assert.ok(!notes.includes('type="datetime-local"'), "Native date/time control remains");

@@ -1,4 +1,4 @@
-/* PANDA finance presentation contract. Only the three financier screens
+/* PANDA finance presentation contract. The financier screens and keyword report
    opt in. Keep numerical calculations, data visibility and table geometry
    independent from these visual rules. */
 .home-shell[data-accent-area] .ozf-workspace-finance {
@@ -271,17 +271,33 @@
   .home-shell[data-accent-area] .ozf-workspace-finance .ozf-kpi-grid { grid-template-columns: repeat(auto-fit,minmax(min(100%,130px),1fr)); }
 }
 
-/* The native KM select formerly had 12px vertical padding while dates
-   used the shared picker button. Align all filter fields and actions to
-   one compact control height, without changing their values/handlers. */
-.home-shell[data-accent-area] .ozf-workspace-finance .ozf-filters label > :is(select, input:not([type="checkbox"]):not([type="radio"]), button[data-workspace-field]),
-.home-shell[data-accent-area] .ozf-workspace-finance .ozf-filters > .ozf-btn {
+/* Keep compact filters and secondary actions beside a standard primary action. */
+.home-shell[data-accent-area] .ozf-workspace-finance .ozf-filters label > :is(select, input:not([type="checkbox"]):not([type="radio"]), button[data-workspace-field]) {
   box-sizing: border-box;
   height: var(--ui-control-height-compact);
   min-height: var(--ui-control-height-compact);
   padding-block: 0;
   font-size: var(--ui-font-size-compact) !important;
   line-height: 1.25 !important;
+}
+.home-shell[data-accent-area] .ozf-workspace-finance .ozf-filters > .ozf-btn {
+  font: var(--ui-font-control) !important;
+  padding-block: 0;
+  min-height: var(--ui-control-height-compact);
+}
+.home-shell[data-accent-area] .ozf-workspace-finance .ozf-filters > .ozf-btn.ozf-primary {
+  min-height: var(--ui-control-height);
+  border-color: var(--button);
+}
+.home-shell[data-accent-area] .ozf-keywords .ozf-panel > h1 {
+  font: var(--ui-font-page);
+  margin: var(--ui-space-4) 0 var(--ui-space-2);
+  color: var(--ws-text);
+}
+.ozf-keywords .ozf-panel > a.ozf-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
 }
 .home-shell[data-accent-area] .ozf-workspace-finance .ozf-filters label > select {
   padding-inline-start: 10px;

@@ -20,7 +20,7 @@
   gap: var(--ui-control-gap);
 }
 .china-plan-heading { justify-content: space-between; }
-.china-plan-heading h2 { font-size: var(--ui-panel-title-size); font-weight: 750; margin: 0; }
+.china-plan-heading h2 { font: var(--ui-font-panel); margin: 0; }
 .china-plan-panel p { margin-block: 6px; }
 /* Align the information circle with the calculation button, even when
    the form renders an error message below the button. */
@@ -29,10 +29,11 @@
 .china-plan-actions .zakup-calc-info-trigger,
 .china-plan-actions .zakup-calculate-form > .primary-button {
   box-sizing: border-box;
-  height: var(--ui-control-height-compact);
-  min-height: var(--ui-control-height-compact);
+  height: var(--ui-control-height);
+  min-height: var(--ui-control-height);
 }
-.china-plan-actions .zakup-calc-info-trigger { width: var(--ui-control-height-compact); }
+.china-plan-actions .zakup-calc-info-trigger { width: var(--ui-control-height); }
+.china-plan-actions .zakup-calculate-form > .primary-button { font: var(--ui-font-control); }
 .china-plan-panel progress {
   display: block;
   width: 100%;

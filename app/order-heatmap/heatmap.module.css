@@ -17,7 +17,7 @@
 .note { font-size: var(--ui-font-size-compact); color: var(--ws-text-muted); margin: 12px 0 0; line-height: 1.45; }
 .alert { border-left: 3px solid var(--ui-feedback-error); color: var(--ui-feedback-error); padding: 8px 12px; font-size: var(--ui-font-size); }
 .chartHeader { display: flex; align-items: start; justify-content: space-between; gap: var(--ui-control-gap); flex-wrap: wrap; }
-.chartHeader h2 { margin: 0; font-size: var(--ui-panel-title-size); font-weight: 700; color: var(--ws-text); }
+.chartHeader h2 { margin: 0; font: var(--ui-font-panel); color: var(--ws-text); }
 .chartHeader p { margin: 5px 0 0; font-size: var(--ui-font-size-compact); color: var(--ws-text-muted); }
 .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: var(--ui-font-size-compact); }
 .legend > span { display: flex; gap: 6px; align-items: center; }
@@ -58,7 +58,7 @@
 .filters .field:has(> button[data-workspace-field="choice"]) {
   min-width: min(100%, 210px);
 }
-.filters > button { min-height: var(--ui-control-height-compact); height: var(--ui-control-height-compact); padding-block: 0; }
+.filters:not(:has(.article)) > button { min-height: var(--ui-control-height-compact); height: var(--ui-control-height-compact); padding-block: 0; }
 
 .panel .alert {
   margin: var(--ui-control-gap) 0 0;

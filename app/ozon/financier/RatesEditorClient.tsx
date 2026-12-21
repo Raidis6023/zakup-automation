@@ -1,4 +1,6 @@
 "use client";
+
+import { useConfirmAction } from "@/app/ui/ConfirmAction";
 import { DateField } from "@/app/ui/WorkspaceDateFields";
 import { FINANCE_TARIFF_EFFECTIVE_FROM } from '@/lib/finance-tariff-date';
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -25,6 +27,7 @@ async function execute(payload: Record<string,unknown>) {
   return result;
 }
 export default function RatesEditorClient() {
+  const ask = useConfirmAction();
   const fileInput=useRef<HTMLInputElement>(null);
   const [rates,setRates]=useState<Rate[]>([]);
   const [loaded,setLoaded]=useState(false);
@@ -81,7 +84,7 @@ export default function RatesEditorClient() {
   }
   async function uploadWorkbook(file:File){
     if(!effectiveDate){setError("Сначала укажите дату начала действия данных");return;}
-    if(!window.confirm(
+    if(!await ask("Импортировать",
       "Импорт "+file.name+" заменит тарифы и назначение КМ для совпавших товаров на дату "+effectiveDate+". Продолжить?"
     ))return;
     setBusy(true);setError("");setMessage("");

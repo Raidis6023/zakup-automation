@@ -1,5 +1,7 @@
 "use client";
 
+import { useConfirmAction } from "@/app/ui/ConfirmAction";
+
 import {
   useEffect,
   useRef,
@@ -666,6 +668,7 @@ export default function OzonFboSupplyClient({
   totalNeedUnits:
     number;
 }) {
+  const ask = useConfirmAction();
 
   const router =
     useRouter();
@@ -1510,7 +1513,7 @@ export default function OzonFboSupplyClient({
 
 
     if (
-      !window.confirm(
+      !await ask("Пересоздать заявку",
         `Пересоздать заявку «${clusterName}»? Текущая заявка в Ozon будет отменена, после чего сразу создастся новая.`
       )
     ) {
@@ -1640,7 +1643,7 @@ export default function OzonFboSupplyClient({
 
 
     if (
-      !window.confirm(
+      !await ask("Удалить заявку",
         `Удалить заявку «${clusterName}» в Ozon? После подтверждения её можно будет создать заново.`
       )
     ) {

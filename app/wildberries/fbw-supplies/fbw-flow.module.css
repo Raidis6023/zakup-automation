@@ -1,16 +1,15 @@
 .wizard{max-width:1480px;margin:24px auto;padding:0 20px 50px;color:var(--ws-text);font-family:inherit}
-.hero{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:20px;padding:30px 34px;background:var(--ws-surface);border:1px solid var(--ws-border);border-radius:18px}
+.hero{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:20px;padding:30px 34px;background:var(--ws-surface);border:1px solid var(--ws-border);border-radius:var(--ui-surface-radius)}
 .hero > :first-child{flex:1 1 360px;min-width:0}
 @media(max-width:700px){.hero > :first-child{flex:auto}}
-.eyebrow{font-size:11px;letter-spacing:1.4px;color:var(--ws-icon);font-weight:700;margin-bottom:10px}
-.hero h1{font-size:30px;font-weight:750;margin:0 0 10px;color:var(--ws-text)}
+.hero h1{font:var(--ui-font-page);margin:0 0 10px;color:var(--ws-text)}
 .hero p{color:var(--ws-text-secondary);margin:0;max-width:930px;line-height:1.5}
 .badge{background:var(--ws-surface-soft);color:var(--ws-text);padding:10px 16px;border-radius:999px;font-size:12px;white-space:nowrap}
 .steps{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:20px 0}
 .steps span{padding:14px 20px;background:var(--ws-surface-soft);border-radius:10px;border:1px solid var(--ws-border);font-size:13px;color:var(--ws-text-secondary)}
-.panel{border:1px solid var(--ws-border);background:var(--ws-surface);border-radius:16px;margin:18px 0;padding:24px 28px}
+.panel{border:1px solid var(--ws-border);background:var(--ws-surface);border-radius:var(--ui-surface-radius);margin:18px 0;padding:24px 28px}
 .panel header{display:flex;align-items:flex-start;gap:14px;margin-bottom:20px}
-.panel header h2{font-size:21px;color:var(--ws-text);font-weight:720;margin:0 0 5px}
+.panel header h2{font:var(--ui-font-section);color:var(--ws-text);margin:0 0 5px}
 .panel header p{font-size:13px;color:var(--ws-text-secondary);line-height:1.55;margin:0}
 .number{display:flex;align-items:center;justify-content:center;flex-shrink:0;background:var(--button);border:1px solid var(--ws-blue);color:var(--button-text);width:34px;height:34px;border-radius:9px;font-weight:700}
 .primary{background:var(--button);color:var(--button-text);padding:11px 18px;border:1px solid var(--ws-blue);border-radius:8px;font-weight:650;cursor:pointer}
@@ -63,7 +62,7 @@
 .confirm{display:flex;flex-direction:column;gap:6px;border:1px solid var(--ui-feedback-success);background:color-mix(in srgb, var(--ui-feedback-success) 12%, var(--ws-surface));border-radius:10px;padding:16px;margin:16px 0}
 .confirm span{font-size:13px;color:var(--ui-feedback-success)}
 @media(max-width:1000px){.locations{grid-template-columns:repeat(2,1fr)}.calendar{grid-template-columns:repeat(4,1fr)}}
-@media(max-width:700px){.hero{flex-direction:column}.steps{grid-template-columns:repeat(2,1fr)}.two,.locations{grid-template-columns:1fr}.metrics{grid-template-columns:repeat(2,1fr)}.calendar{grid-template-columns:repeat(2,1fr)}.panel{padding:18px 14px}.hero{padding:20px}.hero h1{font-size:24px}}
+@media(max-width:700px){.hero{flex-direction:column}.steps{grid-template-columns:repeat(2,1fr)}.two,.locations{grid-template-columns:1fr}.metrics{grid-template-columns:repeat(2,1fr)}.calendar{grid-template-columns:repeat(2,1fr)}.panel{padding:18px 14px}.hero{padding:20px}}
 
 .filters{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:12px 0 20px}
 .filters button{border:1px solid var(--ws-border);background:var(--ws-surface-soft);color:var(--ws-text);border-radius:8px;padding:9px 12px;cursor:pointer}

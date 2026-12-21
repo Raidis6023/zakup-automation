@@ -159,7 +159,7 @@ export default function FbwSupplyWizard(){
  }
  return <div className={styles.wizard}>
    <div className={styles.hero}>
-     <div><div className={styles.eyebrow}>ЗАКУП / WILDBERRIES / FBW</div><h1>Формирование поставки FBW</h1>
+     <div><h1>Формирование поставки FBW</h1>
        <p>Расчёт по всей России → тип упаковки → проверка точек сдачи → выбор даты. По образцу Ozon, но с правилами Wildberries.</p></div>
      <MarketplaceCabinets market="wildberries" />
      <span className={styles.badge}>Подбор · без списания и бронирования</span>

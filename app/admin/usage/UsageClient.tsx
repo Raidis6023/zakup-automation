@@ -1,5 +1,7 @@
 "use client";
 
+import { useConfirmAction } from "@/app/ui/ConfirmAction";
+
 import UsageReset from "./UsageReset";
 import { appearanceNames } from "@/lib/usage/appearance";
 import { Fragment, useEffect, useState } from "react";
@@ -140,13 +142,15 @@ function collectionStatus(data: Data) {
   return ["Сбор включён", "С "+date(data.start!)+(data.verified?" · Сверка выполнена":" · Ожидается сверка")+
     (data.coverage==="before"?" · Выбран период до запуска":data.coverage==="gap"?" · Период неполный":"")];
 }
+const actionLabels = { start: "Включить сбор", stop: "Остановить сбор", verify: "Подтвердить сверку" };
 const confirmText={
   start:"Подтверждаю, что сотрудники уведомлены о цели и составе сбора, а права и источники данных сверены. Включить сбор?",
-  stop:"Остановить сбор? Новые события перестанут приниматься. История сохраняется в пределах срока хранения.",
+  stop:"Новые события перестанут приниматься. История сохраняется в пределах срока хранения.",
   verify:"Подтверждаю, что своды сверены с журналами и права проверены. Подтвердить сверку?",
 };
 const emptyFilters={section:"",role:"",market:"",entry:"",state:"",mode:""};
 export default function UsageClient({today}:{today:string}){
+  const ask = useConfirmAction();
   const [filters,setFilters]=useState({...emptyFilters,from:shift(today,-29),to:today});
   const [search,setSearch]=useState("");
   const [revision,refresh]=useState(0);
@@ -176,7 +180,7 @@ export default function UsageClient({today}:{today:string}){
     return ()=>{clearTimeout(timer);controller.abort();};
   },[revision,filters]);
   async function control(command:keyof typeof confirmText){
-    if(!confirm(confirmText[command]))return;
+    if (!await ask(actionLabels[command], confirmText[command])) return;
     setPending(true);
     try{
       const res=await fetch("/api/admin/usage",{method:"POST",headers:{"Content-Type":"application/json"},

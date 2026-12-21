@@ -1,4 +1,6 @@
 "use client";
+
+import { useConfirmAction } from "@/app/ui/ConfirmAction";
 import {useFinanceState,useInitialReport} from '../../components/finance/finance-view';
 import { DateField } from "@/app/ui/WorkspaceDateFields";
 import Link from "next/link";
@@ -70,6 +72,7 @@ async function post(body: Record<string, unknown>) {
   return data;
 }
 export default function FinancierClient() {
+  const ask = useConfirmAction();
   const [data, setData] = useFinanceState<FinanceReport | null>("report",null);
   const [from, setFrom] = useState(() => data?.from ?? isoShift(-7));
   const [to, setTo] = useState(() => data?.to ?? isoShift(-1));
@@ -319,7 +322,7 @@ export default function FinancierClient() {
   async function syncPeriod(missingOverride?:string[]):Promise<boolean> {
     if (!data && !missingOverride) return false;
     const forceRefresh = !missingOverride && data?.missing_days.length === 0;
-    if (forceRefresh && !window.confirm("Все дни загружены. Перезапустить финансовую синхронизацию за выбранный период?")) return false;
+    if (forceRefresh && !await ask("Перезапустить", "Все дни загружены. Перезапустить финансовую синхронизацию за выбранный период?")) return false;
     const days = missingOverride ?? (forceRefresh ? listDays(from, to) : (data?.missing_days ?? []));
     setBusy(true); setError("");
     let completed = 0;

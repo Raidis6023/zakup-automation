@@ -1,6 +1,6 @@
 .panel { border: 1px solid var(--ws-border); border-radius: var(--ui-surface-radius); padding: var(--ui-surface-section-padding); background: var(--ws-surface); color: var(--ws-text); font: inherit; font-size: var(--ui-font-size); min-width: 0; }
 .toolbar { display: flex; justify-content: space-between; align-items: center; gap: var(--ui-control-gap); flex-wrap: wrap; }
-.toolbar h2 { margin: 0; font-size: var(--ui-panel-title-size); font-weight: 700; color: var(--ws-text); }
+.toolbar h2 { margin: 0; font: var(--ui-font-panel); color: var(--ws-text); }
 .toolbar p, .note { margin: 5px 0 0; color: var(--ws-text-muted); font-size: var(--ui-font-size-compact); line-height: 1.45; }
 .alert { border-left: 3px solid var(--ui-feedback-error); color: var(--ui-feedback-error); padding: 8px 12px; }
 .scroll { overflow-x: auto; margin-top: 14px; border: 1px solid var(--ws-border); border-radius: var(--ui-surface-radius); }

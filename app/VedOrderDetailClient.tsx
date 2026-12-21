@@ -1,4 +1,6 @@
 "use client";
+
+import { useConfirmAction } from "@/app/ui/ConfirmAction";
 import { track } from "@/lib/usage/client";
 
 
@@ -976,6 +978,7 @@ export default function VedOrderDetailClient(
     workflowActions?: ReactNode;
   }
 ) {
+  const ask = useConfirmAction();
 
   const [
     data,
@@ -1542,7 +1545,7 @@ export default function VedOrderDetailClient(
   }
 
   async function removeManualItem(itemId: string) {
-    if (removingItemId || !window.confirm("Удалить добавленный товар из черновика заказа?")) {
+    if (removingItemId || !await ask("Удалить товар", "Удалить добавленный товар из черновика заказа?")) {
       return;
     }
     setRemoveError("");

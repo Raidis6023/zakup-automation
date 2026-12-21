@@ -256,13 +256,17 @@ test("Appearance counts the latest allowed value per person and never accepts fr
   assert.deepEqual(appearanceCounts(events,true),{palettes:[],wallpapers:[]});
 });
 test("Persistent journal stays off by default, deduplicates, erases actual records and ignores retries",async t=>{
-  const dir=fs.mkdtempSync(require("node:path").join(require("node:os").tmpdir(),"panda-usage-"));
-  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const volume=fs.mkdtempSync(require("node:path").join(require("node:os").tmpdir(),"panda-usage-"));
+  const dir=require("node:path").join(volume,"panda-usage");
+  t.after(()=>fs.rmSync(volume,{recursive:true,force:true}));
   const j=journal(dir);
   const save=rows=>j.record(uid,"manager",true,rows);
   assert.equal(await j.status(),null);
   assert.equal(await save([row]),false);
+  assert.equal(fs.existsSync(dir),false);
   assert.equal(await j.control("start",[{user_id:uid,system_role:"manager",admin_level:"admin"}]),true);
+  assert.equal(await journal(dir).status(),true);
+  if(process.platform!=="win32")assert.equal(fs.statSync(dir).mode&0o777,0o700);
   const at=new Date().toISOString(),today=dayAt();
   const read=()=>journal(dir).snapshot(shift(today,-1),today);
   const a={...row,at,id:"mp.finance",stage:"visit",action:"page",market:"ozon"};
