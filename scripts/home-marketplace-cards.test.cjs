@@ -26,7 +26,7 @@ function checkLayout(layout) {
   const reserve = assistantReserve(boardWidth, boardHeight, viewportWidth);
   for (const id of METRIC_IDS) {
     const card = layout[id];
-    assert.ok(card.width >= baseWidth, id + " width cannot drop below original");
+    assert.ok(card.width >= mod.exports.minimumCardWidth(baseWidth), id + " width below legible minimum");
     assert.ok(card.height >= CARD_HEIGHT, id + " height cannot drop below original");
     assert.ok(card.x >= 0 && card.y >= 0);
     assert.ok(card.x + card.width <= boardWidth + .5);
@@ -46,6 +46,22 @@ checkLayout(start);
 assert.deepEqual(METRIC_IDS.map(id => start[id].y), [0, 0, 0, 0]);
 assert.deepEqual(METRIC_IDS.map(id => start[id].width), [baseWidth, baseWidth, baseWidth, baseWidth]);
 
+const { chartBounds, slotPosition, migrateSlot, minimumCardWidth, ROW_STEP } = mod.exports;
+assert.equal(migrateSlot(3), DEFAULT_SLOTS["yandex-market"]);
+assert.deepEqual(slotPosition(migrateSlot(5),baseWidth), { x: baseWidth + CARD_GAP, y: CARD_HEIGHT + CARD_GAP });
+assert.equal(slotPosition(1,baseWidth).x,(baseWidth + CARD_GAP)/4);
+assert.equal(ROW_STEP,(CARD_HEIGHT + CARD_GAP)/4);
+assert.equal(minimumCardWidth(760),380);
+const narrow = planCardLayout(DEFAULT_SLOTS, {...DEFAULT_SIZES,all:{widthUnits:.5,height:CARD_HEIGHT}},
+  boardWidth,boardHeight,viewportWidth);
+checkLayout(narrow);
+assert.equal(narrow.all.width,240);
+const floating = chartBounds({x:boardWidth,y:boardHeight,width:500,height:260},{width:boardWidth,height:boardHeight});
+assert.equal(floating.x + floating.width,boardWidth);
+assert.equal(floating.y + floating.height,boardHeight);
+assert.ok(collides(floating,assistantReserve(boardWidth,boardHeight,viewportWidth)));
+assert.ok(collides(chartBounds(start.all,{width:boardWidth,height:boardHeight}),start.all));
+
 const expanded = {
   ...DEFAULT_SIZES,
   all: { widthUnits: 1.6, height: 216 },
@@ -58,7 +74,7 @@ assert.equal(resized.all.height, 216);
 assert.ok(METRIC_IDS.some(id => id !== "all" && resized[id].y > 0),
   "enlarging a tile must reflow remaining tiles rather than overlap");
 
-const swapped = { ...DEFAULT_SLOTS, all: 2, wildberries: 0 };
+const swapped = { ...DEFAULT_SLOTS, all: DEFAULT_SLOTS.wildberries, wildberries: 0 };
 checkLayout(planCardLayout(swapped, DEFAULT_SIZES,
   boardWidth, boardHeight, viewportWidth));
 assert.equal(planCardLayout(DEFAULT_SLOTS, DEFAULT_SIZES, 0, 100, viewportWidth), null);
@@ -141,7 +157,7 @@ require.extensions[".ts"] = (mod, filename) => {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText, filename);
 };
-const { initialPeriods, requestsFor, cardSummary } = require("../app/home-finance");
+const { initialPeriods, requestsFor, cardSummary, chartDays } = require("../app/home-finance");
 const { periodError, reportSummary } = require("../app/manager/report");
 const yesterday = "2026-12-21";
 const current = { from: "2026-12-15", to: yesterday };
@@ -163,6 +179,21 @@ for (const [key,{market,period}] of requests) {
   const profit = market === "wb" ? -10 : revenue * .3;
   results.set(key, { market, totals: { revenue, profit }, items: [{profit}], adjustment: 0 });
 }
+assert.deepEqual([...requestsFor(periods,yesterday,["wildberries"]).values()].map(q=>q.market), ["wb"]);
+const point = n => ({day:current.from,v:{revenue:n,profit:-n,orders:2,buyouts:1,advertising:n/2}});
+for (const report of results.values()) report.daily=[point(report.totals.revenue)];
+assert.equal(chartDays("all",current,results),null);
+const days=chartDays("all",current,results,[point(200)]);
+assert.equal(days.length,7);
+assert.equal(days[0].v.revenue,400);
+assert.equal(days[0].v.profit,-400);
+assert.equal(days[0].v.orders,6);
+assert.equal(days[0].v.buyouts,3);
+assert.equal(days[0].v.advertising,200);
+assert.equal(days[1].v.revenue,null);
+assert.equal(chartDays("all",current,results,[])[0].v.revenue,null);
+assert.equal(chartDays("wildberries",current,results)[0].v.orders,2);
+assert.equal(chartDays("yandex-market",previous,results),null);
 const summary = id => cardSummary(id, different[id], results);
 assert.equal(summary("ozon").revenue,50);
 assert.equal(summary("wildberries").profit,-10);

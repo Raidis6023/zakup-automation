@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { METRIC_IDS, type MetricId } from "./home-marketplace-layout";
 import { loadReport } from "./manager/markets";
 import {
-  markets, periodError, reportSummary, shift,
+  byDay, markets, periodError, reportSummary, shift,
   type Market, type MarketReport, type Period,
 } from "./manager/report";
 
@@ -100,5 +100,18 @@ export function useHomeReports(periods: PeriodMap | null, yesterday: string, wid
   function retry() {
     setResults(current => new Map([...current].filter(([, value]) => value !== "failed")));
   }
-  return { summaries, retry };
+  return { summaries, results, retry };
+}
+
+// Use exactly the same daily aggregation and gaps as the management chart.
+export function chartDays(id: MetricId, period: Period, results: Map<string, Result>, ozon?: MarketReport["daily"]) {
+  const daily: MarketReport["daily"][] = [];
+  for (const market of sources[id]) {
+    const report = results.get(key(market, period));
+    if (!report || report === "failed") return null;
+    const days = market === "ozon" ? ozon : report.daily;
+    if (!days) return null;
+    daily.push(days);
+  }
+  return byDay(daily, period);
 }

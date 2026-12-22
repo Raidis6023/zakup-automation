@@ -6,11 +6,13 @@ export type CardRectangle = { x: number; y: number; width: number; height: numbe
 export type CardLayout = Record<MetricId, CardRectangle>;
 
 export const METRIC_IDS: MetricId[] = ["all", "ozon", "wildberries", "yandex-market"];
-export const COLUMN_COUNT = 4;
+const SUBDIVISIONS = 4;
+const CARDS_PER_ROW = 4;
+export const COLUMN_COUNT = CARDS_PER_ROW * SUBDIVISIONS;
 export const CARD_GAP = 14;
 export const CARD_HEIGHT = 136;
 export const DEFAULT_SLOTS: SlotMap = {
-  all: 0, ozon: 1, wildberries: 2, "yandex-market": 3,
+  all: 0, ozon: 4, wildberries: 8, "yandex-market": 12,
 };
 export const DEFAULT_SIZES: SizeMap = {
   all: { widthUnits: 1, height: CARD_HEIGHT },
@@ -20,13 +22,23 @@ export const DEFAULT_SIZES: SizeMap = {
 };
 
 export function baseCardWidth(boardWidth: number): number {
-  return (boardWidth - CARD_GAP * (COLUMN_COUNT - 1)) / COLUMN_COUNT;
+  return (boardWidth - CARD_GAP * (CARDS_PER_ROW - 1)) / CARDS_PER_ROW;
+}
+
+export const ROW_STEP = (CARD_HEIGHT + CARD_GAP) / SUBDIVISIONS;
+
+export function minimumCardWidth(base: number) {
+  return Math.min(base, Math.max(240, base / 2));
+}
+
+export function migrateSlot(slot: number) {
+  return (Math.floor(slot / CARDS_PER_ROW) * COLUMN_COUNT + slot % CARDS_PER_ROW) * SUBDIVISIONS;
 }
 
 export function slotPosition(slot: number, baseWidth: number) {
   return {
-    x: (slot % COLUMN_COUNT) * (baseWidth + CARD_GAP),
-    y: Math.floor(slot / COLUMN_COUNT) * (CARD_HEIGHT + CARD_GAP),
+    x: (slot % COLUMN_COUNT) * (baseWidth + CARD_GAP) / SUBDIVISIONS,
+    y: Math.floor(slot / COLUMN_COUNT) * ROW_STEP,
   };
 }
 
@@ -73,7 +85,7 @@ export function planCardLayout(
   const baseWidth = baseCardWidth(boardWidth);
   if (baseWidth <= 0 || boardHeight < CARD_HEIGHT) return null;
 
-  const maxRow = Math.max(0, Math.floor((boardHeight - CARD_HEIGHT) / (CARD_HEIGHT + CARD_GAP)));
+  const maxRow = Math.max(0, Math.floor((boardHeight - CARD_HEIGHT) / ROW_STEP));
   const maxSlot = (maxRow + 1) * COLUMN_COUNT - 1;
   const reserved = assistantReserve(boardWidth, boardHeight, viewportWidth);
   const occupied: CardRectangle[] = [];
@@ -90,7 +102,7 @@ export function planCardLayout(
 
   for (const id of orderedIds) {
     const size = sizes[id];
-    const width = Math.max(baseWidth, baseWidth * size.widthUnits);
+    const width = Math.max(minimumCardWidth(baseWidth), baseWidth * size.widthUnits);
     const height = Math.max(CARD_HEIGHT, size.height);
     const preferredSlot = Math.max(0, Math.min(maxSlot, slots[id]));
     const gridSlots = [
@@ -101,8 +113,8 @@ export function planCardLayout(
     const saved = origins[id];
     if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y)) {
       candidateAnchors.push({
-        x: Math.round(saved.x * boardWidth),
-        y: Math.round(saved.y * boardHeight),
+        x: saved.x * boardWidth,
+        y: saved.y * boardHeight,
       });
     }
     if (id !== priorityId) {
@@ -140,6 +152,7 @@ export function resizeCardRectangle(
   minimumWidth: number,
   maximumWidth: number,
   maximumHeight: number,
+  minimumHeight = CARD_HEIGHT,
 ): CardRectangle {
   const next = { ...original };
   const left = edge.includes("left");
@@ -154,11 +167,25 @@ export function resizeCardRectangle(
     next.width = Math.max(minimumWidth, Math.min(original.width + deltaX, maximumWidth - original.x));
   }
   if (top) {
-    const y = Math.max(0, Math.min(original.y + deltaY, original.y + original.height - CARD_HEIGHT));
+    const y = Math.max(0, Math.min(original.y + deltaY, original.y + original.height - minimumHeight));
     next.y = y;
     next.height = original.height + original.y - y;
   } else if (bottom) {
-    next.height = Math.max(CARD_HEIGHT, Math.min(original.height + deltaY, maximumHeight - original.y));
+    next.height = Math.max(minimumHeight, Math.min(original.height + deltaY, maximumHeight - original.y));
   }
   return next;
+}
+
+// Floating charts are bounded only by the board, including the assistant's area.
+export const CHART_MIN_WIDTH = 310;
+export const CHART_MIN_HEIGHT = 248;
+
+export function chartBounds(rect: CardRectangle, board: { width: number; height: number }) {
+  const width = Math.min(board.width, Math.max(CHART_MIN_WIDTH, rect.width));
+  const height = Math.min(board.height, Math.max(CHART_MIN_HEIGHT, rect.height));
+  return {
+    width, height,
+    x: Math.max(0, Math.min(board.width - width, rect.x)),
+    y: Math.max(0, Math.min(board.height - height, rect.y)),
+  };
 }

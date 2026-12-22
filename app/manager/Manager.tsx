@@ -2,8 +2,8 @@
 import { displayNumber } from "@/lib/number-display";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { DateField } from "../ui/WorkspaceDateFields";
-import { dailyChanges, type FinanceMetric, type FinancePoint } from "../components/finance/finance-series";
-import { prepareFinanceSeries } from "../components/finance/finance-series-cache";
+import type { FinanceMetric } from "../components/finance/finance-series";
+import { dailyOzon } from "./daily-ozon";
 import { loadReport } from "./markets";
 import { markets, labels, byDay, dayCount, shift, previous, periodError, reportSummary, comparable, products, type Market, type MarketReport, type Period } from "./report";
 import Chart, { metrics } from "./Chart";
@@ -19,21 +19,6 @@ async function loadCatalog(signal: AbortSignal): Promise<Catalog> {
   return response.json();
 }
 
-async function dailyOzon({ from, to }: Period, signal: AbortSignal, revision: string) {
-  const points: FinancePoint[] = [];
-  for (let start = from; start <= to; start = shift(start, 7)) {
-    signal.throwIfAborted();
-    const end = shift(start, 6);
-    const days = await prepareFinanceSeries("ozon", start, end < to ? end : to, "manager-" + revision);
-    points.push(...dailyChanges(days, "ozon").map((point,i)=>{
-      const report=days[i].report;
-      const ad=report.advertising?.finance_total;
-      const advertising=report.missing_days?.length || ad==null?null:Math.abs(ad);
-      return {...point,v:{...point.v,advertising},composition:{...(point.composition??point.v),advertising}};
-    }));
-  }
-  return points;
-}
 const names = { ozon: "Ozon", wb: "Wildberries", yandex: "Яндекс Маркет" };
 function toggle(active: Market[], market: Market) {
   return markets.filter(m => m === market ? !active.includes(m) : active.includes(m));

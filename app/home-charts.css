@@ -1,0 +1,174 @@
+.home-metric-group, .home-chart-anchor { display: contents; }
+.home-marketplace-board[data-compact="true"] .home-chart-anchor {
+  display: block;
+  height: 270px;
+}
+.home-shell--dashboard .home-marketplace-board[data-compact="true"]:has(.home-chart-anchor) {
+  min-height: max(430px, calc(100dvh - 230px));
+}
+.home-shell--dashboard .home-marketplace-board[data-compact="false"]:has(.home-chart-anchor) {
+  min-height: 398px;
+}
+.home-marketplace-board[data-compact="true"] .home-metric-group {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.home-chart-toggle, .home-finance-chart button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  background: var(--ws-surface);
+  border: 1px solid var(--ws-border);
+  border-radius: 7px;
+  color: var(--ws-text);
+  font: inherit;
+  cursor: pointer;
+  padding: 0 8px;
+  height: 28px;
+}
+.home-chart-toggle {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  width: 27px;
+  height: 26px;
+  padding: 0;
+  color: var(--ws-text-muted);
+}
+.home-chart-toggle:hover, .home-chart-toggle[aria-expanded="true"],
+.home-finance-chart button:hover, .home-finance-chart button[aria-expanded="true"] {
+  color: var(--ws-blue);
+  background: var(--ws-blue-soft);
+  border-color: var(--ws-blue);
+}
+.home-marketplace-card-metrics .home-marketplace-card-metric--profit { padding-right: 41px; }
+@container (max-width: 390px) {
+  .home-marketplace-card-metrics .home-marketplace-card-metric--profit { padding-right: 7px; }
+  .home-marketplace-card-metrics .home-marketplace-card-metric { justify-content: flex-start; padding-top: 6px; }
+  .home-chart-toggle { bottom: 8px; width: 23px; height: 21px; }
+  .home-shell .home-marketplace-card-metrics .home-marketplace-card-metric strong { font-size: clamp(12px, 4.65cqi, 17px); }
+}
+@container (max-width: 286px) {
+  .home-marketplace-card-metrics .home-marketplace-card-metric span { font-size: 9px; }
+}
+
+.home-finance-chart {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  container-type: inline-size;
+  color: var(--ws-text);
+  background: var(--ws-surface);
+  border: 1px solid color-mix(in srgb, var(--ws-blue) 31%, transparent);
+  border-radius: 14px;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 9%);
+  font-size: 12px;
+  user-select: none;
+}
+.home-marketplace-board[data-compact="true"] .home-finance-chart {
+  position: relative;
+  height: 270px;
+  z-index: 20;
+}
+.home-finance-chart > header {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  height: 54px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--ws-border);
+  touch-action: none;
+  cursor: grab;
+}
+.home-finance-chart > header:active { cursor: grabbing; }
+.home-finance-chart > header > button { width: 25px; font-size: 18px; border: none; }
+.home-chart-picker { position: relative; margin-left: auto; cursor: default; }
+.home-chart-picker > button { white-space: nowrap; font-size: 11px; font-weight: 600; }
+.home-chart-picker > div, .home-plot-tip {
+  position: absolute;
+  z-index: 5;
+  color: var(--ws-text);
+  background: var(--ws-surface);
+  border: 1px solid var(--ws-border);
+  border-radius: 10px;
+  box-shadow: 0 6px 22px rgb(0 0 0 / 16%);
+}
+.home-chart-picker > div { top: calc(100% + 5px); right: 0; width: 212px; padding: 6px; }
+.home-chart-picker label {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  border-radius: 6px;
+  padding: 0 9px;
+  height: 33px;
+  cursor: pointer;
+}
+.home-chart-picker input { margin: 0; accent-color: var(--ws-blue); }
+.home-chart-picker label:hover { background: var(--ws-blue-soft); }
+.home-chart-picker label:has(:disabled) { cursor: default; }
+.home-chart-picker label:has(:disabled:not(:checked)) { opacity: .5; }
+.home-chart-message { margin: auto; padding: 10px; text-align: center; color: var(--ws-text-muted); }
+.home-plot-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: 11px;
+  line-height: 14px;
+  padding: 10px 13px 0;
+}
+.home-plot-legend span, .home-plot-tip div { display: flex; align-items: center; gap: 5px; }
+.home-plot-legend i, .home-plot-tip i, .home-plot-area > i {
+  display: block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.home-plot {
+  display: flex;
+  flex: 1;
+  margin: 22px 15px 34px 9px;
+  color: var(--ws-text-muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.home-plot-axis { position: relative; width: clamp(56px, 13cqi, 74px); }
+.home-plot-axis span { position: absolute; right: 8px; transform: translateY(-50%); white-space: nowrap; }
+.home-plot-axis:last-child span { left: 8px; right: auto; }
+.home-plot-area {
+  position: relative;
+  flex: 1;
+  cursor: crosshair;
+  border-block: 1px solid var(--ws-border);
+  background: linear-gradient(var(--ws-border), var(--ws-border)) center / 100% 1px no-repeat;
+}
+.home-plot-area > * { pointer-events: none; }
+.home-plot-area > svg { position: absolute; width: 100%; height: 100%; overflow: visible; }
+.home-plot-area > i { position: absolute; transform: translate(-50%, -50%); width: 5px; height: 5px; }
+.home-plot-guide { position: absolute; inset-block: 0; border-left: 1px dashed currentColor; }
+.home-plot-dates { position: absolute; display: flex; justify-content: space-between; top: calc(100% + 9px); width: 100%; }
+.home-plot-tip {
+  top: -8px;
+  width: 234px;
+  left: clamp(-50px, calc(var(--cursor) - 117px), calc(100% - 234px));
+  font-size: 11px;
+  padding: 8px 10px;
+  line-height: 1.7;
+}
+.home-plot-tip b { margin-left: auto; }
+@container (max-width: 360px) {
+  .home-finance-chart > header { padding: 0 9px; gap: 3px; }
+  .home-chart-picker > button { padding: 0 5px; gap: 3px; }
+  .home-plot-legend { font-size: 10px; gap: 3px 9px; }
+  .home-plot { font-size: 9px; }
+  .home-plot-tip { width: min(234px, 95cqi); left: -48px; }
+}
+@container (max-width: 292px) {
+  .home-chart-picker > button { font-size: 0; width: 30px; gap: 0; }
+  .home-chart-picker > div { width: 185px; font-size: 10px; }
+}
