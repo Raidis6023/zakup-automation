@@ -50,7 +50,6 @@ export function calculateWithSettings(source:PreliminarySource,model:typeof PREL
  return result;
 }
 function reason(e:unknown){return e instanceof Error?e.message:String(e)}
-const ready=(results:readonly{ok:boolean}[])=>results.every(x=>x.ok);
 export async function syncUnitFromVedVersion(db:Db,type:VedEventKind,versionId:string,
  options:{force?:boolean}={}):Promise<{ok:boolean;processed:number;skipped:number;error?:string}>{
  const eventKey={source_type:type,source_version_id:versionId};

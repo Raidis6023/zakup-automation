@@ -3,7 +3,7 @@ import ExcelJS from "exceljs";
 import sharp from "sharp";
 import {brotliDecompressSync} from "node:zlib";
 import {VED_TEMPLATE_BLUEPRINT_BROTLI_BASE64} from "./template-blueprint";
-import type {VedCalculationInput,VedCalculationResult,VedScenarioResult} from "./engine";
+import type {VedCalculationInput,VedCalculationResult} from "./engine";
 
 type Blueprint={
  version:number;styles:Partial<ExcelJS.Style>[];grid:string;
@@ -62,17 +62,6 @@ function set(sh:ExcelJS.Worksheet,ref:string,value:unknown){
 }
 function formula(sh:ExcelJS.Worksheet,ref:string,f:string,cached?:number|null){
  sh.getCell(ref).value={formula:f, ...(cached!==undefined&&cached!==null?{result:cached}:{})};
-}
-function side(sh:ExcelJS.Worksheet,labelCell:string,valueCell:string,label:string,value:unknown){
- sh.getCell(labelCell).value=label;
- sh.getCell(valueCell).value=typeof value==="number"&&!Number.isFinite(value)?null:
-  value===undefined?null:value as ExcelJS.CellValue;
- sh.getCell(labelCell).font={name:"Aptos",size:10,color:{argb:"FF667A72"}};
- sh.getCell(valueCell).font={name:"Aptos",size:10,bold:true,color:{argb:"FF176F50"}};
- sh.getCell(labelCell).alignment={vertical:"middle",wrapText:true};
- sh.getCell(valueCell).alignment={vertical:"middle",wrapText:true};
- sh.getCell(valueCell).border={bottom:{style:"hair",color:{argb:"FFB7D8C8"}}};
- if(typeof value==="number")sh.getCell(valueCell).numFmt=fmt;
 }
 function feeFor(base:string,year:string,manual:string){
  const f=(limits:number[],rates:number[])=>{

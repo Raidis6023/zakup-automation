@@ -799,37 +799,6 @@ function clusterBreakdown(rows: OzonClusterDetailRow[]): SalesBreakdownRow[] {
 // ОСНОВНАЯ ТАБЛИЦА
 // ============================================================
 
-function TableHeader({
-  children,
-  align = "left",
-}: {
-  children:
-    ReactNode;
-
-  align?:
-    "left"
-    |
-    "right";
-}) {
-
-  return (
-
-    <th
-      className={
-        align === "right"
-          ? "ozon-table-right"
-          : undefined
-      }
-    >
-      {
-        children
-      }
-    </th>
-
-  );
-
-}
-
 
 function TableCell({
   children,

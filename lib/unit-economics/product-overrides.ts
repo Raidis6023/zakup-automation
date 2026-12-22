@@ -12,7 +12,6 @@ export type ProductOverrides={
  product?:Partial<Record<EditableUnitProductField,number>>;
 };
 const fields=new Set<string>(UNIT_EDITABLE_PRODUCT_FIELDS);
-const own=(o:Record<string,unknown>,k:string)=>Object.prototype.hasOwnProperty.call(o,k);
 const validNumber=(v:unknown,key:string)=>{
  if(typeof v!=="number"||!Number.isFinite(v)||v<=0||v>1000000000)throw Error("Некорректное значение "+key);
  if((key==="unitsPerCarton"||key==="moqUnits")&&!Number.isSafeInteger(v))throw Error("Значение "+key+" должно быть целым");

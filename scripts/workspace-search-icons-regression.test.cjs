@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const read = file => fs.readFileSync(path.join(__dirname,"..",file),"utf8");
+assert.match(read("app/analytics/new-products/page.tsx"), /<UnitEconomicsPilotClient\s*\/>/);
 const searchFiles = [
   "app/manager/Products.tsx",
   "app/sku-list/SkuListTabsClient.tsx",
@@ -14,7 +15,6 @@ const searchFiles = [
   "app/yandex-market/financier/YandexFinanceTable.tsx",
   "app/ozon/financier/FinancierDetailTable.tsx",
   "app/ozon/financier/RatesEditorClient.tsx",
-  "app/unit-economics/UnitEconomicsClient.tsx",
   "app/unit-economics/UnitEconomicsPilotClient.tsx",
   "app/unit-economics/TariffTablesClient.tsx",
   "app/ved/references/VedTariffEditor.tsx",

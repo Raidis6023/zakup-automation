@@ -7,9 +7,6 @@ import { applyTariffValues, VED_TARIFFS, type TariffRow, type VedTariffKey } fro
 import {
   calculateVed,
   type VedCalculationInput,
-  type VedScenarioResult,
-  type DutyMode,
-  type SpecificDutyUnit,
   VedInputError,
 } from "@/lib/ved-calculation/engine";
 
@@ -41,8 +38,6 @@ type StoredCalculation = {
 };
 type TariffResponse = {ok:boolean;error?:string;selected?:Partial<Record<VedTariffKey,TariffRow>>;canEdit?:boolean};
 type SavedResponse = {ok:boolean;error?:string;items?:StoredCalculation[]};
-const money = (n: number) => new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(n);
-const number = (n: number) => new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 3 }).format(n);
 
 export default function VedCalculator() {
   const [input, setInput] = useState<VedCalculationInput>(initial);
@@ -236,14 +231,6 @@ export default function VedCalculator() {
           p.cartonVolumeM3=p.cartonLengthCm*p.cartonWidthCm*p.cartonHeightCm/1000000;
       }
       return {...previous,[group]:groupData};
-    });
-  };
-  const updateCartonDimension=(field:"cartonLengthCm"|"cartonWidthCm"|"cartonHeightCm",value?:number)=>{
-    setInput(previous=>{
-      const product={...previous.product,[field]:value};
-      const {cartonLengthCm:l,cartonWidthCm:w,cartonHeightCm:h}=product;
-      if(l&&w&&h&&l>0&&w>0&&h>0)product.cartonVolumeM3=l*w*h/1000000;
-      return {...previous,product};
     });
   };
   const preview = useMemo(() => {

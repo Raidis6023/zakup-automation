@@ -89,9 +89,9 @@ for (const file of ["app/ved/page.tsx", "app/actions.ts"]) {
   assert.match(content, /getSupabaseServerUrl\(\)/, file);
 }
 assert.match(read("lib/supabase/admin.ts"), /getSupabaseServerSecretKey\(\)/);
-// Each route entry needs a literal config, including the /orders re-export.
+// Each route entry needs a literal config, including the /ved/orders re-export.
 for (const file of [
-  "app/orders/page.tsx",
+  "app/ved/orders/page.tsx",
   "app/ved/page.tsx",
   "app/zakup/page.tsx",
   "app/sku-list/page.tsx",
@@ -100,7 +100,7 @@ for (const file of [
   assert.match(content, /^export const dynamic = "force-dynamic";$/m,
     file + ": must render at request time, without exposing secrets at build time");
 }
-assert.match(read("app/orders/page.tsx"), /export \{ default \} from "\.\.\/ved\/page";/);
+assert.match(read("app/ved/orders/page.tsx"), /export \{ default \} from "\.\.\/page";/);
 // Ozon rate-limit preflight and actual daily sync must use the same runtime
 // credentials as the other migrated routes. Never bypass the preflight.
 for (const file of ["app/api/ozon-sync-state/route.ts", "app/api/ozon/daily-sync/route.ts"]) {
@@ -110,7 +110,9 @@ for (const file of ["app/api/ozon-sync-state/route.ts", "app/api/ozon/daily-sync
   assert.doesNotMatch(content, /process\.env\s*\.\s*NEXT_PUBLIC_SUPABASE_URL/, file);
   assert.doesNotMatch(content, /process\.env\s*\.\s*SUPABASE_SECRET_KEY\b/, file);
 }
-assert.match(read("app/ozon/OzonUnifiedSyncClient.tsx"), /const disabled = [^;]*!states/);
+const ozonDaily = read("app/api/ozon/daily-sync/route.ts");
+assert.match(ozonDaily, /await getOzonSyncStates\(\)[\s\S]*?!status\.ok\|\|data\.ok!==true[\s\S]*?status:503[\s\S]*?lastHttpStatus===429[\s\S]*?await executeDailySync\(request\)/,
+  "The daily sync must check provider state and rate limits before contacting Ozon");
 assert.match(read("app/ozon/actions.ts"), /await getOzonSyncStates\(\)/);
 for (const file of [
   "app/api/yandex/daily-sync/route.ts",

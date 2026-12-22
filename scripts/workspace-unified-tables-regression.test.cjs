@@ -1,5 +1,7 @@
 "use strict";
 const assert = require("node:assert/strict");
+// Standalone Node tests need the same AsyncLocalStorage global as the Next runtime.
+globalThis.AsyncLocalStorage ??= require("node:async_hooks").AsyncLocalStorage;
 const fs = require("node:fs");
 const path = require("node:path");
 const root = path.join(__dirname,"..");
@@ -46,10 +48,12 @@ console.log("PASS PANDA tables: all workspace table geometry, compact SKU refere
 assert.match(css,/\.zakup-sortable-table--breakdown thead > tr\.zakup-products-subheader-row > th:last-child\s*\{\s*border-right: 1px solid var\(--panda-table-border\) !important/);
 assert.match(css,/\.zakup-sortable-table thead > tr > th:is\(:hover, :focus-within\)\s*\{\s*background: var\(--panda-table-hover\) !important/);
 assert.match(css,/\.zakup-sortable-table thead > tr > th > \.zakup-sort-button:hover\s*\{\s*background: transparent !important/);
-const financePanel = read("app/MarketplaceFinancePanel.tsx");
 const disclosure = read("app/WorkspaceCollapsiblePanel.tsx");
-assert.match(financePanel,/collapsible=\{false\}/);
-assert.doesNotMatch(financePanel,/ws-panel-message|Пока без себестоимости|Подробная аналитика доступна/);
+for (const [slug, market] of [["ozon","ozon"],["wildberries","wb"],["yandex-market","yandex"]]) {
+  const financePage = read('app/'+slug+'/financier/page.tsx');
+  assert.ok(financePage.includes('<FinanceWorkspace market="'+market+'">'), slug);
+  assert.doesNotMatch(financePage,/MarketplaceFinancePanel|ws-panel-message|Пока без себестоимости|Подробная аналитика доступна/);
+}
 assert.match(disclosure,/role=\{collapsible \? "button" : undefined\}/);
 assert.match(disclosure,/\(!collapsible \|\| expanded\) && children/);
 assert.match(read("app/ved/page.tsx"), /title="Заказы ВЭД"\s+initiallyExpanded/);
@@ -508,8 +512,17 @@ const nextConfig=loadTs("next.config.ts",{"./app/ui/marketplace-navigation":mpNa
  for(const {slug} of mpNav.MARKETPLACES)
    assert.ok(redirects.some(r=>r.source==="/"+slug&&r.destination==="/sales/"+slug&&r.permanent===false));
 
+ const {unstable_getResponseFromNextConfig,getRedirectUrl}=require("next/experimental/testing/server");
  for (const suffix of ["orders","orders/:id","commercial-offers","registry","registry/calculator","documents","references"]) {
    const path="/ved/"+suffix;
+   const page=suffix.replace(":id","[id]")+"/page.tsx";
+   assert.ok(read("app/ved/"+page).includes("export"),"Missing redirect target "+path);
+   const bookmark = new URL("/"+suffix.replace(":id","abc-123")+"?from=ved&supplier=42","https://panda.invalid");
+   const response = await unstable_getResponseFromNextConfig({url:bookmark.href,nextConfig});
+   assert.equal(response.status,307);
+   const target = new URL(getRedirectUrl(response),bookmark);
+   assert.equal(target.pathname,"/ved"+bookmark.pathname);
+   assert.equal(target.search,bookmark.search);
    assert.ok(redirects.some(r=>r.source==="/"+suffix && r.destination===path && !r.permanent));
    assert.ok(!redirects.some(r=>r.source===path));
    assert.equal(crumbs.canonicalWorkspacePath("/"+suffix),path);

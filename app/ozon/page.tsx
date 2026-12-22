@@ -1,12 +1,5 @@
 import PageHeader from "../ui/PageHeader";
 import { getSupabaseConfig, supabaseGet, getLatestReplenishmentRun, type ReplenishmentRun } from "./replenishment-data";
-import type {
-  ReactNode,
-} from "react";
-
-
-
-
 import WorkspaceCollapsiblePanel
 from "../WorkspaceCollapsiblePanel";
 
@@ -1440,98 +1433,6 @@ export default async function OzonPage() {
 // ============================================================
 // INFO CARD
 // ============================================================
-
-function InfoCard({
-  icon,
-  label,
-  value,
-  hint,
-}: {
-  icon:
-    OzonReferenceIconName;
-
-  label:
-    string;
-
-  value:
-    string;
-
-  hint?:
-    string;
-}) {
-
-  return (
-
-    <div
-      className=
-        "ozon-info-card"
-    >
-
-      <span
-        className=
-          "ozon-info-icon"
-      >
-
-        <OzonReferenceIcon
-          name={
-            icon
-          }
-        />
-
-      </span>
-
-
-      <div
-        className=
-          "ozon-info-copy"
-      >
-
-        <div
-          className=
-            "card-label"
-        >
-          {
-            label
-          }
-        </div>
-
-
-        <div
-          className=
-            "ozon-info-value"
-        >
-          {
-            value
-          }
-        </div>
-
-
-        {
-          hint
-
-            ? (
-
-              <div
-                className=
-                  "muted"
-              >
-                {
-                  hint
-                }
-              </div>
-
-            )
-
-            : null
-        }
-
-      </div>
-
-    </div>
-
-  );
-
-}
 
 
 // ============================================================

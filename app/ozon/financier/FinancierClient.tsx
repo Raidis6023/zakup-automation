@@ -104,16 +104,9 @@ export default function FinancierClient() {
   const autoRefreshActive=useRef(false);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [diagnosing, setDiagnosing] = useState(false);
   const [connectionStatus, setConnectionStatus] = useState("");
   const [progress, setProgress] = useState("");
   const [error, setError] = useState("");
-  const [search, setSearch] = useState("");
-  const [selected, setSelected] = useState("");
-  const [editManager, setEditManager] = useState("");
-  const [editCost, setEditCost] = useState("");
-  const [editMayak, setEditMayak] = useState("");
-  const [editValidFrom, setEditValidFrom] = useState(() => isoShift(0));
   const load = useCallback(async (quiet=false) => {
     if(!quiet){setError("");setLoading(true);}
     const key=ozonCoverageKey(appliedFrom,appliedTo);
@@ -172,15 +165,8 @@ export default function FinancierClient() {
     ...new Set([...managerOptions,...(data?.rows ?? []).map(r => r.manager)].sort((a, b) => a.localeCompare(b, "ru")))],
     [data,managerOptions]);
   const rows = useMemo(() => (data?.rows ?? []).filter(r =>
-    (managerFilter === "Все КМ" || r.manager === managerFilter) &&
-    (r.offer_id + " " + (r.master_code ?? "") + " " + (r.name ?? ""))
-      .toLocaleLowerCase("ru").includes(search.toLocaleLowerCase("ru"))), [data, managerFilter, search]);
-  const filteredAccruals = useMemo(()=>{
-    if(managerFilter==="Все КМ")return data?.allocated_amount??null;
-    return rows.reduce((sum,r)=>sum+Number(r.ozon_amount),0);
-  },[rows,data,managerFilter]);
+    managerFilter === "Все КМ" || r.manager === managerFilter), [data, managerFilter]);
   const missingRows = useMemo(() => data?.reference_gaps ?? [], [data]);
-  const active = rows.find(r => r.offer_id === selected);
   async function formReport() {
     setBusy(true);setError("");setProgress("");
     const key=ozonCoverageKey(from,to);
@@ -197,7 +183,7 @@ export default function FinancierClient() {
       setProgress('Подготавливаем таблицу и все дни графиков…');
       clearFinanceSeries();
       activeReportKey.current=key;
-      setAppliedFrom(requested.from);setAppliedTo(requested.to);setManagerFilter(requested.manager);setData(report);setSelected('');setProgress('');
+      setAppliedFrom(requested.from);setAppliedTo(requested.to);setManagerFilter(requested.manager);setData(report);setProgress('');
     }catch(error){if(!received)rememberFailure(key,error);setError(error instanceof Error?error.message:String(error))}
     finally{setBusy(false)}
   }
@@ -230,8 +216,6 @@ export default function FinancierClient() {
         item.master_code===r.master_code?{...item,discontinued:checked}:item)}):current);
     }catch(error){setError(error instanceof Error?error.message:String(error))}
   }
-  const pct=(value:number|null|undefined)=>displayNumber(value,"percent","%",{ratio:true});
-  const qty=(value:number|null|undefined)=>value==null?"—":value.toLocaleString("ru-RU");
 
   async function preflight(): Promise<void> {
     const controller = new AbortController();
@@ -269,16 +253,6 @@ export default function FinancierClient() {
       window.clearTimeout(timer);
     }
   }
-  async function checkConnection() {
-    setDiagnosing(true);
-    setError("");
-    setConnectionStatus("Проверяем подключение Vercel к Supabase…");
-    try { await preflight(); }
-    catch (error) {
-      setConnectionStatus("");
-      setError(error instanceof Error ? error.message : String(error));
-    } finally { setDiagnosing(false); }
-  }
   async function mapDaySkus(day: string) {
     let totalMatched = 0;
     let notMatched = 0;
@@ -297,25 +271,6 @@ export default function FinancierClient() {
       await new Promise(resolve => setTimeout(resolve, 280));
     }
     throw new Error("Не завершено сопоставление SKU: больше 100 пакетов.");
-  }
-  async function remapPeriod() {
-    if (!data || busy) return;
-    const ready = listDays(from, to).filter(d => !data.missing_days.includes(d));
-    if (!ready.length) { setError("Сначала загрузите хотя бы один день начислений"); return; }
-    setBusy(true); setError("");
-    let matched = 0, unmatched = 0;
-    try {
-      for (const day of ready) {
-        const status = await mapDaySkus(day);
-        matched += status.matched; unmatched += status.unresolved;
-      }
-      setProgress("Сопоставление завершено. Найдено товаров: " + matched +
-        (unmatched ? ". Не удалось определить артикул для " + unmatched + " SKU." : "."));
-      await load();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-      await load();
-    } finally { setBusy(false); }
   }
   async function syncPeriod(missingOverride?:string[]):Promise<boolean> {
     if (!data && !missingOverride) return false;
@@ -410,47 +365,6 @@ export default function FinancierClient() {
       await load();
       return false;
     } finally { setBusy(false); }
-  }
-  function choose(r: FinanceRow) {
-    setSelected(r.offer_id === selected ? "" : r.offer_id);
-    setEditManager(r.manager === "Не назначен" ? "" : r.manager);
-    setEditCost(r.unit_cost == null ? "" : String(r.unit_cost));
-    setEditMayak(r.mayak_unit == null ? "" : String(r.mayak_unit));
-    setEditValidFrom(from);
-  }
-  async function save() {
-    if (!active?.master_code) return;
-    setBusy(true); setError("");
-    try {
-      const body: Record<string, unknown> = {
-        action: "saveProduct", master_code: active.master_code, manager: editManager,
-      };
-      if (editCost.trim() !== "") {
-        body.cost = Number(editCost.replace(",", "."));
-        body.valid_from = editValidFrom;
-      }
-      if (editMayak.trim() !== "") {
-        body.mayak = Number(editMayak.replace(",", "."));
-        body.valid_from = editValidFrom;
-      }
-      await post(body);
-      setProgress("Изменения сохранены для " + active.master_code);
-      await load();
-    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
-    finally { setBusy(false); }
-  }
-  function exportCsv() {
-    const content = [
-      ["Артикул", "master_code", "КМ", "Начисления Ozon, ₽", "Продажи, шт (предварительно)",
-        "Цена закупа, руб/шт", "ТК Маяк, ₽/шт", "ТК Маяк, расход, ₽", "Предварительный результат"].join(";"),
-      ...rows.map(r => [r.offer_id, r.master_code ?? "", r.manager,
-        r.ozon_amount,
-        r.sold_units ?? "", ...[r.unit_cost,r.mayak_unit,r.mayak_expense,r.estimated_result].map(v=>v==null?"":v)].map(x => '"' + String(x).replaceAll('"', '""') + '"').join(";")),
-    ].join("\r\n");
-    const url = URL.createObjectURL(new Blob(["\ufeff" + content], { type: "text/csv;charset=utf-8" }));
-    const a = document.createElement("a"); a.href = url;
-    a.download = "ozon-finance-" + from + "-" + to + ".csv"; a.click();
-    URL.revokeObjectURL(url);
   }
   const statusKey=ozonCoverageKey(from,to);
   const appliedKey=ozonCoverageKey(appliedFrom,appliedTo);

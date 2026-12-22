@@ -1,9 +1,6 @@
 "use client";
 
-import { useState } from "react";
-import { createClient } from "@/lib/supabase/client";
-import { Modal, type Client } from "./Hub";
-import s from "./messenger.module.css";
+import type { Client } from "./Hub";
 
 export type Topic = {
   id:string; chat:string; creator:string; source:number; title:string; members:string[];
@@ -63,29 +60,4 @@ export function ObjectPicker({kind,choose,value,change,label,name}:{
       {value&&!objectPath(kind,value)&&<small role="alert">Проверьте ссылку на объект ПАНДЫ</small>}
     </>}
   </>;
-}
-
-export function DiscussionLinks({path}:{path?:string}) {
-  const [items,set]=useState<Topic[]>();
-  const [error,fail]=useState(false);
-  async function lookup(){
-    const current=(path??window.location.pathname).replace(/^\/ved\//,"/");
-    fail(false);
-    try {
-      const client=createClient();
-      const id=current.match(/^\/(?:ved-orders|ved\/orders|orders|zakup\/order)\/([\w-]+)$/)?.[1];
-      const keys=id?["/orders/"+id,"/zakup/order/"+id]:[current];
-      const result=await Promise.all(keys.map(p=>discussion<Topic[]>(client,"linked",{path:p})));
-      set(result.flat());
-    }catch{fail(true)}
-  }
-  return <span className={s.messageColors} onClick={e=>e.stopPropagation()}>
-    <button type="button" className="crm-launch" onClick={lookup}>Обсуждения</button>
-    {(items||error)&&<Modal title="Связанные обсуждения" close={()=>{set(undefined);fail(false)}}>
-      {error?<small role="alert">Не удалось загрузить обсуждения</small>:items?.length?
-        items.map(t=><a className={s.hit} key={t.id} href={topicPath(t)}>
-          <strong>{t.title}</strong><span>{t.result||"Ответов · "+t.count}</span>
-        </a>):<small>У вас нет обсуждений по этому объекту.</small>}
-    </Modal>}
-  </span>;
 }

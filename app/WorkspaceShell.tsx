@@ -38,15 +38,6 @@ import { canonicalWorkspacePath, procurementSection, workspaceBreadcrumbs, works
 import WorkspaceCompanyLogo
   from "./WorkspaceCompanyLogo";
 
-import WorkspaceMarketplaceLogo
-  from "./WorkspaceMarketplaceLogos";
-
-import {
-  ArticleListIcon,
-  ProcurementIcon,
-  VedIcon,
-} from "./WorkspaceNavIcons";
-
 import EmeraldSidebarIcon from "./EmeraldSidebarIcon";
 import { MARKETPLACES, marketplaceSections, marketplaceSectionForPath, marketplaceHref, type MarketplaceNavKey, type MarketplaceSlug } from "./ui/marketplace-navigation";
 
