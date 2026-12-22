@@ -75,7 +75,14 @@ export function PawIcon({ item, open = false, size = 31 }: { item?: Item; open?:
   );
 }
 const paths = {
-  up: "M12 20V4M5 11l7-7 7 7",
+  asc: "M5 20V4m-3 3 3-3 3 3M11 6h4m-4 6h7m-7 6h10",
+  desc: "M5 4v16m-3-3 3 3 3-3M11 6h10m-10 6h7m-7 6h4",
+  down: "m5 8.5 7 7 7-7",
+  check: "m4 12 5 5L20 6",
+  open: "M11 5H4v15h15v-7M13 3h8v8M21 3 10 14",
+  name: "M5 2h9l5 5v15H5zM14 2v6h5M9 12h6m-6 4h6",
+  added: "M21 12A9 9 0 1 1 3 12a9 9 0 1 1 18 0M12 6v6l4 2",
+  size: "M4 4h16v16H4zM8 4v5m4-5v3m4-3v5",
   back: "M20 12H4m7-7-7 7 7 7",
   next: "m9 6 6 6-6 6",
   prev: "m15 6-6 6 6 6",
@@ -86,7 +93,6 @@ const paths = {
   grid: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
   list: "M8 5h13M8 12h13M8 19h13M3 5h.4M3 12h.4M3 19h.4",
   star: "M12 2.8 15 9l6.8.9-4.9 4.8 1.2 6.7-6.1-3.2-6.1 3.2 1.2-6.7-4.9-4.8L9 9Z",
-  more: "M5 12h.1M12 12h.1M19 12h.1",
   trash: "M3 6h18M6 6l1 15h10l1-15M9 6V3h6v3m-5 4v7m4-7v7",
   restore: "M4 4v6h6M4 10a8 8 0 1 1 1 7",
   x: "M6 6l12 12M18 6 6 18",
@@ -108,7 +114,7 @@ export function Icon({ kind, filled = false }: { kind: Glyph; filled?: boolean }
         d={paths[kind]}
         fill={kind === "star" && filled ? "currentColor" : "none"}
         stroke="currentColor"
-        strokeWidth={kind === "more" ? 3.8 : 1.8}
+        strokeWidth={1.8}
         strokeLinecap="round"
         strokeLinejoin="round"
       />

@@ -1,10 +1,10 @@
 import { requireVedAccess, VedAccessError } from "@/lib/ved-calculation/server-access";
-import { MAX_FILE, fileError, validName } from "@/lib/ved-documents/model";
+import { MAX_FILE, fileError, validName, type Item } from "@/lib/ved-documents/model";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 const bucket = "ved-documents";
-const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[47][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const headers = { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" };
 const fail = (error: string, status = 400) => Response.json({ error }, { status, headers });
 const notFound = () => fail("Документ недоступен. Обновите список.", 404);
@@ -26,6 +26,47 @@ function handle(error: unknown) {
     return fail(error.status === 401 ? "Войдите в ПАНДУ." : "Нет доступа к документам ВЭД.", error.status);
   return fail("Не удалось связаться с хранилищем. Обновите список.", 503);
 }
+// The drive schema only has a mutable version timestamp. UUIDv7 keeps creation
+// time in the first 48 bits, including for folders without a storage object.
+function newDriveId() {
+  const time = Date.now().toString(16).padStart(12, "0");
+  return time.slice(0, 8) + "-" + time.slice(8) + "-7" + crypto.randomUUID().slice(15);
+}
+
+type DriveAdmin = Awaited<ReturnType<typeof requireVedAccess>>["admin"];
+async function withAddedDates(admin: DriveAdmin, items: Omit<Item, "added">[]) {
+  const missing = new Set(items.filter((t) => t.size !== null && t.id[14] === "4").map((t) => t.id));
+  const dates = new Map<string, string>();
+  // Legacy files keep their object name across moves and renames. Only return
+  // dates for IDs already authorized by ved_drive_list.
+  if (missing.size) {
+    try {
+      const storage = admin.storage.from(bucket);
+      const limit = 500;
+      for (let offset = 0; missing.size; offset += limit) {
+        const { data, error } = await storage.list("", {
+          offset, limit, sortBy: { column: "name", order: "asc" },
+        });
+        if (error) throw error;
+        for (const object of data) {
+          if (missing.delete(object.name) && object.created_at && Number.isFinite(Date.parse(object.created_at))) {
+            dates.set(object.name, object.created_at);
+          }
+        }
+        if (data.length < limit) break;
+      }
+    } catch {
+      console.warn("VED documents: some legacy upload dates are unavailable");
+    }
+  }
+  return items.map((t) => ({
+    ...t,
+    added: t.id[14] === "7"
+      ? new Date(parseInt(t.id.slice(0, 13).replace("-", ""), 16)).toISOString()
+      : dates.get(t.id) ?? null,
+  }));
+}
+
 export async function GET(request: Request) {
   try {
     const { admin, user, canEdit } = await requireVedAccess();
@@ -33,7 +74,7 @@ export async function GET(request: Request) {
     if (id === null) {
       const { data, error } = await admin.rpc("ved_drive_list", { p_user: user.id, p_edit: canEdit });
       if (error) return databaseError(error);
-      return Response.json({ items: data, canEdit }, { headers });
+      return Response.json({ items: await withAddedDates(admin, data), canEdit }, { headers });
     }
     if (!uuid.test(id)) return notFound();
     const active = await admin.rpc("ved_drive_active", { p_id: id });
@@ -114,7 +155,7 @@ export async function POST(req: Request) {
     if (!session.canEdit && op !== "star" && op !== "unstar")
       return fail("Изменения доступны только сотрудникам ВЭД.", 403);
     const creating = upload || op === "folder";
-    const id = creating ? crypto.randomUUID() : data.id;
+    const id = creating ? newDriveId() : data.id;
     const parent = data.parent ?? null;
     if (
       typeof id !== "string" ||

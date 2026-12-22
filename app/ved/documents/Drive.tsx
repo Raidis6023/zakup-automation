@@ -17,6 +17,7 @@ import {
   type Item,
 } from "@/lib/ved-documents/model";
 import VedSectionIntro from "../VedSectionIntro";
+import { DriveMenu, SortOptions, sortLabels, type MenuTarget, type SortKey } from "./DriveMenu";
 import { Icon, PawIcon } from "./Icons";
 import { change, loadDrive, upload, fileUrl } from "./client";
 import s from "./drive.module.css";
@@ -27,9 +28,8 @@ const Viewer = dynamic(() => import("./Viewer"), {
 });
 const date = new Intl.DateTimeFormat("ru-RU");
 type Scope = "folder" | "stars" | "trash";
-type DialogState = { kind: "folder" } | { kind: "rename" | "move" | "options"; item: Item };
+type DialogState = { kind: "folder" } | { kind: "rename" | "move"; item: Item };
 const message = (e: unknown) => (e instanceof Error ? e.message : "Не удалось выполнить действие.");
-const labels = { name: "Название", updated: "Изменено", size: "Размер" };
 const empty: Item[] = [];
 const fullName = (index: Map<string, Item>, id: string | null) =>
   ["Заказы", ...trail(index, id).map((x) => x.name)].join(" / ");
@@ -39,16 +39,21 @@ export default function Drive() {
   const [scope, setScope] = useState<Scope>("folder");
   const folder = useSearchParams().get("folder");
   const [query, setQuery] = useState("");
-  const [sort, setSort] = useState<keyof typeof labels>("name");
+  const [sort, setSort] = useState<SortKey>("name");
   const [direction, setDirection] = useState(1);
   const [grid, setGrid] = useState(false);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [dialog, setDialog] = useState<DialogState>();
+  const [menu, setMenu] = useState<MenuTarget>();
+  const dismiss = useCallback(() => setMenu(undefined), []);
   const [current, setCurrent] = useState<Item>();
   const [undo, setUndo] = useState<string>();
   const picker = useRef<HTMLInputElement>(null);
+  const hold = useRef<number | undefined>(undefined);
+  const cancelHold = useCallback(() => window.clearTimeout(hold.current), []);
+  useEffect(() => cancelHold, [cancelHold, folder]);
   const request = useRef<AbortController | null>(null);
   const confirm = useConfirmAction();
   const items = snapshot?.items ?? empty;
@@ -87,6 +92,7 @@ export default function Drive() {
     queueMicrotask(() => {
       if (!mounted) return;
       setScope("folder");
+      setMenu(undefined);
       setQuery("");
       setCurrent(undefined);
       setDialog(undefined);
@@ -207,9 +213,12 @@ export default function Drive() {
     setQuery("");
     setNotice("");
   }
-  function order(k: keyof typeof labels) {
-    setDirection(sort === k ? -direction : k === "name" ? 1 : -1);
-    setSort(k);
+  function showActions(item: Item, row: HTMLElement, x: number, y: number) {
+    if (item.trashed || busy) return;
+    const anchor = row.querySelector("button");
+    if (!anchor) return;
+    setError("");
+    setMenu({ kind: "item", item, anchor, x, y });
   }
   const pathButton = (id: string | null, name: string) => (
     <button type="button" onClick={() => go(id)}>
@@ -302,6 +311,17 @@ export default function Drive() {
             />
           </label>
           <button
+            className={s.sorter}
+            aria-label={"Сортировка · " + sortLabels[sort] + (direction === 1 ? " · по возрастанию" : " · по убыванию")}
+            aria-haspopup="menu"
+            aria-expanded={menu?.kind === "sort"}
+            onClick={(e) => setMenu(menu?.kind === "sort" ? undefined : { kind: "sort", anchor: e.currentTarget })}
+          >
+            <Icon kind={direction === 1 ? "asc" : "desc"} />
+            <span>{sort === "added" ? "По дате" : sortLabels[sort]}</span>
+            <Icon kind="down" />
+          </button>
+          <button
             title="Избранное"
             aria-label="Избранное"
             aria-pressed={scope === "stars"}
@@ -361,22 +381,38 @@ export default function Drive() {
         {snapshot &&
           (shown.length ? (
             <div className={grid ? s.grid : s.list}>
-              {!grid && (
-                <div className={s.header}>
-                  {(Object.keys(labels) as Array<keyof typeof labels>).map((k) => (
-                    <button key={k} onClick={() => order(k)}>
-                      {k === "updated" && scope === "trash" ? "Удалено" : labels[k]}
-                      {sort === k && (
-                        <span style={{ transform: direction < 0 ? "rotate(180deg)" : undefined }}>
-                          <Icon kind="up" />
-                        </span>
-                      )}
-                    </button>
-                  ))}
-                </div>
-              )}
               {shown.map((t) => (
-                <div key={t.id} className={s.row}>
+                <div
+                  key={t.id}
+                  className={s.row}
+                  data-trash={t.trashed || undefined}
+                  data-selected={(menu?.kind === "item" && menu.item.id === t.id) || undefined}
+                  onTouchStart={(e) => {
+                    cancelHold();
+                    if (t.trashed || busy || e.touches.length !== 1) return;
+                    const row = e.currentTarget;
+                    const { clientX, clientY } = e.touches[0];
+                    hold.current = window.setTimeout(() => {
+                      if (!row.isConnected) return;
+                      showActions(t, row, clientX, clientY);
+                    }, 500);
+                  }}
+                  onTouchMove={cancelHold}
+                  onTouchCancel={cancelHold}
+                  onTouchEnd={cancelHold}
+                  onContextMenu={(e) => {
+                    if (t.trashed) return;
+                    e.preventDefault();
+                    cancelHold();
+                    showActions(t, e.currentTarget, e.clientX, e.clientY);
+                  }}
+                  onKeyDown={(e) => {
+                    if (t.trashed || !(e.key === "ContextMenu" || (e.shiftKey && e.key === "F10"))) return;
+                    e.preventDefault();
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    showActions(t, e.currentTarget, rect.left + 45, rect.top + rect.height / 2);
+                  }}
+                >
                   <button className={s.open} disabled={t.trashed} onClick={() => open(t)}>
                     <PawIcon item={t} size={grid ? 50 : 32} />
                     <span>
@@ -390,7 +426,9 @@ export default function Drive() {
                       )}
                     </span>
                   </button>
-                  <span className={s.date}>{date.format(new Date(t.updated))}</span>
+                  <span className={s.date} title={t.added ? "Дата добавления" : "Дата добавления неизвестна"}>
+                    {t.added ? date.format(new Date(t.added)) : "—"}
+                  </span>
                   <span className={s.size}>{sizeLabel(t.size)}</span>
                   {t.trashed ? (
                     <>
@@ -416,29 +454,16 @@ export default function Drive() {
                       )}
                     </>
                   ) : (
-                    <>
-                      <button
-                        className={s.star}
-                        aria-pressed={t.star}
-                        disabled={!!busy}
-                        title={t.star ? "Убрать из избранного" : "В избранное"}
-                        aria-label={"Избранное · " + t.name}
-                        onClick={() => mutate({ op: t.star ? "unstar" : "star", id: t.id })}
-                      >
-                        <Icon kind="star" filled={t.star} />
-                      </button>
-                      <button
-                        className={s.more}
-                        aria-label={"Действия · " + t.name}
-                        title="Действия"
-                        onClick={() => {
-                          setError("");
-                          setDialog({ kind: "options", item: t });
-                        }}
-                      >
-                        <Icon kind="more" />
-                      </button>
-                    </>
+                    <button
+                      className={s.star}
+                      aria-pressed={t.star}
+                      disabled={!!busy}
+                      title={t.star ? "Убрать из избранного" : "В избранное"}
+                      aria-label={"Избранное · " + t.name}
+                      onClick={() => mutate({ op: t.star ? "unstar" : "star", id: t.id })}
+                    >
+                      <Icon kind="star" filled={t.star} />
+                    </button>
                   )}
                 </div>
               ))}
@@ -470,6 +495,43 @@ export default function Drive() {
             {shown.filter((t) => t.size !== null).length}
           </div>
         )}
+        {menu && (
+          <DriveMenu target={menu} dismiss={dismiss}>
+            {menu.kind === "sort" ? (
+              <SortOptions sort={sort} direction={direction} onSort={setSort} onDirection={setDirection} />
+            ) : (
+              <>
+                <button role="menuitem" onClick={() => open(menu.item)}>
+                  <Icon kind="open" />
+                  Открыть
+                </button>
+                {menu.item.size !== null && (
+                  <a role="menuitem" href={fileUrl(menu.item.id)} download={menu.item.name}>
+                    <Icon kind="download" />
+                    Скачать
+                  </a>
+                )}
+                {edit && (
+                  <>
+                    <button role="menuitem" onClick={() => setDialog({ kind: "rename", item: menu.item })}>
+                      <Icon kind="edit" />
+                      Переименовать
+                    </button>
+                    <button role="menuitem" onClick={() => setDialog({ kind: "move", item: menu.item })}>
+                      <Icon kind="move" />
+                      Переместить
+                    </button>
+                    <hr />
+                    <button role="menuitem" className={s.error} onClick={() => remove(menu.item)}>
+                      <Icon kind="trash" />В корзину
+                    </button>
+                  </>
+                )}
+
+              </>
+            )}
+          </DriveMenu>
+        )}
         {dialog && (
           <DriveDialog
             key={dialog.kind}
@@ -480,10 +542,6 @@ export default function Drive() {
               setDialog(undefined);
               setError("");
             }}
-            open={open}
-            edit={!!edit}
-            remove={remove}
-            setDialog={setDialog}
             mutate={mutate}
             error={error}
             busy={!!busy}
@@ -512,10 +570,6 @@ function DriveDialog({
   index,
   parent,
   close,
-  open,
-  edit,
-  remove,
-  setDialog,
   mutate,
   error,
   busy,
@@ -524,10 +578,6 @@ function DriveDialog({
   index: Map<string, Item>;
   parent: string | null;
   close: () => void;
-  open: (t: Item) => void;
-  edit: boolean;
-  remove: (t: Item) => void;
-  setDialog: (state: DialogState) => void;
   mutate: (c: Change) => void;
   error: string;
   busy: boolean;
@@ -572,102 +622,66 @@ function DriveDialog({
             ? "Новая папка"
             : move
               ? "Переместить"
-              : state.kind === "rename"
-                ? "Переименовать"
-                : item?.name}
+              : "Переименовать"}
         </h2>
         <button type="button" aria-label="Закрыть" disabled={busy} onClick={close}>
           <Icon kind="x" />
         </button>
       </header>
-      {state.kind === "options" && item ? (
-        <div className={s.options}>
-          <small>
-            {fullName(index, item.parent)} · {item.size !== null ? sizeLabel(item.size) + " · " : ""}
-            {date.format(new Date(item.updated))}
-          </small>
-          <button onClick={() => open(item)}>
-            <Icon kind="next" />
-            Открыть
-          </button>
-          {item.size !== null && (
-            <a href={fileUrl(item.id)} download={item.name}>
-              <Icon kind="download" />
-              Скачать
-            </a>
-          )}
-          {edit && (
-            <>
-              <button onClick={() => setDialog({ kind: "rename", item })}>
-                <Icon kind="edit" />
-                Переименовать
-              </button>
-              <button onClick={() => setDialog({ kind: "move", item })}>
-                <Icon kind="move" />
-                Переместить
-              </button>
-              <button className={s.error} onClick={() => remove(item)}>
-                <Icon kind="trash" />В корзину
-              </button>
-            </>
-          )}
-        </div>
-      ) : (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!valid || busy) return;
-            if (state.kind === "folder") mutate({ op: "folder", name: name.trim(), parent });
-            else if (item)
-              mutate({
-                op: move ? "move" : "rename",
-                id: item.id,
-                version: item.updated,
-                parent: dest === "root" ? null : dest || null,
-                name: name.trim(),
-              });
-          }}
-        >
-          {move ? (
-            <label>
-              {item?.name}
-              <select aria-label="Папка назначения" value={dest} onChange={(e) => setDest(e.target.value)}>
-                <option value="">
-                  {folders.length ? "Выберите папку назначения" : "Нет доступных папок"}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!valid || busy) return;
+          if (state.kind === "folder") mutate({ op: "folder", name: name.trim(), parent });
+          else if (item)
+            mutate({
+              op: move ? "move" : "rename",
+              id: item.id,
+              version: item.updated,
+              parent: dest === "root" ? null : dest || null,
+              name: name.trim(),
+            });
+        }}
+      >
+        {move ? (
+          <label>
+            {item?.name}
+            <select aria-label="Папка назначения" value={dest} onChange={(e) => setDest(e.target.value)}>
+              <option value="">
+                {folders.length ? "Выберите папку назначения" : "Нет доступных папок"}
+              </option>
+              {folders.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name}
                 </option>
-                {folders.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ) : (
-            <label>
-              Название
-              <input
-                aria-label="Название"
-                value={name}
-                maxLength={220}
-                onChange={(e) => setName(e.target.value)}
-              />
-            </label>
-          )}
-          {error && (
-            <p role="alert" className={s.error}>
-              {error}
-            </p>
-          )}
-          <footer>
-            <Button variant="secondary" disabled={busy} onClick={close}>
-              Отмена
-            </Button>
-            <Button type="submit" disabled={!valid || busy}>
-              {move ? "Переместить" : item ? "Сохранить" : "Создать"}
-            </Button>
-          </footer>
-        </form>
-      )}
+              ))}
+            </select>
+          </label>
+        ) : (
+          <label>
+            Название
+            <input
+              aria-label="Название"
+              value={name}
+              maxLength={220}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </label>
+        )}
+        {error && (
+          <p role="alert" className={s.error}>
+            {error}
+          </p>
+        )}
+        <footer>
+          <Button variant="secondary" disabled={busy} onClick={close}>
+            Отмена
+          </Button>
+          <Button type="submit" disabled={!valid || busy}>
+            {move ? "Переместить" : item ? "Сохранить" : "Создать"}
+          </Button>
+        </footer>
+      </form>
     </dialog>
   );
 }

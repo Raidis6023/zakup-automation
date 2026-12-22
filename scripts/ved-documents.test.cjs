@@ -17,6 +17,40 @@ function load(path, imports = {}) {
   return out;
 }
 const model = load("lib/ved-documents/model.ts");
+test("Added date is independent of edits, with folders first and unknown dates last", () => {
+  const early = "2026-12-11T00:00:00Z", late = "2026-12-20T11:00:00Z";
+  const items = [
+    { name: "A", parent: null, size: 1, added: late, updated: early },
+    { name: "B", parent: null, size: 2, added: early, updated: late },
+    { name: "C", parent: null, size: 3, added: null, updated: early },
+    { name: "D", parent: null, size: null, added: null },
+    { name: "E", parent: null, size: null, added: late },
+  ];
+  const names = dir => model.rows(items, null, "folder", "", "added", dir).map(t => t.name);
+  assert.deepEqual(names(1), ["E", "D", "B", "A", "C"]);
+  assert.deepEqual(names(-1), ["E", "D", "A", "B", "C"]);
+});
+
+test("Legacy upload dates use storage metadata only for visible files", async () => {
+  const id = randomUUID(), folder = randomUUID(), added = "2026-12-11T12:00:00Z";
+  let unavailable = false;
+  const admin = {
+    rpc: async () => ({ data: [{ id, size: 30 }, { id: folder, size: null }] }),
+    storage: { from: () => ({ list: async () => unavailable ? { error: true } :
+      { data: [{ name: id, created_at: added }, { name: randomUUID(), created_at: added }] } }) },
+  };
+  const api = load("app/api/ved-documents/route.ts", {
+    "@/lib/ved-documents/model": model,
+    "@/lib/ved-calculation/server-access": {
+      requireVedAccess: async () => ({ admin, user: { id: randomUUID() }, canEdit: false }),
+    },
+  });
+  const list = async () => (await (await api.GET(new Request("http://localhost/"))).json()).items;
+  assert.deepEqual((await list()).map(t => t.added), [added, null]);
+  unavailable = true;
+  assert.deepEqual((await list()).map(t => t.added), [null, null]);
+});
+
 test("XLSX preview keeps a picture in a row without text and preserves cell formatting", async () => {
   const { Workbook } = require("exceljs");
   const { workbookLayout } = load("app/ved/documents/workbook-layout.ts");
@@ -205,6 +239,8 @@ test("VED API + migration: access, original bytes, isolation, versioning, moves 
   const child = await change({ op: "folder", name: "Заказ", parent: root });
   const item = async (id) => (await list()).find((t) => t.id === id);
   const version = (await item(root)).updated;
+  const folderAdded = (await item(root)).added;
+  assert.ok(Number.isFinite(Date.parse(folderAdded)));
   await change({ op: "move", id: root, parent: child, version }, 400);
   const original = Buffer.from([80, 75, 0, 255, 1]);
   const upload = (size = original.length) =>
@@ -218,6 +254,8 @@ test("VED API + migration: access, original bytes, isolation, versioning, moves 
   assert.equal(files.size, 0);
   const file = (await (await upload()).json()).id;
   assert.ok(file);
+  const added = (await item(file)).added;
+  assert.ok(Number.isFinite(Date.parse(added)));
   assert.equal((await upload()).status, 409);
   assert.equal(files.size, 1);
   const d = await read(file);
@@ -243,7 +281,9 @@ test("VED API + migration: access, original bytes, isolation, versioning, moves 
   actor = editor;
   await change({ op: "restore", id: root, version }, 409);
   await change({ op: "restore", id: root, version: (await item(root)).updated });
+  assert.equal((await item(root)).added, folderAdded);
   await change({ op: "move", id: file, parent: null, version: (await item(file)).updated });
+  assert.equal((await item(file)).added, added);
   assert.equal((await item(file)).parent, null);
   assert.deepEqual(Buffer.from(await (await read(file)).arrayBuffer()), original);
   const live = (await item(file)).updated;
