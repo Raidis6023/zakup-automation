@@ -51,7 +51,7 @@
   background-color: var(--hover);
   color: var(--ink);
 }
-.body button:disabled:not(.open) {
+.body button:disabled {
   cursor: default;
   opacity: 0.45;
 }
@@ -181,13 +181,11 @@
   min-height: 50px;
   border-radius: var(--radius);
   font-variant-numeric: tabular-nums;
-}
-.row[data-trash] {
-  grid-template-columns: var(--columns) var(--action-width) var(--action-width);
-}
-.row:not([data-trash]) {
   -webkit-touch-callout: none;
   user-select: none;
+}
+.row[data-trash] {
+  grid-template-columns: var(--columns);
 }
 .row:hover,
 .row[data-selected],
@@ -209,22 +207,12 @@
   background: transparent;
   color: var(--orange);
 }
-.open:disabled {
-  cursor: default;
-}
 .open small,
 .controls small {
   display: block;
   font-size: 12px;
   color: var(--muted);
   font-weight: 400;
-}
-.restore {
-  grid-column: -3;
-}
-.body .row button.purge {
-  grid-column: -2;
-  color: var(--ws-danger, #e35d55);
 }
 .grid {
   display: grid;
@@ -247,14 +235,10 @@
   text-align: center;
   padding: 8px 2px;
 }
-.grid :is(.star, .restore, .purge) {
+.grid .star {
   position: absolute;
   right: 6px;
   top: 6px;
-}
-.grid .restore {
-  left: 6px;
-  right: auto;
 }
 .blank {
   display: grid;

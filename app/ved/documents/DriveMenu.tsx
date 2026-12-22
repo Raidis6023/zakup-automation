@@ -58,7 +58,7 @@ export function DriveMenu({ target, dismiss, children }: {
     const y = top + h > height - 8 ? above - h : top;
     el.style.left = Math.max(8, Math.min(x, width - w - 8)) + "px";
     el.style.top = Math.max(8, Math.min(y, height - h - 8)) + "px";
-    const first = el.querySelector<HTMLElement>('[aria-checked="true"]') ?? el.querySelector<HTMLElement>("button, a");
+    const first = el.querySelector<HTMLElement>('[aria-checked="true"]') ?? el.querySelector<HTMLElement>("button:enabled, a");
     first?.focus({ preventScroll: true });
 
     function outside(event: Event) {
@@ -114,7 +114,7 @@ export function DriveMenu({ target, dismiss, children }: {
         }
         if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(key)) return;
         event.preventDefault();
-        const entries = Array.from(event.currentTarget.querySelectorAll<HTMLElement>("button, a"));
+        const entries = Array.from(event.currentTarget.querySelectorAll<HTMLElement>("button:enabled, a"));
         const i = entries.indexOf(document.activeElement as HTMLElement);
         const next = key === "Home" ? 0 : key === "End" ? entries.length - 1 :
           (i + entries.length + (key === "ArrowDown" ? 1 : -1)) % entries.length;
