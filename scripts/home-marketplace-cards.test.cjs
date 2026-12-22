@@ -174,9 +174,19 @@ results.get(wb).items.push({profit:null});
 results.get(wb).adjustment = -2;
 assert.equal(summary("all").profit, reportSummary([...results.values()].slice(0,3)).coverage.partial);
 assert.equal(summary("all").profit,78);
-assert.equal(summary("all").note,"Предварительно");
+assert.equal(summary("all").note,"");
+assert.deepEqual(summary("wildberries"),{revenue:100,profit:-12,note:""});
+const partial = new Map([...results].map(([key, report]) => [key, {
+  ...report, totals: {...report.totals, profit:null}, items:[...report.items,{profit:null}],
+}]));
+for (const id of METRIC_IDS) {
+  const card = cardSummary(id, different[id], partial);
+  assert.equal(card.profit,summary(id).profit);
+  assert.equal(card.note,"");
+}
 results.get(wb).incomparable=["revenue"];
 assert.equal(summary("all").profit,null);
+assert.equal(summary("all").note,"Неполные данные");
 results.delete(wb);
 assert.equal(summary("all"),"loading");
 results.set(wb,"failed");

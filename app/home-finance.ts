@@ -46,10 +46,11 @@ export function cardSummary(id: MetricId, period: Period, results: Map<string, R
   // Never publish a two-market sum as the result for all three.
   if (reports.length !== sources[id].length) return "loading";
   const { figures, coverage } = reportSummary(reports);
+  const profit = figures.profit ?? coverage.partial;
   return {
     revenue: figures.revenue,
-    profit: figures.profit ?? coverage.partial,
-    note: figures.profit != null ? "" : coverage.partial != null ? "Предварительно" : "Неполные данные",
+    profit,
+    note: profit == null ? "Неполные данные" : "",
   };
 }
 
