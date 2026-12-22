@@ -223,7 +223,7 @@ export default function Drive() {
               Новая папка
             </Button>
             <Button title="До 10 МБ на файл" disabled={!!busy} onClick={() => picker.current?.click()}>
-              <Icon kind="upload" filled />
+              <Icon kind="upload" />
               Загрузить
             </Button>
           </div>
@@ -560,7 +560,7 @@ function DriveDialog({
           </button>
           {item.size !== null && (
             <a href={fileUrl(item.id)} download={item.name}>
-              <Icon kind="download" filled />
+              <Icon kind="download" />
               Скачать
             </a>
           )}

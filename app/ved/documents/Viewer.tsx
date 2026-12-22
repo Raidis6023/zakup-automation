@@ -2,9 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
+import ButtonLink from "@/app/ui/ButtonLink";
 import { extension, sizeLabel, type Item } from "@/lib/ved-documents/model";
 import type { Parsed, Sheet } from "./office.worker";
 import { PawIcon, Icon, type Glyph } from "./Icons";
+import SheetPage from "./SheetPage";
 import { fileUrl } from "./client";
 import s from "./drive.module.css";
 
@@ -98,7 +100,7 @@ function Spreadsheet({ sheets, zoom }: { sheets: Sheet[]; zoom: number }) {
   const [tab, setTab] = useState(0);
   const [start, setStart] = useState(0);
   const sheet = sheets[tab],
-    total = sheet.rows.length;
+    total = sheet.layout ? sheet.layout.y.length - 1 : sheet.rows.length;
   return (
     <div className={s.book}>
       <div className={s.tabs}>
@@ -132,26 +134,23 @@ function Spreadsheet({ sheets, zoom }: { sheets: Sheet[]; zoom: number }) {
           />
         </div>
       )}
+      {sheet.simplified && (
+        <small role="status">
+          Упрощённый просмотр. Для просмотра исходного оформления и рисунков скачайте файл.
+        </small>
+      )}
       {total ? (
-        <div className={s.sheet}>
-          <table style={{ fontSize: 14 * zoom }}>
-            <tbody>
-              {sheet.rows.slice(start, start + 100).map((r, i) => (
-                <tr key={start + i}>
-                  <th scope="row">{start + i + 1}</th>
-                  {r.map((cell, j) => (
-                    <td key={j}>{cell}</td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <SheetPage key={tab + "-" + start} sheet={sheet} start={start} zoom={zoom} />
       ) : (
         <p>Лист пуст</p>
       )}
     </div>
   );
+}
+
+function docPixels(value: string) {
+  const m = /^(\d+(?:\.\d+)?)(pt|px)$/.exec(value);
+  return m ? Number(m[1]) * (m[2] === "pt" ? 96 / 72 : 1) : 0;
 }
 
 async function wordDocument(blob: Blob) {
@@ -169,11 +168,31 @@ async function wordDocument(blob: Blob) {
   host
     .querySelectorAll("a,script,iframe,object,embed,link,form,base,meta")
     .forEach((n) => n.replaceWith(...Array.from(n.childNodes)));
-  return (
+  // docx-preview emits physical page margins and table grid widths in points.
+  // Measure the detached markup without granting the sandbox access to the app.
+  let contentWidth = 0;
+  host.querySelectorAll<HTMLElement>("section.docx").forEach((section) => {
+    const margins = docPixels(section.style.paddingLeft) + docPixels(section.style.paddingRight);
+    let pageWidth = docPixels(section.style.width) || 794;
+    section.querySelectorAll("table").forEach((table) => {
+      const gridWidth = Array.from(
+        table.querySelectorAll<HTMLTableColElement>(":scope > colgroup > col"),
+      ).reduce((w, col) => w + docPixels(col.style.width), 0);
+      pageWidth = Math.max(
+        pageWidth,
+        margins + Math.max(gridWidth, docPixels(table.style.width)) + docPixels(table.style.marginLeft),
+      );
+    });
+    section.style.width = Math.ceil(Math.min(pageWidth, 8192)) + "px";
+    contentWidth = Math.max(contentWidth, Math.min(pageWidth, 8192));
+  });
+  // Reserve room for the vertical scrollbar and fractional point rounding.
+  const width = Math.ceil(contentWidth || 794) + 24;
+  const html =
     '<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src &apos;none&apos;; style-src &apos;unsafe-inline&apos;; img-src data:"><style>body{margin:0}.docx-wrapper{padding:0!important;background:transparent!important}section.docx{box-shadow:none!important;margin:0 auto 10px!important}</style></head><body>' +
     host.innerHTML +
-    "</body></html>"
-  );
+    "</body></html>";
+  return { html, width };
 }
 
 type Props = {
@@ -192,7 +211,7 @@ export default function Viewer({ item, path, files, open, go, close }: Props) {
   const [page, setPage] = useState(1);
   const [pdf, setPdf] = useState<PDFDocumentProxy>();
   const [sheets, setSheets] = useState<Sheet[]>();
-  const [word, setWord] = useState("");
+  const [word, setWord] = useState<{ html: string; width: number }>();
   const [image, setImage] = useState("");
   const [text, setText] = useState<string>();
   const [problem, setProblem] = useState("");
@@ -203,13 +222,16 @@ export default function Viewer({ item, path, files, open, go, close }: Props) {
   const ext = extension(item.name),
     url = fileUrl(item.id);
   const total = pdf?.numPages ?? 1;
+  const naturalWidth = word?.width ?? 780;
   const width =
     typeof zoom === "number"
-      ? zoom * 780
+      ? zoom * naturalWidth
       : zoom === "fit"
         ? Math.min(area.w, area.h / ratio)
-        : Math.min(area.w, 1220);
-  const scale = width / 780;
+        : word
+          ? area.w
+          : Math.min(area.w, 1220);
+  const scale = width / naturalWidth;
   const sheetZoom = typeof zoom === "number" ? zoom : 1;
   const ready = pdf || word || sheets || image || text !== undefined || native;
 
@@ -326,7 +348,9 @@ export default function Viewer({ item, path, files, open, go, close }: Props) {
         const failed = () => reject(Error("Не удалось обработать документ. Скачайте оригинал."));
         timer = window.setTimeout(failed, 25000);
         worker!.onerror = failed;
-        worker!.onmessage = (event) => resolve(event.data);
+        worker!.onmessage = ({ data }) => {
+          if (data && typeof data === "object" && (data.word || data.sheets || data.error)) resolve(data);
+        };
         worker!.postMessage({ bytes, ext }, [bytes]);
       }).finally(() => {
         worker?.terminate();
@@ -398,10 +422,17 @@ export default function Viewer({ item, path, files, open, go, close }: Props) {
               ))}
             </nav>
           </div>
-          <a className={s.download} href={url} download={item.name} aria-label="Скачать файл">
-            <Icon kind="download" filled />
+          <ButtonLink
+            variant="primary"
+            className={s.download}
+            href={url}
+            download={item.name}
+            prefetch={false}
+            aria-label="Скачать файл"
+          >
+            <Icon kind="download" />
             <span>Скачать</span>
-          </a>
+          </ButtonLink>
           <Tool icon="x" label="Закрыть просмотр" onClick={close} />
         </header>
         <div className={s.toolbar}>
@@ -438,7 +469,7 @@ export default function Viewer({ item, path, files, open, go, close }: Props) {
                 <Tool
                   icon="plus"
                   label="Увеличить"
-                  disabled={scale >= 3}
+                  disabled={(sheets ? sheetZoom : scale) >= 3}
                   onClick={() => setZoom(Math.min(3, (sheets ? sheetZoom : scale) + 0.15))}
                 />
                 <Tool
@@ -510,7 +541,7 @@ export default function Viewer({ item, path, files, open, go, close }: Props) {
             ) : sheets ? (
               <Spreadsheet sheets={sheets} zoom={sheetZoom} />
             ) : (
-              <div className={s.paper} style={{ width }}>
+              <div className={s.paper} style={{ width, height: word ? area.h : undefined }}>
                 {pdf && <PdfPage key={page} pdf={pdf} num={page} width={width} />}
                 {image && (
                   // Local object URLs must stay in this browser.
@@ -526,12 +557,12 @@ export default function Viewer({ item, path, files, open, go, close }: Props) {
                   <iframe
                     title={item.name}
                     sandbox=""
-                    srcDoc={word}
+                    srcDoc={word.html}
                     style={{
-                      width: 820,
-                      height: (area.h * 820) / width,
+                      width: word.width,
+                      height: area.h / scale,
                       transformOrigin: "top left",
-                      transform: "scale(" + width / 820 + ")",
+                      transform: "scale(" + scale + ")",
                     }}
                   />
                 )}

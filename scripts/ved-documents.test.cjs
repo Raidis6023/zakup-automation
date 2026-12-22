@@ -17,6 +17,42 @@ function load(path, imports = {}) {
   return out;
 }
 const model = load("lib/ved-documents/model.ts");
+test("XLSX preview keeps a picture in a row without text and preserves cell formatting", async () => {
+  const { Workbook } = require("exceljs");
+  const { workbookLayout } = load("app/ved/documents/workbook-layout.ts");
+  const source = new Workbook();
+  const sheet = source.addWorksheet("Items");
+  sheet.getColumn(1).width = 20;
+  sheet.getColumn(2).width = 25;
+  sheet.getRow(2).height = 90;
+  sheet.getRow(6).height = 96;
+  sheet.getCell("A2").value = "Sample";
+  sheet.getCell("A2").alignment = { horizontal: "center", vertical: "middle" };
+  sheet.getCell("B2").fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF123456" } };
+  const image = source.addImage({
+    extension: "png",
+    buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64"),
+  });
+  sheet.addImage(image, {
+    tl: { nativeCol: 1, nativeRow: 5, nativeColOff: 9525, nativeRowOff: 19050 },
+    ext: { width: 100, height: 120 },
+  });
+  sheet.addImage(image, { tl: { col: 1, row: 1 }, br: { col: 2, row: 2 } });
+  const book = await new Workbook().xlsx.load(await source.xlsx.writeBuffer());
+  const layout = workbookLayout(book, "Items", { s: { r: 0, c: 0 }, e: { r: 1, c: 1 } }, []);
+  assert.deepEqual(layout.x.slice(0, 3), [0, 140, 315]);
+  assert.equal(layout.y[6] - layout.y[5], 128);
+  assert.equal(layout.styles[3].textAlign, "center");
+  assert.equal(layout.styles[3].justifyContent, "center");
+  assert.equal(layout.styles[4].backgroundColor, "#123456");
+  assert.equal(layout.pictures.length, 2);
+  assert.deepEqual(layout.pictures.map(({ left, top, width, height }) => [left, top, width, height]), [
+    [141, 202, 100, 120],
+    [140, 20, 175, 120],
+  ]);
+  assert.equal(layout.pictures[0].blob.type, "image/png");
+});
+
 test("VED file rules, paths, natural ordering and global search", () => {
   assert.ok(model.fileError("invalid/test.pdf", 100));
   assert.ok(model.fileError("abc.exe", 20));

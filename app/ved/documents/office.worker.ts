@@ -1,6 +1,8 @@
 import { unzipSync } from "fflate";
+import { workbookLayout, type Sheet } from "./workbook-layout";
+import type { Workbook } from "exceljs";
 
-export type Sheet = { name: string; rows: string[][] };
+export type { Sheet } from "./workbook-layout";
 export type Parsed = { sheets?: Sheet[]; word?: boolean; error?: string };
 
 // Inspect Office containers before handing them to a parser. Do not unpack
@@ -26,26 +28,47 @@ self.onmessage = async ({ data }: { data: { ext: string; bytes: ArrayBuffer } })
     const xlsx = await import("xlsx");
     const book = xlsx.read(bytes, { type: "array", cellHTML: false, cellFormula: false, cellText: true });
     let remaining = 250000;
-    const sheets: Sheet[] = book.SheetNames.flatMap((name, i) => {
-      if (book.Workbook?.Sheets?.[i]?.Hidden) return [];
+    const sheets: Sheet[] = [];
+    // Keep SheetJS's formatted display values (including cached formulas).
+    // Validate the cell budget before opening the OOXML drawing and style model.
+    for (const [i, name] of book.SheetNames.entries()) {
+      if (book.Workbook?.Sheets?.[i]?.Hidden) continue;
       const sheet = book.Sheets[name];
-      if (!sheet["!ref"]) return [{ name, rows: [] }];
+      if (!sheet["!ref"]) {
+        sheets.push({ name, rows: [] });
+        continue;
+      }
       const range = xlsx.utils.decode_range(sheet["!ref"]);
+      if (ext === "xlsx") range.s = { r: 0, c: 0 };
       remaining -= (range.e.r - range.s.r + 1) * (range.e.c - range.s.c + 1);
       if (remaining < 0 || range.e.r - range.s.r > 50000 || range.e.c - range.s.c > 1000) throw Error();
-      return [
-        {
-          name,
-          rows: xlsx.utils.sheet_to_json<string[]>(sheet, {
-            header: 1,
-            raw: false,
-            defval: "",
-            blankrows: true,
-          }),
-        },
-      ];
-    });
+      sheets.push({
+        name,
+        rows: xlsx.utils.sheet_to_json<string[]>(sheet, {
+          range,
+          header: 1,
+          raw: false,
+          defval: "",
+          blankrows: true,
+        }),
+      });
+    }
     if (!sheets.length) throw Error();
+    if (ext === "xlsx") {
+      const workbook: Workbook | undefined = await import("exceljs")
+        .then((Excel) => new Excel.default.Workbook().xlsx.load(bytes))
+        .catch(() => undefined);
+      for (const sheet of sheets) {
+        const raw = book.Sheets[sheet.name];
+        try {
+          if (!workbook) throw Error();
+          const range = xlsx.utils.decode_range(raw["!ref"] ?? "A1");
+          sheet.layout = workbookLayout(workbook, sheet.name, range, raw["!merges"] ?? []);
+        } catch {
+          sheet.simplified = true;
+        }
+      }
+    }
     self.postMessage({ sheets });
   } catch {
     self.postMessage({ error: "Документ повреждён, защищён паролем или слишком велик для просмотра." });

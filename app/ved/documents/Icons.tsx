@@ -39,13 +39,15 @@ export function PawIcon({ item, open = false, size = 31 }: { item?: Item; open?:
           <rect x="13" y="8" width="43" height="51" rx="6" fill={color} />
           <rect x="13" y="8" width="5" height="51" rx="2" fill="#0002" />
           <path d="M22 11H51" stroke="#ffffff70" strokeWidth="1.8" />
-          <Paw x={35} y={24} k={0.68} />
+          <Paw x={33} y={21} k={0.62} />
+          <rect x="2" y="32" width="60" height="28" rx="6" fill={color} />
+          <rect x="2" y="32" width="60" height="28" rx="6" fill="#160f16" opacity=".35" />
           <text
-            x="35"
-            y="49"
+            x="32"
+            y="54"
             fontFamily="Arial,sans-serif"
-            fontWeight="800"
-            fontSize="13"
+            fontWeight="700"
+            fontSize="23"
             textAnchor="middle"
             fill="#fff"
           >
@@ -100,21 +102,13 @@ const paths = {
 };
 export type Glyph = keyof typeof paths;
 export function Icon({ kind, filled = false }: { kind: Glyph; filled?: boolean }) {
-  const badge = filled && ["upload", "star", "download"].includes(kind);
   return (
-    <svg width={badge ? 22 : 17} height={badge ? 22 : 17} viewBox="0 0 24 24" aria-hidden="true">
-      {badge && (
-        <>
-          <rect x="1" y="2" width="22" height="22" rx="6" fill="#b85128" />
-          <rect x="1" width="22" height="22" rx="6" fill="#ed813f" />
-        </>
-      )}
+    <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true">
       <path
         d={paths[kind]}
-        transform={badge ? "translate(3.5 2.4) scale(.71)" : undefined}
-        fill={badge && kind === "star" ? "#fff2d7" : "none"}
-        stroke={badge ? "#fff5df" : "currentColor"}
-        strokeWidth={kind === "more" ? 3.8 : badge ? 2.8 : 1.8}
+        fill={kind === "star" && filled ? "currentColor" : "none"}
+        stroke="currentColor"
+        strokeWidth={kind === "more" ? 3.8 : 1.8}
         strokeLinecap="round"
         strokeLinejoin="round"
       />
