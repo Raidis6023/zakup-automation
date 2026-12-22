@@ -489,12 +489,6 @@ export default function Drive() {
               )}
             </div>
           ))}
-        {shown.length > 0 && (
-          <div className={s.count}>
-            Папок — {shown.filter((t) => t.size === null).length} · Файлов —{" "}
-            {shown.filter((t) => t.size !== null).length}
-          </div>
-        )}
         {menu && (
           <DriveMenu target={menu} dismiss={dismiss}>
             {menu.kind === "sort" ? (

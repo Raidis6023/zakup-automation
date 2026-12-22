@@ -146,8 +146,7 @@
   background: none;
 }
 .status,
-.error,
-.count {
+.error {
   color: var(--muted);
   margin: 10px 0;
   overflow-wrap: anywhere;
