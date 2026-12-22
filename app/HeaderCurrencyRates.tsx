@@ -1,6 +1,6 @@
 "use client";
 
-import { displayNumber, exactNumber } from "@/lib/number-display";
+import { displayNumber } from "@/lib/number-display";
 import { useEffect, useState } from "react";
 import styles from "./HeaderCurrencyRates.module.css";
 
@@ -53,7 +53,7 @@ export default function HeaderCurrencyRates() {
           rate?.trend === "flat" ? "=" : null;
 
         const tooltip = rate
-          ? `Сегодня: ${exactNumber(rate.official)} ₽, вчера: ${rate.previous !== null ? exactNumber(rate.previous) + " ₽" : "нет данных"}`
+          ? `Сегодня: ${fmt(rate.official)} ₽, вчера: ${rate.previous !== null ? fmt(rate.previous) + " ₽" : "нет данных"}`
           : reply?.error || "Загрузка курса ЦБ";
 
         return (
