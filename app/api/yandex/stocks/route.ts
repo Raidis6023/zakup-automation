@@ -1,3 +1,4 @@
+import { readSyncRows } from "@/lib/yandex/sync-rows";
 import { getIntegrationSecret } from "@/lib/integrations/secrets";
 import {
   NextResponse,
@@ -822,110 +823,6 @@ function getSupabaseHeaders(
 // SUPABASE: READ ALL
 // ============================================================
 
-async function fetchAllSupabaseRows<T>(
-  baseUrl: string,
-  secretKey: string,
-  table: string,
-  select: string
-): Promise<T[]> {
-  const result:
-    T[] =
-    [];
-
-
-  const pageSize =
-    1000;
-
-
-  let offset =
-    0;
-
-
-  while (true) {
-    const url =
-      new URL(
-        `${baseUrl}/rest/v1/${table}`
-      );
-
-
-    url.searchParams.set(
-      "select",
-      select
-    );
-
-
-    url.searchParams.set(
-      "limit",
-      String(
-        pageSize
-      )
-    );
-
-
-    url.searchParams.set(
-      "offset",
-      String(
-        offset
-      )
-    );
-
-
-    const response =
-      await fetch(
-        url.toString(),
-        {
-          method:
-            "GET",
-
-          headers:
-            getSupabaseHeaders(
-              secretKey
-            ),
-
-          cache:
-            "no-store",
-        }
-      );
-
-
-    const text =
-      await response.text();
-
-
-    if (!response.ok) {
-      throw new Error(
-        `Supabase ${table}: HTTP ${response.status}: ${text}`
-      );
-    }
-
-
-    const rows =
-      JSON.parse(
-        text
-      ) as T[];
-
-
-    result.push(
-      ...rows
-    );
-
-
-    if (
-      rows.length <
-      pageSize
-    ) {
-      break;
-    }
-
-
-    offset +=
-      pageSize;
-  }
-
-
-  return result;
-}
-
 
 // ============================================================
 // SUPABASE: CREATE SYNC RUN
@@ -1264,7 +1161,7 @@ async function prepareStockData() {
           campaignId
         ),
 
-        fetchAllSupabaseRows<
+        readSyncRows<
           YandexProductRow
         >(
           supabaseUrl,
@@ -1273,7 +1170,7 @@ async function prepareStockData() {
           "id,offer_id,master_code"
         ),
 
-        fetchAllSupabaseRows<
+        readSyncRows<
           ProductRow
         >(
           supabaseUrl,

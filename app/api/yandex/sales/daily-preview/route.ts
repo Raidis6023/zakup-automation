@@ -1,3 +1,4 @@
+import { readSyncRows } from "@/lib/yandex/sync-rows";
 import { getSupabaseServerUrl, getSupabaseServerSecretKey } from "@/lib/supabase/server-credentials";
 import {
   NextResponse,
@@ -327,139 +328,6 @@ Promise<SyncRunRow> {
 }
 
 
-async function fetchAllRows<T>(
-  supabaseUrl: string,
-  secretKey: string,
-  table: string,
-  select: string,
-  filters:
-    Record<
-      string,
-      string
-    >
-):
-Promise<T[]> {
-
-  const result:
-    T[] =
-    [];
-
-
-  const pageSize =
-    1000;
-
-
-  let offset =
-    0;
-
-
-  while (true) {
-
-    const url =
-      new URL(
-        `${supabaseUrl}/rest/v1/${table}`
-      );
-
-
-    url.searchParams.set(
-      "select",
-      select
-    );
-
-
-    url.searchParams.set(
-      "limit",
-      String(
-        pageSize
-      )
-    );
-
-
-    url.searchParams.set(
-      "offset",
-      String(
-        offset
-      )
-    );
-
-
-    for (
-      const [
-        key,
-        value,
-      ]
-      of Object.entries(
-        filters
-      )
-    ) {
-
-      url.searchParams.set(
-        key,
-        value
-      );
-
-    }
-
-
-    const response =
-      await fetch(
-        url.toString(),
-        {
-          headers:
-            getHeaders(
-              secretKey
-            ),
-
-          cache:
-            "no-store",
-        }
-      );
-
-
-    const text =
-      await response.text();
-
-
-    if (!response.ok) {
-
-      throw new Error(
-        `Supabase ${table}: HTTP ${response.status}: ${text}`
-      );
-
-    }
-
-
-    const rows =
-      JSON.parse(
-        text
-      ) as T[];
-
-
-    result.push(
-      ...rows
-    );
-
-
-    if (
-      rows.length <
-      pageSize
-    ) {
-
-      break;
-
-    }
-
-
-    offset +=
-      pageSize;
-
-  }
-
-
-  return result;
-
-}
-
 
 // ============================================================
 // KEYS
@@ -586,7 +454,7 @@ export async function GET(
     ] =
       await Promise.all(
         [
-          fetchAllRows<
+          readSyncRows<
             OrderRow
           >(
             supabaseUrl,
@@ -605,7 +473,7 @@ export async function GET(
             }
           ),
 
-          fetchAllRows<
+          readSyncRows<
             OrderItemRow
           >(
             supabaseUrl,
@@ -630,7 +498,7 @@ export async function GET(
             }
           ),
 
-          fetchAllRows<
+          readSyncRows<
             ReturnRow
           >(
             supabaseUrl,
@@ -650,7 +518,7 @@ export async function GET(
             }
           ),
 
-          fetchAllRows<
+          readSyncRows<
             ReturnItemRow
           >(
             supabaseUrl,

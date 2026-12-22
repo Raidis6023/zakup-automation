@@ -1,3 +1,4 @@
+import { readSyncRows } from "@/lib/yandex/sync-rows";
 import { getIntegrationSecret } from "@/lib/integrations/secrets";
 import {
   NextResponse,
@@ -253,6 +254,9 @@ type PreparedData = {
 
   unlinkedYandexProductSkus:
     string[];
+
+  yandexOnlySkus: string[];
+  ambiguousProductSkus: string[];
 
   missingProductRowSkus:
     string[];
@@ -1275,119 +1279,6 @@ function getSupabaseHeaders(
 }
 
 
-async function fetchAllSupabaseRows<T>(
-  baseUrl: string,
-  secretKey: string,
-  table: string,
-  select: string
-):
-Promise<T[]> {
-
-  const result:
-    T[] =
-    [];
-
-
-  const pageSize =
-    1000;
-
-
-  let offset =
-    0;
-
-
-  while (true) {
-
-    const url =
-      new URL(
-        `${baseUrl}/rest/v1/${table}`
-      );
-
-
-    url.searchParams.set(
-      "select",
-      select
-    );
-
-
-    url.searchParams.set(
-      "limit",
-      String(
-        pageSize
-      )
-    );
-
-
-    url.searchParams.set(
-      "offset",
-      String(
-        offset
-      )
-    );
-
-
-    const response =
-      await fetch(
-        url.toString(),
-        {
-          method:
-            "GET",
-
-          headers:
-            getSupabaseHeaders(
-              secretKey
-            ),
-
-          cache:
-            "no-store",
-        }
-      );
-
-
-    const text =
-      await response.text();
-
-
-    if (!response.ok) {
-
-      throw new Error(
-        `Supabase ${table}: HTTP ${response.status}: ${text}`
-      );
-
-    }
-
-
-    const rows =
-      JSON.parse(
-        text
-      ) as T[];
-
-
-    result.push(
-      ...rows
-    );
-
-
-    if (
-      rows.length <
-      pageSize
-    ) {
-
-      break;
-
-    }
-
-
-    offset +=
-      pageSize;
-
-  }
-
-
-  return result;
-
-}
-
 
 // ============================================================
 // PREFLIGHT
@@ -1448,7 +1339,7 @@ Promise<PreparedData> {
           dateTo
         ),
 
-        fetchAllSupabaseRows<
+        readSyncRows<
           YandexProductRow
         >(
           supabaseUrl,
@@ -1457,7 +1348,7 @@ Promise<PreparedData> {
           "id,offer_id,master_code"
         ),
 
-        fetchAllSupabaseRows<
+        readSyncRows<
           ProductRow
         >(
           supabaseUrl,
@@ -1466,7 +1357,7 @@ Promise<PreparedData> {
           "id,offer_id,master_code"
         ),
 
-        fetchAllSupabaseRows<
+        readSyncRows<
           ExistingOrderRow
         >(
           supabaseUrl,
@@ -1671,6 +1562,7 @@ Promise<PreparedData> {
   }
 
 
+  const ambiguousOffers = new Set<string>();
   const productByOffer =
     new Map<
       string,
@@ -1683,6 +1575,7 @@ Promise<PreparedData> {
     of products
   ) {
 
+    if (productByOffer.has(row.offer_id)) ambiguousOffers.add(row.offer_id);
     productByOffer.set(
       row.offer_id,
       row
@@ -1797,6 +1690,8 @@ Promise<PreparedData> {
     [];
 
 
+  const yandexOnlySkus: string[] = [];
+  const ambiguousProductSkus: string[] = [];
   const missingProductRowSkus:
     string[] =
     [];
@@ -1827,7 +1722,7 @@ Promise<PreparedData> {
       );
 
 
-    if (!yp) {
+    if (!yp || !Number.isSafeInteger(yp.id) || yp.id <= 0) {
 
       missingYandexProductSkus.push(
         shopSku
@@ -1838,6 +1733,11 @@ Promise<PreparedData> {
     }
 
 
+    if (ambiguousOffers.has(shopSku)) {
+      ambiguousProductSkus.push(shopSku);
+      continue;
+    }
+
     const yandexMaster =
       yp.master_code
         ?.trim()
@@ -1847,9 +1747,8 @@ Promise<PreparedData> {
 
     if (!yandexMaster) {
 
-      unlinkedYandexProductSkus.push(
-        shopSku
-      );
+      unlinkedYandexProductSkus.push(shopSku);
+      if (!productByOffer.has(shopSku)) missingProductRowSkus.push(shopSku);
 
       continue;
 
@@ -1864,9 +1763,9 @@ Promise<PreparedData> {
 
     if (!product) {
 
-      missingProductRowSkus.push(
-        shopSku
-      );
+      // A seller SKU is specific to the marketplace. Keep its own ID and
+      // ЕНОТ. A different offer with the same ЕНОТ must not receive this sale.
+      yandexOnlySkus.push(shopSku);
 
       continue;
 
@@ -1974,6 +1873,8 @@ Promise<PreparedData> {
     missingYandexProductSkus,
     unlinkedYandexProductSkus,
     missingProductRowSkus,
+    yandexOnlySkus,
+    ambiguousProductSkus,
     productWithoutMasterCodeSkus,
     masterCodeConflictSkus,
   };
@@ -1990,6 +1891,7 @@ function hasPreflightErrors(
 ) {
 
   return (
+    data.ambiguousProductSkus.length > 0 ||
     data.parentOrdersStillMissing.length >
       0
     ||
@@ -3267,6 +3169,8 @@ export async function GET() {
         unlinked_yandex_product_skus:
           data.unlinkedYandexProductSkus,
 
+        yandex_only_skus: data.yandexOnlySkus,
+        ambiguous_product_skus: data.ambiguousProductSkus,
         missing_product_row_skus:
           data.missingProductRowSkus,
 
@@ -3373,6 +3277,7 @@ export async function POST() {
             prepared
               .unlinkedYandexProductSkus,
 
+          ambiguous_product_skus: prepared.ambiguousProductSkus,
           missing_product_row_skus:
             prepared
               .missingProductRowSkus,
@@ -3548,6 +3453,7 @@ export async function POST() {
           prepared
             .unlinkedYandexProductSkus,
 
+        yandex_only_count: prepared.yandexOnlySkus.length,
         unmatched_order_items:
           0,
 
