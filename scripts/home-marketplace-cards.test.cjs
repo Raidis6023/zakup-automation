@@ -243,3 +243,26 @@ results.set(wb,"failed");
 assert.equal(summary("all"),"failed");
 assert.equal(summary("ozon").profit,15);
 console.log("PASS homepage: independent finance periods, shared totals, missing data, resizing and layout");
+
+const { homeChartScale } = require("../app/home-chart-scale");
+const ozonSales = homeChartScale([720000, 1149600, null, 978400], "₽");
+assert.ok(ozonSales.y(1149600) > 0 && ozonSales.y(1149600) < 10);
+assert.ok(ozonSales.y(720000) > 90 && ozonSales.y(720000) < 100);
+assert.equal(ozonSales.labels.length, 3);
+assert.ok(ozonSales.labels.every(label => label.endsWith("₽")));
+const orders = homeChartScale([1072, 1662, 1301], "шт.");
+assert.equal(orders.labels.length, 3);
+assert.ok(orders.labels.every(label => label.endsWith("шт.")));
+assert.ok(orders.y(1072) - orders.y(1662) > 80);
+assert.equal(homeChartScale([null, NaN, Infinity], "₽"), null);
+assert.ok(homeChartScale([-150, -90], "₽").y(-90) < 10);
+assert.ok(homeChartScale([150, -90], "₽").y(0) > 0);
+assert.ok(homeChartScale([0, 100], "₽").labels.at(-1).startsWith("0"));
+assert.ok(homeChartScale([82, 82], "шт.").y(82) === 50);
+assert.ok(Number.isFinite(homeChartScale([0], "шт.").y(0)));
+for (const unit of ["₽", "шт."]) {
+  const narrow = homeChartScale([1000000, 1000002], unit);
+  assert.equal(new Set(narrow.labels).size, 3);
+  assert.ok(narrow.labels.every(label => label.endsWith(unit)));
+}
+console.log("PASS auto-scaled homepage charts, units, gaps, negative and constant values");
