@@ -7,7 +7,6 @@ import { extension, sizeLabel, type Item } from "@/lib/ved-documents/model";
 import type { Parsed, Sheet } from "./office.worker";
 import { PawIcon, Icon, type Glyph } from "./Icons";
 import SheetPage from "./SheetPage";
-import { fileUrl } from "./client";
 import s from "./drive.module.css";
 
 function Tool({
@@ -196,6 +195,7 @@ async function wordDocument(blob: Blob) {
 }
 
 type Props = {
+  fileUrl: (id: string) => string;
   item: Item;
   path: Item[];
   files: Item[];
@@ -203,7 +203,7 @@ type Props = {
   go: (id: string | null) => void;
   close: () => void;
 };
-export default function Viewer({ item, path, files, open, go, close }: Props) {
+export default function Viewer({ item, path, files, open, go, close, fileUrl }: Props) {
   const dialog = useRef<HTMLDialogElement>(null),
     stage = useRef<HTMLDivElement>(null);
   const [side, setSide] = useState(() => window.innerWidth >= 700);

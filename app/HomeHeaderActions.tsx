@@ -808,7 +808,7 @@ function getProfileInitials(
 // COMPONENT
 // ============================================================
 
-export default function HomeHeaderActions() {
+export default function HomeHeaderActions({ onAdminAccess }: {onAdminAccess?: (allowed: boolean) => void}) {
 
   const router =
     useRouter();
@@ -980,6 +980,10 @@ export default function HomeHeaderActions() {
       null
     );
 
+
+  useEffect(() => {
+    onAdminAccess?.(currentProfile?.has_admin_access === true);
+  }, [currentProfile?.has_admin_access, onAdminAccess]);
 
   const {
     snapshot: workspaceTaskSnapshot,

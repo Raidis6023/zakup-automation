@@ -118,7 +118,7 @@ function notifyDesktop(userId: string, chat: UnreadChat) {
   }
 }
 
-export function useMessengerNotifications(pathname: string) {
+export function useMessengerNotifications(pathname: string, disabled = false) {
   const [unread, setUnread] = useState(0);
   const [toast, setToast] = useState<UnreadChat | null>(null);
   const active = useRef<string | null>(null);
@@ -129,6 +129,7 @@ export function useMessengerNotifications(pathname: string) {
   }, [pathname]);
 
   useEffect(() => {
+    if (disabled) return;
     const abort = new AbortController();
     let client: ReturnType<typeof createClient>;
     try {
@@ -216,7 +217,7 @@ export function useMessengerNotifications(pathname: string) {
       window.removeEventListener(messengerViewed, onView);
       window.removeEventListener("focus", refresh);
     };
-  }, []);
+  }, [disabled]);
 
   useEffect(() => {
     if (!toast) return;

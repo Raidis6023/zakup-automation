@@ -19,7 +19,7 @@ import {
 import VedSectionIntro from "../VedSectionIntro";
 import { DriveMenu, SortOptions, sortLabels, type MenuTarget, type SortKey } from "./DriveMenu";
 import { Icon, PawIcon } from "./Icons";
-import { change, loadDrive, upload, fileUrl } from "./client";
+import * as workingDrive from "./client";
 import s from "./drive.module.css";
 
 const Viewer = dynamic(() => import("./Viewer"), {
@@ -34,7 +34,12 @@ const empty: Item[] = [];
 const fullName = (index: Map<string, Item>, id: string | null) =>
   ["Заказы", ...trail(index, id).map((x) => x.name)].join(" / ");
 
-export default function Drive() {
+type DriveClient = Pick<typeof workingDrive, "change" | "loadDrive" | "upload" | "fileUrl">;
+export default function Drive({ client = workingDrive, favoriteMenu = false }: {
+  client?: DriveClient;
+  favoriteMenu?: boolean;
+}) {
+  const { change, loadDrive, upload, fileUrl } = client;
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [scope, setScope] = useState<Scope>("folder");
   const folder = useSearchParams().get("folder");
@@ -85,7 +90,7 @@ export default function Drive() {
         setDialog(undefined);
       }
     }
-  }, []);
+  }, [loadDrive]);
   useEffect(() => {
     // Next links, browser history and in-drive navigation share the same URL.
     let mounted = true;
@@ -159,7 +164,7 @@ export default function Drive() {
     if (
       await confirm(
         "Удалить навсегда",
-        "Файл «" +
+        client !== workingDrive ? "Файл будет удалён только из песочницы." : "Файл «" +
           t.name +
           "» будет удалён для всех сотрудников. Восстановить его из корзины будет невозможно.",
       )
@@ -506,6 +511,13 @@ export default function Drive() {
                     Скачать
                   </a>
                 )}
+                {favoriteMenu && (
+                  <button role="menuitem" disabled={!!busy}
+                    onClick={() => mutate({ op: menu.item.star ? "unstar" : "star", id: menu.item.id })}>
+                    <Icon kind="star" filled={menu.item.star} />
+                    {menu.item.star ? "Убрать из избранного" : "В избранное"}
+                  </button>
+                )}
                 {edit && (
                   <>
                     <button role="menuitem" onClick={() => setDialog({ kind: "rename", item: menu.item })}>
@@ -545,6 +557,7 @@ export default function Drive() {
         {current && (
           <Viewer
             key={current.id}
+            fileUrl={fileUrl}
             item={current}
             path={trail(index, current.parent)}
             files={items

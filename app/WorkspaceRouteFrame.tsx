@@ -10,6 +10,7 @@ import WorkspaceShell from "./WorkspaceShell";
 import { workspaceTabTitle } from "./ui/workspace-breadcrumb-routes";
 import UsageObserver from "./UsageObserver";
 import WorkspaceFileDrop from "./ui/WorkspaceFileDrop";
+import { labRoute } from "./sandbox/preview";
 
 // ============================================================
 // ТИПЫ
@@ -53,6 +54,8 @@ export default function WorkspaceRouteFrame({
   children,
 }: Props) {
   const pathname = usePathname() ?? "/";
+  // The protected sandbox layout owns its shell. Do not mount live observers there.
+  if (labRoute(pathname)) return <ConfirmProvider>{children}</ConfirmProvider>;
 
   // Страницы входа и восстановления доступа
   // не оборачиваются рабочим интерфейсом.

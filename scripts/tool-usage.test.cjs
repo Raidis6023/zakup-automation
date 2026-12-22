@@ -104,9 +104,17 @@ test("New workspace routes have a catalog code or explicitly stay private",()=>{
     if(!name.endsWith("/page.tsx")&&name!=="page.tsx")continue;
     const url="/"+name.replace(/\/?page\.tsx$/,"").replaceAll("[id]","object");
     if(["/login","/set-password","/messenger"].includes(url))continue;
+    if(["/sandbox/[[...section]]","/admin/versions"].includes(url)){
+      assert.equal(routeTool(url),null);
+      continue;
+    }
     const tool=routeTool(url);
     assert.ok(tool&&catalog.find(t=>t.id===tool.id),url);
   }
+});
+test("Sandbox visits are excluded from employee activity",()=>{
+  for (const path of ["/sandbox","/sandbox/ved/documents","/sandbox/ozon/sales","/sandbox/manager"])
+    assert.equal(routeTool(path),null);
 });
 test("Audience, 30-day baseline, retries, timeouts, privacy, inactive collectors and linked orders",()=>{
   const today="2026-12-18",now=Date.parse(today+"T02:00:00Z"),p=range(shift(today,-29),today,now);

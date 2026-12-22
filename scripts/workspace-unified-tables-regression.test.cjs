@@ -94,7 +94,7 @@ for (const {internalPath, publicPath, legacyPath} of mpNav.MARKETPLACE_PAGE_ROUT
   assert.equal(tabTitle(publicPath), tabTitle(internalPath));
   assert.equal(tabTitle(legacyPath), tabTitle(internalPath));
 }
-assert.match(shell, /<title>\{workspaceTabTitle\(pathname, messengerNotifications\.unread\)\}<\/title>/);
+assert.match(shell, /<title>\{\(sandbox \? "Песочница · " : ""\) \+ workspaceTabTitle\(pathname, messengerNotifications\.unread\)\}<\/title>/);
 assert.doesNotMatch(read("app/layout.tsx") + read("app/messenger/page.tsx"), /\btitle\s*:/);
 assert.match(read("app/icon.svg"), /viewBox="0 0 32 32"/);
 const favicon = fs.readFileSync(path.join(root, "app/favicon.ico"));
@@ -134,7 +134,7 @@ const managerButton=shell.match(/<button type="button" className=\{navClass\("ma
 assert.match(managerButton,/aria-controls="workspace-manager-subnav"[\s\S]*?manager: !managerExpanded/);
 assert.match(managerButton,/<EmeraldSidebarIcon kind="briefcase"/);
 assert.doesNotMatch(managerButton,/handleNavClick|router\.|href=/);
-assert.match(shell,/<nav id="workspace-manager-subnav"[\s\S]*?<Link href="\/manager" prefetch=\{false\} aria-label="Финансы"/);
+assert.match(shell,/<nav id="workspace-manager-subnav"[\s\S]*?<Link href=\{linkTo\("\/manager"\)\} prefetch=\{false\} aria-label="Финансы"/);
 assert.match(read("app/zakup/ZakupCalculationInfo.tsx"),/<ButtonLink href="\/zakup\/reference\?tab=rules" variant="secondary"/);
 assert.doesNotMatch(read("app/manager/manager.css"),/\.home-shell:has\(\.manager-page\)\s*>\s*\.home-main/);
 assert.match(shell,/marketplaceSectionForPath\(market, pathname\)/);
