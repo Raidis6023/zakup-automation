@@ -2585,7 +2585,7 @@ html[data-theme="dark"] .home-header-sync-notification-icon--alert {
 
 
 /* ============================================================
-   HOME: MONTHLY KPI CONTROLS AND RESIZABLE, NONOVERLAPPING CARDS
+   HOME: PERIOD CONTROLS AND RESIZABLE, NONOVERLAPPING CARDS
    The original four-card size remains the minimum.
    ============================================================ */
 .home-marketplace-metric-card {
@@ -2604,62 +2604,85 @@ html[data-theme="dark"] .home-header-sync-notification-icon--alert {
   letter-spacing: -.02em;
   font-variant-numeric: tabular-nums;
 }
+.home-marketplace-metric-card {
+  container-type: inline-size;
+}
 .home-marketplace-period-control {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-end;
-  user-select: auto;
-  touch-action: auto;
-}
-.home-marketplace-period-trigger {
-  display: inline-flex;
-  align-items: center;
-  justify-content: space-between;
+  display: flex;
   gap: 5px;
-  width: 106px;
-  min-height: 28px;
-  padding: 5px 9px;
-  border: 1px solid var(--ws-border, #c9c5bd);
-  border-radius: 7px;
-  background: var(--ws-surface, #fffaf1);
-  color: var(--ws-text, #20272b);
-  font-family: inherit;
+  flex-shrink: 0;
+  cursor: default;
+}
+.home-marketplace-date {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 5px;
+  border: 1px solid var(--ws-border);
+  border-radius: 8px;
+  background: var(--ws-surface);
+  color: var(--ws-text-muted);
   font-size: 11px;
-  font-weight: 650;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.home-marketplace-date button[data-workspace-field="date"] {
+  min-height: 28px;
+  padding: 0 2px;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+.home-marketplace-status {
+  grid-column: 1 / -1;
+  align-self: center;
+  padding-inline: 12px;
+  color: var(--ws-text-muted);
+  font-size: 12px;
+}
+.home-marketplace-status button {
+  background: none;
+  border: none;
+  color: var(--ws-blue);
   cursor: pointer;
-  transition: border-color .15s ease, background-color .15s ease;
+  font: inherit;
+  text-decoration: underline;
 }
-.home-marketplace-period-trigger:hover,
-.home-marketplace-period-trigger[aria-expanded="true"] {
-  border-color: var(--ws-text-muted, #8d8d87);
-  background: color-mix(in srgb, var(--ws-surface, #fffaf1) 87%, var(--ws-text, #20272b) 13%);
+.home-marketplace-card-metric:has(small) {
+  gap: 3px;
+  padding-block: 4px;
 }
-.home-marketplace-period-trigger:focus-visible {
-  outline: 2px solid var(--ws-blue, #4b7699);
-  outline-offset: 2px;
+.home-marketplace-card-metric small {
+  color: var(--ws-text-muted);
+  font-size: 10px;
 }
-.home-marketplace-period-chevron {
-  width: 7px;
-  height: 7px;
-  border-right: 1.5px solid currentColor;
-  border-bottom: 1.5px solid currentColor;
-  transform: rotate(45deg) translateY(-2px);
-  opacity: .68;
+@container (max-width: 390px) {
+  .home-marketplace-card-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    height: 69px;
+    padding: 6px 9px;
+  }
+  .home-marketplace-card-brand { gap: 6px; }
+  .home-marketplace-card-brand strong { font-size: 13px; }
+  .home-marketplace-card-brand .home-marketplace-ip-badge,
+  .home-marketplace-card-brand .home-marketplace-metric-logo.workspace-marketplace-logo {
+    width: 24px;
+    height: 24px;
+    flex-basis: 24px;
+    font-size: 13px;
+  }
+  .home-marketplace-date button[data-workspace-field="date"] { min-height: 25px; }
+  .home-marketplace-card-metrics { height: calc(100% - 69px); }
+  .home-marketplace-card-metric { padding: 4px 8px; gap: 4px; }
+  .home-shell .home-marketplace-card-metrics .home-marketplace-card-metric strong {
+    font-size: clamp(13px, 5cqi, 18px);
+    line-height: 1.12;
+  }
 }
-.home-marketplace-month-menu {
-  position: absolute;
-  z-index: 80;
-  box-sizing: border-box;
-  max-width: 100%;
-  padding: 5px;
-  border: 1px solid var(--ws-border, var(--ui-theme-border));
-  border-radius: var(--ui-surface-radius);
-  background: var(--ws-surface, var(--ui-theme-surface));
-  color: var(--ws-text, var(--ui-theme-text));
-  box-shadow: var(--ws-shadow-popup, 0 16px 35px rgba(16,24,32,.17));
+@container (max-width: 300px) {
+  .home-marketplace-card-metric span { font-size: 10px; }
 }
-.home-marketplace-month-option { width: 100%; }
 /* The card is a draggable tile, never a scroll container.
    Hide browser scrollbars even when its dimensions change. */
 .home-shell .home-marketplace-metric-card,
@@ -2867,7 +2890,7 @@ html[data-theme="dark"] .home-header-sync-notification--marketplace.home-header-
 .home-shell--dashboard .home-marketplace-metric-card { border-radius: var(--ui-surface-radius); }
 .home-shell--dashboard .home-marketplace-board[data-compact="true"] {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(240px, 45%)), 1fr));
   align-content: start;
   gap: var(--ui-space-3);
   height: auto;
@@ -2875,7 +2898,7 @@ html[data-theme="dark"] .home-header-sync-notification--marketplace.home-header-
   overflow: visible;
 }
 .home-marketplace-board[data-compact="true"] .home-marketplace-metric-card {
-  position: relative; inset: auto; height: auto; min-height: 112px; will-change: auto;
+  position: relative; inset: auto; height: 136px; will-change: auto;
 }
 .home-marketplace-board[data-compact="true"] .home-marketplace-card-header {
   cursor: default; flex-wrap: wrap;

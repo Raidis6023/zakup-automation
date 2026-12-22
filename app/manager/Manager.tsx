@@ -5,7 +5,7 @@ import { DateField } from "../ui/WorkspaceDateFields";
 import { dailyChanges, type FinanceMetric, type FinancePoint } from "../components/finance/finance-series";
 import { prepareFinanceSeries } from "../components/finance/finance-series-cache";
 import { loadReport } from "./markets";
-import { markets, labels, byDay, dayCount, shift, previous, total, profitCoverage, comparable, products, type Market, type MarketReport, type Period } from "./report";
+import { markets, labels, byDay, dayCount, shift, previous, periodError, reportSummary, comparable, products, type Market, type MarketReport, type Period } from "./report";
 import Chart, { metrics } from "./Chart";
 import Products from "./Products";
 import { readReportView, saveReportView, type Catalog, type Snapshot, type TableView } from "./report-session";
@@ -137,8 +137,7 @@ export default function Manager({ scope, yesterday }: Props) {
   const [failure, setFailure] = useState<{ key: string; message: string }>();
   const period = useMemo(() => ({ from, to }), [from, to]);
   const invalid = !active.length ? "Выберите хотя бы одну площадку."
-    : !from || !to || from > to || to > yesterday ? "Проверьте даты отчёта."
-    : dayCount(period) > 366 ? "Выберите не более 366 дней." : "";
+    : periodError(period, yesterday);
   const rangeKey = [from, to, ...active].join(":");
   const deferred = active.includes("ozon") && dayCount(period) > 31 && longRange !== rangeKey;
   const key = [rangeKey, deferred, attempt].join(":");
@@ -221,8 +220,7 @@ export default function Manager({ scope, yesterday }: Props) {
     const timer=setInterval(()=>{if(!document.hidden)setAttempt(v=>v+1)},90000);
     return ()=>clearInterval(timer);
   },[waitingWB,invalid,stale]);
-  const coverage=profitCoverage(current?.reports??[]);
-  const figures = total(current?.reports.map(r => r.totals) ?? []);
+  const { figures, coverage } = reportSummary(current?.reports ?? []);
   return <div className="ozf-layout mgr-container">
     <section className="ozf-panel mgr-results" aria-label="Сводка">
       <div className="mgr-bar">

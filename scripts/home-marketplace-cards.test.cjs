@@ -120,19 +120,14 @@ assert.equal(minTop.height, CARD_HEIGHT);
 const homepage = fs.readFileSync(path.join(root, "app/page.tsx"), "utf8");
 const component = fs.readFileSync(path.join(root, "app/HomeMarketplaceCards.tsx"), "utf8");
 const css = fs.readFileSync(path.join(root, "app/home.css"), "utf8");
+assert.doesNotMatch(homepage, /sku-list|SeptemberRows|OctoberRows/);
+assert.match(homepage, /financeSession\(\)/);
 for (const expected of [
-  "getOzonOctoberRows", "getWbOctoberRows", "getYandexOctoberRows",
-  "getOzonSeptemberRows", "getWbSeptemberRows", "getYandexSeptemberRows",
-]) assert.ok(homepage.includes(expected), "missing dataset: " + expected);
-for (const expected of [
-  "2026-09", "2026-10", "Сентябрь", "Октябрь",
-  "PERIOD_STORAGE_KEY", "SIZES_STORAGE_KEY", "onPointerDown",
-  "home-marketplace-resize-handle",
+  'DateField variant="inline"', "PERIOD_STORAGE_KEY", "SIZES_STORAGE_KEY", "onPointerDown",
+  "home-marketplace-resize-handle", "useHomeReports",
 ]) assert.ok(component.includes(expected), "missing interaction: " + expected);
-assert.ok(component.includes("home-marketplace-month-menu"), "styled month listbox missing");
-assert.ok(component.includes("aria-haspopup=\"listbox\""), "period trigger must have listbox semantics");
-assert.ok(!component.includes("<select"), "never render native Windows month dropdown");
-assert.ok(css.includes(".home-marketplace-month-option"));
+assert.doesNotMatch(component, /home-marketplace-month-menu|<select/);
+assert.ok(css.includes(".home-marketplace-date"));
 for (const side of ["top", "left", "bottom", "right", "top-left", "top-right", "bottom-left", "bottom-right"]) {
   assert.ok(css.includes(".home-marketplace-resize-handle--" + side), "missing resize edge " + side);
   assert.ok(component.includes('["' + side + '"'), "missing React resize control " + side);
@@ -140,4 +135,51 @@ for (const side of ["top", "left", "bottom", "right", "top-left", "top-right", "
 assert.ok(css.includes("overflow: clip !important"), "tile must never show native scrollbars");
 assert.ok(css.includes("content: none !important"), "remove decorative resize corners");
 assert.ok(css.includes("font-variant-numeric: tabular-nums"));
-console.log("PASS homepage: themed period menu, 8 invisible resize edges, left/top fixed-opposite-edge geometry, reflow, no scrollbars, persisted data");
+
+require.extensions[".ts"] = (mod, filename) => {
+  mod._compile(ts.transpileModule(fs.readFileSync(filename, "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText, filename);
+};
+const { initialPeriods, requestsFor, cardSummary } = require("../app/home-finance");
+const { periodError, reportSummary } = require("../app/manager/report");
+const yesterday = "2026-12-21";
+const current = { from: "2026-12-15", to: yesterday };
+const previous = { from: "2026-11-22", to: "2026-12-01" };
+const periods = initialPeriods(yesterday, { ozon: { from: "2026-02-30", to: yesterday } });
+assert.deepEqual(periods.ozon, current);
+assert.equal(requestsFor(periods, yesterday).size, 3);
+assert.equal(periodError({ from:"2025-12-21", to:yesterday }, yesterday), "");
+for (const invalid of [{from:"2025-12-20",to:yesterday}, {from:yesterday,to:"2026-12-22"}, {from:yesterday,to:"2026-12-20"}]) {
+  assert.ok(periodError(invalid, yesterday));
+  assert.equal(requestsFor({...periods,all:invalid,ozon:invalid},yesterday).size,2);
+}
+const different = initialPeriods(yesterday, { ozon: previous });
+const requests = requestsFor(different, yesterday);
+assert.equal(requests.size, 4);
+const results = new Map();
+for (const [key,{market,period}] of requests) {
+  const revenue = period.from === previous.from ? 50 : {ozon:200,wb:100,yandex:100}[market];
+  const profit = market === "wb" ? -10 : revenue * .3;
+  results.set(key, { market, totals: { revenue, profit }, items: [{profit}], adjustment: 0 });
+}
+const summary = id => cardSummary(id, different[id], results);
+assert.equal(summary("ozon").revenue,50);
+assert.equal(summary("wildberries").profit,-10);
+assert.equal(summary("yandex-market").revenue,100);
+assert.deepEqual(summary("all"),{revenue:400,profit:80,note:""});
+const wb = [...results.keys()].find(k => k.startsWith("wb:"));
+results.get(wb).totals.profit = null;
+results.get(wb).items.push({profit:null});
+results.get(wb).adjustment = -2;
+assert.equal(summary("all").profit, reportSummary([...results.values()].slice(0,3)).coverage.partial);
+assert.equal(summary("all").profit,78);
+assert.equal(summary("all").note,"Предварительно");
+results.get(wb).incomparable=["revenue"];
+assert.equal(summary("all").profit,null);
+results.delete(wb);
+assert.equal(summary("all"),"loading");
+results.set(wb,"failed");
+assert.equal(summary("all"),"failed");
+assert.equal(summary("ozon").profit,15);
+console.log("PASS homepage: independent finance periods, shared totals, missing data, resizing and layout");

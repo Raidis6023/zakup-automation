@@ -6,6 +6,9 @@ import {
   type PointerEvent as ReactPointerEvent,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
+import { DateField } from "./ui/WorkspaceDateFields";
+import { initialPeriods, useHomeReports, type PeriodMap } from "./home-finance";
+import { periodError, type Period } from "./manager/report";
 import WorkspaceMarketplaceLogo from "./WorkspaceMarketplaceLogos";
 import HomeIdlePanda from "./HomeIdlePanda";
 import { observeWorkspaceGeometry } from "./ui/sidebar-motion";
@@ -19,17 +22,10 @@ import {
 } from "./home-marketplace-layout";
 
 type MarketplaceKind = Exclude<MetricId, "all">;
-export type HomePeriod = "2026-09" | "2026-10";
-export type HomePeriodMetrics = {
-  revenue: number;
-  operatingProfit: number;
-  purchases: number;
-};
-export type HomeMarketplaceMetric = {
-  id: MetricId;
-  title: string;
-  periods: Record<HomePeriod, HomePeriodMetrics>;
-};
+const metrics: { id: MetricId; title: string }[] = [
+  { id: "all", title: "Все МП" }, { id: "ozon", title: "Ozon" },
+  { id: "wildberries", title: "Wildberries" }, { id: "yandex-market", title: "Яндекс Маркет" },
+];
 
 type Position = { x: number; y: number };
 type DragState = { id: MetricId; offsetX: number; offsetY: number };
@@ -40,25 +36,13 @@ type ResizeState = {
   startY: number;
   original: CardRectangle;
 };
-type PeriodMap = Record<MetricId, HomePeriod>;
 
 const SLOTS_STORAGE_KEY = "workspace-home-marketplace-card-slots-v1";
 const SIZES_STORAGE_KEY = "workspace-home-marketplace-card-sizes-v1";
-const PERIOD_STORAGE_KEY = "workspace-home-marketplace-periods-v1";
+const PERIOD_STORAGE_KEY = "workspace-home-marketplace-periods-v2";
 const ORIGINS_STORAGE_KEY = "workspace-home-marketplace-card-anchors-v1";
-const DEFAULT_PERIODS: PeriodMap = {
-  all: "2026-09",
-  ozon: "2026-09",
-  wildberries: "2026-09",
-  "yandex-market": "2026-09",
-};
-const MONTH_MENU_WIDTH = 128;
-const PERIODS: { value: HomePeriod; label: string }[] = [
-  { value: "2026-09", label: "Сентябрь" },
-  { value: "2026-10", label: "Октябрь" },
-];
-function formatRubles(value: number) {
-  return displayNumber(value, "amount", "₽");
+function formatRubles(value: number | null) {
+  return displayNumber(value, "amount", "₽", { card: true });
 }
 function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), max);
@@ -112,15 +96,10 @@ function readSavedOrigins(): CardOrigins {
   }
 }
 
-function readSavedPeriods(): PeriodMap | null {
+function readSavedPeriods(): Partial<PeriodMap> {
   try {
-    const parsed = JSON.parse(window.localStorage.getItem(PERIOD_STORAGE_KEY) || "null");
-    if (!parsed || typeof parsed !== "object") return null;
-    if (!METRIC_IDS.every(id =>
-      parsed[id] === "2026-09" || parsed[id] === "2026-10"
-    )) return null;
-    return parsed as PeriodMap;
-  } catch { return null; }
+    return JSON.parse(window.localStorage.getItem(PERIOD_STORAGE_KEY) || "{}") ?? {};
+  } catch { return {}; }
 }
 
 function store(key: string, value: unknown) {
@@ -136,8 +115,9 @@ function swapSlot(slots: SlotMap, id: MetricId, destination: number): SlotMap {
   return next;
 }
 
-export default function HomeMarketplaceCards({ metrics }: {
-  metrics: HomeMarketplaceMetric[];
+export default function HomeMarketplaceCards({ yesterday, accessError }: {
+  yesterday: string;
+  accessError: string;
 }) {
   const boardRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<DragState | null>(null);
@@ -149,8 +129,9 @@ export default function HomeMarketplaceCards({ metrics }: {
   const [slots, setSlots] = useState<SlotMap>(DEFAULT_SLOTS);
   const [sizes, setSizes] = useState<SizeMap>(DEFAULT_SIZES);
   const [origins, setOrigins] = useState<CardOrigins>({});
-  const [periods, setPeriods] = useState<PeriodMap>(DEFAULT_PERIODS);
-  const [openedMonthId, setOpenedMonthId] = useState<MetricId | null>(null);
+  const [saved, setSaved] = useState<Partial<PeriodMap> | null>(null);
+  const [periods, setPeriods] = useState(() => initialPeriods(yesterday));
+  const { summaries, retry } = useHomeReports(saved && !accessError ? periods : null, yesterday);
   const [boardSize, setBoardSize] = useState({ width: 0, height: 0, viewportWidth: 0 });
   const [draggingId, setDraggingId] = useState<MetricId | null>(null);
   const [dragPosition, setDragPosition] = useState<Position | null>(null);
@@ -166,8 +147,9 @@ export default function HomeMarketplaceCards({ metrics }: {
     setOrigins(savedOrigins);
     if (savedSlots) setSlots(savedSlots);
     if (savedSizes) { setSizes(savedSizes); sizesRef.current = savedSizes; }
-    if (savedPeriods) setPeriods(savedPeriods);
-  }, []);
+    setSaved(savedPeriods);
+    setPeriods(initialPeriods(yesterday, savedPeriods));
+  }, [yesterday]);
 
   useEffect(() => {
     const board = boardRef.current;
@@ -189,27 +171,6 @@ export default function HomeMarketplaceCards({ metrics }: {
     return () => geometry.dispose();
   }, []);
 
-  // A single styled popup, outside clipped cards and above all their edges.
-  useEffect(() => {
-    if (!openedMonthId) return;
-    function dismiss(event: PointerEvent) {
-      const target = event.target;
-      if (!(target instanceof Element) ||
-          !target.closest(".home-marketplace-period-trigger, .home-marketplace-month-menu")) {
-        setOpenedMonthId(null);
-      }
-    }
-    function onEscape(event: KeyboardEvent) {
-      if (event.key === "Escape") setOpenedMonthId(null);
-    }
-    document.addEventListener("pointerdown", dismiss);
-    document.addEventListener("keydown", onEscape);
-    return () => {
-      document.removeEventListener("pointerdown", dismiss);
-      document.removeEventListener("keydown", onEscape);
-    };
-  }, [openedMonthId]);
-
   const cardWidth = baseCardWidth(boardSize.width);
   const requestedLayout = useMemo(
     () => planCardLayout(
@@ -226,17 +187,21 @@ export default function HomeMarketplaceCards({ metrics }: {
   // Old sizes must never make the dashboard disappear on a smaller monitor.
   const layout = requestedLayout ?? fallbackLayout;
 
-  function changePeriod(id: MetricId, value: HomePeriod) {
-    const next = { ...periods, [id]: value };
-    setPeriods(next);
-    store(PERIOD_STORAGE_KEY, next);
+  function changePeriod(id: MetricId, field: keyof Period, value: string) {
+    const range = { ...periods[id], [field]: value };
+    if (range.from > range.to) range[field === "from" ? "to" : "from"] = value;
+    setPeriods({ ...periods, [id]: range });
+    if (!periodError(range, yesterday)) {
+      const next = { ...saved, [id]: range };
+      setSaved(next);
+      store(PERIOD_STORAGE_KEY, next);
+    }
   }
 
   function startDrag(event: ReactPointerEvent<HTMLDivElement>, id: MetricId) {
     if (!event.isPrimary || event.button !== 0 || resizingId || !layout) return;
     // Controls are not drag handles.
-    if ((event.target as HTMLElement).closest("button, [role='listbox']")) return;
-    setOpenedMonthId(null);
+    if ((event.target as HTMLElement).closest("button, .home-marketplace-period-control")) return;
     const card = event.currentTarget.closest("article");
     if (!card) return;
     const cardRect = card.getBoundingClientRect();
@@ -379,7 +344,6 @@ export default function HomeMarketplaceCards({ metrics }: {
       id, edge, startX: event.clientX, startY: event.clientY,
       original: { ...layout[id] },
     };
-    setOpenedMonthId(null);
     setResizingId(id);
     event.currentTarget.setPointerCapture(event.pointerId);
   }
@@ -472,7 +436,9 @@ export default function HomeMarketplaceCards({ metrics }: {
         const isDragging = draggingId === id;
         const isResizing = resizingId === id;
         const position = isDragging && dragPosition ? dragPosition : dimensions;
-        const data = metric.periods[periods[id]];
+        const period = periods[id];
+        const invalid = accessError || periodError(period, yesterday);
+        const data = summaries.get(id);
         return (
           <article
             key={id}
@@ -505,42 +471,36 @@ export default function HomeMarketplaceCards({ metrics }: {
                 )}
                 <strong>{metric.title}</strong>
               </div>
-              <div className="home-marketplace-period-control">
-                <button
-                  type="button"
-                  className="home-marketplace-period-trigger"
-                  aria-label={"Выбрать месяц: " + metric.title}
-                  aria-haspopup="listbox"
-                  aria-expanded={openedMonthId === id}
-                  aria-controls={openedMonthId === id ? "home-month-options-" + id : undefined}
-                  onClick={event => {
-                    event.stopPropagation();
-                    setOpenedMonthId(current => current === id ? null : id);
-                  }}
-                  onKeyDown={event => {
-                    if (event.key === "ArrowDown" || event.key === "Enter" || event.key === " ") {
-                      event.preventDefault();
-                      setOpenedMonthId(id);
-                    }
-                  }}
-                  onPointerDown={event => event.stopPropagation()}
-                  onPointerMove={event => event.stopPropagation()}
-                  onPointerUp={event => event.stopPropagation()}
-                >
-                  {PERIODS.find(period => period.value === periods[id])?.label}
-                  <span className="home-marketplace-period-chevron" aria-hidden="true" />
-                </button>
+              <div className="home-marketplace-period-control" role="group" aria-label={"Период · " + metric.title}>
+                {(["from", "to"] as const).map(field => (
+                  <div key={field} className="home-marketplace-date">
+                    <span>{field === "from" ? "с" : "по"}</span>
+                    <DateField variant="inline" required value={period[field]} max={yesterday}
+                      disabled={!saved || !!accessError}
+                      aria-label={(field === "from" ? "Начало периода · " : "Конец периода · ") + metric.title}
+                      onChange={e => changePeriod(id, field, e.target.value)} />
+                  </div>
+                ))}
               </div>
             </div>
             <div className="home-marketplace-card-metrics" aria-live="polite">
-              <div className="home-marketplace-card-metric">
-                <span>Выручка, ₽</span>
-                <strong>{formatRubles(data.revenue)}</strong>
-              </div>
-              <div className="home-marketplace-card-metric home-marketplace-card-metric--profit">
-                <span>Прибыль от продаж, ₽</span>
-                <strong>{formatRubles(data.operatingProfit)}</strong>
-              </div>
+              {invalid || !data || typeof data === "string" ? (
+                <div className="home-marketplace-status">
+                  {invalid || (data === "failed" ? <>
+                    Не удалось загрузить данные. <button type="button" onClick={retry}>Повторить</button>
+                  </> : "Загрузка…")}
+                </div>
+              ) : <>
+                <div className="home-marketplace-card-metric">
+                  <span>Выручка, ₽</span>
+                  <strong title={formatRubles(data.revenue)}>{formatRubles(data.revenue)}</strong>
+                </div>
+                <div className="home-marketplace-card-metric home-marketplace-card-metric--profit">
+                  <span>Прибыль от продаж, ₽</span>
+                  <strong title={formatRubles(data.profit)}>{formatRubles(data.profit)}</strong>
+                  {data.note && <small>{data.note}</small>}
+                </div>
+              </>}
             </div>
             {!compact && ([
               ["left", "Слева"],
@@ -568,54 +528,6 @@ export default function HomeMarketplaceCards({ metrics }: {
           </article>
         );
       })}
-      {openedMonthId && layout && (
-        <div
-          id={"home-month-options-" + openedMonthId}
-          className="home-marketplace-month-menu"
-          data-workspace-choices=""
-          role="listbox"
-          aria-label={"Выбор месяца: " + metrics.find(item => item.id === openedMonthId)?.title}
-          style={{
-            width: MONTH_MENU_WIDTH,
-            left: Math.max(0, Math.min(
-              boardSize.width - MONTH_MENU_WIDTH,
-              layout[openedMonthId].x + layout[openedMonthId].width - MONTH_MENU_WIDTH - 12,
-            )),
-            top: layout[openedMonthId].y + 44,
-          }}
-          onPointerDown={event => event.stopPropagation()}
-          onKeyDown={event => {
-            if (event.key === "Escape") {
-              setOpenedMonthId(null);
-            } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-              event.preventDefault();
-              const buttons = Array.from(
-                event.currentTarget.querySelectorAll<HTMLButtonElement>("button"),
-              );
-              const focusedIndex = buttons.findIndex(button => button === document.activeElement);
-              const delta = event.key === "ArrowDown" ? 1 : -1;
-              const nextIndex = (focusedIndex + delta + buttons.length) % buttons.length;
-              buttons[nextIndex]?.focus();
-            }
-          }}
-        >
-          {PERIODS.map(period => (
-            <button
-              type="button"
-              role="option"
-              key={period.value}
-              aria-selected={periods[openedMonthId] === period.value}
-              className="home-marketplace-month-option"
-              onClick={() => {
-                changePeriod(openedMonthId, period.value);
-                setOpenedMonthId(null);
-              }}
-            >
-              {period.label}
-            </button>
-          ))}
-        </div>
-      )}
       <HomeIdlePanda />
     </div>
   );

@@ -23,7 +23,7 @@ assert.match(theme, /::picker-icon\s*\{\s*display:\s*none\s*!important;/, "Nativ
 assert.match(theme, /html\[data-theme="dark"\][^\n]*select:not/, "Dark theme uses its own arrow color");
 assert.match(theme, /option:hover/);
 
-assert.match(read("app/HomeMarketplaceCards.tsx"), /data-workspace-choices=""\s+role="listbox"/);
+assert.match(read("app/HomeMarketplaceCards.tsx"), /<DateField variant="inline"/);
 const choices = read("app/ui/WorkspaceDateFields.tsx");
 assert.match(choices, /data-workspace-choices=\{choice \?/);
 assert.match(choices, /role="listbox" aria-label=\{label\}/);
