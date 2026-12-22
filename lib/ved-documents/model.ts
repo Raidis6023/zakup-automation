@@ -45,6 +45,7 @@ export type Item = {
   name: string;
   parent: string | null;
   size: number | null;
+  added: string | null;
   updated: string;
   trashed: boolean;
   purging?: boolean;
@@ -77,7 +78,7 @@ export function rows(
   parent: string | null,
   scope: "folder" | "stars" | "trash",
   query: string,
-  sort: "name" | "size" | "updated",
+  sort: "name" | "size" | "added",
   direction: number,
 ) {
   const search = query.toLocaleLowerCase().trim();
@@ -91,12 +92,13 @@ export function rows(
     )
     .sort((a, b) => {
       const byName = a.name.localeCompare(b.name, "ru", { numeric: true, sensitivity: "base" });
-      const diff =
-        sort === "size"
-          ? (a.size ?? 0) - (b.size ?? 0)
-          : sort === "updated"
-            ? Date.parse(a.updated) - Date.parse(b.updated)
-            : byName;
-      return Number(a.size !== null) - Number(b.size !== null) || direction * (diff || byName);
+      if ((a.size === null) !== (b.size === null)) return a.size === null ? -1 : 1;
+      if (sort === "added") {
+        // Unknown dates go last in either direction within each group.
+        if (!a.added || !b.added) return Number(!a.added) - Number(!b.added) || byName;
+        return direction * (Date.parse(a.added) - Date.parse(b.added) || byName);
+      }
+      const diff = sort === "size" ? (a.size ?? 0) - (b.size ?? 0) : byName;
+      return direction * (diff || byName);
     });
 }

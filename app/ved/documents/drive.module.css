@@ -7,7 +7,8 @@
   --soft: color-mix(in srgb, var(--orange) 14%, transparent);
   --hover: color-mix(in srgb, var(--ink) 5%, transparent);
   --radius: var(--ui-control-radius, 9px);
-  --columns: minmax(0, 1fr) 140px 96px 38px 38px;
+  --columns: minmax(0, 1fr) 140px 96px;
+  --action-width: 38px;
 }
 .drive :global(.ved-module-content) {
   display: block;
@@ -112,7 +113,7 @@
   height: 36px;
 }
 .search {
-  flex: 1 1 180px;
+  flex: 1 1 120px;
   min-width: 0;
 }
 .search input {
@@ -168,42 +169,30 @@
 .blank {
   margin-top: 14px;
 }
-.list,
-.grid .row,
 .blank {
-  background: var(--panel);
   border-radius: 13px;
-  border: 1px solid var(--line);
-  overflow: hidden;
 }
-.header,
 .row {
   display: grid;
   align-items: center;
-  grid-template-columns: var(--columns);
+  grid-template-columns: var(--columns) var(--action-width);
   padding: 0 12px 0 16px;
   color: var(--muted);
   font-size: 12px;
-}
-.header {
-  background: var(--hover);
-  min-height: 37px;
-}
-.body .header button {
-  justify-content: flex-start;
-  padding-left: 0;
-  font-weight: 600;
-}
-.header span {
-  display: flex;
-}
-.row {
   min-height: 50px;
-  border-top: 1px solid var(--line);
+  border-radius: var(--radius);
   font-variant-numeric: tabular-nums;
 }
+.row[data-trash] {
+  grid-template-columns: var(--columns) var(--action-width) var(--action-width);
+}
+.row:not([data-trash]) {
+  -webkit-touch-callout: none;
+  user-select: none;
+}
 .row:hover,
-.row:focus-within {
+.row[data-selected],
+.row:has(:focus-visible) {
   background: var(--hover);
 }
 .body .row .open {
@@ -217,11 +206,14 @@
   background: none;
   overflow-wrap: anywhere;
 }
+.body .row .open:hover:not(:disabled) {
+  background: transparent;
+  color: var(--orange);
+}
 .open:disabled {
   cursor: default;
 }
 .open small,
-.options small,
 .controls small {
   display: block;
   font-size: 12px;
@@ -256,12 +248,11 @@
   text-align: center;
   padding: 8px 2px;
 }
-.grid :is(.star, .more, .restore, .purge) {
+.grid :is(.star, .restore, .purge) {
   position: absolute;
   right: 6px;
   top: 6px;
 }
-.grid .star,
 .grid .restore {
   left: 6px;
   right: auto;
@@ -310,8 +301,7 @@
   margin: 0;
   color: inherit;
 }
-.dialog label,
-.options {
+.dialog label {
   display: grid;
   gap: 6px;
   margin: 14px 0 0;
@@ -331,13 +321,77 @@
   justify-content: flex-end;
   margin-top: 20px;
 }
-.body .options :is(button, a) {
-  justify-content: flex-start;
-  padding: 9px;
-  gap: 12px;
+.body .tools > .sorter {
+  width: 152px;
+  display: grid;
+  grid-template-columns: 17px 1fr 17px;
+  align-items: center;
+  text-align: left;
+  white-space: nowrap;
 }
-.options small {
-  margin-bottom: 6px;
+.sorter svg {
+  display: block;
+}
+.body .tools > .sorter[aria-expanded="true"] {
+  background: var(--soft);
+  color: var(--orange);
+}
+.sorter[aria-expanded="true"] svg:last-child {
+  transform: rotate(180deg);
+}
+.sortMenu,
+.itemMenu {
+  position: fixed;
+  inset: auto;
+  z-index: 100;
+  box-sizing: border-box;
+  width: 194px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin: 0;
+  padding: 5px;
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 6px 24px #0002, 0 1px 4px #0001;
+}
+.sortMenu {
+  width: 238px;
+}
+.body .itemMenu :is(button, a),
+.body .sortMenu button {
+  box-sizing: border-box;
+  width: 100%;
+  justify-content: flex-start;
+  gap: 12px;
+  min-height: 36px;
+  padding: 8px 10px;
+  text-align: left;
+}
+.body .sortMenu button {
+  display: grid;
+  grid-template-columns: 17px minmax(0, 1fr) 17px;
+  overflow-wrap: anywhere;
+}
+.body .sortMenu button[aria-checked="true"] {
+  color: var(--orange);
+  font-weight: 600;
+}
+.sortMenu hr,
+.itemMenu hr {
+  margin: 4px 10px;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.body .itemMenu button.error {
+  margin: 0;
+}
+.body .itemMenu button.error:hover:not(:disabled) {
+  background-color: color-mix(in srgb, var(--ws-danger, #e35d55) 10%, transparent);
+  color: var(--ws-danger, #e35d55);
 }
 .viewer {
   width: 100%;
@@ -575,7 +629,8 @@
 }
 @media (max-width: 960px) {
   .drive {
-    --columns: minmax(0, 1fr) 100px 78px 34px 34px;
+    --columns: minmax(0, 1fr) 100px 78px;
+    --action-width: 34px;
   }
   .side {
     flex-basis: 155px;
@@ -586,7 +641,7 @@
 }
 @media (max-width: 700px) {
   .drive {
-    --columns: minmax(0, 1fr) 34px 34px;
+    --columns: minmax(0, 1fr);
   }
   .drive :global(.container > .workspace-page-header) {
     flex-wrap: wrap !important;
@@ -601,19 +656,28 @@
     font-size: 12px;
     padding-inline: 9px;
   }
-  .header button:nth-child(n + 2),
   .list .date,
   .list .size,
-  .tools > button span,
+  .tools > button:not(.sorter) span,
   .download span,
   .controls small,
   .head > svg {
     display: none !important;
   }
+  .tools {
+    gap: 5px;
+  }
+  .body .tools > button {
+    padding: 0 7px;
+  }
+  .body .tools > .sorter {
+    flex: 1;
+    min-width: 135px;
+    gap: 4px;
+  }
   .search {
     flex-basis: 100%;
   }
-  .header,
   .row {
     padding: 0 6px 0 10px;
   }
@@ -644,5 +708,21 @@
   }
   .grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 380px) {
+  .body .tools > .sorter {
+    min-width: 40px;
+    display: flex;
+    padding: 0 3px;
+  }
+  .sorter span {
+    display: none;
+  }
+}
+@media (pointer: coarse) {
+  .body .itemMenu :is(button, a),
+  .body .sortMenu button {
+    min-height: 44px;
   }
 }
