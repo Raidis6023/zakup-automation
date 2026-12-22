@@ -25,6 +25,11 @@ export type Product = Figures & {
 export const shift = (day: string, n: number) =>
   new Date(Date.parse(day) + n * 86400000).toISOString().slice(0, 10);
 export const dayCount = ({ from, to }: Period) => (Date.parse(to) - Date.parse(from)) / 86400000 + 1;
+export function periodError(period: Period, yesterday: string) {
+  const { from, to } = period;
+  if (!from || !to || from > to || to > yesterday) return "Проверьте даты отчёта.";
+  return dayCount(period) > 366 ? "Выберите не более 366 дней." : "";
+}
 export const previous = (range: Period) => ({ from: shift(range.from, -dayCount(range)), to: shift(range.from, -1) });
 export const ratio = (value: Amount, revenue: Amount) =>
   value == null || revenue == null || revenue <= 0 ? null : value / revenue;
@@ -51,6 +56,9 @@ export function profitCoverage(reports:MarketReport[]) {
   const partial=reports.some(r=>!r.items.some(i=>i.profit!=null) || r.incomparable?.includes("revenue"))
     ? null : sum([...known.map(i=>i.profit),...reports.map(r=>r.adjustment)]);
   return {known:known.length,count:items.length,partial};
+}
+export function reportSummary(reports: MarketReport[]) {
+  return { figures: total(reports.map(r => r.totals)), coverage: profitCoverage(reports) };
 }
 export function comparable(current: MarketReport[], previous: MarketReport[]){
   const totals=total(previous.map(r=>r.totals));
