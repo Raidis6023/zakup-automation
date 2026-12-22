@@ -213,10 +213,13 @@ export default function Drive() {
     setQuery("");
     setNotice("");
   }
-  function showActions(item: Item, row: HTMLElement, x: number, y: number) {
-    if (item.trashed || busy) return;
-    const anchor = row.querySelector("button");
+  function showActions(item: Item, target: HTMLElement, point?: { clientX: number; clientY: number }) {
+    if (busy || (item.trashed && !edit)) return;
+    const anchor = target instanceof HTMLButtonElement ? target : target.querySelector("button");
     if (!anchor) return;
+    const rect = anchor.getBoundingClientRect();
+    const x = point?.clientX ?? rect.left + 45;
+    const y = point?.clientY ?? rect.top + rect.height / 2;
     setError("");
     setMenu({ kind: "item", item, anchor, x, y });
   }
@@ -372,7 +375,7 @@ export default function Drive() {
         )}
         <div role="status" className={s.status}>
           {busy || notice || (!snapshot && !error ? "Загрузка документов…" : "")}
-          {!busy && deleted?.trashed && !deleted.purging && (
+          {scope !== "trash" && !busy && deleted?.trashed && !deleted.purging && (
             <button onClick={() => mutate({ op: "restore", id: deleted.id, version: deleted.updated })}>
               Вернуть «{deleted.name}»
             </button>
@@ -389,31 +392,37 @@ export default function Drive() {
                   data-selected={(menu?.kind === "item" && menu.item.id === t.id) || undefined}
                   onTouchStart={(e) => {
                     cancelHold();
-                    if (t.trashed || busy || e.touches.length !== 1) return;
+                    if (busy || e.touches.length !== 1) return;
                     const row = e.currentTarget;
                     const { clientX, clientY } = e.touches[0];
                     hold.current = window.setTimeout(() => {
                       if (!row.isConnected) return;
-                      showActions(t, row, clientX, clientY);
+                      showActions(t, row, { clientX, clientY });
                     }, 500);
                   }}
                   onTouchMove={cancelHold}
                   onTouchCancel={cancelHold}
                   onTouchEnd={cancelHold}
                   onContextMenu={(e) => {
-                    if (t.trashed) return;
                     e.preventDefault();
                     cancelHold();
-                    showActions(t, e.currentTarget, e.clientX, e.clientY);
+                    showActions(t, e.currentTarget, e);
                   }}
                   onKeyDown={(e) => {
-                    if (t.trashed || !(e.key === "ContextMenu" || (e.shiftKey && e.key === "F10"))) return;
+                    if (e.key !== "ContextMenu" && !(e.shiftKey && e.key === "F10")) return;
                     e.preventDefault();
-                    const rect = e.currentTarget.getBoundingClientRect();
-                    showActions(t, e.currentTarget, rect.left + 45, rect.top + rect.height / 2);
+                    showActions(t, e.currentTarget);
                   }}
                 >
-                  <button className={s.open} disabled={t.trashed} onClick={() => open(t)}>
+                  <button
+                    className={s.open}
+                    aria-haspopup={t.trashed ? "menu" : undefined}
+                    aria-expanded={t.trashed ? menu?.kind === "item" && menu.item.id === t.id : undefined}
+                    onClick={(e) => {
+                      if (!t.trashed) return open(t);
+                      showActions(t, e.currentTarget, e.detail ? e : undefined);
+                    }}
+                  >
                     <PawIcon item={t} size={grid ? 50 : 32} />
                     <span>
                       {t.name}
@@ -430,30 +439,7 @@ export default function Drive() {
                     {t.added ? date.format(new Date(t.added)) : "—"}
                   </span>
                   <span className={s.size}>{sizeLabel(t.size)}</span>
-                  {t.trashed ? (
-                    <>
-                      <button
-                        className={s.restore}
-                        disabled={!!busy || t.purging}
-                        onClick={() => mutate({ op: "restore", id: t.id, version: t.updated })}
-                        title="Восстановить"
-                        aria-label={"Восстановить " + t.name}
-                      >
-                        <Icon kind="restore" />
-                      </button>
-                      {edit && t.size !== null && (
-                        <button
-                          className={s.purge}
-                          disabled={!!busy}
-                          onClick={() => purge(t)}
-                          title="Удалить навсегда"
-                          aria-label={"Удалить навсегда · " + t.name}
-                        >
-                          <Icon kind="trash" />
-                        </button>
-                      )}
-                    </>
-                  ) : (
+                  {!t.trashed && (
                     <button
                       className={s.star}
                       aria-pressed={t.star}
@@ -493,6 +479,21 @@ export default function Drive() {
           <DriveMenu target={menu} dismiss={dismiss}>
             {menu.kind === "sort" ? (
               <SortOptions sort={sort} direction={direction} onSort={setSort} onDirection={setDirection} />
+            ) : menu.item.trashed ? (
+              <>
+                <button
+                  role="menuitem"
+                  disabled={!edit || !!busy || menu.item.purging}
+                  onClick={() => mutate({ op: "restore", id: menu.item.id, version: menu.item.updated })}
+                >
+                  <Icon kind="restore" />Восстановить
+                </button>
+                {edit && menu.item.size !== null && (
+                  <button role="menuitem" className={s.error} disabled={!!busy} onClick={() => purge(menu.item)}>
+                    <Icon kind="trash" />Удалить навсегда
+                  </button>
+                )}
+              </>
             ) : (
               <>
                 <button role="menuitem" onClick={() => open(menu.item)}>
