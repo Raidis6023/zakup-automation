@@ -68,11 +68,7 @@ export function collides(a: CardRectangle, b: CardRectangle, gap = 0): boolean {
  */
 export type CardOrigins = Partial<Record<MetricId, { x: number; y: number }>>;
 
-/**
- * Place pinned/resized tile first, then reflow all remaining tiles without
- * covering each other or the assistant. Saved free-position anchors are
- * preferred while valid; grid slots are the fallback on smaller screens.
- */
+// Only reflow on restore or viewport changes. Interactive edits pin all neighbours.
 export function planCardLayout(
   slots: SlotMap,
   sizes: SizeMap,
@@ -80,7 +76,6 @@ export function planCardLayout(
   boardHeight: number,
   viewportWidth: number,
   origins: CardOrigins = {},
-  priorityId?: MetricId,
 ): CardLayout | null {
   const baseWidth = baseCardWidth(boardWidth);
   if (baseWidth <= 0 || boardHeight < CARD_HEIGHT) return null;
@@ -91,8 +86,6 @@ export function planCardLayout(
   const occupied: CardRectangle[] = [];
   const positions = {} as CardLayout;
   const orderedIds = [...METRIC_IDS].sort((a, b) => {
-    if (a === priorityId) return -1;
-    if (b === priorityId) return 1;
     const pinnedA = origins[a] ? 0 : 1;
     const pinnedB = origins[b] ? 0 : 1;
     return pinnedA - pinnedB ||
@@ -117,9 +110,7 @@ export function planCardLayout(
         y: saved.y * boardHeight,
       });
     }
-    if (id !== priorityId) {
-      candidateAnchors.push(...gridSlots.map(slot => slotPosition(slot, baseWidth)));
-    }
+    candidateAnchors.push(...gridSlots.map(slot => slotPosition(slot, baseWidth)));
     let placed: CardRectangle | null = null;
     for (const anchor of candidateAnchors) {
       const rect: CardRectangle = { x: anchor.x, y: anchor.y, width, height };
@@ -188,4 +179,105 @@ export function chartBounds(rect: CardRectangle, board: { width: number; height:
     x: Math.max(0, Math.min(board.width - width, rect.x)),
     y: Math.max(0, Math.min(board.height - height, rect.y)),
   };
+}
+
+export type Board = { width: number; height: number; viewportWidth: number };
+export type PixelGrid = { left: number; top: number; ratio: number };
+
+// Round the final edges in viewport coordinates, keeping saved geometry unrounded.
+export function pixelStyle(rect: CardRectangle, grid: PixelGrid) {
+  const snap = (n: number) => Math.round(n * grid.ratio) / grid.ratio;
+  const x = grid.left + rect.x, y = grid.top + rect.y;
+  return {
+    left: snap(x) - grid.left, top: snap(y) - grid.top,
+    width: snap(x + rect.width) - snap(x), height: snap(y + rect.height) - snap(y),
+  };
+}
+
+// Subdivide the existing slots so a wide monitor never implies a large jump.
+function fineStep(size: number) {
+  return size / Math.ceil(size / 20);
+}
+
+function snapEdge(value: number, step: number, guides: number[]) {
+  let nearest = Math.round(value / step) * step;
+  let distance = 12;
+  for (const guide of guides) {
+    const delta = Math.abs(value - guide);
+    if (delta < distance) {
+      nearest = guide;
+      distance = delta;
+    }
+  }
+  return nearest;
+}
+
+function dropAxis(value: number, length: number, limit: number, step: number, guides: number[]) {
+  const max = limit - length;
+  const edges = [0, max, ...guides];
+  const preferred = snapEdge(value, step, edges);
+  // Try the magnet first, then the exact drop and nearby free edges only.
+  return [...new Set([preferred, value, ...edges])]
+    .filter(v => v >= 0 && v <= max && Math.abs(v - value) <= 40)
+    .map(v => ({ v, cost: v === preferred ? 0 : Math.abs(v - value) + 12 }));
+}
+
+export function dropCard(original: CardRectangle, target: { x: number; y: number },
+  neighbours: CardRectangle[], board: Board): CardRectangle {
+  const { width, height } = original;
+  const xs = dropAxis(target.x, width, board.width, fineStep((board.width + CARD_GAP) / COLUMN_COUNT),
+    neighbours.flatMap(r => [r.x, r.x + r.width - width, r.x - CARD_GAP - width, r.x + r.width + CARD_GAP]));
+  const ys = dropAxis(target.y, height, board.height, fineStep(ROW_STEP),
+    neighbours.flatMap(r => [r.y, r.y + r.height - height, r.y - CARD_GAP - height, r.y + r.height + CARD_GAP]));
+  const reserve = assistantReserve(board.width, board.height, board.viewportWidth);
+  let best = original, cost = Infinity;
+  for (const x of xs) for (const y of ys) {
+    const rect = { x: x.v, y: y.v, width, height };
+    const score = Math.hypot(x.cost, y.cost);
+    if (score >= cost || collides(rect, reserve) ||
+        neighbours.some(other => collides(rect, other, CARD_GAP - 0.01))) continue;
+    best = rect;
+    cost = score;
+  }
+  return best;
+}
+
+// Limit one edge at a time. A diagonal drag can still grow along the free axis.
+export function resizeTile(original: CardRectangle, edge: ResizeEdge, dx: number, dy: number,
+  neighbours: CardRectangle[], board: Board): CardRectangle {
+  const minWidth = minimumCardWidth(baseCardWidth(board.width));
+  const reserve = assistantReserve(board.width, board.height, board.viewportWidth);
+  const obstacles = [...neighbours, reserve];
+  const left = edge.includes("left"), top = edge.includes("top");
+  const xStep = fineStep((board.width + CARD_GAP) / COLUMN_COUNT);
+  const yStep = fineStep(ROW_STEP);
+  let x = original.x, right = x + original.width;
+  let y = original.y, bottom = y + original.height;
+  if (dx && (left || edge.includes("right"))) {
+    const guides = [0, board.width + CARD_GAP];
+    let low = 0, high = board.width;
+    for (const r of obstacles) {
+      const gap = r === reserve ? 0 : CARD_GAP;
+      guides.push(r.x, r.x + r.width + gap);
+      if (bottom + gap <= r.y + .01 || r.y + r.height + gap <= y + .01) continue;
+      if (r.x >= right - .01) high = Math.min(high, r.x - gap);
+      if (r.x + r.width <= x + .01) low = Math.max(low, r.x + r.width + gap);
+    }
+    if (left) x = Math.max(low, Math.min(right - minWidth, snapEdge(x + dx, xStep, guides)));
+    else right = Math.min(high, Math.max(x + minWidth, snapEdge(right + dx + CARD_GAP, xStep, guides) - CARD_GAP));
+  }
+  if (dy && (top || edge.includes("bottom"))) {
+    const guides = [0, board.height + CARD_GAP];
+    let low = 0, high = board.height;
+    for (const r of obstacles) {
+      const gap = r === reserve ? 0 : CARD_GAP;
+      guides.push(r.y, r.y + r.height + gap);
+      if (right + gap <= r.x + .01 || r.x + r.width + gap <= x + .01) continue;
+      if (r.y >= bottom - .01) high = Math.min(high, r.y - gap);
+      if (r.y + r.height <= y + .01) low = Math.max(low, r.y + r.height + gap);
+    }
+    if (top) y = Math.max(low, Math.min(bottom - CARD_HEIGHT, snapEdge(y + dy, yStep, guides)));
+    else bottom = Math.min(high, Math.max(y + CARD_HEIGHT, snapEdge(bottom + dy + CARD_GAP, yStep, guides) - CARD_GAP));
+  }
+  return { x, y, width: right - x, height: bottom - y };
 }

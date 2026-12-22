@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode
 import type { FinanceMetric, FinancePoint } from "./components/finance/finance-series";
 import { chartDays } from "./home-finance";
 import {
-  CARD_GAP, CHART_MIN_HEIGHT, CHART_MIN_WIDTH, chartBounds, resizeCardRectangle,
+  CARD_GAP, CHART_MIN_HEIGHT, CHART_MIN_WIDTH, chartBounds, pixelStyle, resizeCardRectangle, type PixelGrid,
   type CardRectangle, type MetricId, type ResizeEdge,
 } from "./home-marketplace-layout";
 import { dailyOzon } from "./manager/daily-ozon";
@@ -22,7 +22,7 @@ type Props = {
   ready: boolean;
   failed: boolean;
   retry: () => void;
-  board: { width: number; height: number };
+  board: PixelGrid & { width: number; height: number };
   compact: boolean;
   card?: CardRectangle;
   layer: number;
@@ -38,7 +38,7 @@ function restore(key: string): Settings {
   try {
     const saved = JSON.parse(localStorage.getItem(key) ?? "null");
     const keys = options.filter(s => Array.isArray(saved?.metrics) && saved.metrics.includes(s.key));
-    if (keys.length && keys.length <= 3) initial.metrics = keys.map(s => s.key);
+    if (Array.isArray(saved?.metrics) && keys.length === saved.metrics.length && keys.length <= 3) initial.metrics = keys.map(s => s.key);
     const r = saved?.rect;
     if (r && [r.x, r.y, r.width, r.height].every(Number.isFinite)) initial.rect = r;
   } catch { /* The chart works without local storage. */ }
@@ -80,12 +80,12 @@ export default function HomeFinanceChart(props: Props) {
   const picker = useRef<HTMLDivElement>(null);
   const { metrics } = settings;
   const below = card ? card.y + card.height + CARD_GAP : 0;
-  const initial = {
+  const [initial] = useState(() => ({
     x: card?.x ?? 0,
     y: below + CHART_MIN_HEIGHT <= board.height ? below : (card?.y ?? 0) - 290 - CARD_GAP,
     width: card?.width ?? board.width,
     height: below + CHART_MIN_HEIGHT <= board.height ? Math.min(board.height - below, 290) : 290,
-  };
+  }));
   const savedRect = compact ? compactRect : settings.rect;
   const floating = !compact || !!savedRect || !!gesture;
   const rect = chartBounds(preview ?? gesture?.start ?? savedRect ?? initial, board);
@@ -145,22 +145,22 @@ export default function HomeFinanceChart(props: Props) {
     {gesture && !gesture.edge && <div className="home-marketplace-drop-slot" aria-hidden
       style={{ left: gesture.start.x, top: gesture.start.y, width: gesture.start.width, height: gesture.start.height, zIndex: 19 }} />}
     <section className="home-finance-chart" aria-label={"Динамика · " + title}
-      style={{ zIndex: 20 + layer, ...(floating ? { position: "absolute", left: rect.x, top: rect.y, width: rect.width, height: rect.height } : {}) }}
+      style={{ zIndex: 20 + layer, ...(floating ? { position: "absolute", ...pixelStyle(rect, board) } : {}) }}
       onPointerDownCapture={raise} onFocusCapture={raise} onPointerMove={move} onPointerUp={end} onPointerCancel={end}>
       <header onPointerDown={e => start(e)}>
         {props.brand}
         <div className="home-chart-picker" ref={picker}>
-          <button type="button" aria-expanded={menu} aria-label="Показатели графика" onClick={() => setMenu(!menu)}>
-            Показатели · {metrics.length}
+          <button type="button" aria-expanded={menu} onClick={() => setMenu(!menu)}>
+            Показатели{metrics.length ? ` (${metrics.length} из 3)` : ""}
             <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
               <path d="m3 6 5 5 5-5" fill="none" stroke="currentColor" strokeWidth="1.5" />
             </svg>
           </button>
-          {menu && <div role="group" aria-label="От одного до трёх показателей">
+          {menu && <div role="group" aria-label="До трёх показателей">
             {options.map(s => {
               const selected = metrics.includes(s.key);
               return <label key={s.key}>
-                <input type="checkbox" checked={selected} disabled={selected ? metrics.length === 1 : metrics.length === 3}
+                <input type="checkbox" checked={selected} disabled={!selected && metrics.length === 3}
                   onChange={() => save({ ...settings, metrics: selected ? metrics.filter(k => k !== s.key) : [...metrics, s.key] })}/>
                 {s.name} ({s.unit})
               </label>;
@@ -169,7 +169,9 @@ export default function HomeFinanceChart(props: Props) {
         </div>
         <button type="button" onClick={close} aria-label={"Закрыть график · " + title}>×</button>
       </header>
-      {props.invalid || !props.ready ? <div className="home-chart-message">
+      {!metrics.length ? (
+        <div className="home-chart-message" role="status">Выберите показатели для отображения графика</div>
+      ) : props.invalid || !props.ready ? <div className="home-chart-message">
         {props.invalid || (props.failed ? <>Нет данных отчёта. <button type="button" onClick={props.retry}>Повторить</button></> : "Загрузка…")}
       </div> : <Series key={period.from + period.to} id={id} scope={props.scope} period={period} results={props.results} metrics={metrics} />}
       {edges.map(edge => <span key={edge} aria-hidden="true"

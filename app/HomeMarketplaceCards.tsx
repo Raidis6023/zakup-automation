@@ -15,9 +15,9 @@ import HomeIdlePanda from "./HomeIdlePanda";
 import { observeWorkspaceGeometry } from "./ui/sidebar-motion";
 import {
   METRIC_IDS, DEFAULT_SLOTS, DEFAULT_SIZES,
-  COLUMN_COUNT, CARD_GAP, CARD_HEIGHT, ROW_STEP, minimumCardWidth, migrateSlot,
-  baseCardWidth, slotPosition, assistantReserve, collides, planCardLayout,
-  resizeCardRectangle,
+  CARD_GAP, CARD_HEIGHT, migrateSlot, minimumCardWidth,
+  baseCardWidth, assistantReserve, collides, planCardLayout,
+  dropCard, pixelStyle, resizeTile,
   type MetricId, type SlotMap, type SizeMap, type CardLayout, type CardOrigins,
   type CardRectangle, type ResizeEdge,
 } from "./home-marketplace-layout";
@@ -36,6 +36,7 @@ type ResizeState = {
   startX: number;
   startY: number;
   original: CardRectangle;
+  preview?: CardRectangle;
 };
 
 const SLOTS_STORAGE_KEY = "workspace-home-marketplace-card-slots-v2";
@@ -69,7 +70,7 @@ function readSavedSizes(): SizeMap | null {
     if (!METRIC_IDS.every(id => {
       const item = parsed[id];
       return item &&
-        Number.isFinite(item.widthUnits) && item.widthUnits >= 0.5 && item.widthUnits <= 5 &&
+        Number.isFinite(item.widthUnits) && item.widthUnits >= 0.49999 && item.widthUnits <= 5 &&
         Number.isFinite(item.height) && item.height >= CARD_HEIGHT && item.height <= 2000;
     })) return null;
     return parsed as SizeMap;
@@ -110,14 +111,6 @@ function store(key: string, value: unknown) {
   catch { /* Preferences remain functional if local storage is disabled. */ }
 }
 
-function swapSlot(slots: SlotMap, id: MetricId, destination: number): SlotMap {
-  const currentSlot = slots[id];
-  const occupant = METRIC_IDS.find(other => other !== id && slots[other] === destination);
-  const next = { ...slots, [id]: destination };
-  if (occupant) next[occupant] = currentSlot;
-  return next;
-}
-
 export default function HomeMarketplaceCards({ yesterday, accessError, scope, widgets }: {
   widgets: readonly MetricId[];
   scope: string;
@@ -128,8 +121,6 @@ export default function HomeMarketplaceCards({ yesterday, accessError, scope, wi
   const dragRef = useRef<DragState | null>(null);
   const resizeRef = useRef<ResizeState | null>(null);
   const [openCharts, setOpenCharts] = useState<MetricId[]>([]);
-  const sizesRef = useRef<SizeMap>(DEFAULT_SIZES);
-  const originsRef = useRef<CardOrigins>({});
 
   const [slots, setSlots] = useState<SlotMap>(DEFAULT_SLOTS);
   const [sizes, setSizes] = useState<SizeMap>(DEFAULT_SIZES);
@@ -137,20 +128,19 @@ export default function HomeMarketplaceCards({ yesterday, accessError, scope, wi
   const [saved, setSaved] = useState<Partial<PeriodMap> | null>(null);
   const [periods, setPeriods] = useState(() => initialPeriods(yesterday));
   const { summaries, results, retry } = useHomeReports(saved && !accessError ? periods : null, yesterday, widgets);
-  const [boardSize, setBoardSize] = useState({ width: 0, height: 0, viewportWidth: 0 });
+  const [boardSize, setBoardSize] = useState({ width: 0, height: 0, viewportWidth: 0, left: 0, top: 0, ratio: 1 });
   const [draggingId, setDraggingId] = useState<MetricId | null>(null);
   const [dragPosition, setDragPosition] = useState<Position | null>(null);
-  const [resizingId, setResizingId] = useState<MetricId | null>(null);
+  const [resize, setResize] = useState<{ id: MetricId; rect: CardRectangle } | null>(null);
 
   useEffect(() => {
     const savedSlots = readSavedSlots();
     const savedSizes = readSavedSizes();
     const savedPeriods = readSavedPeriods();
     const savedOrigins = readSavedOrigins();
-    originsRef.current = savedOrigins;
     setOrigins(savedOrigins);
     if (savedSlots) setSlots(savedSlots);
-    if (savedSizes) { setSizes(savedSizes); sizesRef.current = savedSizes; }
+    if (savedSizes) setSizes(savedSizes);
     setSaved(savedPeriods);
     setPeriods(initialPeriods(yesterday, savedPeriods));
   }, [yesterday]);
@@ -160,13 +150,16 @@ export default function HomeMarketplaceCards({ yesterday, accessError, scope, wi
     if (!board) return;
     function measure() {
       if (!board) return;
+      const { left, top } = board.getBoundingClientRect();
       const next = {
+        left, top, ratio: window.devicePixelRatio || 1,
         width: board.clientWidth,
         height: board.clientHeight,
         viewportWidth: window.innerWidth,
       };
       setBoardSize(current =>
         current.width === next.width && current.height === next.height &&
+        current.left === left && current.top === top && current.ratio === next.ratio &&
         current.viewportWidth === next.viewportWidth ? current : next
       );
     }
@@ -190,6 +183,23 @@ export default function HomeMarketplaceCards({ yesterday, accessError, scope, wi
   );
   // Old sizes must never make the dashboard disappear on a smaller monitor.
   const layout = requestedLayout ?? fallbackLayout;
+  const single = widgets.length === 1;
+  function tile(id: MetricId, placed: CardLayout) {
+    if (!single) return placed[id];
+    // Hidden marketplaces must not constrain the one visible widget.
+    const { width, height, viewportWidth } = boardSize;
+    const rect = {
+      x: 0, y: 0, width: Math.max(minimumCardWidth(cardWidth), sizes[id].widthUnits * cardWidth),
+      height: sizes[id].height,
+    };
+    if (rect.width > width || rect.height > height || collides(rect, assistantReserve(width, height, viewportWidth))) {
+      return { x: 0, y: 0, width: cardWidth, height: CARD_HEIGHT };
+    }
+    return rect;
+  }
+  function neighbours(id: MetricId, placed: CardLayout) {
+    return widgets.filter(other => other !== id).map(other => placed[other]);
+  }
 
   function changePeriod(id: MetricId, field: keyof Period, value: string) {
     const range = { ...periods[id], [field]: value };
@@ -203,7 +213,7 @@ export default function HomeMarketplaceCards({ yesterday, accessError, scope, wi
   }
 
   function startDrag(event: ReactPointerEvent<HTMLDivElement>, id: MetricId) {
-    if (!event.isPrimary || event.button !== 0 || resizingId || !layout) return;
+    if (!event.isPrimary || event.button !== 0 || resize || !layout) return;
     // Controls are not drag handles.
     if ((event.target as HTMLElement).closest("button, .home-marketplace-period-control")) return;
     const card = event.currentTarget.closest("article");
@@ -234,54 +244,42 @@ export default function HomeMarketplaceCards({ yesterday, accessError, scope, wi
       board.clientWidth, board.clientHeight, window.innerWidth,
     );
     if (collides({ ...position, width: actual.width, height: actual.height }, reserve)) {
-      if (reserve.x >= actual.width + CARD_GAP) {
-        position.x = Math.min(position.x, reserve.x - actual.width - CARD_GAP);
+      const beside = reserve.x - actual.width - CARD_GAP;
+      const above = reserve.y - actual.height - CARD_GAP;
+      if (beside >= 0 && (above < 0 || position.x - beside < position.y - above)) {
+        position.x = beside;
       } else {
-        position.y = Math.min(position.y, reserve.y - actual.height - CARD_GAP);
+        position.y = Math.max(0, above);
       }
-      position.y = Math.max(0, position.y);
     }
     drag.position = position;
     setDragPosition(position);
   }
 
-  function anchors(placed: CardLayout, board: HTMLDivElement): CardOrigins {
-    return Object.fromEntries(METRIC_IDS.map(id => [id, {
-      x: placed[id].x / board.clientWidth,
-      y: placed[id].y / board.clientHeight,
-    }]));
+  function commitTile(id: MetricId, rect: CardRectangle) {
+    if (!layout || cardWidth <= 0) return;
+    const nextSizes = { ...(single || requestedLayout ? sizes : DEFAULT_SIZES),
+      [id]: { widthUnits: rect.width / cardWidth, height: rect.height },
+    };
+    const nextOrigins: CardOrigins = { ...origins };
+    // Freeze the actual rectangles, including custom sizes and legacy layouts.
+    for (const other of widgets) {
+      const r = other === id ? rect : layout[other];
+      nextOrigins[other] = { x: r.x / boardSize.width, y: r.y / boardSize.height };
+    }
+    setSizes(nextSizes);
+    setOrigins(nextOrigins);
+    store(SIZES_STORAGE_KEY, nextSizes);
+    store(ORIGINS_STORAGE_KEY, nextOrigins);
   }
 
   function endDrag(event: ReactPointerEvent<HTMLDivElement>) {
     const drag = dragRef.current;
-    const board = boardRef.current;
     if (!drag) return;
-    const position = drag.position;
-    if (board && layout && position && event.type === "pointerup") {
-      // Snap only after release. During a drag the layout and its shadow stay put.
-      const rows = 1 + Math.floor((board.clientHeight - layout[drag.id].height) / ROW_STEP);
-      const candidates = Array.from({ length: rows * COLUMN_COUNT }, (_, slot) => {
-        const { x, y } = slotPosition(slot, cardWidth);
-        return { slot, x, y, distance: Math.hypot(x - position.x, y - position.y) };
-      }).sort((a, b) => a.distance - b.distance);
-      for (const { slot, x, y } of candidates) {
-        const nextSlots = swapSlot(slots, drag.id, slot);
-        const pinned = anchors(layout, board);
-        const other = METRIC_IDS.find(id => id !== drag.id && slots[id] === slot);
-        if (other) pinned[other] = pinned[drag.id];
-        pinned[drag.id] = { x: x / board.clientWidth, y: y / board.clientHeight };
-        const placed = planCardLayout(
-          nextSlots, requestedLayout ? sizes : DEFAULT_SIZES,
-          board.clientWidth, board.clientHeight, window.innerWidth, pinned, drag.id,
-        );
-        if (!placed) continue;
-        originsRef.current = anchors(placed, board);
-        setOrigins(originsRef.current);
-        store(ORIGINS_STORAGE_KEY, originsRef.current);
-        setSlots(nextSlots);
-        store(SLOTS_STORAGE_KEY, nextSlots);
-        break;
-      }
+    if (layout && drag.position && event.type === "pointerup") {
+      const original = layout[drag.id];
+      const rect = dropCard(original, drag.position, neighbours(drag.id, layout), boardSize);
+      if (rect !== original) commitTile(drag.id, rect);
     }
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
@@ -289,36 +287,6 @@ export default function HomeMarketplaceCards({ yesterday, accessError, scope, wi
     dragRef.current = null;
     setDraggingId(null);
     setDragPosition(null);
-  }
-
-  function applyRectangle(id: MetricId, rect: CardRectangle) {
-    const board = boardRef.current;
-    if (!board || cardWidth <= 0) return;
-    const nextSizes: SizeMap = {
-      ...sizesRef.current,
-      [id]: {
-        widthUnits: rect.width / cardWidth,
-        height: rect.height,
-      },
-    };
-    const nextOrigins: CardOrigins = {
-      ...originsRef.current,
-      [id]: {
-        x: rect.x / board.clientWidth,
-        y: rect.y / board.clientHeight,
-      },
-    };
-    // Pin the resized rectangle first. Move neighbours to free slots;
-    // reject only when there is no collision-free placement.
-    const nextLayout = planCardLayout(
-      slots, nextSizes, board.clientWidth, board.clientHeight, window.innerWidth,
-      nextOrigins, id,
-    );
-    if (!nextLayout) return;
-    sizesRef.current = nextSizes;
-    originsRef.current = anchors(nextLayout, board);
-    setSizes(nextSizes);
-    setOrigins(originsRef.current);
   }
 
   function startResize(
@@ -329,33 +297,23 @@ export default function HomeMarketplaceCards({ yesterday, accessError, scope, wi
     if (event.button !== 0 || !event.isPrimary || draggingId || !layout) return;
     event.preventDefault();
     event.stopPropagation();
-    if (!requestedLayout) {
-      sizesRef.current = DEFAULT_SIZES;
-      originsRef.current = {};
-      setSizes(DEFAULT_SIZES);
-      setOrigins({});
-    }
     resizeRef.current = {
       id, edge, startX: event.clientX, startY: event.clientY,
-      original: { ...layout[id] },
+      original: tile(id, layout),
     };
-    setResizingId(id);
+    setResize({ id, rect: resizeRef.current.original });
     event.currentTarget.setPointerCapture(event.pointerId);
   }
 
   function moveResize(event: ReactPointerEvent<HTMLSpanElement>) {
     const active = resizeRef.current;
-    const board = boardRef.current;
-    if (!active || !board || cardWidth <= 0) return;
+    if (!active || !layout) return;
     event.preventDefault();
     event.stopPropagation();
-    const next = resizeCardRectangle(
-      active.original, active.edge,
-      event.clientX - active.startX,
-      event.clientY - active.startY,
-      minimumCardWidth(cardWidth), board.clientWidth, board.clientHeight,
-    );
-    applyRectangle(active.id, next);
+    active.preview = resizeTile(active.original, active.edge,
+      event.clientX - active.startX, event.clientY - active.startY,
+      neighbours(active.id, layout), boardSize);
+    setResize({ id: active.id, rect: active.preview });
   }
 
   function endResize(event: ReactPointerEvent<HTMLSpanElement>) {
@@ -365,10 +323,10 @@ export default function HomeMarketplaceCards({ yesterday, accessError, scope, wi
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
-    store(SIZES_STORAGE_KEY, sizesRef.current);
-    store(ORIGINS_STORAGE_KEY, originsRef.current);
+    const { id, preview } = resizeRef.current;
+    if (preview && event.type === "pointerup") commitTile(id, preview);
     resizeRef.current = null;
-    setResizingId(null);
+    setResize(null);
   }
 
   function resizeWithKeyboard(
@@ -384,13 +342,7 @@ export default function HomeMarketplaceCards({ yesterday, accessError, scope, wi
     if ((!dx && !dy) || (dx && !changeX) || (dy && !changeY)) return;
     event.preventDefault();
     event.stopPropagation();
-    const next = resizeCardRectangle(
-      layout[id], edge, dx, dy,
-      minimumCardWidth(cardWidth), boardSize.width, boardSize.height,
-    );
-    applyRectangle(id, next);
-    store(SIZES_STORAGE_KEY, sizesRef.current);
-    store(ORIGINS_STORAGE_KEY, originsRef.current);
+    commitTile(id, resizeTile(tile(id, layout), edge, dx, dy, neighbours(id, layout), boardSize));
   }
 
   function showChart(id: MetricId) {
@@ -425,9 +377,9 @@ export default function HomeMarketplaceCards({ yesterday, accessError, scope, wi
 
       {(layout || compact) && cards.map(metric => {
         const id = metric.id;
-        const dimensions = cards.length === 1 && layout ? { ...layout[id], x: 0, y: 0 } : layout?.[id];
+        const dimensions = resize?.id === id ? resize.rect : layout && tile(id, layout);
         const isDragging = draggingId === id;
-        const isResizing = resizingId === id;
+        const isResizing = resize?.id === id;
         const position = isDragging && dragPosition ? dragPosition : dimensions;
         const period = periods[id];
         const invalid = accessError || periodError(period, yesterday);
@@ -454,11 +406,7 @@ export default function HomeMarketplaceCards({ yesterday, accessError, scope, wi
                 (isDragging ? " home-marketplace-metric-card--dragging" : "") +
                 (isResizing ? " home-marketplace-metric-card--resizing" : "")
               }
-              style={!compact && dimensions && position ? {
-                width: dimensions.width,
-                height: dimensions.height,
-                transform: "translate3d(" + position.x + "px, " + position.y + "px, 0)",
-              } : undefined}
+              style={!compact && dimensions && position ? pixelStyle({ ...dimensions, ...position }, boardSize) : undefined}
             >
               <div
                 className="home-marketplace-card-header"
@@ -536,7 +484,7 @@ export default function HomeMarketplaceCards({ yesterday, accessError, scope, wi
               <HomeFinanceChart id={id} title={metric.title} brand={brand} scope={scope}
                 period={period} results={results} invalid={invalid} retry={retry}
                 ready={!!data && typeof data !== "string"} failed={data === "failed"}
-                board={boardSize} compact={compact} card={dimensions} layer={chartIndex}
+                board={boardSize} compact={compact} card={layout ? tile(id, layout) : undefined} layer={chartIndex}
                 raise={() => showChart(id)} close={() => hideChart(id)} />
             )}
           </div>

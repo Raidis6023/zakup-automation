@@ -1,4 +1,5 @@
-import { useMemo, useState, type CSSProperties } from "react";
+import { observeWorkspaceGeometry } from "./ui/sidebar-motion";
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { FinanceMetric, FinancePoint } from "./components/finance/finance-series";
 
 export const options = [
@@ -13,6 +14,55 @@ const short = new Intl.NumberFormat("ru-RU", { notation: "compact", maximumFract
 const exact = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 });
 const date = (day: string) => day.split("-").reverse().join(".");
 
+const monthYear = new Intl.DateTimeFormat("ru-RU", { month: "long", year: "numeric", timeZone: "UTC" });
+
+function DateAxis({ points }: { points: FinancePoint[] }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [space, setSpace] = useState({ width: 0, start: 0, end: 0, full: 64, short: 30, day: 14 });
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const samples = Array.from(el.querySelectorAll("i"));
+    const measure = () => {
+      const [full, short, day] = samples.map(sample => Math.ceil(sample.getBoundingClientRect().width));
+      const box = el.getBoundingClientRect();
+      const panel = el.closest("section")!.getBoundingClientRect();
+      setSpace({ width: el.clientWidth, start: box.left - panel.left - 6, end: panel.right - box.right - 6, full, short, day });
+    };
+    measure();
+    const geometry = observeWorkspaceGeometry(el, [el, ...samples], measure);
+    return () => geometry.dispose();
+  }, []);
+
+  const last = points.length - 1;
+  const firstDay = points[0].day, lastDay = points[last].day;
+  const sameYear = firstDay.slice(0, 4) === lastDay.slice(0, 4);
+  const sameMonth = firstDay.slice(0, 7) === lastDay.slice(0, 7);
+  const formats = [
+    { length: 10, width: space.full, caption: "" },
+    ...(sameYear ? [{ length: 5, width: space.short, caption: firstDay.slice(0, 4) }] : []),
+    ...(sameMonth ? [{ length: 2, width: space.day, caption: monthYear.format(new Date(firstDay)) }] : []),
+  ];
+  // Use the longest format that fits every day. On a long range thin labels only.
+  const spacing = (width: number) => width + 6 + Math.max(0, width / 2 - Math.min(space.start, space.end));
+  const fit = formats.find(f => !last || space.width / last >= spacing(f.width)) ?? formats[formats.length - 1];
+  const step = Math.max(1, Math.ceil(spacing(fit.width) * last / Math.max(1, space.width)));
+  const intervals = last ? Math.max(1, Math.floor(last / step)) : 0;
+  return <div className="home-plot-dates" ref={ref}>
+    <i aria-hidden>00.00.0000</i><i aria-hidden>00.00</i><i aria-hidden>00</i>
+    {Array.from({ length: intervals + 1 }, (_, tick) => {
+      const index = intervals ? Math.round(last * tick / intervals) : 0;
+      const day = points[index].day;
+      const center = last ? space.width * index / last : space.width / 2;
+      const offset = Math.max(-space.start, Math.min(space.width + space.end - fit.width, center - fit.width / 2));
+      return <time key={day} dateTime={day} aria-label={date(day)} style={{ left: Math.round(offset) }}>
+        {date(day).slice(0, fit.length)}
+      </time>;
+    })}
+    {fit.caption && <span>{fit.caption}</span>}
+  </div>;
+}
+
 function scale(points: FinancePoint[], series: Option[], unit: Option["unit"]) {
   const keys = series.filter(s => s.unit === unit);
   const values = keys.flatMap(s => points.map(p => p.v[s.key])).filter(v => v != null);
@@ -25,7 +75,7 @@ function scale(points: FinancePoint[], series: Option[], unit: Option["unit"]) {
 
 function Axis({ axis }: { axis: ReturnType<typeof scale> }) {
   return <div className="home-plot-axis">{axis.ticks.map((v, i) =>
-    <span key={i} style={{ top: axis.y(v) + "%" }}>{short.format(v)}{i === 0 && " " + axis.unit}</span>
+    <span key={i}>{short.format(v)}{i === 0 && " " + axis.unit}</span>
   )}</div>;
 }
 
@@ -74,10 +124,7 @@ export default function HomeFinancePlot({ points, metrics }: { points: FinancePo
         </svg>
         {lines.map(s => s.coords.map((p, i, a) => p && (cursor === i || points.length <= 14 || (!a[i-1] && !a[i+1])) &&
           <i key={s.key+i} style={{ left: p.x+"%", top: p.y+"%", background: s.color }} />))}
-        <div className="home-plot-dates">
-          <span>{date(points[0].day)}</span>
-          {points.length > 1 && <span>{date(points[points.length-1].day)}</span>}
-        </div>
+        <DateAxis points={points} />
         {active && <>
           <div className="home-plot-guide" style={{ left: percent + "%" }}/>
           <div className="home-plot-tip" role="status" style={{ "--cursor": percent+"%" } as CSSProperties}>
