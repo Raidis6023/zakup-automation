@@ -147,6 +147,11 @@ export async function POST(request:NextRequest){
   if(request.headers.get("content-type")?.split(";")[0].trim().toLowerCase()!=="application/json")return json({ok:false,error:"Ожидается JSON-команда"},415);
   const body=await request.json().catch(()=>null);
   const action=typeof body?.action==="string"?body.action:"";
+  if(action==="ym_cancellations"){
+    if(request.headers.get("sec-fetch-site")!=="same-origin")return json({ok:false},403);
+    const {reconcileHistory}=await import("./yandex-history");
+    return reconcileHistory(body);
+  }
   if(!["start_all","start_market","start_stage","retry_failed","retry","pause","resume"].includes(action))
     return json({ok:false,error:"Неизвестная команда"},400);
   const selector=action==="start_market"?body.marketplace:body.route;

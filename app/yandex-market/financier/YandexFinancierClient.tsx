@@ -107,7 +107,7 @@ export default function YandexFinancierClient(){
    {name:"Недостающие данные",rows:missing.map(r=>({"Код товара":r.master_code,"Артикул":r.article,"Товар":r.name,
     "КМ":r.manager==="Не назначен"?"":r.manager,"Себестоимость, ₽/шт":r.unitCost===null?null:r.unitCost/100,
     "ТК Маяк, ₽/шт":r.mayakUnit===null?null:r.mayakUnit/100,"Чего не хватает":r.dataGaps.join("; "),
-    "Период с":data.from,"Период по":data.to}))}
+    "Период с":data.from,"Период по":data.to,"Статус прибыли":r.result===null?"Не рассчитана":"Рассчитана"}))}
   ]);
  }
  const missingSources=data?.sourceAudit.filter(x=>x.status!=='present')??[];

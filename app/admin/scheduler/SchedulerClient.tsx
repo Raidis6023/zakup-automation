@@ -2,6 +2,7 @@
 import {useCallback,useEffect,useRef,useState} from "react";
 import type {ReactNode} from "react";
 import Link from "next/link";
+import YandexHistory from "./YandexHistory";
 import { track } from "@/lib/usage/client";
 import {commandAcknowledgement,schedulerControls,stageWait} from "./model.mjs";
 
@@ -250,6 +251,7 @@ export default function SchedulerClient(){
           </tbody></table></div>
         </article>;
       })}
+      <YandexHistory />
     </>}
   </section>;
 }

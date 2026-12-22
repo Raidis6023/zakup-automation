@@ -57,6 +57,9 @@ export default function YandexFinanceTable({data,onSave,saving,onToggle,statusSa
  const balance=[ownMain,ownOx,marketStock].every(x=>x!==null)?Number(ownMain)+Number(ownOx)+Number(marketStock):null;
  const kpis=[{name:'Прибыль от продаж',value:money(data.totals.result),tone:tone(data.totals.result)},{name:'Выручка',value:money(data.totals.income),tone:'ozf-good'},{name:'Рентабельность',value:displayNumber(data.totals.profitability,"profitability","%",{ratio:true}),tone:tone(data.totals.profitability)},{name:'Реклама',value:money(-data.totals.advertising),tone:data.totals.advertising?'ozf-bad':''},{name:'Платное хранение',value:money(-data.totals.storage),tone:data.totals.storage?'ozf-bad':''},{name:'Положительные позиции',value:qty(data.totals.positive),tone:'ozf-good'},{name:'Отрицательные позиции',value:qty(data.totals.negative),tone:data.totals.negative?'ozf-bad':''}];
  const missingRates=data.rows.filter(r=>r.result===null&&r.dataGaps.some(g=>/себестоим|тк маяк/i.test(g)));
+ const blocked=data.rows.filter(r=>r.result===null);
+ const notes=data.rows.filter(r=>r.result!==null&&(r.dataGaps.length>0||!r.master_code||r.manager==="Не назначен"));
+ const pendingOrders=new Set(blocked.flatMap(r=>r.dataGaps.flatMap(g=>g.match(/стадия отмены FBS заказа (\d+)/)?.slice(1)??[])));
  const dailyPoints=useMemo<FinancePoint[]>(()=>data.daily.map(d=>{
   const amounts={
    orders:d.orders,buyouts:d.buyouts,revenue:d.income/100,profit:d.result===null?(d.composition===null?null:d.composition.profit/100):d.result/100,
@@ -76,7 +79,15 @@ export default function YandexFinanceTable({data,onSave,saving,onToggle,statusSa
  <div className="ozf-kpi-grid">{kpis.map(k=><div className={'ozf-kpi '+k.tone} key={k.name}>{['Выручка','Прибыль от продаж'].includes(k.name)?<button type="button" className="ozf-kpi-link" onClick={()=>setGraphMetric(k.name==='Выручка'?'revenue':'profit')}>{k.name}</button>:<span>{k.name}</span>}<strong>{k.value}</strong></div>)}</div>
 
  <p className="ozf-notice">Сверка выручки ЯМ: доставленные товары {money(data.totals.deliveredRevenue)}, подтверждённые возвраты по этим заказам −{money(data.totals.refundedRevenue)} ({qty(data.totals.confirmedReturnUnits)} шт.), отгружено и пока не доставлено {money(data.totals.shippedRevenue)}. Выручка подтверждённых выкупов {money(data.totals.income)}. С отгруженными (справочно) {money(data.totals.income+data.totals.shippedRevenue)}. Невыкупы и отмены других заказов из доставленной выручки повторно не вычитаются. Для сверки с кабинетом сравнивайте одинаковую базу цены и статусы.</p>
- {!data.complete&&<p className="ozf-error">Полная прибыль не рассчитана для {data.rows.filter(r=>r.result===null).length} артикулов. Проверь тарифы и предупреждения об отсутствующих заказах или схеме доставки. Сохранённые тарифы пересчитываются по дате действия.</p>}
+ {!!blocked.length&&<details className="ozf-error">
+  <summary>Полная прибыль не рассчитана для {blocked.length} артикулов. {pendingOrders.size>0&&<>Неизвестна стадия отмены FBS у {pendingOrders.size} заказов.</>} Показать причины</summary>
+  {pendingOrders.size>0&&<p>До сверки с Яндексом расход на упаковку этих заказов не определён. Администратор может повторить сверку в планировщике.</p>}
+  {blocked.map(r=><p key={r.article}><strong>{r.article}</strong> · {r.dataGaps.filter(g=>g!=='Нет КМ').join(' · ')}</p>)}
+ </details>}
+ {!!notes.length&&<details className="ozf-panel">
+  <summary>Справочные замечания · {notes.length} · прибыль по этим артикулам рассчитана</summary>
+  {notes.map(r=><p key={r.article}>{r.article} · {[...r.dataGaps,...(!r.master_code?['Нет ЕНОТ']:[])].join(' · ')}</p>)}
+ </details>}
  {data.totals.result!==null&&!data.dailyReconciled&&<p className="ozf-error">Дневная динамика не сошлась с итогом периода. График временно нельзя использовать для финансовых решений.</p>}
  {!!missingRates.length&&<details className="ozf-panel ozf-missing-report ozf-collapsible-register"><summary><strong>Заполнить себестоимость и ТК Маяк · {missingRates.length}</strong><span>Нажмите, чтобы открыть список</span></summary><div className="ozf-table-scroll"><table className="ozf-table"><thead><tr><th>Артикул</th><th>ЕНОТ</th><th>Чего не хватает</th><th>Себестоимость</th><th>ТК Маяк</th><th>Действие</th></tr></thead><tbody>{missingRates.map(r=><MissingRateRow key={r.article} row={r} day={FINANCE_TARIFF_EFFECTIVE_FROM} saving={saving} onSave={onSave}/>)}</tbody></table></div><p>Тариф действует с {FINANCE_TARIFF_EFFECTIVE_FROM} независимо от выбранного периода. Для полного расчёта заполните оба значения.</p></details>}
  </FinancePanel>

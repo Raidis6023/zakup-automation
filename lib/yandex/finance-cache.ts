@@ -1,4 +1,5 @@
 import {loadPrograms,orderModel,type Model} from './finance-orders';
+import {cancellationStatus,type Observation} from './cancellation-stage';
 import {enotLinks,enotPrices,mergeEnotPrices} from '../enot-finance';
 import {attributeAdvertising,advertisingReview,campaignAmounts,type AdBasis} from './advertising-review';
 import {createAdminClient} from '../supabase/admin';
@@ -115,15 +116,25 @@ export async function readFinance(from:string,to:string,scheme?:'fbo'|'fbs',adBa
  // financial order sheet usually collapses every cancellation into CANCELLED,
  // losing the distinction between pre-packaging and in-delivery returns.
  const orderStatus=new Map<string,string>();
+ const evidence=new Map<string,Observation[]>();
  for(let i=0;i<orderIds.length;i+=150){
+  const fbs=orderIds.slice(i,i+150).filter(id=>!models.has(id)||['fbs','unknown'].includes(models.get(id)!));
+  if(!fbs.length)continue;
+  const saved=await db.from('ym_cancellation_evidence').select('order_id,business_id,campaign_id,stage').in('order_id',fbs);
+  if(saved.error)throw saved.error;
+  for(const row of saved.data??[])evidence.set(row.order_id,[...evidence.get(row.order_id)??[],row]);
   const lookup=await db.from('yandex_orders').select('order_id,status')
-   .in('order_id',orderIds.slice(i,i+150));
+   .in('order_id',fbs);
   if(lookup.error)throw lookup.error;
   for(const item of lookup.data??[])orderStatus.set(String(item.order_id),String(item.status??''));
  }
  for(const o of orders){
   o.fulfillment=models.get(String(o.order_id))??'unknown';
-  if(o.fulfillment==='fbs'&&orderStatus.get(String(o.order_id)))o.status=orderStatus.get(String(o.order_id))!;
+  if(o.fulfillment==='fbs'||o.fulfillment==='unknown'){
+   const id=String(o.order_id);
+   o.fbsStatus=cancellationStatus(o.status,orderStatus.get(id),evidence.get(id)??[]);
+   if(o.fulfillment==='fbs')o.status=o.fbsStatus;
+  }
  }
  const projected=attributeAdvertising(lines,adBasis);
  const adReview=advertisingReview(lines,from,to,adBasis,scheme?[]:await campaignAmounts(db,from,to));

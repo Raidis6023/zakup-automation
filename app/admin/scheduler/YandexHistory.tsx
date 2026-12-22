@@ -1,0 +1,70 @@
+"use client";
+import {useRef,useState} from "react";
+import {clearFinanceSeries} from "../../components/finance/finance-series-cache";
+import {invalidateReportView} from "../../manager/report-session";
+
+type Period={from:string;to:string};
+type Check=Period & {pending:number;rows:number;days:number;blocked:number;balanced:boolean;incompleteDays:number};
+const shift=(date:string,n:number)=>new Date(Date.parse(date)+n*86400000).toISOString().slice(0,10);
+export default function YandexHistory(){
+ const [running,setRunning]=useState(false),[message,setMessage]=useState("");
+ const [checks,setChecks]=useState<Check[]>([]);
+ const abort=useRef<AbortController|null>(null);
+ async function reconcile(){
+  const stop=new AbortController();
+  abort.current=stop;
+  setRunning(true);setChecks([]);setMessage("Проверяем доступные дни…");
+  async function request(args:object){
+   const response=await fetch("/api/admin/scheduler",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({action:"ym_cancellations",...args}),signal:stop.signal});
+   const result=await response.json();
+   if(!response.ok)throw Error(result.error||"Сверка уже выполняется.");
+   return result;
+  }
+  let checked=0,confirmed=0,days=0;
+  const issues:string[]=[];
+  try{
+   const dates:string[]=(await request({})).days;
+   const periods:Period[]=[];
+   for(const date of dates){
+    const prev=periods.at(-1);
+    if(prev&&date===shift(prev.from,-1)&&date>=shift(prev.to,-6))prev.from=date;
+    else periods.push({from:date,to:date});
+   }
+   while(periods.length){
+    const period=periods.shift()!;
+    let after="";
+    for(;;){
+     setMessage("Сверка "+period.from+" — "+period.to+" · дней "+days+" из "+dates.length+" · проверено заказов "+checked);
+     const page=await request({...period,after});
+     checked+=page.checked;confirmed+=page.confirmed;
+     if(page.next){
+      if(page.next<=after)throw Error("Повтор страницы заказов.");
+      after=page.next;continue;
+     }
+     if(page.split){
+      if(period.from===period.to)issues.push(period.from);
+      else periods.unshift({from:period.to,to:period.to},{from:period.from,to:shift(period.to,-1)});
+     }else{
+      days+=page.days;
+      setChecks(old=>[...old,{...period,...page}]);
+     }
+     break;
+    }
+   }
+   setMessage(dates.length?"Сверка завершена · дней "+days+" из "+dates.length+" · подтверждений FBS "+confirmed+
+    (issues.length?" · не удалось рассчитать "+issues.join(", "):""):"Нет сохранённых отчётов.");
+  }catch(e){setMessage(stop.signal.aborted?"Сверка остановлена. Подтверждения сохранены.":e instanceof Error?e.message:"Ошибка сверки");}
+  finally{invalidateReportView();clearFinanceSeries();abort.current=null;setRunning(false);}
+ }
+ return <details className="scheduler-toolbar" style={{display:"block"}}>
+  <summary style={{cursor:"pointer"}}>Яндекс Маркет · сверка отмен FBS и пересчёт прибыли</summary>
+  <p>Проверяем все сохранённые периоды. Исходные операции и тарифы остаются без изменений. Не закрывайте страницу до завершения.</p>
+  <div className="scheduler-actions">
+   <button type="button" onClick={reconcile} disabled={running}>Сверить отмены и пересчитать прибыль</button>
+   {running&&<button type="button" onClick={()=>abort.current?.abort()}>Остановить</button>}
+   <span role="status">{message}</span>
+  </div>
+  {checks.map(c=><p key={c.to}>{c.from} — {c.to} · рассчитано {c.rows-c.blocked} из {c.rows} артикулов · не подтверждено отмен {c.pending} · {c.blocked||c.incompleteDays?"неполных дней "+c.incompleteDays:c.balanced?"итог совпал с суммой дней":"проверьте сумму по дням"}</p>)}
+ </details>;
+}

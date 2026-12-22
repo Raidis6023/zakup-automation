@@ -145,6 +145,10 @@ export async function POST(req:NextRequest){
     if(next)state={from:windowFrom,end:windowEnd,pageToken:next,pages};
     else if(windowEnd<endExclusive)state={from:windowEnd,pages};
     else {await update({status:'ready',phase:'done',order_units_complete:true,order_state:{pages},completed_at:new Date().toISOString(),...(scheduled?{next_request_at:null}:{})});
+     try{
+      const {repairRecent}=await import('@/lib/yandex/cancellation-repair');
+      await repairRecent(db,job.date_from,job.date_to);
+     }catch{console.warn('[yandex] Сверка отмен FBS не завершена. Сохранённые данные доступны.');}
      // The scheduled cron owns publication. A failed transactional publish
      // must not change this verified source back to failed or erase its warning.
      if(!scheduled){const publish=await db.rpc('finance_publish_yandex_daily',{p_report_id:id});if(publish.error)throw Error('Не удалось опубликовать дневные данные: '+publish.error.message);}break;}

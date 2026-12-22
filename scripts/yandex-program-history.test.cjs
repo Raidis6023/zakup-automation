@@ -59,6 +59,71 @@ async function test(){
  assert.deepEqual(await restore(),{restored:0,unresolved:[]});
  await db.exec("delete from yandex_finance_daily_lines where snapshot_day='2026-11-20' and line_index=1;update yandex_finance_daily_lines set payload='{}' where snapshot_day='2026-11-20'");
  assert.deepEqual(await restore(),{restored:0,unresolved:['2026-11-20']});
+ await db.exec(`
+  alter table yandex_finance_reports add column business_id bigint default 42;
+  insert into yandex_finance_order_quantities
+   select '${report}',date '2026-11-20',id::text,'7','a','a',2,'CANCELLED',0,0
+   from generate_series(11,15) id;
+  insert into yandex_finance_daily_orders
+   select order_date,order_id,item_id,article,name,quantity,status,in_transit_quantity,realization_total_cents,report_id
+   from yandex_finance_order_quantities where status='CANCELLED';
+ `);
+ await db.exec(fs.readFileSync('supabase/migrations/20261222113000_yandex_cancellation_evidence.sql','utf8'));
+ assert.deepEqual((await q("select day::text from ym_finance_history_days()")).map(x=>x.day),['2026-11-20','2026-11-19']);
+ const before=await q("select * from yandex_finance_daily_orders order by order_id");
+ const pending=()=>q("select * from ym_pending_cancellations('2026-11-20','2026-11-20','')");
+ assert.deepEqual((await pending()).map(x=>x.id),['12','13','14','15']);
+ const {cancellationStatus}=require('../lib/yandex/cancellation-stage.ts');
+ const mod={exports:{}};
+ const js=ts.transpileModule(fs.readFileSync('lib/yandex/cancellation-repair.ts','utf8'),{
+  compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}
+ }).outputText;
+ const calls=[];
+ async function provider(url,request){
+  calls.push(new URL(url).pathname);
+  const body=JSON.parse(request.body);
+  if(url.includes('/businesses/42/'))return Response.json({orders:body.orderIds.map(orderId=>({
+   orderId,programType:'FBS',campaignId:orderId<14?21:22,status:'CANCELLED'
+  }))});
+  const shop=url.includes('/21/')?21:22;
+  assert(body.orders.every(id=>shop===21?id<14:id>=14));
+  return Response.json({status:'OK',result:{orders:[
+   {id:12,status:shop===21?'CANCELLED_IN_DELIVERY':'CANCELLED_IN_PROCESSING'},
+   {id:13,status:'CANCELLED_BEFORE_PROCESSING'},{id:14,status:'CANCELLED_IN_PROCESSING'},
+   {id:15,status:'CANCELLED_IN_DELIVERY',fake:true},{id:15,status:'UNKNOWN'}
+  ]}});
+ }
+ new Function('require','module','exports','fetch',js)(name=>name.endsWith('secrets')?
+  {getIntegrationSecret:async()=>'test'}:require('../lib/yandex/'+name+'.ts'),mod,mod.exports,provider);
+ const mock={
+  rpc:async()=>({data:await pending()}),
+  from:table=>({upsert:async(rows,options)=>{
+   assert(options.ignoreDuplicates);
+   if(table==='ym_cancellation_evidence')for(const row of rows){
+    await db.query('insert into ym_cancellation_evidence(order_id,business_id,campaign_id,stage) values ($1,$2,$3,$4) on conflict do nothing',
+     [row.order_id,row.business_id,row.campaign_id,row.stage]);
+   }else assert.equal(table,'yandex_finance_programs');
+   return {error:null};
+  }})
+ };
+ const run=()=>mod.exports.repairBatch(mock,day,day,'',AbortSignal.timeout(5000));
+ assert.equal((await run()).confirmed,3);
+ assert.equal(calls.length,3);
+ assert.equal((await run()).confirmed,0);
+ assert.deepEqual(await pending(),[{id:'15',business:'42'}]);
+ const saved=await q('select * from ym_cancellation_evidence order by order_id');
+ assert.equal(saved.length,3);
+ assert.deepEqual(before,await q("select * from yandex_finance_daily_orders order by order_id"));
+ const position=(id,item='7')=>({...orders[1],item_id:item,order_id:id,status:'CANCELLED',
+  fbsStatus:cancellationStatus('CANCELLED','PROCESSING',saved.filter(s=>s.order_id===id))});
+ const positions=['12','13','14'].map(id=>position(id));
+ assert.equal(result(positions).packing,4000);
+ assert.equal(result([...positions,...positions]).packing,4000);
+ assert.equal(result([...positions,position('12','8')]).packing,8000);
+ assert.throws(()=>result([...positions,{...position('12'),quantity:5}]));
+ assert.equal(result([...positions,position('15')]).result,null);
+ assert.equal(result([position('13'),{...position('12'),fulfillment:'unknown'}]).packing,4000);
+ assert.equal(cancellationStatus('CANCELLED','CANCELLED_IN_PROCESSING',[saved[0]]),'CANCELLED_UNKNOWN');
  console.log('PASS YM: provider schemes, mixed orders, history boundaries, recovery, duplicates, conflict and replay');
  }finally{await db.close()}
 }

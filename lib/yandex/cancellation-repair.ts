@@ -1,0 +1,71 @@
+import {getIntegrationSecret} from '../integrations/secrets';
+import {savePrograms} from './finance-orders';
+import {groupFbsOrders,stageEvidence,safeId} from './cancellation-stage';
+type Db=ReturnType<typeof import('../supabase/admin').createAdminClient>;
+
+async function readOrders(key:string,path:string,body:object,stats:boolean,signal:AbortSignal){
+ const all:unknown[]=[];
+ const seen=new Set<string>();
+ let token='';
+ do{
+  const query=new URLSearchParams({limit:'50'});
+  if(token)query.set('pageToken',token);
+  const r=await fetch('https://api.partner.market.yandex.ru'+path+'?'+query,{
+   method:'POST',headers:{'Api-Key':key,'Content-Type':'application/json'},
+   body:JSON.stringify(body),cache:'no-store',redirect:'error',signal,
+  });
+  if(!r.ok)throw new Error('Яндекс Маркет · HTTP '+r.status);
+  const response=await r.json();
+  const page=stats?response.result:response;
+  if(response.status==='ERROR'||!Array.isArray(page?.orders))throw Error('Invalid orders response');
+  all.push(...page.orders);
+  token=page.paging?.nextPageToken??'';
+  if(token&&(seen.has(token)||seen.size>=5))throw Error('Invalid pagination');
+  seen.add(token);
+ }while(token);
+ return all;
+}
+
+export async function repairBatch(db:Db,from:string,to:string,after:string,signal:AbortSignal){
+ const pending=await db.rpc('ym_pending_cancellations',{p_from:from,p_to:to,p_after:after});
+ if(pending.error)throw pending.error;
+ const candidates:{id:string;business:string|null}[]=pending.data;
+ const batch=candidates.slice(0,50);
+ const businesses=new Set(batch.map(r=>r.business).filter(safeId));
+ let confirmed=0,other=0;
+ if(businesses.size){
+  const keys=[...new Set((await getIntegrationSecret('yandex_api_key_full')??'').split(/\r?\n/).map(k=>k.trim()).filter(Boolean))];
+  if(keys.length!==1)throw Error('Missing key');
+  for(const business of businesses){
+   const ids=batch.filter(r=>r.business===business&&safeId(r.id)).map(r=>r.id);
+   if(!ids.length)continue;
+   const orders=await readOrders(keys[0],'/v1/businesses/'+business+'/orders',{orderIds:ids.map(Number)},false,signal);
+   const requested=new Set(ids);
+   const programs=await savePrograms(db,{orders},requested);
+   other+=programs.filter(row=>row.program!=='FBS').length;
+   for(const [shop,group] of groupFbsOrders(orders,requested)){
+    const stats=await readOrders(keys[0],'/v2/campaigns/'+shop+'/stats/orders',{orders:group.map(Number)},true,signal);
+    const rows=stageEvidence(stats,group,business,shop);
+    if(!rows.length)continue;
+    const saved=await db.from('ym_cancellation_evidence').upsert(rows,{
+     onConflict:'order_id,business_id,campaign_id,stage',ignoreDuplicates:true
+    });
+    if(saved.error)throw saved.error;
+    confirmed+=group.filter(id=>rows.filter(r=>r.order_id===id).length===1).length;
+   }
+  }
+ }
+ return {next:candidates.length>50?batch[49].id:null,checked:batch.length,confirmed,other};
+}
+
+// Keep a verified finance publication available even during a statistics API outage.
+export async function repairRecent(db:Db,from:string,to:string){
+ const signal=AbortSignal.timeout(23000);
+ let after='';
+ for(let i=0;i<6&&!signal.aborted;i++){
+  const page=await repairBatch(db,from,to,after,signal);
+  if(!page.next)return;
+  after=page.next;
+ }
+ console.warn('[yandex] Остались отмены FBS для повторной сверки');
+}
