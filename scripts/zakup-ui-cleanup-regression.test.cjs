@@ -57,6 +57,7 @@ async function verifyCartonSnapshot() {
   const admin = {
     rpc: async () => ({ data: { row: { weeks: [1, 2, 3, 4], arrivals: [], cartonKg: "4.35", seasonal: true } }, error: null }),
     from(table) {
+      if (table==="enot_archive") return { select:()=>({is:()=>({order:async()=>({data:[{master_code:"ARCH01"}]})})}) };
       assert.equal(table, "china_calculation_items");
       return { select: () => ({ eq: (field, run) => {
         assert.equal(field, "calculation_run_id");
@@ -71,10 +72,19 @@ async function verifyCartonSnapshot() {
   };
   const exports = {};
   new Function("require", "exports", script)(name => {
+    if(name==="../enot-archive"){
+      const helpers={};
+      new Function("exports", ts.transpileModule(read("lib/enot-archive.ts"), {
+        compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS},
+      }).outputText)(helpers);
+      return helpers;
+    }
     assert.equal(name, "@/lib/supabase/admin");
     return { createAdminClient: () => admin };
   }, exports);
   const [product] = await exports.readChinaPlanProducts("snapshot", [{
+    calculation_item_id:"old",master_code:"ARCH01",offer_id:"Архив",physical_stock:0,
+  },{
     calculation_item_id: "row", master_code: "Q12345", offer_id: "Товар", physical_stock: 1,
   }]);
   assert.equal(product.cartonUnits, 30);

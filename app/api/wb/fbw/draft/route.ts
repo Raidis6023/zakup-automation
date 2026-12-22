@@ -7,6 +7,8 @@ import {createAdminClient} from "../../../../../lib/supabase/admin";
 import {calculateNeed} from "../../../../../lib/wb/procurement";
 import {wbFbw,WbFbwApiError} from "../../../../../lib/wb/fbw-api";
 
+import { archivedCodes } from "../../../../../lib/enot-archive";
+
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
 export const maxDuration=60;
@@ -66,6 +68,8 @@ export async function POST(req:NextRequest){
   const products=new Map<string,Row>();
   for(const row of (dash.products??[]) as Row[])products.set(String(row.nmId),row);
   const masters=Array.from(new Set(items.map(x=>products.get(x.sku)?.masterCode).filter((x):x is string=>Boolean(x))));
+  const archive=await archivedCodes(db);
+  if(masters.some(code=>archive.has(code.trim())))return respond({ok:false,error:"Товар перенесён в архив. Обновите расчёт WB."},409);
   const {data:packRows,error:packError}=await db.from("products")
     .select("master_code,units_per_carton").in("master_code",masters.length?masters:["__empty__"]).range(0,9999);
   if(packError)return respond({ok:false,error:"Нет справочника коробов: "+packError.message},500);

@@ -170,7 +170,7 @@ export async function GET(request:NextRequest){
   const aliases=await enotLinks(db,'wb');
   // Keep historic nmIds even when the item has disappeared from current stocks.
   const [listings,managers]=await Promise.all([
-    readPages<{external_id:string;seller_article:string;master_code:string|null}>(async(a,b)=>{const q=await db.from('marketplace_listings').select('external_id,seller_article,master_code').eq('marketplace','wildberries').eq('is_active',true).order('id').range(a,b);return {data:q.data,error:q.error};}),
+    readPages<{external_id:string;seller_article:string;master_code:string|null}>(async(a,b)=>{const q=await db.from('marketplace_listings').select('external_id,seller_article,master_code').eq('marketplace','wildberries').or('is_active.eq.true,enot_archive_code.not.is.null').order('id').range(a,b);return {data:q.data,error:q.error};}),
     Promise.resolve([] as Array<{master_code:string;manager_name:string}>)
   ]);
   const known=new Map(listings.map(l=>[String(l.external_id),l]));

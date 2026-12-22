@@ -80,6 +80,41 @@ async function test(){
   assert.deepEqual(summary.different,[]);
   assert.equal((await call(batch)).repeated,true);
  }
+ await db.exec(`
+ reset role;
+ insert into products(offer_id,master_code,is_active) values
+  ('913','00H8K5',true),('913-old','00H8K5',false),('914','00HEO4',true),('other','OTHER1',true);
+ insert into marketplace_listings(account_key,marketplace,external_id,master_code,is_active)
+  values('main','wildberries','314883391','00M5RC',true),('main','yandex_market','вак пак 10',null,true);
+ insert into yandex_products(offer_id,master_code,is_active) values
+  ('ДЖ-Тул-4',null,true),('Газ 400 мл.','OTHER2',true),('CT6243','00MHZA',true);
+ insert into ozon_finance_costs values ('00H8K5','2026-08-01',280,null),('00H8K5','2026-12-24',320,null);
+ insert into ozon_finance_mayak values ('00H8K5','2026-09-01',7,null);
+ `);
+ const archiveMigration=readFileSync('supabase/migrations/20261222101000_enot_archive.sql','utf8');
+ await db.exec(archiveMigration);
+ await db.exec('set role service_role');
+ const archived=await all('select master_code,price_source from enot_archive where restored_at is null');
+ assert.deepEqual(archived.map(a=>a.master_code).sort(),["00GQ88","00H8K5","00HEO4","00IXNV","00J3RU","00J9VT","00JFZS","00JM3R","00JS7Q","00JYBP","00KAJN","00M5RC","00MHZA","00O730","00OJAY","00P7QU","010F10","01R8GM","01REKL","01RKOK","01WNZQ","01ZW37","020276","0212V0","0218YZ","021F2Y"]);
+ assert.equal(archived.filter(a=>a.price_source==='История').length,9);
+ const inserted=await all("select master_code,unit_cost_rub from ozon_finance_costs join enot_archive using(master_code) where valid_from='2026-09-01'");
+ assert.deepEqual(Object.fromEntries(inserted.map(r=>[r.master_code,Number(r.unit_cost_rub)])),
+   {'00H8K5':300,'00HEO4':300,'00JM3R':600,'00JS7Q':600,'00JFZS':600,'00J3RU':600,'00JYBP':600,'00IXNV':600,'00J9VT':600,'00M5RC':57,'00MHZA':76});
+ const saved=async()=> (await all("select unit_cost_rub from ozon_finance_costs where master_code='00H8K5' order by valid_from")).map(r=>Number(r.unit_cost_rub));
+ assert.deepEqual(await saved(),[280,300,320]);
+ assert.equal(Number((await all("select unit_cost_rub from ozon_finance_mayak where master_code='00H8K5'"))[0].unit_cost_rub),7);
+ await db.exec("update yandex_products set is_active=true,master_code=null where offer_id='CT6243'; update products set is_active=true where master_code='00H8K5'");
+ assert.equal((await all("select * from yandex_products where is_active and offer_id in ('CT6243','ДЖ-Тул-4')")).length,0);
+ assert.equal((await all("select master_code from yandex_products where offer_id='CT6243'"))[0].master_code,'00MHZA');
+ assert.equal((await all("select * from yandex_products where is_active and offer_id='Газ 400 мл.'")).length,1);
+ assert.equal((await all("select * from marketplace_listings where not is_active and enot_archive_code is not null")).length,2);
+ assert.equal((await all("select * from products where is_active and master_code='00H8K5'")).length,0);
+ assert.equal((await all("select * from products where is_active and master_code='OTHER1'")).length,1);
+ await db.exec("update enot_archive set restored_at=now() where master_code in ('00H8K5','00J3RU','00M5RC')");
+ assert.deepEqual((await all("select offer_id from products where is_active and master_code='00H8K5'")).map(r=>r.offer_id),['913']);
+ assert.equal((await all("select * from marketplace_listings where is_active and master_code='00M5RC'")).length,1);
+ assert.equal((await all("select * from yandex_products where is_active and offer_id='ДЖ-Тул-4'")).length,1);
+ assert.deepEqual(await saved(),[280,300,320]);
  console.log('ENOT: transaction, history, aliases, archive and rollups OK');
  } finally {await db.close();}
 }

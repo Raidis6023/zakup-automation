@@ -1,4 +1,5 @@
 import { getSupabaseServerUrl,getSupabaseServerSecretKey } from "@/lib/supabase/server-credentials";
+import { archivedProductIds } from "@/lib/enot-archive";
 import { getOzonCredentials } from "../../../../lib/integrations/secrets";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -458,7 +459,8 @@ async function getReplenishmentItems(runId: string) {
     if (page.length < SUPABASE_PAGE_SIZE) break;
   }
 
-  return result;
+  const ids = await archivedProductIds(supabaseGet);
+  return result.filter(item => !ids.has(item.product_id));
 }
 
 async function getProducts() {

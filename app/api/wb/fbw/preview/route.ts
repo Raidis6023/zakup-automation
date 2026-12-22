@@ -3,6 +3,8 @@ import { createClient } from "../../../../../lib/supabase/server";
 import { createAdminClient } from "../../../../../lib/supabase/admin";
 import { calculateNeed } from "../../../../../lib/wb/procurement";
 
+import { archivedCodes } from "../../../../../lib/enot-archive";
+
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
@@ -66,7 +68,9 @@ export async function GET() {
       const set=barcodeByNm.get(Number(b.nm_id)) ?? new Set<string>();
       set.add(value);barcodeByNm.set(Number(b.nm_id),set);
     }
+    const archive=await archivedCodes(db);
     const rows = ((dash.products ?? []) as WbRow[]).map(p=>{
+      if (p.masterCode && archive.has(p.masterCode.trim())) return null;
       const sales = Number(p.sales28Days);
       const stock = Number(p.fbwStock);
       if (!Number.isFinite(sales) || sales<0 || !Number.isFinite(stock) || stock<0) return null;

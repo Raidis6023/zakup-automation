@@ -8,6 +8,7 @@ import { FINANCE_TARIFF_EFFECTIVE_FROM } from '@/lib/finance-tariff-date';
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Button from "../../ui/Button";
 
+type ArchiveRow = {master_code:string; price_source:string|null; archived_at:string};
 type Rate = {
   master_code: string; offer_id: string; name: string | null; manager: string;
   cost: number | null; cost_date: string | null;
@@ -34,6 +35,8 @@ export default function RatesEditorClient() {
   const ask = useConfirmAction();
   const fileInput=useRef<HTMLInputElement>(null);
   const [rates,setRates]=useState<Rate[]>([]);
+  const [archive,setArchive]=useState<ArchiveRow[]>([]);
+  const [archived,setArchived]=useState(false);
   const [loaded,setLoaded]=useState(false);
   const [error,setError]=useState("");
   const [message,setMessage]=useState("");
@@ -51,23 +54,37 @@ export default function RatesEditorClient() {
       const json=await r.json();
       if(!r.ok || !json.ok) throw new Error(json.error || "Не удалось получить тарифы");
       setRates(json.rows || []);
+      setArchive(json.archive || []);
     }catch(e){setError(e instanceof Error?e.message:String(e));}
     finally{setLoaded(true);}
   },[]);
   useEffect(()=>{void getRates();},[getRates]);
-  const missing=useMemo(()=>rates.filter(r=>r.cost===null || r.mayak===null),[rates]);
-  const filtered=useMemo(()=>rates.filter(r=>(
+  const archiveByCode=useMemo(()=>new Map(archive.map(a=>[a.master_code,a])),[archive]);
+  const visible=useMemo(()=>rates.filter(r=>archiveByCode.has(r.master_code)===archived),[rates,archived,archiveByCode]);
+  const missing=useMemo(()=>visible.filter(r=>r.cost===null || r.mayak===null),[visible]);
+  const filtered=useMemo(()=>visible.filter(r=>(
     (!showMissingOnly || r.cost===null || r.mayak===null) &&
     (r.master_code+" "+r.offer_id+" "+(r.name||"")+" "+r.manager)
       .toLocaleLowerCase("ru").includes(query.toLocaleLowerCase("ru"))
-  )),[query,rates,showMissingOnly]);
-  const current=rates.find(r=>r.master_code===selected);
+  )),[query,visible,showMissingOnly]);
+  const current=visible.find(r=>r.master_code===selected);
   function choose(r:Rate){
     setSelected(r.master_code);
     setManager(r.manager==="Не назначен"?"":r.manager);
     setCost(r.cost===null?"":String(r.cost));
     setMayak(r.mayak===null?"":String(r.mayak));
     setMessage("");
+  }
+  async function restore(row:Rate){
+    if (!mayWrite || busy || !await ask("Восстановить", "Вернуть "+row.master_code+" в рабочий справочник? Ранее активные карточки снова будут участвовать в расчётах.")) return;
+    setBusy(true); setError(""); setMessage("");
+    try {
+      await execute({action:"restoreEnot",master_code:row.master_code});
+      setSelected("");
+      await getRates();
+      setMessage("Восстановлен ЕНОТ "+row.master_code);
+    } catch(e){ setError(e instanceof Error?e.message:String(e)); }
+    finally{setBusy(false);}
   }
   async function save(){
     if(!current) return;
@@ -120,9 +137,17 @@ export default function RatesEditorClient() {
     <section id="ozf-rates" className="ozf-panel ozf-rates">
       <h2>Справочник</h2>
       {!loaded && <p className="ozf-rates-caption" role="status">Загрузка справочника…</p>}
-      {loaded && missing.length>0 && <div className="ozf-notice ozf-rates-missing">
+      {loaded && <div className="ozf-rate-controls" role="group" aria-label="Раздел справочника">
+        {[false,true].map(isArchive=><button key={String(isArchive)} type="button" disabled={busy}
+          className={"ozf-btn"+(archived===isArchive?" ozf-primary":"")} aria-pressed={archived===isArchive}
+          onClick={()=>{setArchived(isArchive);setSelected("");setQuery("");setShowMissingOnly(false);setMessage("");}}>
+          {isArchive?"Архив · "+archive.length:"В работе · "+(rates.length-archive.length)}
+        </button>)}
+      </div>}
+      {archived && <p className="ozf-rates-caption">Архивные ЕНОТ исключены из новых закупок и поставок. История операций сохранена. Без цены закупа в архиве — {missing.filter(r=>r.cost===null).length}.</p>}
+      {loaded && !archived && missing.length>0 && <div className="ozf-notice ozf-rates-missing">
         <strong>Не заполнены данные: {missing.length}</strong>
-        <p>Нет цены закупа: {rates.filter(r=>r.cost===null).length}; нет тарифа «ТК Маяк»: {rates.filter(r=>r.mayak===null).length}. Прибыль по этим товарам будет рассчитана после заполнения.</p>
+        <p>Нет цены закупа: {visible.filter(r=>r.cost===null).length}; нет тарифа «ТК Маяк»: {visible.filter(r=>r.mayak===null).length}. Прибыль по этим товарам будет рассчитана после заполнения.</p>
       </div>}
       <div className="ozf-rate-controls">
         <div className="ozf-rate-field">
@@ -155,13 +180,13 @@ export default function RatesEditorClient() {
       {message&&<p className="ozf-progress" role="status">{message}</p>}
       <div className="ozf-table-scroll ozf-rates-scroll" tabIndex={0} role="region" aria-label="Справочник закупочных цен и тарифов">
         <table className="ozf-table"><thead><tr>
-          <th>ЕНОТ</th><th>Артикул Ozon</th><th>КМ</th><th>Цена закупа, руб</th><th>ТК Маяк, ₽/шт</th><th>Что не заполнено</th>
+          <th>ЕНОТ</th><th>Артикул</th><th>КМ</th><th>Цена закупа, руб</th><th>ТК Маяк, ₽/шт</th><th>{archived?"Источник цены при архивации":"Что не заполнено"}</th>
         </tr></thead><tbody>
           {filtered.map(r=><tr key={r.master_code} className={selected===r.master_code?"ozf-row-active":""} onClick={()=>choose(r)} tabIndex={0} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();choose(r);}}}>
             <td><b>{r.master_code}</b></td><td>{r.offer_id}<small>{r.name||""}</small></td>
             <td>{r.manager}</td><td title={exactNumber(r.cost)}>{displayNumber(r.cost,"purchasePrice")}</td>
             <td title={exactNumber(r.mayak)}>{displayNumber(r.mayak,"unitCost")}</td>
-            <td>{r.cost===null || r.mayak===null
+            <td>{archived ? (archiveByCode.get(r.master_code)?.price_source ?? "Нет подтверждения") : r.cost===null || r.mayak===null
               ? <span className="ozf-missing-tag">{[r.cost===null?"Себестоимость":null,r.mayak===null?"ТК Маяк":null].filter(Boolean).join(", ")}</span>
               : "Заполнено"}</td>
           </tr>)}
@@ -174,6 +199,7 @@ export default function RatesEditorClient() {
           <p>Изменения применяются ко всем размещениям этого ЕНОТ. Тарифы за другие даты сохраняются.</p>
         </div>
         <div className="ozf-edit">
+          {archived && mayWrite && <button className="ozf-btn" disabled={busy} onClick={()=>void restore(current)}>Восстановить из архива</button>}
           <label>Ответственный КМ<input disabled={!mayWrite} value={manager} onChange={e=>setManager(e.target.value)}/></label>
           <label>Цена закупа, руб<input disabled={!mayWrite} inputMode="decimal" value={cost} onChange={e=>setCost(e.target.value)} placeholder="Не задана"/></label>
           <label>ТК Маяк, ₽/шт<input disabled={!mayWrite} inputMode="decimal" value={mayak} onChange={e=>setMayak(e.target.value)} placeholder="Не задан"/></label>

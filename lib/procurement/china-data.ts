@@ -1,3 +1,4 @@
+import { archivedCodes } from "../enot-archive";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Arrival, PlanProduct } from "./china-plan";
 
@@ -28,7 +29,8 @@ export async function readChinaPlanProducts(runId: string, items: SnapshotItem[]
     throw new Error("Нет подтверждённых данных для расчёта транспорта");
   }
   const inputs = data as Record<string, Input>;
-  const products = items.filter(item => item.master_code);
+  const archive = await archivedCodes(admin);
+  const products = items.filter(item => item.master_code && !archive.has(item.master_code.trim()));
   const packaging = new Map<string, { units_per_carton: number | null; transport_carton_volume_m3: number | null }>();
   for (let offset = 0; offset < products.length; offset += 100) {
     const ids = products.slice(offset, offset + 100).map(item => item.calculation_item_id);

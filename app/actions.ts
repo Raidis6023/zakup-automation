@@ -798,6 +798,9 @@ export async function createChinaTransportDraft(input: {
       const { data, error } = await admin.from("china_calculation_items").select("id,product_id")
         .eq("calculation_run_id", input.runId).in("id", input.items.map(row => row.calculationItemId));
       if (error || data?.length !== input.items.length) return { error: "Состав заказа устарел. Обновите расчёт" };
+      const archived = await admin.from("products").select("id")
+        .not("enot_archive_code","is",null).in("id",data.map(row => row.product_id)).limit(1);
+      if (archived.error || archived.data?.length) return { error: "Проверьте архив ЕНОТ и обновите состав заказа" };
       for (const row of data) rows.set(row.id, row.product_id);
     }
     const { data, error } = await admin.rpc("create_china_transport_draft", {

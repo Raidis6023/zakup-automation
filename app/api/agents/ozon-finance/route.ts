@@ -1,4 +1,5 @@
 import { finance,scopeFor } from "@/lib/workspace/policy";
+import {activeArchive} from "../../../../lib/enot-archive";
 import {enotLinks,enotPrices} from "../../../../lib/enot-finance";
 import { getOzonCredentials } from "../../../../lib/integrations/secrets";
 import { randomUUID } from "node:crypto";
@@ -625,7 +626,8 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
   }
   // Reference data completeness is independent of whether a finance day
   // was imported. Product listings without master_code must remain visible.
-  const referenceGaps = (productsRes.data as (Product & {is_active?:boolean})[] ?? []).filter(r=>r.is_active!==false).map(product => {
+  const referenceGaps = (productsRes.data as (Product & {is_active?:boolean})[] ?? []).filter(r=>r.is_active!==false ||
+    (r.offer_id && byOffer.has(r.offer_id))).map(product => {
     const master = product.master_code;
     const miss: string[] = [];
     if (!master) miss.push("master_code");
@@ -725,11 +727,12 @@ type WorkbookInput = { master_code?: unknown; manager?: unknown; offer_id?: unkn
   product_id?: unknown; sku?: unknown; cost?: unknown; mayak?: unknown };
 
 async function buildSettings(db: ReturnType<typeof createAdminClient>) {
-  const [p, costs, mayak, managers] = await Promise.all([
+  const [p, costs, mayak, managers, archive] = await Promise.all([
     db.from("products").select("master_code,offer_id,name,ozon_product_id").not("master_code", "is", null).eq("is_active",true).limit(2500),
     enotPrices(db,"ozon_finance_costs"),
     enotPrices(db,"ozon_finance_mayak"),
     db.from("ozon_finance_managers").select("master_code,manager_name"),
+    activeArchive(db),
   ]);
   for (const r of [p,costs,mayak,managers]) if (r.error) throw r.error;
   const items = new Map<string, { master_code: string; offer_id: string; name: string | null;
@@ -748,6 +751,10 @@ async function buildSettings(db: ReturnType<typeof createAdminClient>) {
       master_code:l.master_code,offer_id:l.article,name:l.article,cost:null,cost_date:null,mayak:null,mayak_date:null,manager:"Не назначен",
     });
   }
+  for (const a of archive) {
+    items.set(a.master_code, {master_code:a.master_code, offer_id:a.article, name:a.title,
+      cost:null, cost_date:null, mayak:null, mayak_date:null, manager:"Не назначен"});
+  }
   for (const value of costs.data ?? []) {
     const item = items.get(value.master_code);
     if (item) { item.cost = Number(value.unit_cost_rub); item.cost_date = value.valid_from; }
@@ -760,7 +767,7 @@ async function buildSettings(db: ReturnType<typeof createAdminClient>) {
     const item = items.get(value.master_code);
     if (item) item.manager = value.manager_name;
   }
-  return { rows: [...items.values()].sort((a,b) => a.master_code.localeCompare(b.master_code)), count: items.size };
+  return { archive, rows: [...items.values()].sort((a,b) => a.master_code.localeCompare(b.master_code)), count: items.size };
 }
 
 async function importWorkbookRows(db: ReturnType<typeof createAdminClient>, rows: WorkbookInput[], validFrom: string) {
@@ -868,6 +875,15 @@ export async function POST(request: NextRequest) {
   if (!db) return fail("Доступ к финансовым данным разрешён только администраторам", 403);
   try {
     const payload = await request.json() as Record<string, unknown>;
+    if (payload.action === "restoreEnot") {
+      const code=String(payload.master_code??"");
+      if(!/^[0-9A-Z]{6}$/.test(code))return fail("Некорректный ЕНОТ",400);
+      const {data,error}=await db.from("enot_archive").update({restored_at:new Date().toISOString()})
+        .eq("master_code",code).is("restored_at",null).select("master_code").maybeSingle();
+      if(error)throw error;
+      if(!data)return fail("ЕНОТ уже восстановлен или отсутствует в архиве",409);
+      return NextResponse.json({ok:true});
+    }
     if (payload.action === "importWorkbook") {
       if (!Array.isArray(payload.rows)) return fail("Требуется список строк файла",400);
       const result = await importWorkbookRows(db, payload.rows as WorkbookInput[], String(payload.valid_from ?? ""));

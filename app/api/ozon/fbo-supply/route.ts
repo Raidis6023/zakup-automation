@@ -1,3 +1,4 @@
+import { archivedProductIds } from "@/lib/enot-archive";
 import { getOzonCredentials } from "@/lib/integrations/secrets";
 import {
   createNextAutomaticCargoBatch,
@@ -1541,10 +1542,30 @@ async function getReplenishmentItems(
   }
 
 
-  return result;
-
+  const archive = await archivedProductIds(supabaseGet);
+  return result.filter(item => !archive.has(item.product_id));
 }
 
+// Older runs contain SKU numbers only. Recheck the original snapshot
+// before any new external write, without interfering with status polling.
+async function containsArchivedItems(row: SupplyRequestRow) {
+  const archive = await archivedProductIds(supabaseGet);
+  if (!archive.size) return false;
+  const skus = row.items.map(item => Number(item.sku));
+  if (!skus.every(sku => Number.isSafeInteger(sku) && sku > 0)) throw new Error("Проверьте SKU в заявке");
+  for (let start = 0; start < skus.length; start += 100) {
+    const filter = skus.slice(start, start + 100).join(",");
+    for (let offset = 0; ; offset += SUPABASE_PAGE_SIZE) {
+      const items = await supabaseGet<{product_id:string}[]>(
+        "ozon_fbo_replenishment_items?select=product_id&calculation_run_id=eq." +
+        encodeURIComponent(row.calculation_run_id) + "&ozon_sku=in.(" + filter + ")" +
+        "&order=product_id.asc&limit=" + SUPABASE_PAGE_SIZE + "&offset=" + offset);
+      if (items.some(item => archive.has(item.product_id))) return true;
+      if (items.length < SUPABASE_PAGE_SIZE) break;
+    }
+  }
+  return false;
+}
 
 async function getProducts() {
 
@@ -6566,6 +6587,11 @@ async function processOne(
   try {
 
     // ========================================================
+    if ((row.status === "queued" || row.status === "slot_selected") && await containsArchivedItems(row)) {
+      await releaseRequest(row, {status:"failed", error_message:"В заявке есть архивный ЕНОТ. Пересчитайте состав поставки."});
+      return Response.json(await refreshAndSerializeRun(runId));
+    }
+
     // 1. СОЗДАНИЕ CROSS-DOCK DRAFT
     // ========================================================
 
