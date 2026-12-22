@@ -38,6 +38,8 @@ import { canonicalWorkspacePath, procurementSection, workspaceBreadcrumbs, works
 import WorkspaceCompanyLogo
   from "./WorkspaceCompanyLogo";
 
+import { useWork } from "./WorkAccess";
+import { pageAllowed } from "@/lib/workspace/policy";
 import { useSandbox, EnvironmentSwitch, SandboxToolbar, SandboxHeader } from "./sandbox/session";
 import { previewHref, visibleInPreview } from "./sandbox/preview";
 import EmeraldSidebarIcon from "./EmeraldSidebarIcon";
@@ -178,11 +180,12 @@ export default function WorkspaceShell({
 
   const rawPathname = usePathname() ?? "/";
   const sandbox = useSandbox();
+  const work = useWork();
   const [adminAccess, setAdminAccess] = useState(false);
   const route = sandbox ? rawPathname.slice("/sandbox".length) || "/" : rawPathname;
   const pathname = canonicalWorkspacePath(route);
   const linkTo = (href: string) => sandbox ? previewHref(href) : href;
-  const visible = (href: string) => !sandbox || visibleInPreview(sandbox.role, href);
+  const visible = (href: string) => sandbox ? visibleInPreview(sandbox.role, href) : pageAllowed(work,href);
 
   // One consistent accent across each marketplace's page and shell.
   // All other routes, including China procurement and VED, use emerald.
@@ -873,7 +876,7 @@ export default function WorkspaceShell({
                 {(sandbox || adminAccess) && <EnvironmentSwitch sandbox={!!sandbox} />}
 
                 <Link
-                  href={linkTo("/sku-list")}
+                  href={linkTo("/sku-list")} style={visible("/sku-list") ? undefined : {display:"none"}}
 
                   onClick={
                     event =>
@@ -949,7 +952,7 @@ export default function WorkspaceShell({
                   </nav>
                 </div>}
 
-                <div className="home-ved-nav-group">
+                <div className="home-ved-nav-group" style={visible("/ved/orders") ? undefined : {display:"none"}}>
                   <div className="home-ved-nav-parent">
                     <button
                       type="button"

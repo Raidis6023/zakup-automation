@@ -37,7 +37,7 @@ assert.match(noIncoterm,/create_ved_order_draft_original_20261015/);
 assert.match(noIncoterm,/null::text/);
 assert.match(api,/auth\.getUser/);
 assert.match(api,/app_get_my_profile/);
-assert.match(api,/profile\.has_admin_access === true/);
+assert.match(api,/operator\.scope\.role/);
 assert.match(api,/order\.preparation_department === "procurement"/);
 assert.match(api,/order\.preparation_department === "analytics"/);
 assert.match(api,/new URL\(origin\)\.host !== host/);

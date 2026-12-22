@@ -115,7 +115,8 @@ function swapSlot(slots: SlotMap, id: MetricId, destination: number): SlotMap {
   return next;
 }
 
-export default function HomeMarketplaceCards({ yesterday, accessError }: {
+export default function HomeMarketplaceCards({ yesterday, accessError, widgets }: {
+  widgets: readonly MetricId[];
   yesterday: string;
   accessError: string;
 }) {
@@ -131,7 +132,7 @@ export default function HomeMarketplaceCards({ yesterday, accessError }: {
   const [origins, setOrigins] = useState<CardOrigins>({});
   const [saved, setSaved] = useState<Partial<PeriodMap> | null>(null);
   const [periods, setPeriods] = useState(() => initialPeriods(yesterday));
-  const { summaries, retry } = useHomeReports(saved && !accessError ? periods : null, yesterday);
+  const { summaries, retry } = useHomeReports(saved && !accessError ? periods : null, yesterday, widgets);
   const [boardSize, setBoardSize] = useState({ width: 0, height: 0, viewportWidth: 0 });
   const [draggingId, setDraggingId] = useState<MetricId | null>(null);
   const [dragPosition, setDragPosition] = useState<Position | null>(null);
@@ -409,7 +410,8 @@ export default function HomeMarketplaceCards({ yesterday, accessError }: {
     : null;
   const targetRect = draggingId && proposedLayout ? proposedLayout[draggingId] : null;
   const compact = boardSize.width > 0 && boardSize.width < 1020;
-  const cards = compact ? [...metrics].sort((a, b) => slots[a.id] - slots[b.id]) : metrics;
+  const visible = metrics.filter(metric=>widgets.includes(metric.id));
+  const cards = compact ? visible.sort((a, b) => slots[a.id] - slots[b.id]) : visible;
 
   return (
     <div
@@ -432,7 +434,7 @@ export default function HomeMarketplaceCards({ yesterday, accessError }: {
 
       {(layout || compact) && cards.map(metric => {
         const id = metric.id;
-        const dimensions = layout?.[id];
+        const dimensions = cards.length===1 && layout ? {...layout[id],x:0,y:0} : layout?.[id];
         const isDragging = draggingId === id;
         const isResizing = resizingId === id;
         const position = isDragging && dragPosition ? dragPosition : dimensions;
@@ -455,7 +457,7 @@ export default function HomeMarketplaceCards({ yesterday, accessError }: {
           >
             <div
               className="home-marketplace-card-header"
-              onPointerDown={compact ? undefined : event => startDrag(event, id)}
+              onPointerDown={compact || cards.length===1 ? undefined : event => startDrag(event, id)}
               onPointerMove={moveDrag}
               onPointerUp={endDrag}
               onPointerCancel={endDrag}

@@ -26,7 +26,7 @@ async function pages<T>(query:(a:number,b:number)=>Promise<{data:T[]|null;error:
 }
 export async function GET(req:NextRequest){
  try{
-  await financeAccess();
+  await financeAccess(undefined, req.nextUrl.searchParams.get("market"), false);
   const market=req.nextUrl.searchParams.get('market')??'',from=req.nextUrl.searchParams.get('from')??'',to=req.nextUrl.searchParams.get('to')??'';
   if(!['wb','ozon','yandex'].includes(market)||!validDate(from)||!validDate(to)||from>to||Date.parse(to)-Date.parse(from)>90*86400000)
    return NextResponse.json({error:'Выберите корректный период до 91 дня'},{status:400});

@@ -5,6 +5,7 @@ import { DateField } from "@/app/ui/WorkspaceDateFields";
 import {useCallback,useEffect,useMemo,useRef,useState} from "react";
 import {calculateVed,VedInputError,type VedCalculationInput,type VedCalculationResult} from "@/lib/ved-calculation/engine";
 import type {TariffRow,VedTariffKey} from "@/lib/ved-calculation/tariffs";
+import {useWork} from "@/app/WorkAccess";
 import {VedCalculatorWorkspace} from "./VedCalculatorWorkspace";
 
 type Quote={id:string;quote_code:string;quote_date:string;supplier_code:string;item_count:number};
@@ -61,6 +62,7 @@ function inputFromQuote(item:Product,tariff:TariffResponse["selected"],asOf:stri
 export default function VedWholeOfferCalculator({offerId,initialItemId,initialVersionId}:{
  offerId:string;initialItemId?:string;initialVersionId?:string;
 }){
+ const savedOnly=useWork().role==="category_manager";
  const [offer,setOffer]=useState<Quote|null>(null);
  const [quoteItems,setQuoteItems]=useState<Product[]>([]);
  const [rows,setRows]=useState<Row[]>([]);
@@ -89,6 +91,17 @@ export default function VedWholeOfferCalculator({offerId,initialItemId,initialVe
   void (async()=>{
    setLoading(true);setError("");
    try{
+    if(savedOnly){
+     const history=await fetchVersions();
+     if(!active)return;
+     const selected=initialVersionId?history.find(v=>v.id===initialVersionId):history[0];
+     if(!selected)throw Error("Для этого товара пока нет сохранённых расчётов.");
+     const items=selected.items_data.map(({itemId,article,title,input})=>({itemId,article,title,input}));
+     setOffer({id:offerId,quote_code:"Версия "+selected.version_no,quote_date:selected.calculation_date,supplier_code:"ВЭД",item_count:items.length});
+     setCanEdit(false);setRows(items);setDate(selected.calculation_date);setLatestId(selected.id);
+     setSelectedItem(items.find(x=>x.itemId===initialItemId)?.itemId??items[0]?.itemId??null);
+     return;
+    }
     const [quoteRes,tariffRes]=await Promise.all([
      fetch("/api/ved-commercial-offers?offerId="+encodeURIComponent(offerId),{cache:"no-store"}),
      fetch("/api/ved-tariffs?asOf="+dateMoscow(),{cache:"no-store"}),
@@ -133,7 +146,7 @@ export default function VedWholeOfferCalculator({offerId,initialItemId,initialVe
    finally{if(active)setLoading(false);}
   })();
   return ()=>{active=false;};
- },[offerId,fetchVersions,initialItemId,initialVersionId]);
+ },[offerId,fetchVersions,initialItemId,initialVersionId,savedOnly]);
  const preview=useMemo<Preview[]>(()=>rows.map(row=>{
   try{return {...row,result:calculateVed(row.input),errors:[]};}
   catch(e){return {...row,result:null,errors:e instanceof VedInputError?e.issues:["Не удалось рассчитать товар"]};}
@@ -309,6 +322,6 @@ export default function VedWholeOfferCalculator({offerId,initialItemId,initialVe
     <Button variant="secondary" onClick={()=>void exportExcel(v.id)} disabled={busy}>Excel</Button>
    </div>)}
   </details>}
-  {!canEdit&&<p className="ved-offer-help">Для сохранения расчётов требуется роль ВЭД или администратора.</p>}
+  {!canEdit&&<p className="ved-offer-help">Сохранять расчёты может менеджер ВЭД.</p>}
  </div>;
 }

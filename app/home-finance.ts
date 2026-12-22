@@ -26,9 +26,9 @@ type Query = { market: Market; period: Period };
 type Result = MarketReport | "failed";
 const key = (market: Market, period: Period) => [market, period.from, period.to].join(":");
 
-export function requestsFor(periods: PeriodMap, yesterday: string) {
+export function requestsFor(periods: PeriodMap, yesterday: string, widgets: readonly MetricId[] = METRIC_IDS) {
   const needed = new Map<string, Query>();
-  for (const id of METRIC_IDS) {
+  for (const id of widgets) {
     const period = periods[id];
     if (periodError(period, yesterday)) continue;
     for (const market of sources[id]) needed.set(key(market, period), { market, period });
@@ -54,11 +54,11 @@ export function cardSummary(id: MetricId, period: Period, results: Map<string, R
   };
 }
 
-export function useHomeReports(periods: PeriodMap | null, yesterday: string) {
+export function useHomeReports(periods: PeriodMap | null, yesterday: string, widgets: readonly MetricId[] = METRIC_IDS) {
   const [results, setResults] = useState(new Map<string, Result>());
   const pending = useRef(new Map<string, AbortController>());
-  const needed = useMemo(() => periods ? requestsFor(periods, yesterday) : new Map<string, Query>(),
-    [periods, yesterday]);
+  const needed = useMemo(() => periods ? requestsFor(periods, yesterday, widgets) : new Map<string, Query>(),
+    [periods, yesterday, widgets]);
 
   useEffect(() => {
     const controllers = pending.current;
@@ -94,9 +94,9 @@ export function useHomeReports(periods: PeriodMap | null, yesterday: string) {
     return () => clearTimeout(timer);
   }, [needed, results]);
 
-  const summaries = useMemo(() => new Map(METRIC_IDS.map(id =>
+  const summaries = useMemo(() => new Map(widgets.map(id =>
     [id, periods ? cardSummary(id, periods[id], results) : "loading" as const]
-  )), [periods, results]);
+  )), [periods, results, widgets]);
   function retry() {
     setResults(current => new Map([...current].filter(([, value]) => value !== "failed")));
   }

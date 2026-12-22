@@ -1,3 +1,4 @@
+import { workActor } from "@/lib/workspace/server";
 import { visibleVedOrders } from "@/lib/procurement/draft-visibility";
 import { NextRequest,NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
@@ -25,9 +26,7 @@ export async function GET(_request:NextRequest,ctx:Params){
  const {data:order}=await admin.from("ved_orders").select("id,preparation_department")
   .eq("id",id).or(visibleVedOrders).maybeSingle();
  if(!order)return new NextResponse(null,{status:404});
- const allowed=profile.has_admin_access===true || profile.role_name==="Руководитель" ||
-   (profile.role_name==="Закуп"&&order.preparation_department==="procurement") ||
-   (profile.role_name==="Аналитик"&&order.preparation_department==="analytics");
+ const allowed=!!profile.user_id;
  if(!allowed)return new NextResponse(null,{status:403});
  const {data:item}=await admin.from("ved_order_items")
   .select("import_product_photo_path").eq("ved_order_id",id).eq("id",itemId).maybeSingle();
@@ -44,6 +43,8 @@ export async function GET(_request:NextRequest,ctx:Params){
 
 
 export async function POST(request:NextRequest,ctx:Params){
+  const operator = await workActor();
+  if (!operator?.scope.role || !["analyst"].includes(operator.scope.role)) return Response.json({ok:false,error:"Недостаточно прав"},{status:403});
  const {id,itemId}=await ctx.params;
  if(!uuid.test(id)||!uuid.test(itemId))return NextResponse.json({ok:false,error:"Неверная позиция"},{status:400});
  const origin=request.headers.get("origin"),host=request.headers.get("host");
@@ -60,9 +61,7 @@ export async function POST(request:NextRequest,ctx:Params){
  const admin=createAdminClient();
  const {data:order}=await admin.from("ved_orders").select("workflow_status,preparation_department").eq("id",id).maybeSingle();
  if(!order)return NextResponse.json({ok:false,error:"Заказ не найден"},{status:404});
- const allowed=profile.has_admin_access===true||
-  (profile.role_name==="Закуп"&&order.preparation_department==="procurement")||
-  (profile.role_name==="Аналитик"&&order.preparation_department==="analytics");
+ const allowed = profile.role_name === "Аналитик" && (order.preparation_department === "procurement" || order.preparation_department === "analytics");
  if(!allowed||!["draft","returned_for_edit"].includes(order.workflow_status)){
   return NextResponse.json({ok:false,error:"Нельзя изменить фото этого заказа"},{status:403});
  }

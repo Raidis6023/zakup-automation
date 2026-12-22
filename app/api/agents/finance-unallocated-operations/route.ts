@@ -7,7 +7,7 @@ type Event={id:string;orderId:string|null;article:string|null;amount:number;type
 const limit=500;
 const money=(n:unknown)=>{const v=Number(n??0);return Number.isFinite(v)?v:0};
 export async function GET(req:NextRequest){try{
- await financeAccess();
+ await financeAccess(undefined, req.nextUrl.searchParams.get("market"), false);
  const q=req.nextUrl.searchParams,market=q.get('market')??'',name=q.get('name')??'',day=q.get('day')??'',typeId=q.get('typeId')??'',category=q.get('category')??'NON_ITEM',from=q.get('from')??'',to=q.get('to')??'';
  if(!['ozon','yandex','wb'].includes(market)||!validDate(day)||!validDate(from)||!validDate(to)||day<from||day>to||!name||name.length>255)return NextResponse.json({error:'Неверные параметры детализации'},{status:400});
  const db=createAdminClient();const page=Math.max(0,Math.min(10000,Math.floor(Number(q.get('page')??0)||0)));let rows:Event[]=[];

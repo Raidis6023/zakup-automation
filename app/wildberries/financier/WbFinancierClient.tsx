@@ -1,4 +1,5 @@
 "use client";
+import {useWork} from "@/app/WorkAccess";
 import { displayNumber } from "@/lib/number-display";
 import {useFinanceState,useInitialReport} from '../../components/finance/finance-view';
 import { DateField } from "@/app/ui/WorkspaceDateFields";
@@ -66,6 +67,8 @@ function WbBreakdown({row}:{row:Row}){
 const money=(v:number|null)=>displayNumber(v,"amount");
 const day=(offset:number)=>{const d=new Date(Date.now()+7*3600000);d.setUTCDate(d.getUTCDate()+offset);return d.toISOString().slice(0,10);};
 export default function WbFinancierClient(){
+ const mayWrite=useWork().market==="wildberries";
+
 const [reportCache]=useState(()=>new Map<string,{at:number;data:Data}>());
 const [data,setData]=useFinanceState<Data|null>("report",null);
 const [from,setFrom]=useState(()=>data?.from??day(-7)),[to,setTo]=useState(()=>data?.to??day(-1));
@@ -242,9 +245,9 @@ return <div className="ozf-layout">
 <label>КМ <select disabled><option>Все КМ · справочник ожидается</option></select></label>
 <button className="ozf-btn ozf-primary" disabled={busy||blocked} onClick={()=>void load()}>{busy?"Загружаем...":blocked?"Лимит WB · ожидание":"Сформировать"}</button>
 <button className="ozf-btn" disabled={busy||blocked} onClick={()=>void load(true)}>Обновить отчёт</button>
-<button className="ozf-btn" disabled={busy||syncing} onClick={()=>void syncAll()}>{syncing?"Выгружаем все данные…":"Загрузить все данные WB"}</button>
-<button className="ozf-btn" disabled={adsSyncing} onClick={()=>void syncAdvertising()}>{adsSyncing?'Загружаем рекламу…':'Загрузить рекламу WB'}</button>
-<button className="ozf-btn" disabled={historyBusy} onClick={()=>void restoreOctober()}>{historyBusy?'Восстанавливаем…':'Восстановить 1–2 октября'}</button>
+<button className="ozf-btn" disabled={!mayWrite || busy||syncing} onClick={()=>void syncAll()}>{syncing?"Выгружаем все данные…":"Загрузить все данные WB"}</button>
+<button className="ozf-btn" disabled={!mayWrite || adsSyncing} onClick={()=>void syncAdvertising()}>{adsSyncing?'Загружаем рекламу…':'Загрузить рекламу WB'}</button>
+<button className="ozf-btn" disabled={!mayWrite || historyBusy} onClick={()=>void restoreOctober()}>{historyBusy?'Восстанавливаем…':'Восстановить 1–2 октября'}</button>
 {!data&&<div className="ozf-report-actions"><button className="ozf-btn" disabled={!data} onClick={()=>void exportFinancialResult()}>Скачать</button>
 <button className="ozf-btn" disabled={!data} onClick={()=>void exportMissingData()}>Недостающие данные XLSX · {missingRows.length}</button>
 <a className="ozf-btn" aria-disabled="true">Скачать исходные данные XLSX</a></div>}
@@ -290,11 +293,11 @@ return <div className="ozf-layout">
 </td>)}</tr>
 {selected===r.nm_id&&active&&<tr className="ozf-expanded-row"><td colSpan={columns.length} onClick={e=>e.stopPropagation()}><div className="ozf-expanded-content">
 <div className="ozf-pinned-article"><strong>{active.article||active.nm_id} · WB {active.nm_id}</strong><CopyArticle article={active.article||active.nm_id}/></div>
-<p>{active.name||"Товар WB"} · {active.rows} строк финансового отчёта · {data.from} — {data.to}</p><WbBreakdown row={active}/><details className="ymf-rate-edit"><summary>Изменить КМ, себестоимость и ТК «Маяк»</summary><div className="ozf-rate-editor"><h3>Тарифы и коммерческий менеджер</h3><div className="ozf-filters"><label>КМ <input value="" disabled aria-description="Назначение КМ WB будет подключено из отдельного справочника" placeholder="Назначается отдельно для WB"/></label><button className="ozf-btn" onClick={()=>void saveManager()} disabled>{managerSaving?'Сохраняем…':'Сохранить КМ'}</button></div>{!active.master_code&&<p className="ozf-error">Для назначения КМ требуется подтверждённый ЕНОТ.</p>}<div className="ozf-filters">
+<p>{active.name||"Товар WB"} · {active.rows} строк финансового отчёта · {data.from} — {data.to}</p><WbBreakdown row={active}/><details className="ymf-rate-edit"><summary>Изменить КМ, себестоимость и ТК «Маяк»</summary><div className="ozf-rate-editor"><h3>Тарифы и коммерческий менеджер</h3><div className="ozf-filters"><label>КМ <input disabled={!mayWrite} value={managerInput} onChange={e=>setManagerInput(e.target.value)} placeholder="Ответственный КМ"/></label><button className="ozf-btn" onClick={()=>void saveManager()} disabled={!mayWrite || managerSaving}>{managerSaving?'Сохраняем…':'Сохранить КМ'}</button></div>{!active.master_code&&<p className="ozf-error">Для назначения КМ требуется подтверждённый ЕНОТ.</p>}<div className="ozf-filters">
 <label>Действуют с <DateField  value={validFrom} onChange={e=>setValidFrom(e.target.value)}/></label>
-<label>Себестоимость, ₽/шт <input inputMode="decimal" value={costInput} onChange={e=>setCostInput(e.target.value)} placeholder="Не задана"/></label>
-<label>ТК «Маяк», ₽/шт <input inputMode="decimal" value={mayakInput} onChange={e=>setMayakInput(e.target.value)} placeholder="Не задана"/></label>
-<button className="ozf-btn ozf-primary" disabled={savingRates||busy} onClick={()=>void saveRates()}>{savingRates?"Сохраняем…":"Сохранить и пересчитать"}</button></div>
+<label>Себестоимость, ₽/шт <input disabled={!mayWrite} inputMode="decimal" value={costInput} onChange={e=>setCostInput(e.target.value)} placeholder="Не задана"/></label>
+<label>ТК «Маяк», ₽/шт <input disabled={!mayWrite} inputMode="decimal" value={mayakInput} onChange={e=>setMayakInput(e.target.value)} placeholder="Не задана"/></label>
+<button className="ozf-btn ozf-primary" disabled={!mayWrite || savingRates||busy} onClick={()=>void saveRates()}>{savingRates?"Сохраняем…":"Сохранить и пересчитать"}</button></div>
 <p>Расчёт по датам операций. Продажи {active.sales_units}, возвраты {active.return_units}, выкупы {active.buyouts}. Себестоимость: {money(active.cogs)} ₽; ТК «Маяк»: {money(active.mayak_expense)} ₽. Предварительный результат: {money(active.preliminary_result)} ₽.</p>
 {active.missing_rates.length>0&&<p className="ozf-error">Не хватает: {active.missing_rates.join(', ')}</p>}
 </div></details><FinanceDynamics marketplace="wb" from={data.from} to={data.to} provided={itemSeries} selected="revenue"/>

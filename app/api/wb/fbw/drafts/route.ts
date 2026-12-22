@@ -20,9 +20,9 @@ export async function GET(){
   if(!user)return response({ok:false,error:"Требуется авторизация"},401);
   const db=createAdminClient();
   const {data:access,error:accessError}=await db.from("app_user_access")
-    .select("admin_level,is_blocked").eq("user_id",user.id).maybeSingle();
+    .select("system_role,category_marketplace,is_blocked").eq("user_id",user.id).maybeSingle();
   if(accessError||!access||access.is_blocked||
-     !["admin","senior_admin"].includes(access.admin_level??"")){
+     !(["procurement","manager"].includes(access.system_role) || (access.system_role==="category_manager" && access.category_marketplace==="wildberries"))){
     return response({ok:false,error:"Недостаточно прав для просмотра черновиков WB"},403);
   }
   try{

@@ -10,7 +10,7 @@ function amount(value:unknown):number|null{
  const n=Math.round(Number(s)*100);if(!Number.isSafeInteger(n)||n>100000000000)throw new Error('Слишком большое значение тарифа');return n;
 }
 export async function POST(req:NextRequest){try{
- const db=await financeAccess();const body=await req.json();const master=String(body.master_code??'').trim().toUpperCase(),article=String(body.article??'').trim(),day=String(body.valid_from??'');
+ const db=await financeAccess(undefined, "yandex", true);const body=await req.json();const master=String(body.master_code??'').trim().toUpperCase(),article=String(body.article??'').trim(),day=String(body.valid_from??'');
  if((master&&!/^[A-Z0-9]{6}$/.test(master))||(!master&&!article)||!validDate(day))return NextResponse.json({error:'Проверьте ЕНОТ и дату начала действия'},{status:400});
  let cost:number|null,mayak:number|null;try{cost=amount(body.cost);mayak=amount(body.mayak);}catch(e){return NextResponse.json({error:e instanceof Error?e.message:'Некорректная сумма'},{status:400});}
  const {data:listing,error:mappingError}=await db.from('yandex_products').select('id,master_code').eq(master?'master_code':'offer_id',master||article).limit(1).maybeSingle();if(mappingError)throw mappingError;if(!listing)return NextResponse.json({error:'Нет артикула ЯМ с этим ЕНОТ'},{status:400});

@@ -1,5 +1,6 @@
 "use client";
 
+import { useWork } from "../WorkAccess";
 import { displayNumber, exactNumber, exactSurplus } from "@/lib/number-display";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Button from "../ui/Button";
@@ -21,6 +22,7 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
   runId: string | null;
   plans: { best: Dispatch | null; current: Dispatch[]; future: Dispatch[]; split: Dispatch | null };
 }) {
+  const canOrder=useWork().role==="analyst";
   const [picked, setPicked] = useState(plans.best?.vehicle.id ?? vehicles[0].id);
   const [only, setOnly] = useState("open");
   const [query, setQuery] = useState("");
@@ -73,7 +75,7 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
   return <>
     <div className="china-plan-actions">
       {calculation}
-      <Button type="button" data-usage="proc.draft" disabled={pending || blocked} onClick={() => openDraft({
+      <Button type="button" data-usage="proc.draft" disabled={!canOrder || pending || blocked} onClick={() => openDraft({
         runId, vehicleId: picked,
         items: selectedLines.map(line => ({ calculationItemId: line.product.id, cartons: getCartons(line) })),
       })}>
@@ -159,7 +161,7 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
           <tbody>{visible.map(line => {
             const { product, firstGap, dueDay } = line;
             const key = picked + ":" + product.id;
-            const canEdit = product.cartonM3 > 0 && product.cartonUnits > 0 && product.cartonKg > 0 && line.need > 0;
+            const canEdit = canOrder && product.cartonM3 > 0 && product.cartonUnits > 0 && product.cartonKg > 0 && line.need > 0;
             const cartons = getCartons(line);
             const recentChange = line.recentRate - line.rate;
             const showRecentChange = line.rate > 0 && Math.abs(recentChange) >= Math.max(3 / 7, line.rate * 0.3);

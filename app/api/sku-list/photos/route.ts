@@ -1,3 +1,4 @@
+import { workScope } from "@/lib/workspace/server";
 import { NextRequest, NextResponse } from "next/server";
 import { skuListUser } from "@/lib/sku-list/server";
 import { readCatalogCardPhotos, readCatalogPhotos } from "@/lib/products/catalog-photos";
@@ -18,6 +19,8 @@ export async function POST(request: NextRequest) {
   }
   try {
     const keys = [...new Set<string>(values)];
+    const {market}=await workScope();
+    if(market && (!byItem || keys.some(key=>!key.startsWith(market+":")))) return NextResponse.json({error:"Недостаточно прав"},{status:403});
     const photos = byItem ? await readCatalogCardPhotos(keys) : await readCatalogPhotos(keys);
     return NextResponse.json({photos}, {headers: {"Cache-Control": "private, no-store"}});
   } catch {

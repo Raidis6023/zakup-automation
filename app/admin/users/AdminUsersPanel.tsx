@@ -1,5 +1,6 @@
 "use client";
 
+import { roleCaption } from "@/lib/workspace/policy";
 import { useConfirmAction } from "@/app/ui/ConfirmAction";
 
 import {
@@ -88,11 +89,11 @@ const WORKING_ROLES: Array<{
   },
   {
     value: "procurement",
-    label: "Закуп",
+    label: "Менеджер по логистике",
   },
   {
     value: "ved",
-    label: "ВЭД",
+    label: "Менеджер ВЭД",
   },
   {
     value: "category_manager",
@@ -1801,7 +1802,7 @@ export default function AdminUsersPanel() {
                                             className="admin-role-locked"
                                           >
                                             {
-                                              user.role_name
+                                              roleCaption(user.role_name)
                                             }
                                           </span>
 

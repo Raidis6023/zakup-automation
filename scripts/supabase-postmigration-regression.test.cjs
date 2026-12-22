@@ -74,7 +74,7 @@ assert.throws(
 
 const sku = read("app/sku-list/page.tsx");
 assert.match(sku, /readSkuCatalog\(\)/);
-assert.match(sku, /<SkuListTabsClient catalog=\{catalog\}/);
+assert.match(sku, /<SkuListTabsClient marketScope=\{market\} catalog=\{market && catalog \? catalog.filter\(c=>c.marketplace===market\) : catalog\}/);
 assert.match(read("app/sku-list/SkuListTabsClient.tsx"), /Не удалось загрузить список артикулов и остатки/);
 const catalogSource = read("lib/sku-list/server.ts").split("export async function readSkuCatalog()")[1].split("\n}")[0];
 assert.match(catalogSource, /const admin = createAdminClient\(\);\s+const cards: CatalogArticle\[\] = unwrap\(await admin\.rpc\("sku_list_live_catalog"\)\);/);

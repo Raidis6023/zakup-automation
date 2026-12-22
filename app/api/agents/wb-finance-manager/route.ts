@@ -1,3 +1,4 @@
+import { finance,scopeFor } from "@/lib/workspace/policy";
 import {NextRequest,NextResponse} from 'next/server';
 import {createClient} from '../../../../lib/supabase/server';
 import {createAdminClient} from '../../../../lib/supabase/admin';
@@ -5,8 +6,8 @@ export const runtime='nodejs';export const dynamic='force-dynamic';
 export async function POST(req:NextRequest){try{
  const {data:{user}}=await (await createClient()).auth.getUser();
  if(!user)return NextResponse.json({error:'Требуется авторизация'},{status:401});
- const db=createAdminClient(),access=await db.from('app_user_access').select('admin_level,is_blocked').eq('user_id',user.id).maybeSingle();
- if(access.error||!access.data||access.data.is_blocked||!['admin','senior_admin'].includes(access.data.admin_level??''))
+ const db=createAdminClient(),access=await db.from('app_user_access').select('admin_level,system_role,category_marketplace,is_blocked').eq('user_id',user.id).maybeSingle();
+ if(access.error||!access.data||access.data.is_blocked||!finance(scopeFor(access.data), "wb", true))
   return NextResponse.json({error:'Недостаточно прав'},{status:403});
  const payload=await req.json(),nm=String(payload.nm_id??'').trim(),master=String(payload.master_code??'').trim(),manager=String(payload.manager_name??'').trim();
  if(!/^\d{4,15}$/.test(nm)||!/^[A-Z0-9]{5,16}$/i.test(master)||manager.length>100)

@@ -31,7 +31,7 @@ export async function POST(req:NextRequest){
  let diagnosticJob:Record<string,unknown>|null=null,period:{from:string;to:string}|undefined;
  let db:Awaited<ReturnType<typeof financeAccess>>|null=null;
  try{
-  db=await financeAccess(req);diagnosticStep='finance_job_read';const input=await req.json();
+  db=await financeAccess(req, "yandex", true);diagnosticStep='finance_job_read';const input=await req.json();
   if(input.action==='start'){
    const {from,to}=input;
    const lastFullDay=new Date(Date.now()+7*3600000-86400000).toISOString().slice(0,10);

@@ -1,3 +1,4 @@
+import { finance,scopeFor } from "@/lib/workspace/policy";
 import { reserveSellerSlot,noteSellerLimit,OzonRateLimited } from "@/lib/server/ozon-seller-limits";
 import { getOzonCredentials } from "../../../../lib/integrations/secrets";
 import { randomUUID } from "node:crypto";
@@ -62,10 +63,10 @@ async function admin(request?: NextRequest) {
   if (error || !user) return null;
   const db = createAdminClient();
   const { data: access, error: accessError } = await db
-    .from("app_user_access").select("admin_level,is_blocked")
+    .from("app_user_access").select("admin_level,system_role,category_marketplace,is_blocked")
     .eq("user_id", user.id).maybeSingle();
   if (accessError || !access || access.is_blocked ||
-      !["admin", "senior_admin"].includes(access.admin_level || "")) return null;
+      !finance(scopeFor(access), "ozon", true)) return null;
   return db;
 }
 async function fetchPage(day: string, cursor: string): Promise<Page> {

@@ -1,4 +1,5 @@
 "use client";
+import {useWork} from "../WorkAccess";
 import { displayNumber } from "@/lib/number-display";
 import Image from "next/image";
 import {useEffect,useRef,useState,type FormEvent,type MouseEvent} from "react";
@@ -55,6 +56,7 @@ export default function VedUnitEconomicsLive({modalProductId,activeModel,onClose
  onPhotoEnter?:(event:MouseEvent<HTMLDivElement>,src:string,alt:string)=>void;
  onPhotoLeave?:()=>void;
 }){
+ const personal=useWork().role!=="analyst";
  const [product,setProduct]=useState<Product|null>(null);
  const [model,setModel]=useState<Model>((activeModel as Model)||"ozon-fbo");
  const [view,setView]=useState<"summary"|"details"|"inputs">("summary");
@@ -169,6 +171,7 @@ export default function VedUnitEconomicsLive({modalProductId,activeModel,onClose
   return()=>{controller.abort();window.clearTimeout(timer)};
  },[market,view,otherQuery]);
  useEffect(()=>{
+  if(personal)return;
   fetch("/api/unit-economics/mpstats-wb",{cache:"no-store"})
    .then(r=>r.json()).then(x=>setProviderStatus(x.configured?"connected":"missing"))
    .catch(()=>setProviderStatus("missing"));
@@ -314,7 +317,8 @@ export default function VedUnitEconomicsLive({modalProductId,activeModel,onClose
    onPriceUpdated?.(savedId,savedModel,updated);
    setManualPriceDirty(false);
    setDraft(old=>({...old,priceRub:updated.priceRub===null?"":String(updated.priceRub)}));
-   setActionMessage(next===null?
+   if(personal)window.dispatchEvent(new Event("unit-price-changed"));
+   setActionMessage(personal?"Цена сохранена в личном варианте. Передать его аналитику можно в списке вариантов.":next===null?
     "Автоматическая цена восстановлена, прибыль и ROI пересчитаны.":
     "Ручная цена для "+MODELS[model].label+" сохранена. Комиссия, расходы, прибыль и ROI пересчитаны.");
    // Do not reload or remount the modal after this single-scheme PATCH.
@@ -394,7 +398,7 @@ export default function VedUnitEconomicsLive({modalProductId,activeModel,onClose
     <UnitEconomicsFilters market={market} onMarket={key=>selectModel(salesModels[key][0])}
      models={{current:model,onChange:selectModel}}/>
     <div className="unit-pilot-views">
-     {viewEntries.map(([v,label])=><button type="button" key={v}
+     {viewEntries.filter(([v])=>!personal||v!=="inputs").map(([v,label])=><button type="button" key={v}
       className={view===v?"active":""} onClick={()=>setView(v)}>{label}</button>)}
     </div>
    </div>
@@ -435,7 +439,7 @@ export default function VedUnitEconomicsLive({modalProductId,activeModel,onClose
          <div className="unit-ved-price-actions">
           <button type="submit" className="unit-ved-price-apply"
            disabled={priceBusy||saving||!manualPriceDirty}>
-           {priceBusy?"Пересчитываем…":"Применить цену"}
+           {priceBusy?"Пересчитываем…":personal?"Сохранить вариант":"Применить цену"}
           </button>
           <button type="button" disabled={priceBusy||saving||!manualMode}
            onClick={()=>void applySellingPrice(null)}>Вернуть автоподбор</button>
@@ -444,7 +448,7 @@ export default function VedUnitEconomicsLive({modalProductId,activeModel,onClose
          <small>{manualMode?"Ручная цена для выбранной схемы.":"Установлена автоматическая цена."}
           {" "}После применения пересчитываются комиссия, прибыль и ROI.</small>
         </form>
-        <button className="unit-ved-edit-link" type="button" onClick={()=>setView("inputs")}>Изменить исходные данные</button>
+        {!personal && <button className="unit-ved-edit-link" type="button" onClick={()=>setView("inputs")}>Изменить исходные данные</button>}
        </section>
        <section className="unit-pilot-panel"><h3>Финансовый результат</h3>
         <div className="unit-ved-facts">
@@ -490,9 +494,9 @@ export default function VedUnitEconomicsLive({modalProductId,activeModel,onClose
          <p className="unit-pilot-note">Отдельные характеристики в КП не выделены.</p>}
         <strong>Оригинальное описание поставщика</strong>
         <pre>{product.source_description||"Нет исходного описания в архиве КП"}</pre>
-        <button type="button" className="unit-ved-edit-link" onClick={()=>setView("inputs")}>
+        {!personal && <button type="button" className="unit-ved-edit-link" onClick={()=>setView("inputs")}>
          Редактировать краткое и полное названия
-        </button>
+        </button>}
        </div>
       </details>
      </>}

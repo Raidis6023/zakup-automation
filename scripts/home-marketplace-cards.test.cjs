@@ -121,7 +121,7 @@ const homepage = fs.readFileSync(path.join(root, "app/page.tsx"), "utf8");
 const component = fs.readFileSync(path.join(root, "app/HomeMarketplaceCards.tsx"), "utf8");
 const css = fs.readFileSync(path.join(root, "app/home.css"), "utf8");
 assert.doesNotMatch(homepage, /sku-list|SeptemberRows|OctoberRows/);
-assert.match(homepage, /financeSession\(\)/);
+assert.match(homepage, /homeWidgets\(await workScope\(\)\)/);
 for (const expected of [
   'DateField variant="inline"', "PERIOD_STORAGE_KEY", "SIZES_STORAGE_KEY", "onPointerDown",
   "home-marketplace-resize-handle", "useHomeReports",

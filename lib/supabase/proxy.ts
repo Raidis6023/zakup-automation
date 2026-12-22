@@ -1,3 +1,5 @@
+import { createAdminClient } from "./admin";
+import { apiAllowed,pageAllowed,scopeFor } from "../workspace/policy";
 import { getServerSupabaseFetch } from "./server-fetch";
 import {
   createServerClient,
@@ -186,6 +188,8 @@ export async function updateSession(
     normalizedPathname === "/api/registration/submit" ||
     normalizedPathname === "/api/registration/status" ||
     normalizedPathname === "/api/registration/complete";
+
+  if (normalizedPathname.startsWith("/fonts/") || normalizedPathname.startsWith("/panda/")) return supabaseResponse;
 
   if (noAuthNeeded) {
     return supabaseResponse;
@@ -819,6 +823,21 @@ export async function updateSession(
   }
 
 
+  if (!isPublicRoute && normalizedPathname!=="/api/usage" && normalizedPathname!=="/api/home/sync-notifications") {
+    const {data:row,error}=await createAdminClient().from("app_user_access")
+      .select("system_role,category_marketplace,admin_level,is_blocked")
+      .eq("user_id",user.id).maybeSingle();
+    if(error) return temporaryAuthUnavailable(isApiRoute,supabaseResponse);
+    const scope=scopeFor(row);
+    const allowed=isApiRoute
+      ? apiAllowed(scope,normalizedPathname,request.method,request.nextUrl.searchParams)
+      : pageAllowed(scope,normalizedPathname,request.nextUrl.searchParams);
+    if(!allowed){
+      const denial=isApiRoute || request.method!=="GET"
+        ? NextResponse.json({ok:false,error:"Недостаточно прав для этого действия"},{status:403})
+        : NextResponse.redirect(new URL("/",request.url));
+      return copyCookies(supabaseResponse,denial);
+    }
+  }
   return supabaseResponse;
-
 }

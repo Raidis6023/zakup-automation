@@ -1,3 +1,4 @@
+import { workScope } from "@/lib/workspace/server";
 import { notFound } from "next/navigation";
 import { visibleVedOrdersQuery } from "@/lib/procurement/draft-visibility";
 import VedTakeInWorkPanel
@@ -274,6 +275,8 @@ export default async function VedOrderPage({
     await params;
 
 
+  const {role}=await workScope();
+  const canEdit=role==="ved";
   const [excelExportAvailable, needsOzonPhotos] = await Promise.all([
     isExcelExportAvailable(id),
     hasMissingVedOrderPhotos(id),
@@ -297,13 +300,13 @@ export default async function VedOrderPage({
         className="container"
       >
 
-        {needsOzonPhotos && <AutoVedOrderPhotos orderId={id} />}
-        <VedOrderDetailClient
+        {canEdit && needsOzonPhotos && <AutoVedOrderPhotos orderId={id} />}
+        <VedOrderDetailClient canEdit={canEdit} canPrepare={role==="analyst"}
           key={id}
           orderId={id}
           excelExportUrl={excelExportUrl}
           excelExportAvailable={excelExportAvailable}
-          workflowActions={<>
+          workflowActions={canEdit && <>
             <VedTakeInWorkPanel orderId={id} />
             <VedProductionPanel orderId={id} />
           </>}

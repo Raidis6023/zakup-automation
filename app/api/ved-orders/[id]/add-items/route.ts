@@ -1,3 +1,4 @@
+import { workActor } from "@/lib/workspace/server";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -40,10 +41,8 @@ async function authorize(orderId: string) {
   if (orderError) return { error: fail("Не удалось проверить заказ", 500) };
   if (!order) return { error: fail("Заказ не найден", 404) };
 
-  const adminAccess = profile.has_admin_access === true;
-  const roleMatches = (profile.role_name === "Закуп" && order.preparation_department === "procurement") ||
-    (profile.role_name === "Аналитик" && order.preparation_department === "analytics");
-  if (!adminAccess && !roleMatches) {
+  const roleMatches = profile.role_name === "Аналитик" && (order.preparation_department === "procurement" || order.preparation_department === "analytics");
+  if (!roleMatches) {
     return { error: fail("Нет прав на изменение этого заказа", 403) };
   }
   if (!["draft", "returned_for_edit"].includes(order.workflow_status)) {
@@ -92,6 +91,8 @@ export async function GET(request: NextRequest, context: Context) {
 }
 
 export async function POST(request: NextRequest, context: Context) {
+  const operator = await workActor();
+  if (!operator?.scope.role || !["analyst"].includes(operator.scope.role)) return Response.json({ok:false,error:"Недостаточно прав"},{status:403});
   try {
     // Cookie-based session: block cross-site form submissions.
     const origin = request.headers.get("origin");
@@ -144,6 +145,8 @@ export async function POST(request: NextRequest, context: Context) {
 
 
 export async function DELETE(request: NextRequest, context: Context) {
+  const operator = await workActor();
+  if (!operator?.scope.role || !["analyst"].includes(operator.scope.role)) return Response.json({ok:false,error:"Недостаточно прав"},{status:403});
   try {
     const origin = request.headers.get("origin");
     const host = request.headers.get("host");
@@ -181,6 +184,8 @@ export async function DELETE(request: NextRequest, context: Context) {
 }
 
 export async function PATCH(request: NextRequest, context: Context) {
+  const operator = await workActor();
+  if (!operator?.scope.role || !["analyst"].includes(operator.scope.role)) return Response.json({ok:false,error:"Недостаточно прав"},{status:403});
   try {
     const origin = request.headers.get("origin");
     const host = request.headers.get("host");

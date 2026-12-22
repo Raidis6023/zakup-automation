@@ -1,3 +1,5 @@
+import { workScope } from "@/lib/workspace/server";
+import { WorkProvider } from "./WorkAccess";
 
 import type {
   Metadata,
@@ -72,7 +74,7 @@ const themeScript = `
 // ГЛАВНЫЙ LAYOUT ПРИЛОЖЕНИЯ
 // ============================================================
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
@@ -93,9 +95,11 @@ export default function RootLayout({
 
       <body>
         <WorkspaceHints />
+        <WorkProvider value={await workScope()}>
         <WorkspaceRouteFrame>
           {children}
         </WorkspaceRouteFrame>
+        </WorkProvider>
       </body>
     </html>
   );

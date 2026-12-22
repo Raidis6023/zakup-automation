@@ -1,8 +1,11 @@
+import { workActor } from "@/lib/workspace/server";
 import {NextRequest,NextResponse} from "next/server";
 import {revalidatePath} from "next/cache";
 import {createClient} from "@/lib/supabase/server";
 const allowed=["ved_in_work","production_confirmed","in_transit","cancelled"];
 export async function POST(request:NextRequest){
+  const operator = await workActor();
+  if (!operator?.scope.role || !["ved"].includes(operator.scope.role)) return Response.json({ok:false,error:"Недостаточно прав"},{status:403});
  const auth=await createClient();
  const {data:{user},error}=await auth.auth.getUser();
  if(error||!user)return NextResponse.json({ok:false,error:"Требуется авторизация"},{status:401});

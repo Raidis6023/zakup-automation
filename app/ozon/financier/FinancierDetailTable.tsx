@@ -1,4 +1,5 @@
 "use client";
+import {useWork} from "@/app/WorkAccess";
 import { displayNumber, exactNumber } from "@/lib/number-display";
 import {useFinanceState} from '../../components/finance/finance-view';
 import FinanceDynamics,{type FinanceMetric} from '../../components/finance/FinanceDynamics';
@@ -152,6 +153,8 @@ export default function FinancierDetailTable({
   onSaved:()=>void|Promise<void>;
   onToggle:(masterCode:string|null,offerId:string,checked:boolean)=>void|Promise<void>;
 }) {
+ const mayWrite=useWork().market==="ozon";
+
   const [search,setSearch]=useFinanceState("search","");
   const [sort,setSort]=useFinanceState<{key:SortKey;dir:1|-1}>("sort",{key:"estimated_result",dir:-1});
  const [graphMetric,setGraphMetric]=useFinanceState<FinanceMetric>("graphMetric","orders");
@@ -372,7 +375,7 @@ export default function FinancierDetailTable({
               {r.mayak_expense==null?"—":displayNumber(-Math.abs(r.mayak_expense),"amount")}</td>
             <td>{qty(r.in_china)}</td><td>{abc.get(r.offer_id)??"—"}</td>
             <td className="ozf-checkbox-cell"><label className="ozf-inline-checkbox">
-              <input type="checkbox" checked={r.discontinued} disabled={!r.master_code}
+              <input type="checkbox" checked={r.discontinued} disabled={!mayWrite || !r.master_code}
                 aria-label={"Выводится из продажи: "+r.offer_id}
                 onChange={e=>void onToggle(r.master_code,r.offer_id,e.target.checked)}/>
               <span className="ozf-checkbox-caption">{r.discontinued?"Да":"Нет"}</span>

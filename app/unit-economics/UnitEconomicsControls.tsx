@@ -1,3 +1,4 @@
+import {useUnitMarket} from "../WorkAccess";
 import { MARKET_NAMES, MODELS, type Marketplace, type ModelKey } from "@/lib/unit-economics/model-config";
 
 const markets = ["ozon", "wb", "ym"] as const;
@@ -12,12 +13,13 @@ export function UnitEconomicsFilters({ market, onMarket, models }: {
   onMarket: (market: Marketplace) => void;
   models?: { current: ModelKey; onChange: (model: ModelKey) => void };
 }) {
+  const own=useUnitMarket();
   return (
     <div className="unit-market-models">
       <div className="unit-filter-group" role="group" aria-label="Маркетплейс">
         <span>Маркетплейс</span>
         <div className="unit-market-tabs">
-          {markets.map(key => (
+          {markets.filter(k=>!own||own===k).map(key => (
             <button type="button" key={key} className={key === market ? "active" : ""}
               aria-pressed={key === market} onClick={() => onMarket(key)}>{MARKET_NAMES[key]}</button>
           ))}

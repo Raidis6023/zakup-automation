@@ -9,7 +9,7 @@ assert(ui.includes('Рекламные отчёты имеют собствен�
 assert(!ui.includes("Кэш: {data.cache_updated_at"));
 assert(!ui.includes("{latest.last_error||''} Историческая"));
 assert(ui.includes("s.status==='complete'||s.day===yesterday"));
-assert(status.includes('await financeAccess()'));
+assert(status.includes('await financeAccess(undefined, "ozon", false)'));
 assert(status.includes("const from=request.nextUrl.searchParams.get('from')"));
 assert(status.includes("campaigns_confirmed:loaded"));
 assert(status.includes("complete_days:(covered.data??[]).length"));

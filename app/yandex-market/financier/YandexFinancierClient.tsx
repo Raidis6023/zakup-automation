@@ -1,4 +1,5 @@
 'use client';
+import {useWork} from "@/app/WorkAccess";
 import { displayNumber } from "@/lib/number-display";
 import {useFinanceState,useInitialReport} from '../../components/finance/finance-view';
 import { DateField } from "@/app/ui/WorkspaceDateFields";
@@ -40,6 +41,8 @@ function AdvertisingDetails({review}:{review:Data['adReview']}){
  </details>;
 }
 export default function YandexFinancierClient(){
+ const mayWrite=useWork().market==="yandex_market";
+
  const [data,setData]=useFinanceState<Data|null>("report",null);
  const defaultTo=shift(localDay(),-1),defaultFrom=shift(defaultTo,-6);
  const [from,setFrom]=useState(data?.requested_from??data?.from??defaultFrom),[to,setTo]=useState(data?.requested_to??data?.to??defaultTo);
@@ -110,7 +113,7 @@ export default function YandexFinancierClient(){
  const optionalSheetsWarning=Boolean(data?.report.error?.startsWith('Предупреждение: ЯМ не включил листы услуг:'));
  const sourceName=(name:string)=>name.startsWith('Платное хранение')?'Платное хранение':name;
  return <div className="ozf-layout">
- <section className="ozf-panel ozf-filters"><label>С даты<DateField value={from} onChange={e=>setFrom(e.target.value)} max={shift(localDay(),-1)} disabled={busy}/></label><label>По дату (включительно)<DateField value={to} onChange={e=>setTo(e.target.value>shift(localDay(),-1)?shift(localDay(),-1):e.target.value)} max={shift(localDay(),-1)} disabled={busy}/></label><label>Учёт рекламы<select className="ozf-btn" value={adBasis} disabled={busy} onChange={ev=>setAdBasis(ev.target.value==='order'?'order':'service')}><option value="service">По дате услуги</option><option value="order">По дате заказа</option></select></label><button className="ozf-btn ozf-primary" onClick={load} disabled={busy}>Сформировать</button><button className="ozf-btn" onClick={sync} disabled={busy}>Загрузить / продолжить из ЯМ</button><button className="ozf-btn" disabled={adBusy} onClick={async()=>{setAdBusy(true);setAdStatus('Загружаем рекламные отчёты…');try{const r=await fetch('/api/agents/yandex-finance-campaigns-cron',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({from,to})}),j=await r.json();setAdStatus(r.ok?'Реклама ЯМ '+from+' — '+to+': '+String(j.phase??'обработка')+'; готово за запуск: '+String(j.finished??0):'Ошибка рекламы: '+String(j.error??r.status));}catch(e){setAdStatus(String(e))}finally{setAdBusy(false)}}}>{adBusy?'Выгружаем рекламу…':'Продолжить рекламу ЯМ'}</button><span role="status">{adStatus}</span><span role="status">{busy?'Загрузка… ':''}{progress}</span></section>
+ <section className="ozf-panel ozf-filters"><label>С даты<DateField value={from} onChange={e=>setFrom(e.target.value)} max={shift(localDay(),-1)} disabled={busy}/></label><label>По дату (включительно)<DateField value={to} onChange={e=>setTo(e.target.value>shift(localDay(),-1)?shift(localDay(),-1):e.target.value)} max={shift(localDay(),-1)} disabled={busy}/></label><label>Учёт рекламы<select className="ozf-btn" value={adBasis} disabled={busy} onChange={ev=>setAdBasis(ev.target.value==='order'?'order':'service')}><option value="service">По дате услуги</option><option value="order">По дате заказа</option></select></label><button className="ozf-btn ozf-primary" onClick={load} disabled={busy}>Сформировать</button><button className="ozf-btn" onClick={sync} disabled={!mayWrite || busy}>Загрузить / продолжить из ЯМ</button><button className="ozf-btn" disabled={!mayWrite || adBusy} onClick={async()=>{setAdBusy(true);setAdStatus('Загружаем рекламные отчёты…');try{const r=await fetch('/api/agents/yandex-finance-campaigns-cron',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({from,to})}),j=await r.json();setAdStatus(r.ok?'Реклама ЯМ '+from+' — '+to+': '+String(j.phase??'обработка')+'; готово за запуск: '+String(j.finished??0):'Ошибка рекламы: '+String(j.error??r.status));}catch(e){setAdStatus(String(e))}finally{setAdBusy(false)}}}>{adBusy?'Выгружаем рекламу…':'Продолжить рекламу ЯМ'}</button><span role="status">{adStatus}</span><span role="status">{busy?'Загрузка… ':''}{progress}</span></section>
  {error&&<p role="alert" className="ymf-warning">{error}</p>}
  {data&&<>
  <AdvertisingDetails review={data.adReview}/>

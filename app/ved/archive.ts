@@ -1,16 +1,12 @@
 "use server";
 
-import { createClient } from "@/lib/supabase/server";
+import { workActor } from "@/lib/workspace/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { revalidatePath } from "next/cache";
 
 export async function archiveAccess() {
-  const session = await createClient();
-  const { data: { user } } = await session.auth.getUser();
-  if (!user) return null;
-  const { data, error } = await session.rpc("app_get_my_profile");
-  const profile = Array.isArray(data) ? data[0] : data;
-  return !error && profile?.user_id === user.id && profile.has_admin_access === true ? user.id : null;
+  const actor=await workActor();
+  return actor?.scope.role==="ved" ? actor.id : null;
 }
 
 export async function archiveFromList(id: string, number: string, status: string) {

@@ -868,17 +868,18 @@ function ProductPhoto(
 // ============================================================
 
 export default function VedOrderDetailClient(
+
   {
     orderId,
     excelExportUrl,
     excelExportAvailable,
-    workflowActions,
+    workflowActions, canPrepare=false, canEdit=false,
   }:
   {
     orderId: string;
     excelExportUrl?: string;
     excelExportAvailable?: boolean;
-    workflowActions?: ReactNode;
+    workflowActions?: ReactNode; canPrepare?:boolean; canEdit?:boolean;
   }
 ) {
   const ask = useConfirmAction();
@@ -2323,12 +2324,12 @@ export default function VedOrderDetailClient(
       : (order.china_plan_vehicle ? 80 : 70);
 
 
-  const preparationEditable =
+  const preparationEditable = canPrepare && (
     order.workflow_status ===
       "draft"
     ||
     order.workflow_status ===
-      "returned_for_edit";
+      "returned_for_edit");
 
 
   const vedWaiting =
@@ -2336,7 +2337,7 @@ export default function VedOrderDetailClient(
       "sent_to_ved";
 
 
-  const vedEditable =
+  const vedEditable = canEdit && (
     order.workflow_status ===
       "ved_in_work"
     ||
@@ -2344,12 +2345,12 @@ export default function VedOrderDetailClient(
       "production_confirmed"
     ||
     order.workflow_status ===
-      "in_transit";
+      "in_transit");
 
 
-  const vedMoqEditable =
+  const vedMoqEditable = canEdit && (
     order.workflow_status ===
-      "ved_in_work";
+      "ved_in_work");
 
 
   const chinaVehicle = vehicles.find(vehicle => vehicle.id === order.china_plan_vehicle);

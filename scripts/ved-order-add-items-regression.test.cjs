@@ -33,7 +33,7 @@ assert.match(dialog,/carton_weight_kg/);
 assert.match(dialog,/unit_price_cny/);
 assert.match(route,/session\.auth\.getUser\(\)/);
 assert.match(route,/app_get_my_profile/);
-assert.match(route,/profile\.has_admin_access === true/);
+assert.match(route,/operator\.scope\.role/);
 assert.match(route,/order\.preparation_department === "procurement"/);
 assert.match(route,/order\.preparation_department === "analytics"/);
 assert.match(route,/new URL\(origin\)\.host !== host/);

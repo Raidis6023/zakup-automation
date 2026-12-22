@@ -1,5 +1,6 @@
 "use client";
 
+import {useWork} from "@/app/WorkAccess";
 import { displayNumber, exactNumber } from "@/lib/number-display";
 import { useConfirmAction } from "@/app/ui/ConfirmAction";
 import { DateField } from "@/app/ui/WorkspaceDateFields";
@@ -28,6 +29,8 @@ async function execute(payload: Record<string,unknown>) {
   return result;
 }
 export default function RatesEditorClient() {
+ const mayWrite=useWork().market==="ozon";
+
   const ask = useConfirmAction();
   const fileInput=useRef<HTMLInputElement>(null);
   const [rates,setRates]=useState<Rate[]>([]);
@@ -128,12 +131,12 @@ export default function RatesEditorClient() {
         </div>
         <div className="ozf-rate-field" data-file-drop-zone="Импорт Excel: цена закупа, ТК Маяк и КМ">
           <span>Импорт Excel</span>
-          <input ref={fileInput} type="file" accept=".xlsx,.xls" hidden disabled={busy} onChange={e=>{
+          <input ref={fileInput} type="file" accept=".xlsx,.xls" hidden disabled={!mayWrite || busy} onChange={e=>{
             const file=e.target.files?.[0];
             if(file)void uploadWorkbook(file);
             e.currentTarget.value="";
           }}/>
-          <Button variant="secondary" className="ozf-rates-upload" disabled={busy} onClick={()=>fileInput.current?.click()}>
+          <Button variant="secondary" className="ozf-rates-upload" disabled={!mayWrite || busy} onClick={()=>fileInput.current?.click()}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg>
             {busy?"Обработка…":"Выбрать файл"}
           </Button>
@@ -171,10 +174,10 @@ export default function RatesEditorClient() {
           <p>Изменения применяются ко всем размещениям этого ЕНОТ. Тарифы за другие даты сохраняются.</p>
         </div>
         <div className="ozf-edit">
-          <label>Ответственный КМ<input value={manager} onChange={e=>setManager(e.target.value)}/></label>
-          <label>Цена закупа, руб<input inputMode="decimal" value={cost} onChange={e=>setCost(e.target.value)} placeholder="Не задана"/></label>
-          <label>ТК Маяк, ₽/шт<input inputMode="decimal" value={mayak} onChange={e=>setMayak(e.target.value)} placeholder="Не задан"/></label>
-          <button className="ozf-btn ozf-primary" disabled={busy} onClick={()=>void save()}>
+          <label>Ответственный КМ<input disabled={!mayWrite} value={manager} onChange={e=>setManager(e.target.value)}/></label>
+          <label>Цена закупа, руб<input disabled={!mayWrite} inputMode="decimal" value={cost} onChange={e=>setCost(e.target.value)} placeholder="Не задана"/></label>
+          <label>ТК Маяк, ₽/шт<input disabled={!mayWrite} inputMode="decimal" value={mayak} onChange={e=>setMayak(e.target.value)} placeholder="Не задан"/></label>
+          <button className="ozf-btn ozf-primary" disabled={!mayWrite || busy} onClick={()=>void save()}>
             {busy?"Сохраняем…":"Сохранить изменения"}
           </button>
         </div>

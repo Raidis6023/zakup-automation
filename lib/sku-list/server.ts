@@ -128,9 +128,10 @@ async function yandexPeriod(db: Db, from: string, to: string): Promise<MarketPer
   return { rows: [...rows.values()], revenueDays: days.size, purchaseDays: days.size };
 }
 
-export async function readSkuPeriod(from: string, to: string): Promise<PeriodMetrics> {
+export async function readSkuPeriod(from: string, to: string, market?: import("./model").Market|null): Promise<PeriodMetrics> {
   const db = createAdminClient();
-  const results = await Promise.allSettled([ozonPeriod(db, from, to), wbPeriod(db, from, to), yandexPeriod(db, from, to)]);
+  const empty:MarketPeriod={rows:[], revenueDays:0,purchaseDays:0};
+  const results = await Promise.allSettled([!market||market==="ozon"?ozonPeriod(db, from, to):empty, !market||market==="wildberries"?wbPeriod(db, from, to):empty, !market||market==="yandex_market"?yandexPeriod(db, from, to):empty]);
   const reports = results.map((result, index): MarketPeriod => {
     if (result.status === "fulfilled") return result.value;
     console.error("[SKU LIST PERIOD]", index, result.reason);

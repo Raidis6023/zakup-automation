@@ -1,3 +1,4 @@
+import {workScope} from "@/lib/workspace/server";
 import { redirect } from "next/navigation";
 import PageHeader from "../../ui/PageHeader";
 import { createClient } from "@/lib/supabase/server";
@@ -12,7 +13,7 @@ export default async function OzonRepricerPage() {
 
   const { data, error } = await session.rpc("app_get_my_profile");
   const profile = Array.isArray(data) ? data[0] : data;
-  const canRun = !error && Boolean(profile?.has_admin_access);
+  const canRun = !error && Boolean(profile) && (await workScope()).market==="ozon";
 
   return (
     <main className="page workspace-ui"><div className="container">

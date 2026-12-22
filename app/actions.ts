@@ -1,4 +1,5 @@
 "use server";
+import { requireRole } from "@/lib/workspace/server";
 import { recordBusiness } from "@/lib/usage/server";
 
 import { getSupabaseServerSecretKey, getSupabaseServerUrl } from "@/lib/supabase/server-credentials";
@@ -61,10 +62,10 @@ async function requireAuthenticatedUser() {
 
 
 // Изменять расчёты Китая может только отдел Закуп или администратор.
-async function requireChinaEditor() {
+async function requireChinaEditor(calculation=false) {
   const access = await readProcurementAccess();
   if (!access) throw new Error("Для работы с закупом необходимо войти в WorkSpace");
-  if (!access.canEdit) throw new Error("Недостаточно прав для изменения закупа");
+  if (!(calculation ? access.canCalculate : access.canEdit)) throw new Error("Недостаточно прав для изменения закупа");
   if (!access.displayName) throw new Error("Для создания заказа заполните имя и фамилию в профиле");
   return access;
 }
@@ -155,7 +156,7 @@ export async function runChinaCalculation(
   _formData: FormData,
 ): Promise<ChinaCalculationSubmitState> {
   try {
-    const { user } = await requireChinaEditor();
+    const { user } = await requireChinaEditor(true);
 
     // NEVER request WB here. Its Order Feed can be limited to one request
     // per three hours, so user clicks must not consume its rate-limit budget.
@@ -548,7 +549,7 @@ export async function createVedOrderDraft(
 // ============================================
 
 export async function refreshVedOrderPhotos(orderId: string) {
-  await requireAuthenticatedUser();
+  await requireRole("ved");
 
   if (
     !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
@@ -605,7 +606,7 @@ export async function createStockImportPreview(
   }
 ) {
 
-  await requireAuthenticatedUser();
+  await requireRole("analyst");
 
 
   if (!input.fileName) {
@@ -684,7 +685,7 @@ export async function getStockImportPreview(
   batchId: string
 ) {
 
-  await requireAuthenticatedUser();
+  await requireRole("analyst");
 
 
   if (!batchId) {
@@ -715,7 +716,7 @@ export async function confirmStockImport(
   batchId: string
 ) {
 
-  await requireAuthenticatedUser();
+  await requireRole("analyst");
 
 
   if (!batchId) {

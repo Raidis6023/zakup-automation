@@ -14,13 +14,14 @@ function fixture(route, options={}) {
       tables.push(table);
       if (table === "app_user_access") {
         return { select: () => ({ eq: () => ({ maybeSingle: async () => ({
-          data: { admin_level: "admin", is_blocked: false },
+          data: { admin_level: "none", system_role:"category_manager", category_marketplace:"wildberries", is_blocked: false },
         }) }) }) };
       }
       const q={select:()=>q,gte:()=>q,lte:()=>q,gt:()=>q,then:(resolve,reject)=>Promise.resolve({data:[]}).then(resolve,reject)};return q;
     },
   };
   function stub(name) {
+    if (name.endsWith("/workspace/policy")) return {scopeFor: row=>row,finance:(row,mp,write)=>row.system_role==="category_manager"&&row.category_marketplace==="wildberries"&&mp==="wb"&&write};
     if (name.endsWith("/wb-finance-aux-sync/route")) {
       return { async runAuxiliarySync(scope, scheduled = false) {
         calls.push({ scope, scheduled });

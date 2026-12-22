@@ -14,7 +14,7 @@ async function pages<T>(load:(start:number,end:number)=>Promise<{data:T[]|null;e
  const all:T[]=[];for(let start=0;;start+=1000){const r=await load(start,start+999);if(r.error)throw r.error;all.push(...r.data??[]);if((r.data?.length??0)<1000)break;}return all;
 }
 export async function GET(req:NextRequest){try{
- await financeAccess();
+ await financeAccess(undefined, req.nextUrl.searchParams.get("market"), false);
  const q=req.nextUrl.searchParams,market=q.get('market')??'',scheme=q.get('scheme')??'',from=q.get('from')??'',to=q.get('to')??'';
  if(!['ozon','yandex','wb'].includes(market)||!['fbo','fbs','fbw'].includes(scheme)||!validDate(from)||!validDate(to)||from>to||Date.parse(to)-Date.parse(from)>90*86400000||scheme==='fbw'&&market!=='wb'||scheme==='fbo'&&market==='wb')
   return NextResponse.json({error:'Проверьте МП, схему и период'},{status:400});

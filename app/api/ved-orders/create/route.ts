@@ -1,3 +1,4 @@
+import { workActor } from "@/lib/workspace/server";
 import {
   NextRequest,
   NextResponse,
@@ -328,6 +329,8 @@ export async function POST(
   request:
     NextRequest
 ) {
+  const operator = await workActor();
+  if (!operator?.scope.role || !["analyst","ved"].includes(operator.scope.role)) return Response.json({ok:false,error:"Недостаточно прав"},{status:403});
 
   try {
 
@@ -420,9 +423,7 @@ export async function POST(
     // 3. RESPONSIBLE
     // ========================================================
 
-    const allowedToCreate = profile.has_admin_access ||
-      (department === "procurement" && profile.role_name === "Закуп") ||
-      (department === "analytics" && profile.role_name === "Аналитик");
+    const allowedToCreate = operator.scope.role==="analyst" || operator.scope.role==="ved";
     if (!allowedToCreate) {
       return NextResponse.json(
         { ok: false, error: "Недостаточно прав для создания заказа" },

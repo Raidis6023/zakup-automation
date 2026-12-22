@@ -13,7 +13,7 @@ assert.match(migration,/alter table public\.china_calculation_runs add column if
 assert.match(migration,/from public\.china_calculation_runs r/);
 assert.match(migration,/p_module='data' and u\.module in \('ved','finance','calculations','procurement'\)/);
 assert.match(migration,/'zakup:calculation:'\|\|r\.id::text/);
-assert.match(action,/const \{ user \} = await requireChinaEditor\(\);/);
+assert.match(action,/const \{ user \} = await requireChinaEditor\(true\);/);
 assert.match(action,/update\(\{ actor_id: user\.id \}\)/);
 assert.match(audit,/\{ id: "procurement", label: "Закуп" \}/);
 assert.match(captions,/Закуп · рассчитана потребность в товарах/);

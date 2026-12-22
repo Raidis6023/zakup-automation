@@ -1,3 +1,4 @@
+import {marketOf} from "@/lib/workspace/policy";
 import {fillMetricsPage} from "@/lib/unit-economics/auto-mpstats";
 import {getMpStatsToken} from "@/lib/integrations/secrets";
 import {classifyExisting} from "@/lib/unit-economics/classify-existing";
@@ -23,13 +24,13 @@ async function access(){
  if(error||!user)return {error:"Необходим вход в WorkSpace",status:401} as const;
  const admin=createAdminClient();
  const {data:profile,error:accessErr}=await admin.from("app_user_access")
-  .select("system_role,admin_level,is_blocked").eq("user_id",user.id).maybeSingle();
+  .select("system_role,category_marketplace,admin_level,is_blocked").eq("user_id",user.id).maybeSingle();
  if(accessErr||!profile||profile.is_blocked)return {error:"Нет доступа к расчётам",status:403} as const;
- const isAdmin=["admin","senior_admin"].includes(profile.admin_level??"");
- const role=profile.system_role??"";
- if(!isAdmin&&!["analyst","ved","head","manager"].includes(role))
-  return {error:"Нет доступа к расчётной юнит-экономике",status:403} as const;
- return {admin,canRetry:isAdmin||role==="analyst"||role==="ved"} as const;
+ const role=profile.system_role;
+ const market=role==="category_manager"?marketOf(profile.category_marketplace):null;
+ if(!market && role!=="manager" && role!=="analyst")return {error:"Нет доступа к расчётам",status:403} as const;
+ const models=PRELIMINARY_MODELS.filter(model=>!market || marketOf(model.split("-")[0])===market);
+ return {admin,models,owner:user.id,canRetry:role==="analyst"} as const;
 }
 export async function GET(req:NextRequest){
  const auth=await access();
@@ -56,7 +57,7 @@ export async function GET(req:NextRequest){
   if(sourceError)return NextResponse.json({ok:false,error:sourceError.message},{status:503,headers});
   (sourceItems||[]).forEach(x=>{sourceOfferIds.set(x.id,x.offer_id);sourceDescriptions.set(x.id,x.description_original)});
  }
- if(!ids.length)return NextResponse.json({ok:true,products:[],models:PRELIMINARY_MODELS},{headers});
+ if(!ids.length)return NextResponse.json({ok:true,products:[],models:auth.models},{headers});
  const {data:calculations,error:cErr}=await auth.admin.from("unit_ved_calculations")
   .select("product_id,model,status,missing,result_data,source_version_id,computed_at")
   .in("product_id",ids).limit(limit*6);
@@ -68,7 +69,7 @@ export async function GET(req:NextRequest){
  // Repair previously cached price-less calculations once when their remaining inputs are present.
  // Only on an individual product request: do not trigger large-scale writes from a list view.
  let resolvedCalculations=calculations||[];
- if(requestedId&&/^[a-f0-9-]{36}$/i.test(requestedId)&&products?.length===1){
+ if(auth.canRetry&&requestedId&&/^[a-f0-9-]{36}$/i.test(requestedId)&&products?.length===1){
   const p=products[0];
   const stuck=resolvedCalculations.some(c=>c.product_id===p.id&&
    c.missing?.length===1&&c.missing[0]==="Цена продажи или рассчитанная целевая цена"&&
@@ -86,6 +87,7 @@ export async function GET(req:NextRequest){
  }
  const byProduct=new Map<string,Record<string,unknown>>();
  for(const item of resolvedCalculations){
+  if(!auth.models.some(m=>m===item.model)) continue;
   const value=item.result_data as Record<string,unknown>;
   const detail={
    model:item.model,status:item.status,missing:item.missing,
@@ -111,7 +113,7 @@ export async function GET(req:NextRequest){
   const existing=byProduct.get(item.product_id)||{};
   existing[item.model]=detail;byProduct.set(item.product_id,existing);
  }
- return NextResponse.json({ok:true,models:PRELIMINARY_MODELS,canClassify:auth.canRetry,
+ return NextResponse.json({ok:true,models:auth.models,canClassify:auth.canRetry,
   products:(products||[]).map(p=>({...p,source_offer_id:sourceOfferIds.get(p.source_item_id||"")||null,
     source_description:requestedId?sourceDescriptions.get(p.source_item_id||"")||null:null,
     suggestions:requestedId?productSuggestions(p):undefined,
@@ -171,8 +173,7 @@ export async function POST(request:NextRequest){
 export async function PATCH(request:NextRequest){
  const auth=await access();
  if("error" in auth)return NextResponse.json({ok:false,error:auth.error},{status:auth.status,headers});
- if(!auth.canRetry)return NextResponse.json({ok:false,error:"Недостаточно прав на редактирование"},
-  {status:403,headers});
+ const personal=!auth.canRetry;
  const body=await request.json().catch(()=>null) as {
   productId?:string;model?:string;productPatch?:Record<string,unknown>;
   priceRub?:number|null;wbCategory?:{name:string;group:string};
@@ -190,6 +191,8 @@ export async function PATCH(request:NextRequest){
   choices.some(x=>!x||(x.market!=="ozon"&&x.market!=="ym")||typeof x.key!=="string"||x.key.length>600)))
   return NextResponse.json({ok:false,error:"Некорректные категории"},{status:400,headers});
  const model=body.model||"";
+ if(personal && (!hasPrice || hasShared || hasOther || hasWbCategory || !auth.models.some(m=>m===model)))
+   return NextResponse.json({ok:false,error:"Разрешена только личная цена для доступной площадки"},{status:403,headers});
  const confirmedCategory=hasWbCategory?findWbCategory(body.wbCategory!.name,body.wbCategory!.group):null;
  if(hasWbCategory&&!confirmedCategory)
   return NextResponse.json({ok:false,error:"Категория не найдена в справочнике комиссий WB"},
@@ -286,11 +289,13 @@ export async function PATCH(request:NextRequest){
    else settings.priceRub=body.priceRub;
    updatedPriceSettings=settings as PreliminarySettings;
    updatedPriceRevision=Number(before?.revision||0)+1;
+   if(!personal){
    const {error:writeErr}=await auth.admin.from("unit_ved_settings").upsert({
     product_id:product.id,model,data:settings,revision:updatedPriceRevision,
     updated_at:new Date().toISOString()
    },{onConflict:"product_id,model"});
    if(writeErr)throw Error(writeErr.message);
+   }
   }
   if(hasWbCategory&&confirmedCategory){
    // Категория относится к обеим схемам WB. При замене категории запрещено
@@ -353,6 +358,19 @@ export async function PATCH(request:NextRequest){
    });
    next.targetPriceRub=target.priceRub;
    const computedAt=new Date().toISOString();
+   if(personal){
+    const current=await auth.admin.from("unit_ved_calculations").select("result_data").eq("product_id",product.id).eq("model",model).single();
+    if(current.error || !current.data) throw Error("Исходный расчёт недоступен");
+    const draft={owner_id:auth.owner,product_id:product.id,article:product.article,model,
+      base_revision:updatedPriceRevision-1,product_revision:product.edit_revision,source_version_id:product.source_version_id,
+      original:current.data.result_data,proposal:next,settings:newSettings,updated_at:computedAt};
+    const saved=await auth.admin.from("unit_price_versions").update(draft).eq("owner_id",auth.owner)
+      .eq("product_id",product.id).eq("model",model).eq("state","draft").select("id").maybeSingle();
+    if(saved.error || (!saved.data && (await auth.admin.from("unit_price_versions").insert(draft)).error))
+      throw Error("Не удалось сохранить личный вариант");
+    return NextResponse.json({ok:true,saved:true,model,personal:true,
+     calculation:{...next,settings:newSettings,computedAt,sourceVersionId:product.source_version_id}},{headers});
+   }
    const {error:calcError}=await auth.admin.from("unit_ved_calculations")
     .upsert({product_id:product.id,model,source_type:product.source_type,
      source_version_id:product.source_version_id,status:next.status,

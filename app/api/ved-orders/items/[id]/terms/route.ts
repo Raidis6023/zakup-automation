@@ -1,3 +1,4 @@
+import { workActor } from "@/lib/workspace/server";
 import {
   NextRequest,
   NextResponse,
@@ -279,9 +280,7 @@ async function processManualTerms(
   if (orderError || !order) {
     return NextResponse.json({ ok: false, error: "Заказ не найден" }, { status: 404 });
   }
-  const allowed = profile.has_admin_access === true ||
-    (profile.role_name === "Закуп" && order.preparation_department === "procurement") ||
-    (profile.role_name === "Аналитик" && order.preparation_department === "analytics");
+  const allowed = profile.role_name === "Аналитик" && (order.preparation_department === "procurement" || order.preparation_department === "analytics");
   if (!allowed) {
     return NextResponse.json({ ok: false, error: "Нет прав на изменение этого заказа" }, { status: 403 });
   }
@@ -337,6 +336,8 @@ export async function POST(
   }
 
 ) {
+  const operator = await workActor();
+  if (!operator?.scope.role || !["analyst"].includes(operator.scope.role)) return Response.json({ok:false,error:"Недостаточно прав"},{status:403});
 
   try {
 
@@ -560,11 +561,7 @@ export async function POST(
     }
 
 
-    const actorRole =
-      body.actorRole
-        ?.trim()
-      ||
-      "analytics";
+    const actorRole = operator.scope.role==="ved" ? "ved" : "analytics";
 
 
     const result =
@@ -583,10 +580,7 @@ export async function POST(
           p_actor_name:
             actorName,
 
-          p_actor_user_id:
-            body.actorUserId
-            ??
-            null,
+          p_actor_user_id: operator.id,
 
           p_actor_role:
             actorRole,

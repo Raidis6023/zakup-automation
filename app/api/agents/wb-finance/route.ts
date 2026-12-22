@@ -1,3 +1,4 @@
+import { finance,scopeFor } from "@/lib/workspace/policy";
 import {enotLinks,enotPrices,mergeEnotPrices} from "../../../../lib/enot-finance";
 import { invoiceVersion } from "../../../../lib/wb/invoice-versions";
 import { allocateInvoice, promotionAllocation } from '../../../../lib/wb/invoice-allocation';
@@ -24,8 +25,8 @@ async function access() {
   const user = !authError && claims?.sub ? { id: claims.sub } : null;
   if (!user) throw new Error("Требуется авторизация");
   const db = createAdminClient();
-  const { data, error } = await db.from("app_user_access").select("admin_level,is_blocked").eq("user_id",user.id).maybeSingle();
-  if (error || !data || data.is_blocked || !["admin","senior_admin"].includes(data.admin_level ?? "")) throw new Error("Недостаточно прав для финансовой аналитики");
+  const { data, error } = await db.from("app_user_access").select("admin_level,system_role,category_marketplace,is_blocked").eq("user_id",user.id).maybeSingle();
+  if (error || !data || data.is_blocked || !finance(scopeFor(data), "wb", false)) throw new Error("Недостаточно прав для финансовой аналитики");
 }
 
 async function wb(url: string, token: string) {

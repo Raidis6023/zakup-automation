@@ -1,3 +1,4 @@
+import { workActor } from "@/lib/workspace/server";
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
@@ -31,9 +32,7 @@ async function authorize(orderId:string){
   .select("id,workflow_status,preparation_department").eq("id",orderId).maybeSingle();
  if(orderError)return {error:errorReply("Не удалось проверить заказ",500)};
  if(!order)return {error:errorReply("Заказ не найден",404)};
- const allowed=profile.has_admin_access===true ||
-  (profile.role_name==="Закуп"&&order.preparation_department==="procurement") ||
-  (profile.role_name==="Аналитик"&&order.preparation_department==="analytics");
+ const allowed = profile.role_name === "Аналитик" && (order.preparation_department === "procurement" || order.preparation_department === "analytics");
  if(!allowed)return {error:errorReply("Нет прав на изменение заказа",403)};
  if(!["draft","returned_for_edit"].includes(order.workflow_status)){
   return {error:errorReply("Добавление доступно только в черновике",409)};
@@ -60,6 +59,8 @@ function clean(v:unknown,max=250):string {
 }
 
 export async function POST(request:NextRequest,ctx:Context){
+  const operator = await workActor();
+  if (!operator?.scope.role || !["analyst"].includes(operator.scope.role)) return Response.json({ok:false,error:"Недостаточно прав"},{status:403});
  try{
   const origin=request.headers.get("origin"),host=request.headers.get("host");
   if(!origin||!host||new URL(origin).host!==host)return errorReply("Недопустимый источник запроса",403);

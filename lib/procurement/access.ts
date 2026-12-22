@@ -1,3 +1,4 @@
+import { workScope } from "@/lib/workspace/server";
 import { createClient } from "@/lib/supabase/server";
 
 export async function readProcurementAccess() {
@@ -13,9 +14,10 @@ export async function readProcurementAccess() {
     last_name?: string;
   } | null;
   if (error || !profile || profile.user_id !== user.id) {
-    return { user, canEdit: false, displayName: "" };
+    return { user, canEdit: false, canCalculate:false, displayName: "" };
   }
   const displayName = [profile.first_name, profile.last_name]
     .map(value => String(value ?? "").trim()).filter(Boolean).join(" ");
-  return { user, canEdit: Boolean(profile.has_admin_access || profile.role_name === "Закуп"), displayName };
+  const {role}=await workScope();
+  return { user, canEdit: role==="analyst", canCalculate:role==="analyst" || role==="manager", displayName };
 }

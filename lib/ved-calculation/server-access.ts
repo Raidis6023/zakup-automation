@@ -20,10 +20,9 @@ export async function requireVedAccess(write = false) {
     .select("admin_level,system_role,is_blocked")
     .eq("user_id", user.id).maybeSingle();
   if (error || !access || access.is_blocked) throw new VedAccessError(403, "Нет доступа к разделу ВЭД");
-  const isAdmin = ["admin", "senior_admin"].includes(access.admin_level);
   const role = access.system_role ?? "";
-  const canView = isAdmin || ["ved", "head", "manager"].includes(role);
-  const canEdit = isAdmin || role === "ved";
+  const canView = ["ved","manager","analyst","category_manager","procurement"].includes(role);
+  const canEdit = role === "ved";
   if (!canView || (write && !canEdit)) {
     throw new VedAccessError(403, "Недостаточно полномочий для справочников и расчётов ВЭД");
   }

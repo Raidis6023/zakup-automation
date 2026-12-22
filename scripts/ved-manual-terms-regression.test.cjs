@@ -31,7 +31,7 @@ assert.ok(route.includes('import { createAdminClient } from "@/lib/supabase/admi
 assert.ok(route.includes('session.auth.getUser()'));
 assert.ok(route.includes('session.rpc("app_get_my_profile")'));
 assert.ok(route.includes('item.added_manually !== true'));
-assert.ok(route.includes('profile.has_admin_access === true'));
+assert.ok(route.includes('operator.scope.role'));
 assert.ok(route.includes('new URL(origin).host !== host'));
 assert.ok(route.includes('admin.rpc("ved_manual_item_terms"'));
 assert.ok(route.includes('body.manualCartons !== undefined'));

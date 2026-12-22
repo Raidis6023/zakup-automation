@@ -2,7 +2,7 @@ import {NextRequest,NextResponse} from 'next/server';
 import {financeAccess} from '../../../../lib/yandex/finance-access';
 export const runtime='nodejs';export const dynamic='force-dynamic';
 export async function POST(req:NextRequest){try{
- const db=await financeAccess(),body=await req.json();
+ const db=await financeAccess(undefined, "yandex", true),body=await req.json();
  const master=String(body.master_code??'').trim();
  if(!/^[A-Z0-9]{6}$/.test(master)||typeof body.discontinued!=='boolean')return NextResponse.json({error:'Проверьте код товара и значение флажка'},{status:400});
  const {data:listing,error:mappingError}=await db.from('yandex_products').select('id').eq('master_code',master).limit(1).maybeSingle();if(mappingError)throw mappingError;

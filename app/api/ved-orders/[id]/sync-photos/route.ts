@@ -1,3 +1,4 @@
+import { workActor } from "@/lib/workspace/server";
 import { visibleVedOrdersQuery } from "@/lib/procurement/draft-visibility";
 import { getOzonCredentials } from "@/lib/integrations/secrets";
 import {
@@ -420,6 +421,8 @@ export async function POST(
   }
 
 ) {
+  const operator = await workActor();
+  if (!operator?.scope.role || !["ved"].includes(operator.scope.role)) return Response.json({ok:false,error:"Недостаточно прав"},{status:403});
 
   try {
 

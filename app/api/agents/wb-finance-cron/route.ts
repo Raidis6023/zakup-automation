@@ -1,3 +1,4 @@
+import { finance,scopeFor } from "@/lib/workspace/policy";
 import { financeDays, recoveryEnd, recoveryStart } from "@/lib/server/november-finance-recovery";
 import { getIntegrationSecret } from "@/lib/integrations/secrets";
 import { NextRequest, NextResponse } from "next/server";
@@ -18,7 +19,7 @@ const shift=(d:string,delta:number)=>date(new Date(Date.parse(d+"T00:00:00Z")+de
 // Reporting day rolls forward only at 06:00 Krasnoyarsk, not at midnight.
 const todayKras=()=>date(new Date(Date.now()+3600000));
 const reply=(obj:object,status=200)=>NextResponse.json(obj,{status,headers:{"Cache-Control":"no-store"}});
-async function adminAccess(){const session=await createClient();const {data:{user}}=await session.auth.getUser();if(!user)throw Error("Требуется авторизация");const db=createAdminClient();const {data,error}=await db.from("app_user_access").select("admin_level,is_blocked").eq("user_id",user.id).maybeSingle();if(error||!data||data.is_blocked||!["admin","senior_admin"].includes(data.admin_level??""))throw Error("Недостаточно прав для финансовой аналитики");}
+async function adminAccess(){const session=await createClient();const {data:{user}}=await session.auth.getUser();if(!user)throw Error("Требуется авторизация");const db=createAdminClient();const {data,error}=await db.from("app_user_access").select("admin_level,system_role,category_marketplace,is_blocked").eq("user_id",user.id).maybeSingle();if(error||!data||data.is_blocked||!finance(scopeFor(data), "wb", true))throw Error("Недостаточно прав для финансовой аналитики");}
 const PREFIX="PANDA_WB_RRD_V1:";
 type Report={id:string;from:string;to:string;type:number;currency:string;totals:Record<string,string>};
 type Checkpoint={v:number;from:string;to:string;period:"daily"|"weekly";phase:"list"|"detail"|"publish";listOffset:number;reports:Report[];cursor:string;seen:Record<string,number>;sums:Record<string,Record<string,string|null>>;days:Record<string,number>;pages:number;error?:string};

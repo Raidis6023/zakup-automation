@@ -1,3 +1,4 @@
+import { workScope } from "@/lib/workspace/server";
 import { redirect } from "next/navigation";
 import PageHeader from "../ui/PageHeader";
 import VedNewProductsClient from "./VedNewProductsClient";
@@ -10,6 +11,8 @@ export const dynamic = "force-dynamic";
 
 export default async function SkuListPage() {
   if (!await skuListUser()) redirect("/login");
+  const {market,role}=await workScope();
+  if (!role || (role==="category_manager"&&!market)) redirect("/");
   const yesterday = skuDay(krasnoyarskToday(), -1);
   const catalog = await readSkuCatalog().catch(error => {
     console.error("[SKU LIST CATALOG]", error);
@@ -20,8 +23,8 @@ export default async function SkuListPage() {
     <main className="page sku-list-page">
       <div className="container sku-list-container">
         <PageHeader variant="sku-list" title="Список артикулов" />
-        <SkuListTabsClient catalog={catalog} initialFrom={skuDay(yesterday, -29)} initialTo={yesterday} />
-        <VedNewProductsClient />
+        <SkuListTabsClient marketScope={market} catalog={market && catalog ? catalog.filter(c=>c.marketplace===market) : catalog} initialFrom={skuDay(yesterday, -29)} initialTo={yesterday} />
+        {!market && <VedNewProductsClient />}
       </div>
     </main>
   );

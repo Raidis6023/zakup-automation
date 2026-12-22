@@ -4,7 +4,7 @@ import {readFinance} from '../../../../lib/yandex/finance-cache';
 import {validDate} from '../../../../lib/yandex/finance';
 export const runtime='nodejs';export const dynamic='force-dynamic';
 export async function GET(req:NextRequest){try{
- await financeAccess();const from=req.nextUrl.searchParams.get('from')??'',to=req.nextUrl.searchParams.get('to')??'';
+ await financeAccess(undefined, "yandex", false, true);const from=req.nextUrl.searchParams.get('from')??'',to=req.nextUrl.searchParams.get('to')??'';
  if(!validDate(from)||!validDate(to)||from>to)return NextResponse.json({error:'Некорректный период'},{status:400});
  const scheme=req.nextUrl.searchParams.get('scheme');if(scheme!==null&&!['fbo','fbs'].includes(scheme))return NextResponse.json({error:'Неверная схема'},{status:400});
  const adBasis=req.nextUrl.searchParams.get('adBasis')==='order'?'order':'service';

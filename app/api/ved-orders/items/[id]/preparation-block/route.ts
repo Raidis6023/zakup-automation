@@ -1,3 +1,4 @@
+import { workActor } from "@/lib/workspace/server";
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -19,6 +20,8 @@ function fail(error: string, status: number) {
 }
 
 export async function POST(request: NextRequest, context: Context) {
+  const operator = await workActor();
+  if (!operator?.scope.role || !["analyst"].includes(operator.scope.role)) return Response.json({ok:false,error:"Недостаточно прав"},{status:403});
   try {
     const origin = request.headers.get("origin");
     const host = request.headers.get("host");
@@ -43,9 +46,7 @@ export async function POST(request: NextRequest, context: Context) {
       .select("id,workflow_status,preparation_department")
       .eq("id", item.ved_order_id).maybeSingle();
     if (orderError || !order) return fail("Заказ не найден", 404);
-    const allowed = profile.has_admin_access === true ||
-      (profile.role_name === "Закуп" && order.preparation_department === "procurement") ||
-      (profile.role_name === "Аналитик" && order.preparation_department === "analytics");
+    const allowed = profile.role_name === "Аналитик" && (order.preparation_department === "procurement" || order.preparation_department === "analytics");
     if (!allowed) return fail("Нет прав на редактирование этого заказа", 403);
     if (!["draft", "returned_for_edit"].includes(order.workflow_status)) {
       return fail("Этот заказ уже передан в ВЭД", 409);

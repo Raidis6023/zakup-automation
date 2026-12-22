@@ -554,6 +554,7 @@ async function takeOrderInWork(
 ) {
 
   "use server";
+  if (!await archiveAccess()) throw new Error("Требуются права менеджера ВЭД");
 
 
   const orderId =
@@ -1514,7 +1515,7 @@ export default async function VedPage() {
 
                                   </span>}
 
-                                  {order.created_by_name === "Импорт внешних заказов" && (
+                                  {canArchive && order.created_by_name === "Импорт внешних заказов" && (
                                     <ExternalVedStatus
                                       id={order.id}
                                       current={order.workflow_status}
@@ -1611,7 +1612,7 @@ export default async function VedPage() {
                                 >
 
                                   {
-                                    order.workflow_status ===
+                                    canArchive && order.workflow_status ===
                                     "sent_to_ved"
 
                                       ? (

@@ -20,7 +20,7 @@ async function access(){
  const {data:profile,error}=await admin.from("app_user_access")
   .select("system_role,admin_level,is_blocked").eq("user_id",user.id).maybeSingle();
  if(error||!profile||profile.is_blocked||
-  !["analyst","ved","head","manager"].includes(profile.system_role??"")&&
+  !["analyst","category_manager","manager"].includes(profile.system_role??"")&&
   !["admin","senior_admin"].includes(profile.admin_level??""))
   return {error:"Недостаточно прав для просмотра фотографий КП",status:403} as const;
  return {admin} as const;

@@ -9,7 +9,7 @@ const yandex=fs.readFileSync('app/yandex-market/financier/YandexFinancierClient.
 const wb=fs.readFileSync('app/wildberries/financier/WbFinancierClient.tsx','utf8');
 const view=fs.readFileSync('app/components/finance/finance-view.tsx','utf8');
 const workspace=fs.readFileSync('app/components/finance/FinanceWorkspace.tsx','utf8');
-assert.match(workspace,/await financeSession\(\)[\s\S]*userId \+ ":" \+ sessionId/);
+assert.match(workspace,/await financeSession\(market\)[\s\S]*userId \+ ":" \+ sessionId/);
 assert.match(view,/views\.get\(market\)[\s\S]*saved\?\.scope === scope/);
 assert.match(view,/if \(!hasReport\) void load\(\)/);
 assert.doesNotMatch(view,/sessionStorage|localStorage/);

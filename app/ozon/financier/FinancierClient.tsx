@@ -1,5 +1,6 @@
 "use client";
 
+import {useWork} from "@/app/WorkAccess";
 import { displayNumber } from "@/lib/number-display";
 import { useConfirmAction } from "@/app/ui/ConfirmAction";
 import {useFinanceState,useInitialReport} from '../../components/finance/finance-view';
@@ -71,6 +72,8 @@ async function post(body: Record<string, unknown>) {
   return data;
 }
 export default function FinancierClient() {
+ const mayWrite=useWork().market==="ozon";
+
   const ask = useConfirmAction();
   const [data, setData] = useFinanceState<FinanceReport | null>("report",null);
   const [from, setFrom] = useState(() => data?.from ?? isoShift(-7));
@@ -380,7 +383,7 @@ export default function FinancierClient() {
         <button className="ozf-btn ozf-primary" disabled={busy||loading}
           onClick={()=>void formReport()}>{busy?"Формируем…":"Сформировать"}</button>
         <button className="ozf-btn" disabled={!data||loading||busy} onClick={()=>void load()}>Обновить расчёт</button>
-        <button className="ozf-btn" onClick={()=>void queueFinance()} disabled={loading||busy}>Загрузить / продолжить из Ozon</button><button className="ozf-btn" disabled={adsBusy} onClick={async()=>{setAdsBusy(true);setAdsStatus('Обработка очереди рекламы…');setAdsErrors(old=>({...old,[appliedKey]:""}));try{const r=await fetch('/api/agents/ozon-finance-ads',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({from:appliedFrom,to:appliedTo})}),j=await r.json();if(!r.ok||j.ok===false)throw Error(j.error??'Не удалось загрузить рекламу');const daily=j.daily_sku as {ok?:boolean;day?:string;rows_saved?:number;expense_rub?:number;error?:string}|undefined;
+        <button className="ozf-btn" onClick={()=>void queueFinance()} disabled={!mayWrite || loading||busy}>Загрузить / продолжить из Ozon</button><button className="ozf-btn" disabled={!mayWrite || adsBusy} onClick={async()=>{setAdsBusy(true);setAdsStatus('Обработка очереди рекламы…');setAdsErrors(old=>({...old,[appliedKey]:""}));try{const r=await fetch('/api/agents/ozon-finance-ads',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({from:appliedFrom,to:appliedTo})}),j=await r.json();if(!r.ok||j.ok===false)throw Error(j.error??'Не удалось загрузить рекламу');const daily=j.daily_sku as {ok?:boolean;day?:string;rows_saved?:number;expense_rub?:number;error?:string}|undefined;
 setAdsStatus((daily?(daily.ok?'CPC по SKU за '+daily.day+': '+String(daily.rows_saved??0)+' строк, '+displayNumber(Number(daily.expense_rub??0),"amount")+' ₽. ':'Оперативная реклама: '+String(daily.error??'ошибка')+'. '):'')+
  'История кампаний: '+String(j.phase??j.error??'неизвестно')+'. Загружено отчётов: '+String(j.reports_processed??0)+'.');
 if(daily?.ok||['report_saved','complete','already_cached'].includes(String(j.phase))){clearFinanceSeries();void load();}}catch(e){setAdsStatus(String(e));setAdsErrors(old=>({...old,[appliedKey]:e instanceof Error?e.message:String(e)}))}finally{setAdsBusy(false)}}}>{adsBusy?'Выгружаем рекламу…':'Продолжить рекламу Ozon'}</button>

@@ -1,3 +1,4 @@
+import { workActor } from "@/lib/workspace/server";
 import {
   NextRequest,
   NextResponse,
@@ -191,6 +192,8 @@ export async function POST(
   }
 
 ) {
+  const operator = await workActor();
+  if (!operator?.scope.role || !["ved"].includes(operator.scope.role)) return Response.json({ok:false,error:"Недостаточно прав"},{status:403});
 
   try {
 
@@ -295,11 +298,7 @@ export async function POST(
     }
 
 
-    const actorRole =
-      body.actorRole
-        ?.trim()
-      ||
-      "ved";
+    const actorRole = operator.scope.role==="ved" ? "ved" : "analytics";
 
 
     // ========================================================
@@ -348,10 +347,7 @@ export async function POST(
                 p_actor_name:
                   actorName,
 
-                p_actor_user_id:
-                  body.actorUserId
-                  ??
-                  null,
+                p_actor_user_id: operator.id,
 
                 p_actor_role:
                   actorRole,

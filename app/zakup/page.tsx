@@ -1,3 +1,4 @@
+import { workScope } from "@/lib/workspace/server";
 import PageHeader from "../ui/PageHeader";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { ChinaPlanningUnavailable, procurementDay, readChinaPlanProducts } from "@/lib/procurement/china-data";
@@ -30,6 +31,7 @@ function stamp(value?: string) {
 }
 
 export default async function ZakupPage() {
+  const {role}=await workScope();
   const { data, error } = await createAdminClient().rpc("get_china_dashboard");
   const dashboard = data as { run: Run | null; items: ZakupTableItem[] } | null;
   const run = dashboard?.run;
@@ -75,7 +77,7 @@ export default async function ZakupPage() {
         calculation={<>
           <div className="zakup-v2-action-controls">
             <ZakupCalculationInfo />
-            <ZakupCalculateButton />
+            {(role==="analyst"||role==="manager") && <ZakupCalculateButton />}
           </div>
           <div className="china-plan-freshness">
             <strong>Последний расчёт: {stamp(run?.calculated_at)}</strong>

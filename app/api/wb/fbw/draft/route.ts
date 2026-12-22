@@ -49,9 +49,9 @@ export async function POST(req:NextRequest){
   }
   const db=createAdminClient();
   const {data:access,error:accessError}=await db.from("app_user_access")
-    .select("admin_level,is_blocked").eq("user_id",user.id).maybeSingle();
+    .select("system_role,category_marketplace,is_blocked").eq("user_id",user.id).maybeSingle();
   if(accessError||!access||access.is_blocked||
-     !["admin","senior_admin"].includes(access.admin_level??""))
+     access.system_role!=="procurement")
     return respond({ok:false,error:"Недостаточно прав для создания поставок WB"},403);
   if(!(await getIntegrationSecret("wb_supplies_api_token")))
     return respond({ok:false,error:"Для создания черновика настройте в Vercel Production переменную WB_SUPPLIES_API_TOKEN. Нужен токен WB с правами записи в категории «Поставки»; текущий WB_READ_TOKEN для синхронизации не заменяет этот токен."},503);

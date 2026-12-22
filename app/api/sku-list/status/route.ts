@@ -1,7 +1,8 @@
+import { workScope } from "@/lib/workspace/server";
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { globalFlags, localStatuses, markets, type GlobalFlag, type LocalStatus } from "@/lib/sku-list/model";
-import { skuListUser } from "@/lib/sku-list/server";
+import { skuListUser, readSkuCatalog } from "@/lib/sku-list/server";
 import { savedStatus } from "@/lib/usage/server";
 
 export async function POST(request: NextRequest) {
@@ -15,6 +16,8 @@ export async function POST(request: NextRequest) {
   const master = typeof body?.masterCode === "string" ? body.masterCode.trim() : "";
   if (!master || master.length > 80) return NextResponse.json({ error: "Укажите ЕНОТ" }, { status: 400 });
 
+  const {market}=await workScope();
+  if (market && (body?.marketplace!==market || body.flag!==undefined || !(await readSkuCatalog()).some(c=>c.marketplace===market && c.enot===master))) return NextResponse.json({error:"Недостаточно прав"},{status:403});
   const db = createAdminClient();
   let error;
   if (globalFlags.includes(body.flag as GlobalFlag) && typeof body.enabled === "boolean") {

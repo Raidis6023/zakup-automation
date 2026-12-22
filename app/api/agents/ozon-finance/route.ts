@@ -1,3 +1,4 @@
+import { finance,scopeFor } from "@/lib/workspace/policy";
 import {enotLinks,enotPrices} from "../../../../lib/enot-finance";
 import { getOzonCredentials } from "../../../../lib/integrations/secrets";
 import { randomUUID } from "node:crypto";
@@ -121,7 +122,7 @@ function uniqSkus(row: Entry): string[] {
   ];
   return Array.from(new Set(candidates.map(x => String(x ?? "").trim()).filter(x => x && x !== "0")));
 }
-async function requireFinanceAccess() {
+async function requireFinanceAccess(write=false) {
   const session = await createClient();
   const { data: verified, error } = await session.auth.getClaims();
   const claims = verified?.claims;
@@ -129,10 +130,10 @@ async function requireFinanceAccess() {
   if (error || !user) return null;
   // app_user_access is intentionally blocked by RLS for browser sessions.
   // Verify JWT first, then resolve permissions on the trusted server client.
-  const admin = createAdminClient();
+  const admin = createAdminClient(user.id);
   const { data: rights, error: rightsError } = await admin
-    .from("app_user_access").select("admin_level,is_blocked").eq("user_id", user.id).maybeSingle();
-  if (rightsError || !rights || rights.is_blocked || !["admin", "senior_admin"].includes(rights.admin_level ?? "")) return null;
+    .from("app_user_access").select("admin_level,system_role,category_marketplace,is_blocked").eq("user_id", user.id).maybeSingle();
+  if (rightsError || !rights || rights.is_blocked || !finance(scopeFor(rights), "ozon", write)) return null;
   return admin;
 }
 async function ozonPost<T>(path: string, body: unknown): Promise<T> {
@@ -863,7 +864,7 @@ export async function GET(request: NextRequest) {
   } catch (e) { return fail(e, 400); }
 }
 export async function POST(request: NextRequest) {
-  const db = await requireFinanceAccess();
+  const db = await requireFinanceAccess(true);
   if (!db) return fail("Доступ к финансовым данным разрешён только администраторам", 403);
   try {
     const payload = await request.json() as Record<string, unknown>;

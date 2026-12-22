@@ -11,6 +11,6 @@ export async function GET(request:NextRequest){
  return NextResponse.json(result,{status:result.ok?200:503,headers:{'Cache-Control':'no-store'}});
 }
 export async function POST(request:NextRequest){
- try{await financeAccess();return GET(new NextRequest(request.url,{headers:{authorization:'Bearer '+process.env.CRON_SECRET}}));}
+ try{await financeAccess(undefined, "ozon", true);return GET(new NextRequest(request.url,{headers:{authorization:'Bearer '+process.env.CRON_SECRET}}));}
  catch(e){return NextResponse.json({ok:false,error:e instanceof Error?e.message:'Нет доступа'},{status:403});}
 }

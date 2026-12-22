@@ -1,0 +1,12 @@
+.prices {
+  margin-block:var(--ui-space-3);padding:var(--ui-space-3);
+  background:var(--ui-theme-surface);border:1px solid var(--ui-theme-border);
+  border-radius:var(--ui-control-radius);color:var(--ui-theme-text);font:var(--ui-font-control);
+}
+.prices summary {cursor:pointer;font-weight:600}
+.prices details[open] summary {margin-bottom:var(--ui-space-3)}
+.row {display:flex;align-items:center;flex-wrap:wrap;gap:var(--ui-space-2);padding-block:var(--ui-space-3);border-top:1px solid var(--ui-theme-border)}
+.row>div {flex:1 1 150px;overflow-wrap:anywhere}
+.row input {color:inherit;min-height:32px;border-radius:var(--ui-control-radius);background:var(--ws-page);border:1px solid var(--ui-theme-border);padding-inline:8px}
+.prices p,.row>div>div {color:var(--ui-theme-muted)}
+.row span {font-variant-numeric:tabular-nums}

@@ -64,7 +64,7 @@ async function executeSchedulerGet(req:NextRequest){
 }
 
 export async function POST(req:NextRequest){try{
- await financeAccess();const secret=process.env.CRON_SECRET;
+ await financeAccess(undefined, "yandex", true);const secret=process.env.CRON_SECRET;
  if(!secret)return NextResponse.json({error:'Не настроен CRON_SECRET'},{status:503});
  const body=await req.json() as {from?:string;to?:string};
  const url=new URL(req.url);

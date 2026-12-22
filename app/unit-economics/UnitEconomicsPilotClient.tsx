@@ -1,5 +1,7 @@
 "use client";
 
+import PriceInbox from "../analytics/new-products/PriceInbox";
+import {useUnitMarket} from "../WorkAccess";
 import { displayNumber, exactNumber } from "@/lib/number-display";
 import SettingsIcon from "../ui/SettingsIcon";
 import {useEffect,useMemo,useRef,useState,type MouseEvent} from "react";
@@ -269,7 +271,8 @@ const metricColumns = [
 export default function UnitEconomicsPilotClient(){
  const [settingsOpen, setSettingsOpen] = useState(false);
  const [hiddenColumns, setHiddenColumns] = useState<string[]>([]);
- const [market,setMarket]=useState<Marketplace>("ozon");
+ const own=useUnitMarket();
+ const [market,setMarket]=useState<Marketplace>(own??"ozon");
  const [selected,setSelected]=useState<Record<Marketplace,ModelKey>>({ozon:"ozon-fbo",wb:"wb-fbw",ym:"ym-fby"});
  const [search,setSearch]=useState("");
  const [photoPreview,setPhotoPreview]=useState<PhotoPreview|null>(null);
@@ -309,6 +312,7 @@ export default function UnitEconomicsPilotClient(){
  // Backfill already imported items once per saved VED version.
  // The server replays original 40HQ/MOQ costs, so the +15% is never compounded.
  useEffect(()=>{
+  if(!canClassify)return;
   const pending=new Map<string,{sourceType:"whole"|"single";sourceVersionId:string}>();
   for(const item of vedProducts){
    if(!item.source_version_id||!["whole","single"].includes(item.source_type))continue;
@@ -340,7 +344,7 @@ export default function UnitEconomicsPilotClient(){
    }
   })();
   return()=>{cancelled=true};
- },[vedProducts]);
+ },[vedProducts,canClassify]);
  // Scan all saved products once per page opening, independent of filtering and the refresh timer.
  useEffect(()=>{
   if(!canClassify||costUpdating||vedBusy)return;
@@ -409,6 +413,7 @@ export default function UnitEconomicsPilotClient(){
   void (async()=>{
    try{
     const result=await refresh();
+    if(!canClassify)return;
     for(const offerId of result.missingOfferIds||[]){
      if(controller.signal.aborted)return;
      if(attemptedPhotoOffers.current.has(offerId))continue;
@@ -534,12 +539,13 @@ export default function UnitEconomicsPilotClient(){
      {loadingMetrics?"Загрузка MPStats…":classifying?"Подбор категорий…":"Проверить категории"}
     </button>}
     <button className="unit-button" type="button" disabled={vedLoading||vedBusy} onClick={()=>{setVedLoading(true);setVedRevision(x=>x+1)}}>Обновить</button>
-    <button className="unit-button" type="button" disabled={vedBusy||classifying} onClick={()=>void reloadPendingVed()}>
+    {canClassify&&<button className="unit-button" type="button" disabled={vedBusy||classifying} onClick={()=>void reloadPendingVed()}>
      {vedBusy?"Синхронизация…":"Загрузить из ВЭД"}
-    </button>
+    </button>}
    </div>
   </div>
 
+  <PriceInbox onChange={()=>setVedRevision(n=>n+1)}/>
   {classError&&<p className="unit-pilot-error" role="alert">{classError}</p>}
   {classStatus&&<p className="unit-pilot-notice" role="status">{classStatus}</p>}
   {vedError&&<p className="unit-pilot-error" role="alert"><strong>Синхронизация ВЭД:</strong> {vedError}</p>}

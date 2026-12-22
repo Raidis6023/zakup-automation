@@ -11,7 +11,7 @@ const valid=(day:string)=>/^\d{4}-\d{2}-\d{2}$/.test(day)&&
  * changes campaign accounting, or exposes Ozon credentials. */
 export async function GET(request:NextRequest){
  try{
-  const db=await financeAccess();
+  const db=await financeAccess(undefined, "ozon", false);
   const from=request.nextUrl.searchParams.get('from')??'';
   const to=request.nextUrl.searchParams.get('to')??'';
   const span=Date.parse(to+'T00:00:00Z')-Date.parse(from+'T00:00:00Z');

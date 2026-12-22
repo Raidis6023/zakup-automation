@@ -10,7 +10,7 @@ const reply=(value:unknown,status=200)=>Response.json(value,{status,headers:{'Ca
 export async function POST(req:Request){
  if(req.headers.get('sec-fetch-site')!=='same-origin'||!req.headers.get('content-type')?.startsWith('application/json'))
   return reply({error:'Откройте настройки финансиста.'},403);
- const session=await financeSession().catch(()=>null);
+ const session=await financeSession("ozon",true).catch(()=>null);
  if(!session)return reply({error:'Нужны права администратора.'},403);
  const {db}=session;
  const {from,to,after=''}=await req.json().catch(()=>null)??{};

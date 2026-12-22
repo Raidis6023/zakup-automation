@@ -1,3 +1,4 @@
+import {workScope} from "@/lib/workspace/server";
 import { getOzonCredentials } from "@/lib/integrations/secrets";
 import { inspectPilotReport, type PilotReport } from "@/lib/ozon/repricer-pilot";
 import { busyResponse, exclusiveOperation } from "@/lib/server/operation-guard";
@@ -124,7 +125,7 @@ export async function POST(request: Request) {
 
   const { data, error } = await session.rpc("app_get_my_profile");
   const profile = Array.isArray(data) ? data[0] : data;
-  if (error || !profile?.has_admin_access) {
+  if (error || !profile || (await workScope()).market!=="ozon") {
     return Response.json({ error: "Запуск доступен администратору" }, { status: 403 });
   }
 

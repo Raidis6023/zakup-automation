@@ -11,7 +11,7 @@ export default async function FinanceWorkspace({ market, children }: {
 }) {
   let scope: string;
   try {
-    const { userId, sessionId } = await financeSession();
+    const { userId, sessionId } = await financeSession(market);
     scope = createHash("sha256").update(userId + ":" + sessionId).digest("hex");
   } catch (error) {
     if (market === "yandex") redirect(marketplaceHref("yandex-market", "sales"));

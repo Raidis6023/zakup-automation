@@ -33,11 +33,12 @@ function sum(values: (number | null)[]) {
   return numeric.length ? numeric.reduce((total, value) => total + value, 0) : null;
 }
 
-export default function SkuListTabsClient({ catalog, initialFrom, initialTo }: {
+export default function SkuListTabsClient({ catalog, initialFrom, initialTo, marketScope }: {
+  marketScope?:Market|null;
   catalog: CatalogArticle[] | null; initialFrom: string; initialTo: string;
 }) {
   const [cards, setCards] = useState(catalog ?? emptyCatalog);
-  const [activeTab, setActiveTab] = useState<"all" | Market>("all");
+  const [activeTab, setActiveTab] = useState<"all" | Market>(marketScope??"all");
   const [from, setFrom] = useState(initialFrom);
   const [to, setTo] = useState(initialTo);
   const [period, setPeriod] = useState<{ from: string; to: string; metrics: PeriodMetrics } | null>(null);
@@ -227,7 +228,7 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo }: {
     <section className="sku-list-table-shell" aria-label="Артикулы в наличии">
       <div className="sku-list-toolbar">
         <div className="sku-list-tabs" aria-label="Площадки">
-          {[{ id: "all", label: "Все площадки" }, ...markets].map(market => {
+          {[{ id: "all", label: "Все площадки" }, ...markets].filter(market=>!marketScope || market.id===marketScope).map(market => {
             const id = market.id as typeof activeTab;
             return <button type="button" key={id} aria-pressed={activeTab === id}
               className={`sku-list-tab sku-list-tab--${id === "yandex_market" ? "yandex" : id}${activeTab === id ? " sku-list-tab--active" : ""}`}
@@ -358,13 +359,13 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo }: {
               </div>;
             })}
           </div>
-          <div className="sku-list-flags" role="group" aria-label="FBS и сезонность">
+          {!marketScope && <div className="sku-list-flags" role="group" aria-label="FBS и сезонность">
             {globalFlags.map(flag => <label key={flag}>
               <input type="checkbox" checked={statusFlags.includes(flag)} disabled={!statusEnot || saving !== null}
                 onChange={event => { if (statusEnot) void save(statusEnot, { flag, enabled: event.target.checked }); }} />
               {flag}
             </label>)}
-          </div>
+          </div>}
           {!statusEnot && <p className="sku-list-status-note">Чтобы изменить статусы и признаки, привяжите товар к ЕНОТу.</p>}
           {statusError && <p className="sku-list-status-error" role="alert">{statusError}</p>}
         </article>}

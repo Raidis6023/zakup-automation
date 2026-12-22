@@ -1,5 +1,6 @@
 "use client";
 
+import { roleCaption } from "@/lib/workspace/policy";
 import { clearReportView } from "./manager/report-session";
 import { clearFinanceViews } from "./components/finance/finance-view";
 import WorkspaceSearch from "./ui/WorkspaceSearch";
@@ -2693,9 +2694,7 @@ export default function HomeHeaderActions({ onAdminAccess }: {onAdminAccess?: (a
 
 
   const profileRoleName =
-    currentProfile
-      ?.role_name
-      ?.trim()
+    roleCaption(currentProfile?.role_name?.trim())
     ||
     (
       profileLoading

@@ -32,7 +32,7 @@ function getAdminSupabaseConfig() {
 }
 
 
-export function createAdminClient() {
+export function createAdminClient(actorId?:string) {
 
   const {
     supabaseUrl,
@@ -50,7 +50,7 @@ export function createAdminClient() {
         persistSession: false,
         detectSessionInUrl: false,
       },
-      global: { fetch: getServerSupabaseFetch() },
+      global: { fetch: getServerSupabaseFetch(), ...(actorId ? {headers:{"x-work-actor":actorId}} : {}) },
     }
   );
 

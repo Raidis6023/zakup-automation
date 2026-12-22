@@ -8,7 +8,7 @@ const reply=(value: unknown,status=200)=>Response.json(value,{status,headers:{"C
 export async function POST(request: NextRequest) {
   if(request.headers.get("sec-fetch-site")!=="same-origin" ||
     !request.headers.get("content-type")?.startsWith("application/json")) return reply({error:"Откройте форму на сайте."},403);
-  const session=await financeSession().catch(()=>null);
+  const session=await financeSession("ozon",true).catch(()=>null);
   if(!session) return reply({error:"Нужен доступ администратора к финансам."},403);
   if(Number(request.headers.get("content-length"))>2000000)return reply({error:"Пакет превышает 2 МБ."},413);
   const body=await request.json().catch(()=>null);

@@ -361,7 +361,7 @@ assert.match(ratesPage,/components\/finance\/finance-workspace\.css/);
 assert.doesNotMatch(ratesEditor,/rates\.length\+" master_code"|filtered\.slice\(0,150\)/);
 assert.match(ratesEditor,/<Button variant="secondary" className="ozf-rates-upload"/);
 assert.match(ratesEditor,/fileInput\.current\?\.click\(\)/);
-assert.match(ratesEditor,/type="file" accept="\.xlsx,\.xls" hidden disabled=\{busy\}/);
+assert.match(ratesEditor,/type="file" accept="\.xlsx,\.xls" hidden disabled=\{!mayWrite \|\| busy\}/);
 assert.match(ratesEditor,/if\(file\)void uploadWorkbook\(file\)/);
 assert.match(ratesEditor,/action:"importWorkbook",rows,valid_from:effectiveDate/);
 assert.match(ratesEditor,/action:"saveProduct",master_code:current.master_code/);

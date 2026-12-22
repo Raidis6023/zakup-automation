@@ -1,15 +1,15 @@
-import { financeSession } from "@/lib/yandex/finance-access";
+import Link from "next/link";
+import { workActor } from "@/lib/workspace/server";
+import { workScope } from "@/lib/workspace/server";
+import { homeWidgets } from "@/lib/workspace/policy";
 import HomeMarketplaceCards from "./HomeMarketplaceCards";
 
 export const dynamic = "force-dynamic";
 
 export default async function Home() {
-  // Use the same access rules and Krasnoyarsk reporting day as Management.
-  const accessError = await financeSession().then(() => "", (error: unknown) =>
-    error instanceof Error && /Недостаточно прав|Требуется авторизация/.test(error.message)
-      ? "Нет доступа к финансовой аналитике."
-      : "Не удалось проверить доступ к финансам. Обновите страницу."
-  );
+  const widgets=homeWidgets(await workScope());
+  const actor=await workActor();
+  const pending=actor?.scope.role==="analyst" ? (await actor.db.from("unit_price_versions").select("id",{count:"exact",head:true}).eq("state","sent")).count : 0;
   const yesterday = new Date(Date.now() + 7 * 3600000 - 86400000).toISOString().slice(0, 10);
 
   return (
@@ -17,10 +17,11 @@ export default async function Home() {
       <div className="home-title-row">
         <div>
           <h1>Главная страница</h1>
+          {pending ? <Link href="/analytics/new-products">Предложения к проверке · {pending}</Link> : null}
           <p>Основные рабочие пространства и быстрый доступ к разделам системы</p>
         </div>
       </div>
-      <HomeMarketplaceCards yesterday={yesterday} accessError={accessError} />
+      {widgets.length>0 && <HomeMarketplaceCards yesterday={yesterday} accessError="" widgets={widgets} />}
     </section>
   );
 }

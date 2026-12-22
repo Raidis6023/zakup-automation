@@ -1,3 +1,4 @@
+import { finance,scopeFor } from "@/lib/workspace/policy";
 import {NextRequest,NextResponse} from 'next/server';
 import {createClient} from '../../../../lib/supabase/server';
  import {createAdminClient} from '../../../../lib/supabase/admin';
@@ -11,8 +12,8 @@ function amount(value:unknown):number|null{
 export async function POST(req:NextRequest){try{
  const client=await createClient(),{data:{user}}=await client.auth.getUser();
  if(!user)return NextResponse.json({error:'Требуется авторизация'},{status:401});
- const db=createAdminClient();const rights=await db.from('app_user_access').select('admin_level,is_blocked').eq('user_id',user.id).maybeSingle();
- if(rights.error||!rights.data||rights.data.is_blocked||!['admin','senior_admin'].includes(rights.data.admin_level??''))
+ const db=createAdminClient(user.id);const rights=await db.from('app_user_access').select('admin_level,system_role,category_marketplace,is_blocked').eq('user_id',user.id).maybeSingle();
+ if(rights.error||!rights.data||rights.data.is_blocked||!finance(scopeFor(rights.data), "wb", true))
   return NextResponse.json({error:'Недостаточно прав'},{status:403});
  const obj=await req.json(),nm_id=String(obj.nm_id??'').trim(),valid_from=String(obj.valid_from??'');
  if(!/^\d{1,20}$/.test(nm_id)||!/^\d{4}-\d{2}-\d{2}$/.test(valid_from)||!Number.isFinite(Date.parse(valid_from+'T00:00:00Z'))||new Date(valid_from+'T00:00:00Z').toISOString().slice(0,10)!==valid_from)

@@ -1,3 +1,4 @@
+import { finance,scopeFor } from "@/lib/workspace/policy";
 import { reconcileInvoices } from "../../../../lib/wb/invoice-versions";
 import { recoveryStart, earlierRecoveryEnd, financeDays } from "@/lib/server/november-finance-recovery";
 import { exclusiveOperation } from "@/lib/server/operation-guard";
@@ -26,8 +27,8 @@ const json=(body:object,status=200)=>NextResponse.json(body,{status,headers:{'Ca
 async function adminAccess(){
  const session=await createClient();const {data:{user}}=await session.auth.getUser();
  if(!user)throw Error('Требуется авторизация');
- const db=createAdminClient();const {data,error}=await db.from('app_user_access').select('admin_level,is_blocked').eq('user_id',user.id).maybeSingle();
- if(error||!data||data.is_blocked||!['admin','senior_admin'].includes(data.admin_level??''))throw Error('Недостаточно прав для финансовой аналитики');
+ const db=createAdminClient();const {data,error}=await db.from('app_user_access').select('admin_level,system_role,category_marketplace,is_blocked').eq('user_id',user.id).maybeSingle();
+ if(error||!data||data.is_blocked||!finance(scopeFor(data), "wb", true))throw Error('Недостаточно прав для финансовой аналитики');
 }
 
 async function request(url:string,token:string,init?:RequestInit,mark204=false,timeout=45000){

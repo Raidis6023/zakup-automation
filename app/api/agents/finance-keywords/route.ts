@@ -18,7 +18,7 @@ const current=(x:unknown):number|null=>{const d=n(x);return d!==null?d:x&&typeof
 const rate=(a:number|null,b:number|null):number|null=>a!==null&&b!==null&&b>0?Math.round(a/b*10000)/100:null;
 const normalize=(x:string)=>x.toLowerCase().replace(/ё/g,'е').replace(/\s+/g,' ').trim();
 export async function GET(req:NextRequest){try{
- await financeAccess();
+ await financeAccess(undefined, req.nextUrl.searchParams.get("market"), false);
  const p=req.nextUrl.searchParams,market=p.get('market')??'',article=p.get('article')?.trim()??'',from=p.get('from')??'',to=p.get('to')??'';
  if(!['wb','ozon','yandex'].includes(market)||!article||article.length>170||!validDate(from)||!validDate(to)||to<from||Date.parse(to)-Date.parse(from)>30*86400000)
   return NextResponse.json({error:'Укажите маркетплейс, артикул и период до 31 дня'},{status:400});

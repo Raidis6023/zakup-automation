@@ -1,3 +1,4 @@
+import { roleCaption } from "@/lib/workspace/policy";
 import PageHeader from "../ui/PageHeader";
 import {
   redirect,
@@ -243,7 +244,7 @@ export default async function ProfilePage() {
                   "profile-role"
               >
                 {
-                  profile.role_name
+                  roleCaption(profile.role_name)
                 }
               </div>
 
@@ -316,7 +317,7 @@ export default async function ProfilePage() {
                     "profile-value"
                 >
                   {
-                    profile.role_name
+                    roleCaption(profile.role_name)
                   }
                 </span>
 

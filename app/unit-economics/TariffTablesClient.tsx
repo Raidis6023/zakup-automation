@@ -1,4 +1,5 @@
 "use client";
+import {useUnitMarket} from "../WorkAccess";
 import CommissionTable from "./CommissionTable";
 import { UnitEconomicsFilters } from "./UnitEconomicsControls";
 import {useEffect,useMemo,useState} from "react";
@@ -17,7 +18,8 @@ function merge(market:Marketplace,kind:"commissions"|"logistics",payloads:Tariff
 }
 export default function TariffTablesClient({initialKind}:{initialKind:"commissions"|"logistics"}){
  const [kind,setKind]=useState(initialKind);
- const [market,setMarket]=useState<Marketplace>("ozon");
+ const own=useUnitMarket();
+ const [market,setMarket]=useState<Marketplace>(own??"ozon");
  const [loading,setLoading]=useState(true);
  const [data,setData]=useState<TariffPayload[]>([]);
  const [error,setError]=useState("");
@@ -65,12 +67,12 @@ export default function TariffTablesClient({initialKind}:{initialKind:"commissio
   {kind==="commissions"&&market!=="wb"?<CommissionTable key={market} market={market} analyst={analyst}/>:<>
   <div className="unit-table-toolbar"><div className="unit-table-title">{kind==="commissions"?"Комиссии по категориям":"Логистика и хранение"} <span>{rows.length} строк</span></div><div className="unit-toolbar-right"><input className="workspace-search-field" value={search} onChange={e=>setSearch(e.target.value)} aria-label="Поиск по тарифам"/></div></div>
   {loading?<p className="unit-loading">Загружаю справочники...</p>:error?<p className="unit-warning">{error}</p>:<div className="unit-table-scroller"><table className="unit-data-table"><thead><tr>{view.columns.map((c,i)=><th key={i}>{c}</th>)}</tr></thead><tbody>{rows.map((row,i)=><tr key={i}>{row.map((v,j)=><td key={j}>{v}</td>)}</tr>)}{!rows.length&&<tr><td colSpan={view.columns.length}>Нет данных</td></tr>}</tbody></table></div>}
-  <div className="unit-import-section"><h2>Загрузка файлов тарифов {MARKET_NAMES[market]}</h2><p>Форматы исходных выгрузок площадок. Сначала проверяется структура файла; существующие тарифы при выборе файла не изменяются.</p>
+  {analyst && <div className="unit-import-section"><h2>Загрузка файлов тарифов {MARKET_NAMES[market]}</h2><p>Форматы исходных выгрузок площадок. Сначала проверяется структура файла; существующие тарифы при выборе файла не изменяются.</p>
   <div className="unit-upload-buttons"><label className="unit-upload"><span>Загрузить файл {MARKET_NAMES[market]}</span><small>{market==="wb"?"XLSX / CSV; PDF проверяется отдельно":"XLSX / CSV"}</small><input type="file" accept={market==="wb"?".xlsx,.xls,.csv,.pdf":".xlsx,.xls,.csv"} onChange={handleFile} disabled={busy}/></label></div>
   {busy&&<p role="status">Читаю файл...</p>}
   {fileError&&<p className="unit-warning" role="alert">{fileError}</p>}
   {preview&&<div className="unit-preview"><b>Файл: {preview.name}</b><p>Строк: {preview.rows}, столбцов: {preview.columns}. Предварительная проверка выполнена. <strong>Новые комиссии ещё не применены.</strong></p><div className="unit-table-scroller"><table className="unit-data-table"><tbody>{preview.sample.map((row,i)=><tr key={i}>{row.slice(0,10).map((v,j)=><td key={j}>{v}</td>)}</tr>)}</tbody></table></div><p>{analyst?"Окончательное обновление следует выполнять после сверки ставок в исходной Google-таблице.":"Обновление тарифов доступно только роли «Аналитик»."}</p></div>}
-  </div>
+  </div>}
   </>}
  </section>;
 }

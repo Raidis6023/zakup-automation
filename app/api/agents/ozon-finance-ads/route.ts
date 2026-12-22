@@ -141,7 +141,7 @@ async function executeSchedulerGet(request:NextRequest){
 /** Load exactly the historical campaign period the user selected, not yesterday. */
 export async function POST(request:NextRequest){
  try{
-  await financeAccess();
+  await financeAccess(undefined, "ozon", true);
   const secret=process.env.CRON_SECRET;
   if(!secret)return NextResponse.json({error:'Не настроен CRON_SECRET'},{status:503});
   const body=await request.json().catch(()=>({})) as {from?:string;to?:string};

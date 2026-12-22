@@ -1,5 +1,6 @@
 "use server";
 
+import { workScope } from "@/lib/workspace/server";
 import { revalidatePath } from "next/cache";
 import { POST as runExistingOzonDailySync } from "../api/ozon/daily-sync/route";
 import { GET as getOzonSyncStates } from "../api/ozon-sync-state/route";
@@ -42,6 +43,8 @@ function cronIsReserved(now: Date) {
 }
 
 export async function refreshAllOzonData(): Promise<OzonManualSyncResult> {
+  const actor=await workScope();
+  if(actor.role!=="procurement" && actor.market!=="ozon") return {ok:false,message:"Недостаточно прав"};
   if (cronIsReserved(new Date())) {
     return { ok: false, message: "Сейчас работает окно ежедневного обновления Ozon. Повторите попытку после 06:00 по Красноярску." };
   }
