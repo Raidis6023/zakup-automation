@@ -59,5 +59,5 @@ test("Common hot finance and units routes verify claims and enforce existing ser
   "app/api/agents/wb-finance/route.ts",
   "app/api/unit-economics/prospective/route.ts",
   "lib/ved-calculation/server-access.ts"
- ])assert.ok(read(f).includes("app_user_access"),f+" must still check roles");
+ ])assert.ok(read(f).includes(f.includes("prospective")?"app_user_access":"work_role_access"),f+" must still check roles");
 });

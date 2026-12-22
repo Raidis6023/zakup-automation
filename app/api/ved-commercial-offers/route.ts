@@ -25,7 +25,7 @@ function validSignature(bytes:Uint8Array,ext:string){
 }
 export async function GET(request:Request){
  try{
-  const {admin}=await requireVedAccess();
+  const {admin}=await requireVedAccess(false,"offers");
   const url=new URL(request.url),itemId=url.searchParams.get("item"),download=url.searchParams.get("download");
   const wholeOfferId=url.searchParams.get("offerId");
   if(wholeOfferId){
@@ -80,7 +80,7 @@ export async function GET(request:Request){
 }
 export async function POST(request:Request){
  try{
-  const {admin,user}=await requireVedAccess(true);
+  const {admin,user}=await requireVedAccess(true,"offers");
   const url=new URL(request.url);
   const action=url.searchParams.get("action");
   const payload=await request.json() as Record<string,unknown>;

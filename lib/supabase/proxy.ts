@@ -824,8 +824,8 @@ export async function updateSession(
 
 
   if (!isPublicRoute && normalizedPathname!=="/api/usage" && normalizedPathname!=="/api/home/sync-notifications") {
-    const {data:row,error}=await createAdminClient().from("app_user_access")
-      .select("system_role,category_marketplace,admin_level,is_blocked")
+    const {data:row,error}=await createAdminClient().from("work_role_access")
+      .select("system_role,category_marketplace,admin_level,is_blocked,permissions")
       .eq("user_id",user.id).maybeSingle();
     if(error) return temporaryAuthUnavailable(isApiRoute,supabaseResponse);
     const scope=scopeFor(row);

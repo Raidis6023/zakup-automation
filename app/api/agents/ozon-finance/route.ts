@@ -133,7 +133,7 @@ async function requireFinanceAccess(write=false) {
   // Verify JWT first, then resolve permissions on the trusted server client.
   const admin = createAdminClient(user.id);
   const { data: rights, error: rightsError } = await admin
-    .from("app_user_access").select("admin_level,system_role,category_marketplace,is_blocked").eq("user_id", user.id).maybeSingle();
+    .from("work_role_access").select("system_role,category_marketplace,admin_level,is_blocked,permissions").eq("user_id", user.id).maybeSingle();
   if (rightsError || !rights || rights.is_blocked || !finance(scopeFor(rights), "ozon", write)) return null;
   return admin;
 }

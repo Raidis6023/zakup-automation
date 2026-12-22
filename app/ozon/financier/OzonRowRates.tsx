@@ -1,11 +1,12 @@
 'use client';
+import { finance } from "@/lib/workspace/policy";
 import {useWork} from "@/app/WorkAccess";
 import { DateField } from "@/app/ui/WorkspaceDateFields";
 import { FINANCE_TARIFF_EFFECTIVE_FROM } from '@/lib/finance-tariff-date';
 import {useEffect,useState} from 'react';
 type Rate={master_code:string;valid_from:string;unit_cost_rub:number};
 export default function OzonRowRates({master,onSaved}:{master:string|null;onSaved:()=>void|Promise<void>}){
- const mayWrite=useWork().market==="ozon";
+ const mayWrite=finance(useWork(),"ozon",true);
 
  const [date,setDate]=useState<string>(FINANCE_TARIFF_EFFECTIVE_FROM),[cost,setCost]=useState(''),[mayak,setMayak]=useState(''),[costs,setCosts]=useState<Rate[]>([]),[mayaks,setMayaks]=useState<Rate[]>([]),[manager,setManager]=useState(''),[loaded,setLoaded]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
  useEffect(()=>{if(!master)return;setLoaded(false);let live=true;fetch('/api/agents/ozon-finance?mode=rateHistory&master_code='+encodeURIComponent(master),{cache:'no-store'}).then(async r=>{const data=await r.json();if(!r.ok||!data.ok)throw Error(data.error??'Не удалось загрузить тарифы');if(live){setCosts(data.costs);setMayaks(data.mayak);setManager(data.manager??'');setLoaded(true);}}).catch(e=>{if(live)setMessage(e.message);});return()=>{live=false}},[master]);

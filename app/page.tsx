@@ -1,3 +1,4 @@
+import { level } from "@/lib/workspace/policy";
 import { randomUUID } from "node:crypto";
 import "./home-charts.css";
 import Link from "next/link";
@@ -11,7 +12,7 @@ export const dynamic = "force-dynamic";
 export default async function Home() {
   const widgets=homeWidgets(await workScope());
   const actor=await workActor();
-  const pending=actor?.scope.role==="analyst" ? (await actor.db.from("unit_price_versions").select("id",{count:"exact",head:true}).eq("state","sent")).count : 0;
+  const pending=actor?.scope.role==="analyst" && level(actor.scope,"analytics") ? (await actor.db.from("unit_price_versions").select("id",{count:"exact",head:true}).eq("state","sent")).count : 0;
   // Share daily requests within this dashboard only, never across logins.
   const scope = randomUUID();
   const yesterday = new Date(Date.now() + 7 * 3600000 - 86400000).toISOString().slice(0, 10);

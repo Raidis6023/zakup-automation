@@ -1,3 +1,4 @@
+import { marketLevel, scopeFor } from "@/lib/workspace/policy";
 import "server-only";
 import {NextResponse} from "next/server";
 import {createClient} from "../../../../../lib/supabase/server";
@@ -19,10 +20,9 @@ export async function GET(){
   const {data:{user}}=await auth.auth.getUser();
   if(!user)return response({ok:false,error:"Требуется авторизация"},401);
   const db=createAdminClient();
-  const {data:access,error:accessError}=await db.from("app_user_access")
-    .select("system_role,category_marketplace,is_blocked").eq("user_id",user.id).maybeSingle();
-  if(accessError||!access||access.is_blocked||
-     !(["procurement","manager"].includes(access.system_role) || (access.system_role==="category_manager" && access.category_marketplace==="wildberries"))){
+  const {data:access,error:accessError}=await db.from("work_role_access")
+    .select("system_role,category_marketplace,is_blocked,permissions").eq("user_id",user.id).maybeSingle();
+  if(accessError || marketLevel(scopeFor(access),"wb","supplies")<1){
     return response({ok:false,error:"Недостаточно прав для просмотра черновиков WB"},403);
   }
   try{

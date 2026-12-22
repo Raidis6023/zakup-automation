@@ -23,8 +23,8 @@ async function getAdmin(request?: NextRequest): Promise<Supabase | null> {
   const { data: { user }, error } = await session.auth.getUser();
   if (error || !user) return null;
   const db = createAdminClient();
-  const { data: access, error: accessError } = await db.from("app_user_access")
-    .select("admin_level,system_role,category_marketplace,is_blocked").eq("user_id", user.id).maybeSingle();
+  const { data: access, error: accessError } = await db.from("work_role_access")
+    .select("system_role,category_marketplace,admin_level,is_blocked,permissions").eq("user_id", user.id).maybeSingle();
   if (accessError || !access || access.is_blocked ||
     !finance(scopeFor(access), "ozon", true)) return null;
   return db;

@@ -1,4 +1,5 @@
 'use client';
+import { finance } from "@/lib/workspace/policy";
 import {useWork} from "@/app/WorkAccess";
 import { displayNumber } from "@/lib/number-display";
 import {useFinanceState} from '../../components/finance/finance-view';
@@ -28,14 +29,14 @@ const totalStock=(r:Row)=>[r.marketplaceStock,r.mainStock,r.oxStock].every(v=>v!
 const defs=[['master_code','Код товара'],['manager','КМ'],['article','Артикул'],['result','Прибыль от продаж'],['income','Выручка'],['advertising','Реклама, ₽'],['drr','ДРР'],['storage','Хранение, ₽'],['orders','Заказы'],['cancelledTotal','Отмены и невыкупы*'],['buyouts','Выкупы'],['roas','ROAS'],['inTransit','Товары в пути'],['transitRevenue','Выручка с товарами в пути'],['transitDrr','ДРР с товарами в пути'],['marketplaceStock','Остатки ЯМ'],['inCrossdock','В пути на склады'],['mainStock','Аведэкс основной'],['oxStock','Аведэкс ОХ'],['totalStock','Итого остатки'],['profitPerUnit','Прибыль/ед.'],['mayak','ТК Маяк, ₽'],['inChina','В пути из Китая'],['abc','ABC'],['discontinued','Выведено из продажи']] as const;
 type Key=typeof defs[number][0];
 function MissingRateRow({row,day,saving,onSave}:{row:Row;day:string;saving:boolean;onSave:(value:RateInput)=>Promise<void>}){
- const mayWrite=useWork().market==="yandex_market";
+ const mayWrite=finance(useWork(),"yandex_market",true);
 
  const [cost,setCost]=useState(row.unitCost==null?'':String(row.unitCost/100).replace('.',','));
  const [mayak,setMayak]=useState(row.mayakUnit==null?'':String(row.mayakUnit/100).replace('.',','));
  return <tr><td>{row.article}</td><td>{row.master_code??'Без ЕНОТ — тариф сохранится для артикула'}</td><td>{row.dataGaps.join('; ')}</td><td><input disabled={!mayWrite} aria-label={'Себестоимость '+row.article} inputMode="decimal" value={cost} onChange={e=>setCost(e.target.value)} placeholder="Себес, ₽"/></td><td><input disabled={!mayWrite} aria-label={'ТК Маяк '+row.article} inputMode="decimal" value={mayak} onChange={e=>setMayak(e.target.value)} placeholder="ТК Маяк, ₽"/></td><td><button className="ozf-btn ozf-primary" disabled={!mayWrite || saving||cost.trim()===''||mayak.trim()===''} onClick={()=>void onSave({master_code:row.master_code,article:row.article,valid_from:day,cost,mayak,expected_version:row.rateHistory.find(h=>h.valid_from===day)?.version??null})}>{saving?'Сохраняем…':'Сохранить и пересчитать'}</button></td></tr>;
 }
 export default function YandexFinanceTable({data,onSave,saving,onToggle,statusSaving,onManager,rateRevision,reportActions}:{data:Data;reportActions?:ReactNode;onSave:(value:RateInput)=>Promise<void>;saving:boolean;onToggle:(master:string,checked:boolean)=>Promise<void>;statusSaving:boolean;onManager:(article:string,manager:string)=>Promise<void>;rateRevision:number}){
- const mayWrite=useWork().market==="yandex_market";
+ const mayWrite=finance(useWork(),"yandex_market",true);
 
  const [graphMetric,setGraphMetric]=useFinanceState<FinanceMetric>("graphMetric","orders");
  const [search,setSearch]=useFinanceState("search",""),[sort,setSort]=useFinanceState<{key:Key;dir:1|-1}>("sort",{key:'result',dir:-1}),[expanded,setExpanded]=useState<string|null>(null);

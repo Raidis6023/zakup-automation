@@ -104,7 +104,7 @@ test("New workspace routes have a catalog code or explicitly stay private",()=>{
     if(!name.endsWith("/page.tsx")&&name!=="page.tsx")continue;
     const url="/"+name.replace(/\/?page\.tsx$/,"").replaceAll("[id]","object");
     if(["/login","/set-password","/messenger"].includes(url))continue;
-    if(["/sandbox/[[...section]]","/admin/versions"].includes(url)){
+    if(["/sandbox/[[...section]]","/admin/versions","/admin/roles"].includes(url)){
       assert.equal(routeTool(url),null);
       continue;
     }

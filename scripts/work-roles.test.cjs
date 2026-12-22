@@ -98,3 +98,63 @@ test("price review requires an authorized analyst and a current calculation",asy
  await assert.rejects(decide(2,"accepted"),/permission/);
  }finally{await db.close()}
 });
+
+test("saved restrictions apply to aliases, API, widgets and market scope",()=>{
+  const a=scopeFor({system_role:"analyst",is_blocked:false,permissions:{
+    documents:0,offers:0,orders:0,management:1,purchase:1,widgets:0,"ozon.financier":0,"wildberries.sales":1
+  }});
+  for(const path of ["/ved/documents","/documents","/ved-orders/42","/ved/orders","/commercial-offers","/zakup/order","/financier/1"])
+    assert.equal(pageAllowed(a,path),false,path);
+  assert.equal(pageAllowed(a,"/manager"),true);
+  assert.equal(pageAllowed(a,"/sales/wildberries"),true);
+  assert.deepEqual(homeWidgets(a),[]);
+  assert.equal(api(a,"agents/ozon-finance","GET","mode=settings"),false);
+  for(const path of ["ved-documents","ved-commercial-offers","ved-orders/42"])
+    assert.equal(api(a,path),false,path);
+  const cm=scopeFor({system_role:"category_manager",is_blocked:false,category_marketplace:"ozon",
+     permissions:{"ozon.financier":1,"wildberries.financier":2,analytics:0}});
+  assert.equal(api(cm,"agents/ozon-finance","POST"),false);
+  assert.equal(api(cm,"agents/wb-finance"),false);
+  assert.equal(api(cm,"unit-economics/prospective","PATCH"),false);
+  assert.deepEqual(homeWidgets(cm),["ozon"]);
+  assert.equal(pageAllowed(cm,"/manager"),false);
+  const logistics=scopeFor({system_role:"procurement",is_blocked:false,permissions:{"wildberries.supplies":1,registry:1}});
+  assert.equal(pageAllowed(logistics,"/supplies/wildberries/create"),false);
+  assert.equal(api(logistics,"wb/fbw/draft","POST"),false);
+  assert.equal(api(logistics,"wb/supplies"),true);
+  assert.equal(pageAllowed(logistics,"/ved/registry"),true);
+  assert.equal(api(logistics,"ved-registry","POST"),false);
+});
+
+test("role history is private, senior only and rejects stale saves or excessive rights",async()=>{
+  const db=new PGlite();
+  const senior="01000000-0000-4000-8000-000000000001",regular=senior.slice(0,-1)+"2";
+  try{
+    await db.exec(`create role anon;create role authenticated;create role service_role bypassrls;
+      create table public.app_user_access(user_id uuid primary key,system_role text,category_marketplace text,admin_level text,is_blocked boolean);
+      grant select,update on public.app_user_access to service_role;
+      insert into public.app_user_access values ('${senior}','analyst',null,'senior_admin',false),('${regular}','analyst',null,'admin',false);`);
+    await db.exec(fs.readFileSync("supabase/migrations/20261222080758_workspace_role_policy.sql","utf8"));
+    const save=(actor,rev,p,role="analyst")=>db.query("select public.work_role_save($1,$2,$3,$4)",[actor,role,rev,JSON.stringify(p)]);
+    await db.exec("set role authenticated");
+    await assert.rejects(save(senior,0,{documents:0}),/permission denied/);
+    await assert.rejects(db.query("select * from public.work_role_access"),/permission denied/);
+    await db.exec("set role service_role");
+    await assert.rejects(save(regular,0,{documents:0}),/forbidden/);
+    for(const p of [{admin:1},{documents:2},{"ozon.financier":2},{management:4},{sku:"1"}])
+      await assert.rejects(save(senior,0,p),/invalid permission/);
+    await assert.rejects(save(senior,0,{management:1},"category_manager"),/invalid permission/);
+    await save(senior,0,{documents:0});
+    const users=async()=>(await db.query("select * from public.work_role_access")).rows;
+    for(const row of await users())assert.equal(api(scopeFor(row),"ved-documents"),false);
+    await assert.rejects(save(senior,0,{widgets:0}),/stale policy/);
+    await save(senior,1,{});
+    for(const row of await users())assert.equal(api(scopeFor(row),"ved-documents"),true);
+    const history=await db.query("select * from public.work_role_history order by revision");
+    assert.equal(history.rows.length,2);
+    assert.deepEqual(history.rows[1].previous,{documents:0});
+    assert.equal(history.rows[1].actor,senior);
+    await db.query("update public.app_user_access set is_blocked=true where user_id=$1",[senior]);
+    await assert.rejects(save(senior,2,{orders:0}),/forbidden/);
+  }finally{await db.close()}
+});

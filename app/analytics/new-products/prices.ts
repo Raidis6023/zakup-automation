@@ -1,11 +1,11 @@
 "use server";
 import {workActor} from "@/lib/workspace/server";
-import {marketOf} from "@/lib/workspace/policy";
+import {marketOf,level} from "@/lib/workspace/policy";
 import {profileNames} from "@/lib/sandbox/profiles";
 
 export async function priceInbox(){
   const actor=await workActor();
-  if(!actor || !(actor.scope.market || actor.scope.role==="manager" || actor.scope.role==="analyst"))
+  if(!actor || !level(actor.scope,"analytics") || !(actor.scope.market || actor.scope.role==="manager" || actor.scope.role==="analyst"))
     throw Error("Доступ закрыт");
   const analyst=actor.scope.role==="analyst";
   let query=actor.db.from("unit_price_versions")
@@ -27,7 +27,7 @@ export async function priceInbox(){
 
 export async function decidePrice(id:string,state:string,comment:string){
   const actor=await workActor();
-  if(!actor || typeof id!=="string" || typeof comment!=="string" || comment.length>500 ||
+  if(!actor || !level(actor.scope,"analytics") || typeof id!=="string" || typeof comment!=="string" || comment.length>500 ||
     !(state==="sent"?actor.scope.market || actor.scope.role==="manager":
       actor.scope.role==="analyst" && ["accepted","returned","declined"].includes(state)))return "Действие недоступно";
   if(state==="returned"&&!comment.trim())return "Укажите, что нужно доработать.";

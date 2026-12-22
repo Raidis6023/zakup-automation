@@ -1,4 +1,5 @@
 "use server";
+import { level } from "@/lib/workspace/policy";
 import { requireRole } from "@/lib/workspace/server";
 import { recordBusiness } from "@/lib/usage/server";
 
@@ -549,7 +550,7 @@ export async function createVedOrderDraft(
 // ============================================
 
 export async function refreshVedOrderPhotos(orderId: string) {
-  await requireRole("ved");
+  if(level((await requireRole("ved")).scope,"orders")!==2) throw Error("Недостаточно прав");
 
   if (
     !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
@@ -606,7 +607,7 @@ export async function createStockImportPreview(
   }
 ) {
 
-  await requireRole("analyst");
+  if(level((await requireRole("analyst")).scope,"purchase")!==3) throw Error("Недостаточно прав");
 
 
   if (!input.fileName) {
@@ -685,7 +686,7 @@ export async function getStockImportPreview(
   batchId: string
 ) {
 
-  await requireRole("analyst");
+  if(level((await requireRole("analyst")).scope,"purchase")!==3) throw Error("Недостаточно прав");
 
 
   if (!batchId) {
@@ -716,7 +717,7 @@ export async function confirmStockImport(
   batchId: string
 ) {
 
-  await requireRole("analyst");
+  if(level((await requireRole("analyst")).scope,"purchase")!==3) throw Error("Недостаточно прав");
 
 
   if (!batchId) {

@@ -1,0 +1,33 @@
+.panel {
+  display:grid; gap:14px; max-width:1480px; min-width:0;
+  font:var(--ui-font-control); color:var(--ui-theme-text);
+}
+.tabs,.bar,.tools,.bar>div {display:flex; align-items:center; flex-wrap:wrap; gap:8px}
+.tabs {gap:4px; padding:3px; width:fit-content; border:1px solid var(--ui-theme-border);
+  border-radius:var(--ui-control-radius);background:var(--ui-theme-surface)}
+.tabs button {font:inherit; color:inherit; padding:8px 12px; border-radius:calc(var(--ui-control-radius) - 2px);
+  background:transparent; cursor:pointer; border:1px solid transparent}
+.tabs button:hover,.tabs button[aria-pressed=true],.line[data-changed=true] {
+  background:color-mix(in srgb,var(--ui-accent) 12%,transparent);color:var(--ui-accent)
+}
+.tabs button[aria-pressed=true]{border-color:color-mix(in srgb,var(--ui-accent) 50%,transparent)}
+.bar{justify-content:space-between;min-height:35px}
+.bar strong {font-size:15px}
+.bar span,.help,.history li,.notice li {color:var(--ui-theme-muted)}
+.help {margin:0;line-height:1.55}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+.block,.history,.notice {min-width:0;border:1px solid var(--ui-theme-border);background:var(--ui-theme-surface);
+  border-radius:12px; overflow:hidden}
+.block h2{margin:0;padding:11px 15px;font-size:13px;line-height:1.5;background:var(--ui-table-header-background,var(--surface-soft))}
+.line{display:grid;gap:12px;grid-template-columns:minmax(0,1fr) minmax(180px,54%);align-items:center;
+  border-top:1px solid var(--ui-theme-border);padding:7px 14px;min-height:46px;box-sizing:border-box}
+.line select {width:100%;min-width:0;min-height:32px;padding:4px 8px;font:inherit;cursor:pointer;
+  color:var(--ui-theme-text);background:var(--ui-theme-surface);border:1px solid var(--ui-theme-border);border-radius:var(--ui-control-radius)}
+.line select:disabled{opacity:1;cursor:default}
+.panel :is(button,select,summary):focus-visible{outline:2px solid var(--ui-accent);outline-offset:1px}
+.history,.notice{padding:12px 15px;line-height:1.65}
+.history>div{border-top:1px solid var(--ui-theme-border);margin-top:12px;padding-top:12px}
+.panel summary{cursor:pointer;font-weight:600}
+.panel ul{margin:6px 0 0;padding-left:18px}
+@media(max-width:1250px){.grid{grid-template-columns:1fr}}
+@media(max-width:570px){.line{grid-template-columns:1fr;gap:5px;padding:10px}.line select{white-space:normal}.tabs button{flex:auto}}

@@ -25,7 +25,7 @@ async function access() {
   const user = !authError && claims?.sub ? { id: claims.sub } : null;
   if (!user) throw new Error("Требуется авторизация");
   const db = createAdminClient();
-  const { data, error } = await db.from("app_user_access").select("admin_level,system_role,category_marketplace,is_blocked").eq("user_id",user.id).maybeSingle();
+  const { data, error } = await db.from("work_role_access").select("system_role,category_marketplace,admin_level,is_blocked,permissions").eq("user_id",user.id).maybeSingle();
   if (error || !data || data.is_blocked || !finance(scopeFor(data), "wb", false)) throw new Error("Недостаточно прав для финансовой аналитики");
 }
 

@@ -11,7 +11,7 @@ function errorResponse(error: unknown) {
 }
 export async function GET(request: Request) {
   try {
-    const {admin,canEdit}=await requireVedAccess();
+    const {admin,canEdit}=await requireVedAccess(false,"references");
     const url=new URL(request.url);
     const asOf=url.searchParams.get("asOf")||new Date().toISOString().slice(0,10);
     if (!isValidTariffDate(asOf)) return NextResponse.json({ok:false,error:"Неверная дата"},{status:400});
@@ -60,7 +60,7 @@ export async function GET(request: Request) {
 }
 export async function POST(request: Request) {
   try{
-    const {admin,user}=await requireVedAccess(true);
+    const {admin,user}=await requireVedAccess(true,"references");
     const body=await request.json() as Record<string,unknown>;
     const key=String(body.key||"");
     const date=String(body.effectiveFrom||"");

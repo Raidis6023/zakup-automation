@@ -1,12 +1,13 @@
 "use server";
 
+import { level } from "@/lib/workspace/policy";
 import { workActor } from "@/lib/workspace/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { revalidatePath } from "next/cache";
 
 export async function archiveAccess() {
   const actor=await workActor();
-  return actor?.scope.role==="ved" ? actor.id : null;
+  return actor && level(actor.scope,"orders")===2 ? actor.id : null;
 }
 
 export async function archiveFromList(id: string, number: string, status: string) {

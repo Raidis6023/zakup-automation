@@ -1,4 +1,5 @@
 "use client";
+import { finance } from "@/lib/workspace/policy";
 import {useWork} from "@/app/WorkAccess";
 import { displayNumber } from "@/lib/number-display";
 import {useFinanceState,useInitialReport} from '../../components/finance/finance-view';
@@ -67,7 +68,7 @@ function WbBreakdown({row}:{row:Row}){
 const money=(v:number|null)=>displayNumber(v,"amount");
 const day=(offset:number)=>{const d=new Date(Date.now()+7*3600000);d.setUTCDate(d.getUTCDate()+offset);return d.toISOString().slice(0,10);};
 export default function WbFinancierClient(){
- const mayWrite=useWork().market==="wildberries";
+ const mayWrite=finance(useWork(),"wildberries",true);
 
 const [reportCache]=useState(()=>new Map<string,{at:number;data:Data}>());
 const [data,setData]=useFinanceState<Data|null>("report",null);

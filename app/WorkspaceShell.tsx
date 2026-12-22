@@ -789,6 +789,12 @@ export default function WorkspaceShell({
 
                 </Link>
 
+                <Link href="/admin/roles" prefetch={false}
+                  className={"home-workspace-link" + (pathname === "/admin/roles" ? " home-workspace-link--active" : "")}
+                  aria-current={pathname === "/admin/roles" ? "page" : undefined} aria-label="Роли и права">
+                  <span className="home-brand-icon"><EmeraldSidebarIcon kind="references" /></span>
+                  <span className="home-workspace-label">Роли и права</span>
+                </Link>
                 <Link
                   href="/admin/api"
                   onClick={event => handleNavClick(event, "admin-api")}
@@ -952,7 +958,7 @@ export default function WorkspaceShell({
                   </nav>
                 </div>}
 
-                <div className="home-ved-nav-group" style={visible("/ved/orders") ? undefined : {display:"none"}}>
+                <div className="home-ved-nav-group" style={["/ved/orders","/ved/documents","/ved/references","/ved/commercial-offers","/ved/registry"].some(visible) ? undefined : {display:"none"}}>
                   <div className="home-ved-nav-parent">
                     <button
                       type="button"

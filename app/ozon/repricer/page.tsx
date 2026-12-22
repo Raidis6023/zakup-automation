@@ -1,3 +1,4 @@
+import { marketLevel } from "@/lib/workspace/policy";
 import {workScope} from "@/lib/workspace/server";
 import { redirect } from "next/navigation";
 import PageHeader from "../../ui/PageHeader";
@@ -13,7 +14,7 @@ export default async function OzonRepricerPage() {
 
   const { data, error } = await session.rpc("app_get_my_profile");
   const profile = Array.isArray(data) ? data[0] : data;
-  const canRun = !error && Boolean(profile) && (await workScope()).market==="ozon";
+  const canRun = !error && Boolean(profile) && marketLevel(await workScope(),"ozon","repricer")===1;
 
   return (
     <main className="page workspace-ui"><div className="container">

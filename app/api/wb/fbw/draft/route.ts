@@ -1,3 +1,4 @@
+import { marketLevel, scopeFor } from "@/lib/workspace/policy";
 import { getIntegrationSecret } from "@/lib/integrations/secrets";
 import "server-only";
 import {createHash} from "node:crypto";
@@ -50,10 +51,9 @@ export async function POST(req:NextRequest){
     unique.add(x.barcode);
   }
   const db=createAdminClient();
-  const {data:access,error:accessError}=await db.from("app_user_access")
-    .select("system_role,category_marketplace,is_blocked").eq("user_id",user.id).maybeSingle();
-  if(accessError||!access||access.is_blocked||
-     access.system_role!=="procurement")
+  const {data:access,error:accessError}=await db.from("work_role_access")
+    .select("system_role,category_marketplace,is_blocked,permissions").eq("user_id",user.id).maybeSingle();
+  if(accessError || marketLevel(scopeFor(access),"wb","supplies")<2)
     return respond({ok:false,error:"Недостаточно прав для создания поставок WB"},403);
   if(!(await getIntegrationSecret("wb_supplies_api_token")))
     return respond({ok:false,error:"Для создания черновика настройте в Vercel Production переменную WB_SUPPLIES_API_TOKEN. Нужен токен WB с правами записи в категории «Поставки»; текущий WB_READ_TOKEN для синхронизации не заменяет этот токен."},503);

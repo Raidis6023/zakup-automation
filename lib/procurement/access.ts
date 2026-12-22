@@ -1,3 +1,4 @@
+import { level } from "@/lib/workspace/policy";
 import { workScope } from "@/lib/workspace/server";
 import { createClient } from "@/lib/supabase/server";
 
@@ -18,6 +19,6 @@ export async function readProcurementAccess() {
   }
   const displayName = [profile.first_name, profile.last_name]
     .map(value => String(value ?? "").trim()).filter(Boolean).join(" ");
-  const {role}=await workScope();
-  return { user, canEdit: role==="analyst", canCalculate:role==="analyst" || role==="manager", displayName };
+  const purchase=level(await workScope(),"purchase");
+  return { user, canEdit: purchase===3, canCalculate:purchase>=2, displayName };
 }

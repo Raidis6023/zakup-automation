@@ -1,4 +1,4 @@
-import { finance, scopeFor } from "../workspace/policy";
+import { finance, scopeFor, level, marketLevel } from "../workspace/policy";
 import {createClient} from '../supabase/server';
 import {createAdminClient} from '../supabase/admin';
 export async function financeAccess(request?: Request, market?:string|null, write=false, report=false){
@@ -15,8 +15,8 @@ export async function financeSession(market?:string|null, write=false, report=fa
  const claims=verified?.claims;
  const user=!authError&&claims?.sub?{id:claims.sub}:null;
  if(!user)throw new Error('Требуется авторизация');
- const db=createAdminClient(user.id);const {data,error}=await db.from('app_user_access').select('system_role,category_marketplace,admin_level,is_blocked').eq('user_id',user.id).maybeSingle();
+ const db=createAdminClient(user.id);const {data,error}=await db.from('work_role_access').select('system_role,category_marketplace,admin_level,is_blocked,permissions').eq('user_id',user.id).maybeSingle();
  const scope=scopeFor(data);
- if(error || (market===undefined ? scope.role!=="manager" : !finance(scope,market,write) || (!report && scope.role==="manager")))throw new Error('Недостаточно прав для финансовой аналитики');
+ if(error || (market===undefined ? !level(scope,"management") : !finance(scope,market,write) || (!report && !marketLevel(scope,market,"financier"))))throw new Error('Недостаточно прав для финансовой аналитики');
  return {db, userId:user.id, sessionId:claims?.session_id ?? claims?.iat};
 }

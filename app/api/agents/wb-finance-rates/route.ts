@@ -12,7 +12,7 @@ function amount(value:unknown):number|null{
 export async function POST(req:NextRequest){try{
  const client=await createClient(),{data:{user}}=await client.auth.getUser();
  if(!user)return NextResponse.json({error:'Требуется авторизация'},{status:401});
- const db=createAdminClient(user.id);const rights=await db.from('app_user_access').select('admin_level,system_role,category_marketplace,is_blocked').eq('user_id',user.id).maybeSingle();
+ const db=createAdminClient(user.id);const rights=await db.from('work_role_access').select('system_role,category_marketplace,admin_level,is_blocked,permissions').eq('user_id',user.id).maybeSingle();
  if(rights.error||!rights.data||rights.data.is_blocked||!finance(scopeFor(rights.data), "wb", true))
   return NextResponse.json({error:'Недостаточно прав'},{status:403});
  const obj=await req.json(),nm_id=String(obj.nm_id??'').trim(),valid_from=String(obj.valid_from??'');

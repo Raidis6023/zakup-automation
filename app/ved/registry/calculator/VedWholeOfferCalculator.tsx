@@ -1,4 +1,5 @@
 "use client";
+import { level } from "@/lib/workspace/policy";
 import { displayNumber } from "@/lib/number-display";
 import Button from "@/app/ui/Button";
 import { DateField } from "@/app/ui/WorkspaceDateFields";
@@ -62,7 +63,9 @@ function inputFromQuote(item:Product,tariff:TariffResponse["selected"],asOf:stri
 export default function VedWholeOfferCalculator({offerId,initialItemId,initialVersionId}:{
  offerId:string;initialItemId?:string;initialVersionId?:string;
 }){
- const savedOnly=useWork().role==="category_manager";
+ const work=useWork();
+ const savedOnly=!level(work,"offers")||!level(work,"references");
+ const editRegistry=level(work,"registry")===2;
  const [offer,setOffer]=useState<Quote|null>(null);
  const [quoteItems,setQuoteItems]=useState<Product[]>([]);
  const [rows,setRows]=useState<Row[]>([]);
@@ -111,7 +114,7 @@ export default function VedWholeOfferCalculator({offerId,initialItemId,initialVe
     if(!quote.ok||!quote.offer||!quote.items)throw Error(quote.error||"КП не найдено");
     if(!tariffs.ok)throw Error(tariffs.error||"Тарифы не загружены");
     if(!active)return;
-    setOffer(quote.offer);setQuoteItems(quote.items);setCanEdit(Boolean(tariffs.canEdit));
+    setOffer(quote.offer);setQuoteItems(quote.items);setCanEdit(editRegistry);
     const original=quote.items.map(item=>({itemId:item.id,article:item.supplier_article,
       title:item.description_original,input:inputFromQuote(item,tariffs.selected,dateMoscow())}));
     setRows(original);setSelectedItem(original.some(r=>r.itemId===initialItemId)?initialItemId!:original[0]?.itemId||null);
@@ -146,7 +149,7 @@ export default function VedWholeOfferCalculator({offerId,initialItemId,initialVe
    finally{if(active)setLoading(false);}
   })();
   return ()=>{active=false;};
- },[offerId,fetchVersions,initialItemId,initialVersionId,savedOnly]);
+ },[offerId,fetchVersions,initialItemId,initialVersionId,savedOnly,editRegistry]);
  const preview=useMemo<Preview[]>(()=>rows.map(row=>{
   try{return {...row,result:calculateVed(row.input),errors:[]};}
   catch(e){return {...row,result:null,errors:e instanceof VedInputError?e.issues:["Не удалось рассчитать товар"]};}

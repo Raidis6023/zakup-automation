@@ -1,3 +1,4 @@
+import ButtonLink from "../../ui/ButtonLink";
 import PageHeader from "../../ui/PageHeader";
 import AdminUsersPanel
   from "./AdminUsersPanel";
@@ -18,7 +19,7 @@ export default function AdminUsersPage() {
         "Сотрудники"
     >
 
-      <PageHeader variant="admin" title="Сотрудники" description="Пользователи WorkSpace, их рабочие роли и административные права" />
+      <PageHeader variant="admin" actions={<ButtonLink href="/admin/roles">Роли и права</ButtonLink>} title="Сотрудники" description="Пользователи WorkSpace, их рабочие роли и административные права" />
 
 
       <AdminUsersPanel />

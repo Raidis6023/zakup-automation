@@ -1,3 +1,4 @@
+import { marketLevel } from "@/lib/workspace/policy";
 import {workScope} from "@/lib/workspace/server";
 import PageHeader from "../../ui/PageHeader";
 import MarketplaceSuppliesPanel from "../../MarketplaceSuppliesPanel";
@@ -6,7 +7,7 @@ import YandexFbySupplyPlanner from "../YandexFbySupplyPlanner";
 import "../yandex-reference-top.css";
 export const dynamic = "force-dynamic";
 export default async function YandexSuppliesPage() {
-  const create=(await workScope()).role==="procurement";
+  const create=marketLevel(await workScope(),"yandex-market","supplies")===2;
   return <main className="page yandex-reference-page"><div className="container">
     <PageHeader variant="yandex-market" title="Поставки FBY" description="Формирование и управление поставками Яндекс Маркета." />
     {create && <><YandexEligibilityPrecheck />

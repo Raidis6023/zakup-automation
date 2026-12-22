@@ -10,8 +10,8 @@ export const workActor = cache(async () => {
   const id=verified?.claims?.sub;
   if(error || !id) return null;
   const db=createAdminClient();
-  const {data,error:failed}=await db.from("app_user_access")
-    .select("system_role,category_marketplace,admin_level,is_blocked").eq("user_id",id).maybeSingle();
+  const {data,error:failed}=await db.from("work_role_access")
+    .select("system_role,category_marketplace,admin_level,is_blocked,permissions").eq("user_id",id).maybeSingle();
   if(failed || !data || data.is_blocked!==false) return null;
   return {id, db, scope:scopeFor(data)};
 });

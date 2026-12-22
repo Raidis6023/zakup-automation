@@ -69,7 +69,7 @@ async function withAddedDates(admin: DriveAdmin, items: Omit<Item, "added">[]) {
 
 export async function GET(request: Request) {
   try {
-    const { admin, user, canEdit } = await requireVedAccess();
+    const { admin, user, canEdit } = await requireVedAccess(false,"documents");
     const id = new URL(request.url).searchParams.get("id");
     if (id === null) {
       const { data, error } = await admin.rpc("ved_drive_list", { p_user: user.id, p_edit: canEdit });
@@ -133,7 +133,7 @@ export async function POST(req: Request) {
     const type = req.headers.get("content-type")?.split(";")[0];
     const upload = type === "application/octet-stream";
     if (!upload && type !== "application/json") return fail("Неверный тип запроса.", 415);
-    const session = await requireVedAccess(upload);
+    const session = await requireVedAccess(upload,"documents");
     const { admin, user } = session;
     const bytes = await body(req, upload ? MAX_FILE : 4096);
     if (!bytes) return fail("Превышен допустимый размер запроса.", 413);

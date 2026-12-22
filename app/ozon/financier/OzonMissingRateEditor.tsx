@@ -1,9 +1,10 @@
 'use client';
+import { finance } from "@/lib/workspace/policy";
 import {useWork} from "@/app/WorkAccess";
 import {useState} from 'react';
 import { FINANCE_TARIFF_EFFECTIVE_FROM } from '@/lib/finance-tariff-date';
 export default function OzonMissingRateEditor({master,offer,missing,onSaved}:{master:string|null;offer:string;missing:string[];day:string;onSaved:()=>Promise<void>}){
- const mayWrite=useWork().market==="ozon";
+ const mayWrite=finance(useWork(),"ozon",true);
 
  const [cost,setCost]=useState(''),[mayak,setMayak]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
  const needCost=missing.some(x=>/себестоим|цена закуп/i.test(x)),needMayak=missing.some(x=>/тк маяк/i.test(x));

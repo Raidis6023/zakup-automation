@@ -27,7 +27,7 @@ const json=(body:object,status=200)=>NextResponse.json(body,{status,headers:{'Ca
 async function adminAccess(){
  const session=await createClient();const {data:{user}}=await session.auth.getUser();
  if(!user)throw Error('Требуется авторизация');
- const db=createAdminClient();const {data,error}=await db.from('app_user_access').select('admin_level,system_role,category_marketplace,is_blocked').eq('user_id',user.id).maybeSingle();
+ const db=createAdminClient();const {data,error}=await db.from('work_role_access').select('system_role,category_marketplace,admin_level,is_blocked,permissions').eq('user_id',user.id).maybeSingle();
  if(error||!data||data.is_blocked||!finance(scopeFor(data), "wb", true))throw Error('Недостаточно прав для финансовой аналитики');
 }
 

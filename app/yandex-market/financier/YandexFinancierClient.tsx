@@ -1,4 +1,5 @@
 'use client';
+import { finance } from "@/lib/workspace/policy";
 import {useWork} from "@/app/WorkAccess";
 import { displayNumber } from "@/lib/number-display";
 import {useFinanceState,useInitialReport} from '../../components/finance/finance-view';
@@ -41,7 +42,7 @@ function AdvertisingDetails({review}:{review:Data['adReview']}){
  </details>;
 }
 export default function YandexFinancierClient(){
- const mayWrite=useWork().market==="yandex_market";
+ const mayWrite=finance(useWork(),"yandex_market",true);
 
  const [data,setData]=useFinanceState<Data|null>("report",null);
  const defaultTo=shift(localDay(),-1),defaultFrom=shift(defaultTo,-6);

@@ -1,4 +1,5 @@
 "use client";
+import { finance } from "@/lib/workspace/policy";
 import {useWork} from "@/app/WorkAccess";
 import { displayNumber, exactNumber } from "@/lib/number-display";
 import {useFinanceState} from '../../components/finance/finance-view';
@@ -153,7 +154,7 @@ export default function FinancierDetailTable({
   onSaved:()=>void|Promise<void>;
   onToggle:(masterCode:string|null,offerId:string,checked:boolean)=>void|Promise<void>;
 }) {
- const mayWrite=useWork().market==="ozon";
+ const mayWrite=finance(useWork(),"ozon",true);
 
   const [search,setSearch]=useFinanceState("search","");
   const [sort,setSort]=useFinanceState<{key:SortKey;dir:1|-1}>("sort",{key:"estimated_result",dir:-1});

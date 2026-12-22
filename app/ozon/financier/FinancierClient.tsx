@@ -1,5 +1,6 @@
 "use client";
 
+import { finance } from "@/lib/workspace/policy";
 import {useWork} from "@/app/WorkAccess";
 import { displayNumber } from "@/lib/number-display";
 import { useConfirmAction } from "@/app/ui/ConfirmAction";
@@ -72,7 +73,7 @@ async function post(body: Record<string, unknown>) {
   return data;
 }
 export default function FinancierClient() {
- const mayWrite=useWork().market==="ozon";
+ const mayWrite=finance(useWork(),"ozon",true);
 
   const ask = useConfirmAction();
   const [data, setData] = useFinanceState<FinanceReport | null>("report",null);

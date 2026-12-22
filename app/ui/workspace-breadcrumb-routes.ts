@@ -54,6 +54,7 @@ const routes: Record<string, RouteSpec> = {
   "/settings/chat-background": { label: "Фон чата", parent: "/settings" },
   "/admin": { label: "Администрирование" },
   "/admin/users": { label: "Сотрудники", parent: "/admin" },
+  "/admin/roles": { label: "Роли и права", parent: "/admin" },
   "/admin/versions": { label: "Управление версиями", parent: "/admin" },
   "/admin/api": { label: "API", parent: "/admin" },
   "/admin/scheduler": { label: "Ежедневные выгрузки", parent: "/admin" },

@@ -12,7 +12,7 @@ function fixture(route, options={}) {
   const db = options.db??{
     from(table) {
       tables.push(table);
-      if (table === "app_user_access") {
+      if (table === "work_role_access") {
         return { select: () => ({ eq: () => ({ maybeSingle: async () => ({
           data: { admin_level: "none", system_role:"category_manager", category_marketplace:"wildberries", is_blocked: false },
         }) }) }) };

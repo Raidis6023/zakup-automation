@@ -1,5 +1,6 @@
 "use client";
 
+import { finance } from "@/lib/workspace/policy";
 import {useWork} from "@/app/WorkAccess";
 import { displayNumber, exactNumber } from "@/lib/number-display";
 import { useConfirmAction } from "@/app/ui/ConfirmAction";
@@ -30,7 +31,7 @@ async function execute(payload: Record<string,unknown>) {
   return result;
 }
 export default function RatesEditorClient() {
- const mayWrite=useWork().market==="ozon";
+ const mayWrite=finance(useWork(),"ozon",true);
 
   const ask = useConfirmAction();
   const fileInput=useRef<HTMLInputElement>(null);

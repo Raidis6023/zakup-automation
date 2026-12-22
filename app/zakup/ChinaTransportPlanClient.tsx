@@ -1,5 +1,6 @@
 "use client";
 
+import { level } from "@/lib/workspace/policy";
 import { useWork } from "../WorkAccess";
 import { displayNumber, exactNumber, exactSurplus } from "@/lib/number-display";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
@@ -22,7 +23,7 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
   runId: string | null;
   plans: { best: Dispatch | null; current: Dispatch[]; future: Dispatch[]; split: Dispatch | null };
 }) {
-  const canOrder=useWork().role==="analyst";
+  const canOrder=level(useWork(),"purchase")===3;
   const [picked, setPicked] = useState(plans.best?.vehicle.id ?? vehicles[0].id);
   const [only, setOnly] = useState("open");
   const [query, setQuery] = useState("");

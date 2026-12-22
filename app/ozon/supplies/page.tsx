@@ -1,3 +1,4 @@
+import { marketLevel } from "@/lib/workspace/policy";
 import {workScope} from "@/lib/workspace/server";
 import PageHeader from "../../ui/PageHeader";
 import MarketplaceSuppliesPanel from "../../MarketplaceSuppliesPanel";
@@ -9,7 +10,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
 export default async function OzonSuppliesPage() {
-  const create=(await workScope()).role==="procurement";
+  const create=marketLevel(await workScope(),"ozon","supplies")===2;
   let run: ReplenishmentRun | null = null;
   let error = false;
   try { if(create) run = await getLatestReplenishmentRun(); } catch { error = true; }
