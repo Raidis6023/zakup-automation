@@ -1,3 +1,4 @@
+import { homeChartScale } from "./home-chart-scale";
 import { observeWorkspaceGeometry } from "./ui/sidebar-motion";
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { FinanceMetric, FinancePoint } from "./components/finance/finance-series";
@@ -10,7 +11,6 @@ export const options = [
   { key: "buyouts", name: "Выкупы", unit: "шт.", color: "#a271dc" },
 ] as const;
 type Option = typeof options[number];
-const short = new Intl.NumberFormat("ru-RU", { notation: "compact", maximumFractionDigits: 1 });
 const exact = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 });
 const date = (day: string) => day.split("-").reverse().join(".");
 
@@ -65,17 +65,12 @@ function DateAxis({ points }: { points: FinancePoint[] }) {
 
 function scale(points: FinancePoint[], series: Option[], unit: Option["unit"]) {
   const keys = series.filter(s => s.unit === unit);
-  const values = keys.flatMap(s => points.map(p => p.v[s.key])).filter(v => v != null);
-  const min = Math.min(0, ...values);
-  const max = Math.max(0, ...values) || (min < 0 ? 0 : 1);
-  const span = max - min;
-  const ticks = unit === "шт." && span % 2 ? [max, min] : [max, min + span / 2, min];
-  return { y: (v: number) => (max - v) / span * 100, ticks, unit };
+  return homeChartScale(keys.flatMap(s => points.map(p => p.v[s.key])), unit);
 }
 
-function Axis({ axis }: { axis: ReturnType<typeof scale> }) {
-  return <div className="home-plot-axis">{axis.ticks.map((v, i) =>
-    <span key={i}>{short.format(v)}{i === 0 && " " + axis.unit}</span>
+function Axis({ axis }: { axis: NonNullable<ReturnType<typeof homeChartScale>> }) {
+  return <div className="home-plot-axis">{axis.labels.map(label =>
+    <span key={label}>{label}</span>
   )}</div>;
 }
 
@@ -85,17 +80,16 @@ export default function HomeFinancePlot({ points, metrics }: { points: FinancePo
     const series = options.filter(s => metrics.includes(s.key));
     const cash = scale(points, series, "₽");
     const counts = scale(points, series, "шт.");
-    const mixed = series.some(s => s.unit === "₽") && series.some(s => s.unit === "шт.");
     const lines = series.map(s => {
       const axis = s.unit === "₽" ? cash : counts;
       const coords = points.map((p, i) => {
         const value = p.v[s.key];
-        return value == null ? null : { x: points.length === 1 ? 50 : i * 100 / (points.length - 1), y: axis.y(value) };
+        return !axis || value == null || !Number.isFinite(value) ? null : { x: points.length === 1 ? 50 : i * 100 / (points.length - 1), y: axis.y(value) };
       });
       const path = coords.map((p, i) => p ? (coords[i-1] ? "L" : "M") + p.x + " " + p.y : "").join(" ");
       return { ...s, coords, path };
     });
-    return { left: series[0].unit === "₽" ? cash : counts, right: mixed ? counts : null, lines };
+    return { left: cash ?? counts, right: cash ? counts : null, lines };
   }, [metrics, points]);
   const active = cursor == null ? null : points[cursor];
   const percent = cursor == null || points.length < 2 ? 50 : cursor * 100 / (points.length - 1);
@@ -103,7 +97,7 @@ export default function HomeFinancePlot({ points, metrics }: { points: FinancePo
     <div className="home-plot-legend">{lines.map(s =>
       <span key={s.key}><i style={{ background: s.color }}/>{s.name}, {s.unit}</span>
     )}</div>
-    {!lines.some(s => s.path.trim()) ? <div className="home-chart-message">Нет данных за выбранный период</div> :
+    {!left ? <div className="home-chart-message">Нет данных за выбранный период</div> :
     <div className="home-plot">
       <Axis axis={left} />
       <div className="home-plot-area" tabIndex={0} role="group" aria-label="Динамика по дням. Для выбора даты используйте стрелки."
