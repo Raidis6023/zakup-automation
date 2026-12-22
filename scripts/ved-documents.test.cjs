@@ -31,7 +31,10 @@ test("XLSX preview keeps a picture in a row without text and preserves cell form
   sheet.getCell("B2").fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF123456" } };
   const image = source.addImage({
     extension: "png",
-    buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64"),
+    buffer: Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+      "base64",
+    ),
   });
   sheet.addImage(image, {
     tl: { nativeCol: 1, nativeRow: 5, nativeColOff: 9525, nativeRowOff: 19050 },
@@ -46,10 +49,13 @@ test("XLSX preview keeps a picture in a row without text and preserves cell form
   assert.equal(layout.styles[3].justifyContent, "center");
   assert.equal(layout.styles[4].backgroundColor, "#123456");
   assert.equal(layout.pictures.length, 2);
-  assert.deepEqual(layout.pictures.map(({ left, top, width, height }) => [left, top, width, height]), [
-    [141, 202, 100, 120],
-    [140, 20, 175, 120],
-  ]);
+  assert.deepEqual(
+    layout.pictures.map(({ left, top, width, height }) => [left, top, width, height]),
+    [
+      [141, 202, 100, 120],
+      [140, 20, 175, 120],
+    ],
+  );
   assert.equal(layout.pictures[0].blob.type, "image/png");
 });
 
@@ -76,7 +82,9 @@ test("VED API + migration: access, original bytes, isolation, versioning, moves 
   await db.exec(`create role anon; create role authenticated; create role service_role bypassrls;
  create schema storage;
  create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint);
- create table storage.objects(bucket_id text);
+ create table storage.objects(bucket_id text, name text);
+ grant usage on schema storage to service_role;
+ grant select on storage.objects to service_role;
  alter table storage.objects enable row level security;
  create policy existing on storage.objects using (true);
  grant usage on schema storage to authenticated;
@@ -87,14 +95,20 @@ test("VED API + migration: access, original bytes, isolation, versioning, moves 
   assert.match(sql, /^begin;\r?\n/i);
   assert.match(sql, /\ncommit;(?:\r?\n)?$/i);
   await db.exec(sql);
+  const purgeSql = readFileSync("supabase/migrations/20261222012835_ved_drive_file_purge.sql", "utf8");
+  assert.match(purgeSql, /^begin;\r?\n/i);
+  assert.match(purgeSql, /\ncommit;(?:\r?\n)?$/i);
+  await db.exec(purgeSql);
   const query = async (sql, params = []) => (await db.query(sql, params)).rows;
   assert.equal((await query("select public from storage.buckets where id='ved-documents'"))[0].public, false);
   await db.exec("set role authenticated");
   assert.deepEqual(await query("select bucket_id from storage.objects"), [{ bucket_id: "other" }]);
   await assert.rejects(query("select * from ved_drive_nodes"), /permission denied/);
   await assert.rejects(query("select ved_drive_list(null,true)"), /permission denied/);
+  await assert.rejects(query("select ved_drive_purge(null,null,false)"), /permission denied/);
   await db.exec("reset role; set role service_role");
   const files = new Map();
+  let storageUnavailable = false;
   const admin = {
     async rpc(fn, p) {
       const params = Object.values(p);
@@ -139,6 +153,7 @@ test("VED API + migration: access, original bytes, isolation, versioning, moves 
             return {};
           },
           remove(ids) {
+            if (storageUnavailable) return { error: new Error("Unavailable") };
             ids.forEach((id) => files.delete(id));
             return {};
           },
@@ -231,4 +246,29 @@ test("VED API + migration: access, original bytes, isolation, versioning, moves 
   await change({ op: "move", id: file, parent: null, version: (await item(file)).updated });
   assert.equal((await item(file)).parent, null);
   assert.deepEqual(Buffer.from(await (await read(file)).arrayBuffer()), original);
+  const live = (await item(file)).updated;
+  const purge = { op: "purge", id: file, version: live };
+  await change(purge, 409);
+  await change({ op: "trash", id: root, version: (await item(root)).updated });
+  await change({ op: "purge", id: root, version: (await item(root)).updated }, 404);
+  await change({ op: "trash", id: file, version: live });
+  await change(purge, 409);
+  purge.version = (await item(file)).updated;
+  actor = viewer;
+  await change(purge, 403);
+  actor = editor;
+  assert.equal(files.size, 1);
+  storageUnavailable = true;
+  await change(purge, 502);
+  assert.equal((await item(file)).purging, true);
+  assert.equal(files.size, 1);
+  await change({ ...purge, op: "restore" }, 409);
+  storageUnavailable = false;
+  await change(purge);
+  assert.equal(files.size, 0);
+  assert.equal(await item(file), undefined);
+  assert.deepEqual(await query("select * from ved_drive_stars where node_id=$1", [file]), []);
+  assert.equal((await read(file)).status, 404);
+  await change(purge, 404);
+  assert.equal((await item(root)).trashed, true);
 });

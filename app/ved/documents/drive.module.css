@@ -229,7 +229,11 @@
   font-weight: 400;
 }
 .restore {
+  grid-column: -3;
+}
+.body .row button.purge {
   grid-column: -2;
+  color: var(--ws-danger, #e35d55);
 }
 .grid {
   display: grid;
@@ -252,12 +256,13 @@
   text-align: center;
   padding: 8px 2px;
 }
-.grid :is(.star, .more, .restore) {
+.grid :is(.star, .more, .restore, .purge) {
   position: absolute;
   right: 6px;
   top: 6px;
 }
-.grid .star {
+.grid .star,
+.grid .restore {
   left: 6px;
   right: auto;
 }

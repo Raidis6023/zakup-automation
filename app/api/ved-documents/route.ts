@@ -9,6 +9,8 @@ const headers = { "Cache-Control": "private, no-store", "X-Content-Type-Options"
 const fail = (error: string, status = 400) => Response.json({ error }, { status, headers });
 const notFound = () => fail("Документ недоступен. Обновите список.", 404);
 function databaseError(err: { message: string; code: string }) {
+  if (err.message.includes("ved_drive_purge_trashed_file"))
+    return fail("Удаление уже началось. Обновите список.", 409);
   if (err.code === "23505") return fail("Такое имя уже есть в папке. Выберите другое название.", 409);
   if (err.message.includes("folder_cycle"))
     return fail("Папку нельзя переместить в саму себя или её подпапку.");
@@ -107,7 +109,7 @@ export async function POST(req: Request) {
       return fail("Неверное имя или параметры запроса.");
     }
     const op = data?.op;
-    if (!upload && !["folder", "rename", "move", "trash", "restore", "star", "unstar"].includes(op))
+    if (!upload && !["folder", "rename", "move", "trash", "restore", "star", "unstar", "purge"].includes(op))
       return fail("Неизвестное действие.");
     if (!session.canEdit && op !== "star" && op !== "unstar")
       return fail("Изменения доступны только сотрудникам ВЭД.", 403);
@@ -121,6 +123,18 @@ export async function POST(req: Request) {
     )
       return fail("Неверный адрес.");
     if (op === "move" && !Object.hasOwn(data, "parent")) return fail("Выберите папку назначения.");
+    if (op === "purge") {
+      if (typeof data.version !== "string" || !data.version) return fail("Обновите список перед удалением.");
+      const args = { p_id: id.toLowerCase(), p_version: data.version };
+      const start = await admin.rpc("ved_drive_purge", { ...args, p_finish: false });
+      if (start.error) return databaseError(start.error);
+      const pending = () => fail("Удаление не подтверждено. Обновите корзину и повторите удаление.", 502);
+      const removed = await admin.storage.from(bucket).remove([args.p_id]);
+      if (removed.error) return pending();
+      const finish = await admin.rpc("ved_drive_purge", { ...args, p_finish: true });
+      if (finish.error) return pending();
+      return Response.json({ id }, { headers });
+    }
     const name = typeof data.name === "string" ? data.name.normalize("NFC").trim() : "";
     if ((creating || op === "rename") && !validName(name))
       return fail("Укажите корректное название до 220 знаков.");

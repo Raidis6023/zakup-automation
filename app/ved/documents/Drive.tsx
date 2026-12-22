@@ -2,6 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
+import { useSearchParams } from "next/navigation";
 import Button from "@/app/ui/Button";
 import { useConfirmAction } from "@/app/ui/ConfirmAction";
 import {
@@ -36,7 +37,7 @@ const fullName = (index: Map<string, Item>, id: string | null) =>
 export default function Drive() {
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [scope, setScope] = useState<Scope>("folder");
-  const [parent, setParent] = useState<string | null>(null);
+  const folder = useSearchParams().get("folder");
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<keyof typeof labels>("name");
   const [direction, setDirection] = useState(1);
@@ -53,6 +54,8 @@ export default function Drive() {
   const items = snapshot?.items ?? empty;
   const edit = snapshot?.canEdit;
   const index = useMemo(() => new Map(items.map((x) => [x.id, x])), [items]);
+  const selected = folder ? index.get(folder) : undefined;
+  const parent = selected && !selected.trashed && selected.size === null ? selected.id : null;
   const path = trail(index, parent);
   const shown = useMemo(
     () => rows(items, parent, scope, query, sort, direction),
@@ -68,9 +71,6 @@ export default function Drive() {
       const data = await loadDrive(ctl.signal);
       if (!ctl.signal.aborted) {
         setSnapshot(data);
-        setParent((id) =>
-          id && data.items.some((t) => t.id === id && !t.trashed && t.size === null) ? id : null,
-        );
       }
     } catch (e) {
       if (!ctl.signal.aborted) {
@@ -82,26 +82,22 @@ export default function Drive() {
     }
   }, []);
   useEffect(() => {
-    const pop = () => {
-      setParent(new URLSearchParams(location.search).get("folder"));
+    // Next links, browser history and in-drive navigation share the same URL.
+    let mounted = true;
+    queueMicrotask(() => {
+      if (!mounted) return;
       setScope("folder");
       setQuery("");
       setCurrent(undefined);
       setDialog(undefined);
+      setNotice("");
       void refresh();
-    };
-    // Defer the initial URL read until hydration and skip discarded mounts.
-    let mounted = true;
-    queueMicrotask(() => {
-      if (mounted) pop();
     });
-    window.addEventListener("popstate", pop);
     return () => {
       mounted = false;
-      window.removeEventListener("popstate", pop);
       request.current?.abort();
     };
-  }, [refresh]);
+  }, [folder, refresh]);
   function go(id: string | null) {
     const url = new URL(window.location.href);
     if (id) url.searchParams.set("folder", id);
@@ -109,7 +105,6 @@ export default function Drive() {
     if (window.location.href !== url.href) window.history.pushState(null, "", url);
     setScope("folder");
     setQuery("");
-    setParent(id);
     setNotice("");
     setCurrent(undefined);
     setDialog(undefined);
@@ -137,6 +132,10 @@ export default function Drive() {
         setUndo(undefined);
         setNotice("Восстановлено в исходной папке.");
       }
+      if (c.op === "purge") {
+        setUndo(undefined);
+        setNotice("Файл удалён навсегда.");
+      }
       if (c.op === "folder") {
         setScope("folder");
         setQuery("");
@@ -144,8 +143,22 @@ export default function Drive() {
       await refresh();
     } catch (e) {
       setError(message(e));
+      if (c.op === "purge") await refresh();
     } finally {
       setBusy("");
+    }
+  }
+  async function purge(t: Item) {
+    if (!edit || !t.trashed || t.size === null || busy) return;
+    if (
+      await confirm(
+        "Удалить навсегда",
+        "Файл «" +
+          t.name +
+          "» будет удалён для всех сотрудников. Восстановить его из корзины будет невозможно.",
+      )
+    ) {
+      await mutate({ op: "purge", id: t.id, version: t.updated });
     }
   }
   async function remove(t: Item) {
@@ -339,7 +352,7 @@ export default function Drive() {
         )}
         <div role="status" className={s.status}>
           {busy || notice || (!snapshot && !error ? "Загрузка документов…" : "")}
-          {!busy && deleted?.trashed && (
+          {!busy && deleted?.trashed && !deleted.purging && (
             <button onClick={() => mutate({ op: "restore", id: deleted.id, version: deleted.updated })}>
               Вернуть «{deleted.name}»
             </button>
@@ -368,21 +381,40 @@ export default function Drive() {
                     <PawIcon item={t} size={grid ? 50 : 32} />
                     <span>
                       {t.name}
-                      {wide && <small>{fullName(index, t.parent)}</small>}
+                      {wide && (
+                        <small>
+                          {t.purging
+                            ? "Удаление не завершено. Повторите удаление."
+                            : fullName(index, t.parent)}
+                        </small>
+                      )}
                     </span>
                   </button>
                   <span className={s.date}>{date.format(new Date(t.updated))}</span>
                   <span className={s.size}>{sizeLabel(t.size)}</span>
                   {t.trashed ? (
-                    <button
-                      className={s.restore}
-                      disabled={!!busy}
-                      onClick={() => mutate({ op: "restore", id: t.id, version: t.updated })}
-                      title="Восстановить"
-                      aria-label={"Восстановить " + t.name}
-                    >
-                      <Icon kind="restore" />
-                    </button>
+                    <>
+                      <button
+                        className={s.restore}
+                        disabled={!!busy || t.purging}
+                        onClick={() => mutate({ op: "restore", id: t.id, version: t.updated })}
+                        title="Восстановить"
+                        aria-label={"Восстановить " + t.name}
+                      >
+                        <Icon kind="restore" />
+                      </button>
+                      {edit && t.size !== null && (
+                        <button
+                          className={s.purge}
+                          disabled={!!busy}
+                          onClick={() => purge(t)}
+                          title="Удалить навсегда"
+                          aria-label={"Удалить навсегда · " + t.name}
+                        >
+                          <Icon kind="trash" />
+                        </button>
+                      )}
+                    </>
                   ) : (
                     <>
                       <button

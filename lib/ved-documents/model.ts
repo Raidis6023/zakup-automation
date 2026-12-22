@@ -47,10 +47,11 @@ export type Item = {
   size: number | null;
   updated: string;
   trashed: boolean;
+  purging?: boolean;
   star: boolean;
 };
 export type Snapshot = { items: Item[]; canEdit: boolean };
-export type Action = "folder" | "move" | "rename" | "star" | "unstar" | "trash" | "restore";
+export type Action = "folder" | "move" | "rename" | "star" | "unstar" | "trash" | "restore" | "purge";
 export type Change = { op: Action; id?: string; version?: string; name?: string; parent?: string | null };
 export function sizeLabel(bytes: number | null) {
   if (bytes === null) return "—";
