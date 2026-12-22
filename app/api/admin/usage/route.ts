@@ -1,3 +1,5 @@
+import { readHttpReport } from "@/lib/api-usage/http";
+import { usageDirectory } from "@/lib/usage/directory";
 import { NextResponse } from "next/server";
 import { availability,catalog,markets,roles,sources } from "@/lib/usage/catalog";
 import { limitedJson } from "@/lib/usage/protocol";
@@ -28,6 +30,11 @@ export async function GET(request:Request) {
     const session=await sessionAccess();
     if(!session?.admin)return denied();
     const q=new URL(request.url).searchParams;
+    if (q.get("view") === "http") {
+      const days = Number(q.get("days") ?? 7);
+      if (![1, 7, 30, 90].includes(days)) return json({error:"Проверьте период."}, 400);
+      return json(await readHttpReport(production ? usageDirectory() : null, days));
+    }
     const end=q.get("to")||dayAt(Date.now());
     const p=range(q.get("from")||shift(dayAt(Date.now()),-29),end);
     const f={role:q.get("role")||"",mode:q.get("mode")||"",entry:q.get("entry")||"",

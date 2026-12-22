@@ -107,3 +107,12 @@
 .usage-reset-summary {display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between;padding:14px 0}
 .usage-reset .usage-toolbar .usage-delete {background:#b63230;border-color:#b63230;color:white}
 .usage-toolbar button:disabled {opacity:.55;cursor:default}
+.usage-tabs {margin:0 0 14px;flex:none}
+.usage-tabs button[aria-pressed=true] {background:var(--button);color:var(--button-text);border-color:var(--button)}
+.usage-panel details summary {cursor:pointer}
+.usage .usage-http tr {cursor:default}
+.usage .usage-http :is(td,th) {padding:10px 12px;border-bottom:1px solid var(--ws-border);background:var(--ws-surface)}
+.usage .usage-http th,.usage .usage-http tr:hover td {background:var(--ws-surface-soft)}
+.usage .usage-http td:first-child {min-width:230px;max-width:430px;white-space:normal;overflow-wrap:anywhere}
+.usage .usage-http small {margin-left:0}
+.usage .usage-toolbar input[type=search] {min-width:min(230px,100%);flex:1}

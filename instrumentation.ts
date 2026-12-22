@@ -5,6 +5,13 @@ export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs" || process.env.NODE_ENV !== "production" ||
       process.env.PANDA_USAGE_DISABLED === "1" ||
       (!process.env.PANDA_SCHEDULER_STATUS_FILE && !usageDirectory())) return;
+  if (process.env.NEXT_RUNTIME === "nodejs") {
+    const base = usageDirectory();
+    if (base) {
+      try { (await import("./lib/api-usage/http")).install(base); }
+      catch { console.warn("HTTP statistics unavailable"); }
+    }
+  }
   const sample = () => void import("./lib/usage/scheduler").then(m => m.sampleScheduler()).catch(() => {});
   setInterval(sample, 300000).unref();
 }
