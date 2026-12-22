@@ -132,14 +132,22 @@
 .home-plot {
   display: flex;
   flex: 1;
-  margin: 22px 15px 34px 9px;
+  margin: 20px 12px 41px 10px;
   color: var(--ws-text-muted);
   font-size: 10px;
   font-variant-numeric: tabular-nums;
 }
-.home-plot-axis { position: relative; width: clamp(56px, 13cqi, 74px); }
-.home-plot-axis span { position: absolute; right: 8px; transform: translateY(-50%); white-space: nowrap; }
-.home-plot-axis:last-child span { left: 8px; right: auto; }
+.home-plot-axis {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex: none;
+  margin: -5px 8px -5px 0;
+  line-height: 12px;
+  white-space: nowrap;
+}
+.home-plot-axis:last-child { align-items: flex-start; margin-inline: 8px 0; }
 .home-plot-area {
   position: relative;
   flex: 1;
@@ -151,7 +159,17 @@
 .home-plot-area > svg { position: absolute; width: 100%; height: 100%; overflow: visible; }
 .home-plot-area > i { position: absolute; transform: translate(-50%, -50%); width: 5px; height: 5px; }
 .home-plot-guide { position: absolute; inset-block: 0; border-left: 1px dashed currentColor; }
-.home-plot-dates { position: absolute; display: flex; justify-content: space-between; top: calc(100% + 9px); width: 100%; }
+.home-plot-dates {
+  position: absolute;
+  top: calc(100% + 7px);
+  width: 100%;
+  text-align: center;
+  line-height: 12px;
+  white-space: nowrap;
+}
+.home-plot-dates i { position: absolute; left: 0; visibility: hidden; font-style: normal; }
+.home-plot-dates time { position: absolute; top: 0; }
+.home-plot-dates span { display: block; padding-top: 13px; }
 .home-plot-tip {
   top: -8px;
   width: 234px;
@@ -163,12 +181,16 @@
 .home-plot-tip b { margin-left: auto; }
 @container (max-width: 360px) {
   .home-finance-chart > header { padding: 0 9px; gap: 3px; }
-  .home-chart-picker > button { padding: 0 5px; gap: 3px; }
+  .home-chart-picker > button { padding: 0 5px; gap: 3px; font-size: 10px; }
+  .home-finance-chart .home-marketplace-card-brand strong { font-size: 12px; }
   .home-plot-legend { font-size: 10px; gap: 3px 9px; }
   .home-plot { font-size: 9px; }
-  .home-plot-tip { width: min(234px, 95cqi); left: -48px; }
+  .home-plot-tip { width: min(218px, 90cqi); left: -22px; }
 }
 @container (max-width: 292px) {
-  .home-chart-picker > button { font-size: 0; width: 30px; gap: 0; }
+  .home-finance-chart > header { flex-wrap: wrap; height: auto; padding-block: 8px; }
+  .home-finance-chart .home-marketplace-card-brand { width: 100%; }
+  .home-chart-picker > button { height: 24px; }
+  .home-chart-picker label { height: 28px; }
   .home-chart-picker > div { width: 185px; font-size: 10px; }
 }

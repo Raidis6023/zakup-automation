@@ -13,7 +13,7 @@ new Function("module", "exports", output)(mod, mod.exports);
 const {
   METRIC_IDS, DEFAULT_SIZES, DEFAULT_SLOTS,
   CARD_HEIGHT, CARD_GAP, baseCardWidth, planCardLayout,
-  assistantReserve, collides, resizeCardRectangle,
+  assistantReserve, collides, resizeCardRectangle, dropCard, resizeTile, pixelStyle,
 } = mod.exports;
 
 const boardWidth = 1840;
@@ -72,7 +72,7 @@ checkLayout(resized);
 assert.ok(resized.all.width > start.all.width);
 assert.equal(resized.all.height, 216);
 assert.ok(METRIC_IDS.some(id => id !== "all" && resized[id].y > 0),
-  "enlarging a tile must reflow remaining tiles rather than overlap");
+  "legacy overlapping preferences still recover on a smaller monitor");
 
 const swapped = { ...DEFAULT_SLOTS, all: DEFAULT_SLOTS.wildberries, wildberries: 0 };
 checkLayout(planCardLayout(swapped, DEFAULT_SIZES,
@@ -88,21 +88,40 @@ assert.equal(leftExpanded.x, ozonOriginal.x - 90);
 assert.equal(leftExpanded.width, ozonOriginal.width + 90);
 assert.equal(leftExpanded.x + leftExpanded.width, ozonOriginal.x + ozonOriginal.width,
   "resizing left must preserve the opposite (right) edge");
-const leftSizes = {
-  ...DEFAULT_SIZES,
-  ozon: { widthUnits: leftExpanded.width / baseWidth, height: leftExpanded.height },
-};
-const leftOrigins = {
-  ozon: { x: leftExpanded.x / boardWidth, y: leftExpanded.y / boardHeight },
-};
-const leftLayout = planCardLayout(
-  DEFAULT_SLOTS, leftSizes, boardWidth, boardHeight, viewportWidth,
-  leftOrigins, "ozon",
-);
-checkLayout(leftLayout);
-assert.ok(Math.abs(leftLayout.ozon.x - leftExpanded.x) <= 1);
-assert.ok(METRIC_IDS.some(id => id !== "ozon" && leftLayout[id].y > 0),
-  "left resize must reflow neighbours");
+const board = {width:boardWidth,height:boardHeight,viewportWidth};
+const others = [start.all,start.wildberries,start["yandex-market"]];
+const snapshot = structuredClone(others);
+assert.deepEqual(resizeTile(ozonOriginal,"left",-90,0,others,board),ozonOriginal);
+assert.deepEqual(resizeTile(ozonOriginal,"right",500,0,others,board),ozonOriginal);
+const lower = {...ozonOriginal,y:300};
+const blocked = resizeTile(lower,"top-right",100,-250,[start.ozon],board);
+assert.equal(blocked.y,CARD_HEIGHT+CARD_GAP);
+assert.ok(blocked.width>lower.width);
+assert.equal(blocked.y+blocked.height,lower.y+lower.height);
+assert.deepEqual(dropCard(ozonOriginal,{x:4,y:1},others,board),ozonOriginal);
+const free = dropCard(ozonOriginal,{x:85,y:240},others,board);
+assert.ok(Math.hypot(free.x-85,free.y-240)<16);
+assert.deepEqual(others,snapshot);
+checkLayout({...start,ozon:free});
+
+// A half-sized card plus the gutter is wider than two of the old slots.
+const wide = {width:3120,height:1100,viewportWidth:3440};
+const half = {x:0,y:0,width:baseCardWidth(wide.width)/2,height:CARD_HEIGHT};
+const from = {...half,x:1800};
+const beside = dropCard(from,{x:391.75,y:3},[half],wide);
+assert.equal(beside.x,half.width+CARD_GAP);
+assert.equal(beside.y,0);
+assert.deepEqual(dropCard(from,{x:half.width-8,y:0},[half],wide),beside);
+const stop = resizeTile(half,"right",900,0,[{...half,x:760}],wide);
+assert.equal(stop.width,760-CARD_GAP);
+assert.equal(dropCard(from,{x:2600,y:890},[half],wide),from);
+const corner = resizeTile({...half,x:1900,y:700},"bottom-right",700,280,[],wide);
+assert.equal(collides(corner,assistantReserve(3120,1100,3440)),false);
+for (const ratio of [1,1.25,1.5,2]) {
+  const px = pixelStyle({...half,x:783.5,y:37.5},{left:12.5,top:2.25,ratio});
+  for (const value of [px.left+12.5,px.top+2.25,px.width,px.height])
+    assert.ok(Math.abs(value*ratio-Math.round(value*ratio))<1e-8);
+}
 
 const originallyLower = { ...ozonOriginal, y: 175 };
 const topExpanded = resizeCardRectangle(
@@ -122,7 +141,7 @@ const topOrigins = {
 };
 checkLayout(planCardLayout(
   DEFAULT_SLOTS, topSizes, boardWidth, boardHeight, viewportWidth,
-  topOrigins, "ozon",
+  topOrigins,
 ));
 const minLeft = resizeCardRectangle(
   ozonOriginal, "left", 10000, 0, baseWidth, boardWidth, boardHeight,
