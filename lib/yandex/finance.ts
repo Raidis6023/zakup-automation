@@ -1,5 +1,5 @@
 export const RULE_VERSION = 'yandex-finance-2026-11-02-net-deliveries-v2';
-export type Line = {source:'income'|'expense';sheet:string;row:number;article:string;name:string;orderId:string;orderDate:string;reportBusiness?:string;reportShop?:string;reportProgram?:'FBY'|'FBS';deliveryDate?:string;deliveredUnits?:number;serviceDate:string;status:string;quantity:number|null;price:number;amount:number;adGross?:number;adPoints?:number;adBonuses?:number;allocation:'sku'|'common'|'subscription'};
+export type Line = {source:'income'|'expense';sheet:string;row:number;article:string;name:string;orderId:string;orderDate:string;reportBusiness?:string;reportShop?:string;reportProgram?:'FBY'|'FBS';shipmentDate?:string;deliveryDate?:string;deliveredUnits?:number;serviceDate:string;status:string;quantity:number|null;price:number;amount:number;adGross?:number;adPoints?:number;adBonuses?:number;allocation:'sku'|'common'|'subscription'};
 export const rules = [
  ['Размещение товаров и услуг','AJ','Стоимость услуги без скидок','J','H','I','AH','sku'],
  ['Программа лояльности и отзывы','P','Тариф за шт.','I','H','','U','sku'],

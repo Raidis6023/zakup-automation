@@ -263,3 +263,65 @@ test("Сопоставление только по SKU, неоднозначны
  assert.equal(invoiceStart('2026-11-01'),'2026-10-26');
  assert.equal(invoiceStart('2026-11-02'),'2026-11-02');
 });
+
+test("ЯМ · один неполный день не скрывает весь SKU, общие расходы вычитаются один раз",async()=>{
+  const {dailyProfitLedger}=require("../lib/yandex/finance-profit");
+  const {profitCoverage}=require("../app/manager/report");
+  const ledger=dailyProfitLedger();
+  ledger.add([{article:"A",result:null}],40);
+  assert.equal(ledger.total(),null);
+  ledger.add([{article:"A",result:1012},{article:"B",result:-9}],20);
+  assert.equal(ledger.total(),943);
+  const report=sample()[2];
+  report.items=[{...report.items[0],profit:null,dailyProfit:ledger.article("A")/100},
+    {...report.items[0],article:"B",profit:-0.09,dailyProfit:-0.09}];
+  report.adjustment=-0.60;
+  assert.deepEqual(profitCoverage([report]),{count:2,known:1,partial:9.43});
+  report.deliveryGaps=[{day:"2026-12-01",orderId:"100",article:"A",reason:"Нет даты",status:""}];
+  const book=await buildWorkbook([report],period,{});
+  assert.equal(book.getWorksheet("ЯМ · сверка доставок").getCell("B2").value,"100");
+  report.incomparable=["revenue"];
+  assert.equal(profitCoverage([report]).partial,null);
+});
+
+test("ЯМ · упаковка только по подтверждённой передаче, без дублей",()=>{
+  const {confirmedShipments}=require("../lib/yandex/report-evidence");
+  const {financialReport}=require("../lib/yandex/finance-profit");
+  const order={order_id:"123",item_id:"1",article:"A",quantity:2,order_date:period.from,fulfillment:"fbs",status:"CANCELLED_UNKNOWN"};
+  const fact={id:"123",business:"2",shop:"3",sku:"A",day:period.from,program:"FBS",transferred:2,status:"Невыкуп принят"};
+  const matches=(facts,orders=[order])=>confirmedShipments(facts,orders)("123","A");
+  assert.ok(matches([fact]));
+  assert.ok(matches([{...fact,status:"Отменён",shipment:period.from}]));
+  assert.ok(!matches([fact,fact]));
+  assert.ok(!matches([fact],[order,order]));
+  for(const mod of [{transferred:null},{status:"Отменён"},{transferred:1},{program:"FBY"},{sku:"B"},{day:period.to}]){
+    assert.ok(!matches([{...fact,...mod}]));
+  }
+  const calc=orders=>financialReport([],period.from,period.to,[],[],orders,true).rows[0];
+  assert.equal(calc([order]).packing,null);
+  const shipped={...order,shipmentConfirmed:true};
+  assert.equal(calc([shipped,shipped]).packing,4000);
+  assert.equal(calc([{...shipped,status:"CANCELLED_IN_PROCESSING"}]).packing,0);
+});
+
+test("ЯМ · HTTP 403 из одного магазина не блокирует второй, ошибки 500 видны",async t=>{
+  const secrets=require.resolve("../lib/integrations/secrets");
+  const prev=require.cache[secrets],orig=global.fetch;
+  t.after(()=>{global.fetch=orig;if(prev)require.cache[secrets]=prev;else delete require.cache[secrets];});
+  require.cache[secrets]={exports:{getIntegrationSecret:async()=>"test"}};
+  const {repairBatch}=require("../lib/yandex/cancellation-repair");
+  const archives=[];
+  const db={rpc:async()=>({data:[{id:"11",business:"5"},{id:"12",business:"5"}]}),
+    from:name=>({upsert:async rows=>{if(name==="ym_cancellation_evidence")archives.push(...rows);return {};}})};
+  global.fetch=async url=>url.includes("/businesses/")?Response.json({orders:[11,12].map(orderId=>({
+    orderId,campaignId:orderId+10,status:"CANCELLED",programType:"FBS"
+  }))}):url.includes("/21/")?new Response(null,{status:403}):Response.json({result:{orders:[{id:12,status:"CANCELLED_IN_DELIVERY"}]}});
+  const run=()=>repairBatch(db,period.from,period.to,"",new AbortController().signal,true);
+  const page=await run();
+  assert.equal(page.denied.length,1);assert.equal(page.confirmed,1);
+  assert.deepEqual(archives.map(x=>x.order_id),["12"]);
+  global.fetch=async()=>new Response(null,{status:403});
+  assert.deepEqual((await run()).denied,["заказы бизнеса 5"]);
+  global.fetch=async()=>new Response(null,{status:500});
+  await assert.rejects(run,/HTTP 500/);
+});

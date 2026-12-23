@@ -1,7 +1,7 @@
 import {validDate,type Line} from './finance';
 
 export const isDelivery=(l:Line)=>l.source==='income'&&l.status.trim().toLowerCase()==='доставлен покупателю';
-const key=(l:Line)=>JSON.stringify([l.orderId,l.article]);
+const key=(l:Line)=>JSON.stringify([String(l.orderId),l.article]);
 export function deliveryRows(lines:Line[]){
  const valid=new Map<string,Line>();
  for(const l of lines){

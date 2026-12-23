@@ -249,13 +249,14 @@ console.log('PASS Yandex XLSX broken dimension A1: actual ZIP XML, all detail ro
    A1:'ID бизнес-аккаунта',C1:'ID магазинов',D1:'Модели работы',
    H1:'Номер заказа',J1:'Дата оформления',L1:'Ваш SKU',M1:'Название товара',
    N1:'Ваша цена за шт.',V1:'Передано в доставку',W1:'Доставлено или возвращено',
-   X1:'Дата доставки заказа',Y1:'Статус товара',
+   X1:'Дата доставки заказа',Y1:'Статус товара',AC1:'Дата отгрузки',
    A2:333,C2:88,D2:'FBS',H2:'12345',J2:'2026-11-08',L2:'SKU1',M2:'Товар',
-   N2:100,V2:2,W2:1,X2:'2026-11-20',Y2:'Доставлен покупателю',
+   N2:100,V2:2,W2:1,AC2:'2026-11-10',X2:'2026-11-20',Y2:'Доставлен покупателю',
  })}};
  const {result}=parseOrderRows(book);
  assert.equal(result[0].deliveredUnits,1);
  assert.equal(result[0].reportShop,'88');
+ assert.equal(result[0].shipmentDate,'2026-11-10');
  assert.deepEqual(orderFacts(result,'333','2026-11-12','2026-12-09').programs,[{order_id:'12345',program:'FBS'}]);
  assert.equal(orderFacts(result,'333','2026-12-01','2026-12-09').programs.length,0);
  assert.equal(parseOrderRows(orders).result[0].reportProgram,undefined);

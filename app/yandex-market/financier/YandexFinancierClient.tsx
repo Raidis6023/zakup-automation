@@ -91,7 +91,7 @@ export default function YandexFinancierClient(){
  function exportFinancialResult(){
   if(!data)return Promise.resolve();
   const rows=data.rows.map(r=>({"Код товара":r.master_code,"КМ":r.manager,"Артикул":r.article,"Товар":r.name,
-   "Прибыль от продаж, ₽":r.result===null?null:r.result/100,"Выручка, ₽":r.income/100,
+   "Прибыль от продаж, ₽":r.result===null?null:r.result/100,"Выручка, ₽":r.income/100,"Прибыль за рассчитанные дни (предв.), ₽":r.knownDaily==null?null:r.knownDaily/100,
    "Реклама, ₽":-r.advertising/100,"ДРР, %":r.drr===null?null:r.drr*100,"Хранение, ₽":-r.storage/100,
    "Заказы, шт":r.orders,"Отмены, шт":r.cancelledTotal,"Выкупы, шт":r.buyouts,
    "Себестоимость, ₽":r.cogs===null?null:-r.cogs/100,"Себестоимость, ₽/шт":r.unitCost===null?null:r.unitCost/100,
@@ -100,6 +100,7 @@ export default function YandexFinancierClient(){
   return downloadFinanceWorkbook(`ЯМ_финрез_${data.from}_${data.to}.xlsx`,[
    {name:"Финансовый результат",rows},
    {name:"Итоги",rows:[{"Период с":data.from,"Период по":data.to,"Реклама по дате":data.adReview.basis==="order"?"Заказа":"Услуги","Прибыль от продаж, ₽":data.totals.result===null?null:data.totals.result/100,
+    "Прибыль за рассчитанные дни с общими расходами (предв.), ₽":data.knownDailyProfit==null?null:data.knownDailyProfit/100,
     "Выручка, ₽":data.totals.income/100,"Реклама, ₽":-data.totals.advertising/100,"Хранение, ₽":-data.totals.storage/100,
     "Заказы, шт":data.totals.orders,"Выкупы, шт":data.totals.buyouts,"Артикулов":data.rows.length}]}
   ]);

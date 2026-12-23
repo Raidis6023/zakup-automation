@@ -14,6 +14,7 @@ async function readOrders(key:string,path:string,body:object,stats:boolean,signa
    method:'POST',headers:{'Api-Key':key,'Content-Type':'application/json'},
    body:JSON.stringify(body),cache:'no-store',redirect:'error',signal,
   });
+  if(r.status===403)return null;
   if(!r.ok)throw new Error('Яндекс Маркет · HTTP '+r.status);
   const response=await r.json();
   const page=stats?response.result:response;
@@ -42,6 +43,7 @@ async function reconcile(db:Db,from:string,to:string,after:string,signal:AbortSi
   for(const row of missing.data??[])if(!ids.has(row.id))ids.set(row.id,row);
   batch=[...ids.values()];
  }
+ const denied=new Set<string>();
  const businesses=new Set(batch.map(r=>r.business).filter(safeId));
  let confirmed=0,other=0,schemes=0;
  if(businesses.size){
@@ -52,13 +54,16 @@ async function reconcile(db:Db,from:string,to:string,after:string,signal:AbortSi
    for(let offset=0;offset<selected.length;offset+=50){
     const ids=selected.slice(offset,offset+50);
     if(!ids.length)continue;
-    const orders=await readOrders(keys[0],'/v1/businesses/'+business+'/orders',{orderIds:ids.map(Number)},false,signal);
+    const scope='заказы бизнеса '+business;
+    const reply=denied.has(scope)?null:await readOrders(keys[0],'/v1/businesses/'+business+'/orders',{orderIds:ids.map(Number)},false,signal);
+    if(!reply)denied.add(scope);
+    const orders=reply??[];
     const requested=new Set(ids);
     const programs=await savePrograms(db,{orders},requested);
     schemes+=programs.length;
     other+=programs.filter(row=>row.program!=='FBS').length;
     const groups=groupFbsOrders(orders,requested);
-    if(includePrograms){
+    if(includePrograms||!reply){
      // A closed shop can be missing in the current order API. Use the
      // exact shop from the report only to request the cancellation stage.
      const seen=new Set(orders.map(o=>String((o as {orderId?:unknown}).orderId)));
@@ -73,7 +78,10 @@ async function reconcile(db:Db,from:string,to:string,after:string,signal:AbortSi
      }
     }
     for(const [shop,group] of groups){
+     const store='статистика магазина '+shop;
+     if(denied.has(store))continue;
      const stats=await readOrders(keys[0],'/v2/campaigns/'+shop+'/stats/orders',{orders:group.map(Number)},true,signal);
+     if(!stats){denied.add(store);continue;}
      const rows=stageEvidence(stats,group,business,shop);
      if(!rows.length)continue;
      const saved=await db.from('ym_cancellation_evidence').upsert(rows,{
@@ -85,7 +93,8 @@ async function reconcile(db:Db,from:string,to:string,after:string,signal:AbortSi
    }
   }
  }
- return {next:candidates.length>50?batch[49].id:null,checked:batch.length,confirmed,other,schemes};
+ if(denied.size)console.warn('[yandex] HTTP 403',...denied);
+ return {denied:[...denied],next:candidates.length>50?batch[49].id:null,checked:batch.length,confirmed,other,schemes};
 }
 
 // Keep a verified finance publication available even during a statistics API outage.

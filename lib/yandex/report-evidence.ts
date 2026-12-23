@@ -3,7 +3,7 @@ import {validDate,type Line} from './finance';
 import {isDelivery} from './delivery-ledger';
 
 type Db=ReturnType<typeof import('../supabase/admin').createAdminClient>;
-export type Fact={id:string;sku:string;day:string;shop:string;business:string;program:string;status:string;dated:boolean};
+export type Fact={v?:2;transferred?:number|null;shipment?:string;id:string;sku:string;day:string;shop:string;business:string;program:string;status:string;dated:boolean};
 
 // Match the order ID within its own business. A name, SKU or neighbouring
 // order cannot prove a fulfilment model. Never replace a confirmed API value.
@@ -21,7 +21,7 @@ export function orderFacts(lines:Line[],business:string,from:string,to:string){
   const program=l.reportBusiness===business&&shop?l.reportProgram??'':'';
   const observed=models.get(l.orderId)??new Set<string>();
   observed.add(shop+'/'+program);models.set(l.orderId,observed);
-  facts.push({id:l.orderId,sku:l.article,day:l.orderDate,shop,business,program,status:l.status,
+  facts.push({v:2,transferred:l.quantity,shipment:l.shipmentDate,id:l.orderId,sku:l.article,day:l.orderDate,shop,business,program,status:l.status,
    dated:isDelivery(l)&&!!l.deliveryDate&&validDate(l.deliveryDate)&&l.deliveryDate>=l.orderDate&&(l.deliveredUnits??0)>0});
  }
  const programs=new Map<string,string>();
@@ -45,7 +45,8 @@ export async function saveMissingPrograms(db:Db,programs:{order_id:string;progra
  return count;
 }
 
-export function diagnoseDeliveries(unmatched:Line[],facts:Fact[]){
+export type DeliveryGap={orderId:string;article:string;day:string;reason:string;status:string};
+export function diagnoseDeliveries(unmatched:Line[],facts:Fact[],details?:DeliveryGap[]){
  const byOrder=new Map<string,Fact[]>();
  for(const f of facts){
   const entries=byOrder.get(f.id)??[];
@@ -53,14 +54,15 @@ export function diagnoseDeliveries(unmatched:Line[],facts:Fact[]){
  }
  const issues={absent:0,sku:0,status:0,date:0,other:0};
  for(const l of unmatched){
-  const seen=byOrder.get(l.orderId);
-  if(!seen){issues.absent++;continue;}
-  const match=seen.filter(f=>f.sku===l.article);
-  if(!match.length){issues.sku++;continue;}
+  const seen=byOrder.get(String(l.orderId));
+  const match=(seen??[]).filter(f=>f.sku===l.article);
   const delivered=match.filter(f=>f.status.trim().toLowerCase()==='доставлен покупателю');
-  if(!delivered.length)issues.status++;
-  else if(!delivered.some(f=>f.dated))issues.date++;
-  else issues.other++;
+  const key=!seen?'absent':!match.length?'sku':!delivered.length?'status':!delivered.some(f=>f.dated)?'date':'other';
+  issues[key]++;
+  const reason={absent:'Заказ отсутствует в отчёте',sku:'Не совпал артикул',status:'Другой статус',
+   date:'Нет даты или количества доставки',other:'Нужна проверка записи доставки'}[key];
+  details?.push({orderId:String(l.orderId),article:l.article,day:l.orderDate,reason,
+    status:[...new Set(match.map(m=>m.status))].join(', ')});
  }
  return issues;
 }
@@ -75,4 +77,30 @@ export function cancellationShops(facts:Fact[],business:string,requested:Set<str
   shops.set(f.shop,group);
  }
  return shops;
+}
+
+// Evidence applies to one order line only. W can also contain returns.
+// Do not infer a stage from a planned shipment date or a blank quantity.
+export function confirmedShipments(facts:Fact[],orders:{order_id:string;order_date:string;article:string;quantity:number}[]){
+ const key=(id:string,sku:string)=>JSON.stringify([String(id),sku]);
+ const unique=new Map<string,Fact|null>();
+ const shops=new Map<string,string>();
+ for(const f of facts){
+  const k=key(f.id,f.sku);
+  unique.set(k,unique.has(k)?null:f);
+  const scope=f.business+'/'+f.shop+'/'+f.program;
+  shops.set(f.id,shops.has(f.id)&&shops.get(f.id)!==scope?'':scope);
+ }
+ const seen=new Set<string>(),confirmed=new Set<string>();
+ for(const o of orders){
+  const k=key(o.order_id,o.article),f=unique.get(k);
+  if(seen.has(k)){confirmed.delete(k);continue;}
+  seen.add(k);
+  if(!f||!shops.get(f.id)||f.program!=='FBS'||!safeId(f.business)||!safeId(f.shop)||!safeId(f.id)||
+     f.day!==o.order_date||!Number.isSafeInteger(f.transferred)||f.transferred!==o.quantity||o.quantity<=0)continue;
+  if(/^(?:невыкуп(?: |$)|отгружен$)/i.test(f.status.trim())||
+    (/^отмен[её]н$/i.test(f.status.trim())&&f.shipment&&validDate(f.shipment)&&f.shipment>=f.day&&
+      f.shipment<=new Date(Date.now()+3*3600000).toISOString().slice(0,10)))confirmed.add(k);
+ }
+ return (id:string,sku:string)=>confirmed.has(key(id,sku));
 }

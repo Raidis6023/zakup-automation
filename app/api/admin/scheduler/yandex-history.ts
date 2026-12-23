@@ -16,6 +16,11 @@ export async function reconcileHistory(input:{deliveries?:boolean;prior?:boolean
   try{
    if(input.deliveries===true){
     const {refreshDeliveries}=await import('@/lib/yandex/delivery-import');
+    if(from!==undefined||to!==undefined){
+     if(typeof from!=='string'||typeof to!=='string'||!validDate(from)||!validDate(to)||from>to||to>yesterday||
+       Date.parse(to)-Date.parse(from)>30*86400000)return reply({error:'Выберите до 31 полного дня.'},400);
+     return reply(await refreshDeliveries(db,yesterday,false,{from,to}));
+    }
     return reply(await refreshDeliveries(db,yesterday,input.prior===true));
    }
    if(from===undefined&&to===undefined){
@@ -48,6 +53,8 @@ export async function reconcileHistory(input:{deliveries?:boolean;prior?:boolean
     incompleteDays:report.daily.filter(d=>d.result===null).length});
   }catch(e){
    const status=e instanceof Error?e.message.match(/^Яндекс Маркет · HTTP \d{3}$/)?.[0]:undefined;
+   if(input.deliveries===true&&status==='Яндекс Маркет · HTTP 403')
+    return reply({waiting:false,denied:['отчёт о доставках']});
    if(input.deliveries===true&&status==='Яндекс Маркет · HTTP 429')return reply({waiting:true,limited:true});
    console.warn('[yandex] Сверка отмен',from,to,status??'Не завершена');
    return reply({error:(status??'Не удалось завершить сверку')+'. Полученные подтверждения сохранены. Повторите сверку.'},502);

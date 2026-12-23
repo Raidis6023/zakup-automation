@@ -10,7 +10,12 @@ export default function YandexHistory(){
  const [running,setRunning]=useState(false),[message,setMessage]=useState("");
  const [checks,setChecks]=useState<Check[]>([]);
  const abort=useRef<AbortController|null>(null);
- async function reconcile(recent:boolean){
+ const [range,setRange]=useState<Period>(()=>{
+  const month=shift(new Date(Date.now()+7*3600000).toISOString().slice(0,7)+"-01",-1).slice(0,7);
+  return {from:month+"-01",to:month+"-11"};
+ });
+ async function reconcile(recent:boolean,selected?:Period){
+  const denied=new Set<string>();
   const stop=new AbortController();
   abort.current=stop;
   setRunning(true);setChecks([]);setMessage("Проверяем доступные дни…");
@@ -19,6 +24,7 @@ export default function YandexHistory(){
     body:JSON.stringify({action:"ym_cancellations",...args}),signal:stop.signal});
    const result=await response.json();
    if(!response.ok)throw Error(result.error||"Сверка уже выполняется.");
+   for(const source of result.denied??[])denied.add(source);
    return result;
   }
   let checked=0,confirmed=0,schemes=0,days=0;
@@ -26,12 +32,14 @@ export default function YandexHistory(){
   try{
    let deliveryInfo="";
    if(recent){
-    for(const prior of [false,true])for(let i=0;;i++){
+    for(const prior of selected?[false]:[false,true])for(let i=0;;i++){
+     if(denied.has("отчёт о доставках"))break;
      setMessage((prior?"Отдельно проверяем прошлый месяц":"Сверяем доставки и схемы")+" · запрос "+(i+1));
-     const response=await request({deliveries:true,prior});
+     const response=await request({deliveries:true,prior,...selected});
      if(!response.waiting){
       schemes+=response.schemes??0;
-      if(!prior)deliveryInfo=response.cached?"Отчёт уже сохранён. ":"Доставок в основном отчёте "+response.deliveries+". ";
+      if(response.empty)deliveryInfo+="Яндекс не вернул подтверждённых доставок. Сохранили предыдущие данные. ";
+      else if(!prior&&!response.denied)deliveryInfo=response.cached?"Отчёт уже сохранён. ":"Доставок в основном отчёте "+response.deliveries+". ";
       if(response.conflicts)deliveryInfo+="Конфликтов схем "+response.conflicts+". ";
       break;
      }
@@ -40,7 +48,12 @@ export default function YandexHistory(){
      if(stop.signal.aborted)throw Error("Остановлено");
     }
    }
-   const dates:string[]=(await request({recent})).days;
+   const dates:string[]=(await request({recent:recent&&!selected})).days
+    .filter((d:string)=>!selected||d>=selected.from&&d<=selected.to);
+   if(selected){
+    const available=new Set(dates);
+    for(let day=selected.from;day<=selected.to;day=shift(day,1))if(!available.has(day))issues.push(day);
+   }
    const periods:Period[]=[];
    for(const date of dates){
     const prev=periods.at(-1);
@@ -68,8 +81,9 @@ export default function YandexHistory(){
      break;
     }
    }
-   setMessage(dates.length?deliveryInfo+"Сверка завершена · дней "+days+" из "+dates.length+" · схем доставки "+schemes+" · подтверждений FBS "+confirmed+
-    (issues.length?" · не удалось рассчитать "+issues.join(", "):""):"Нет сохранённых отчётов.");
+   const warning=denied.size?"Яндекс отказал в доступе (HTTP 403) · "+[...denied].join(", ")+". Сверка частичная. ":"";
+   setMessage(warning+(dates.length?deliveryInfo+"Проверено дней "+days+" из "+dates.length+" · схем доставки "+schemes+" · подтверждений FBS "+confirmed+
+    (issues.length?" · не удалось рассчитать "+issues.join(", "):""):"Нет сохранённых отчётов."));
   }catch(e){setMessage(stop.signal.aborted?"Сверка остановлена. Подтверждения сохранены.":e instanceof Error?e.message:"Ошибка сверки");}
   finally{invalidateReportView();clearFinanceSeries();abort.current=null;setRunning(false);}
  }
@@ -79,6 +93,9 @@ export default function YandexHistory(){
   <div className="scheduler-actions">
    <button type="button" onClick={()=>reconcile(true)} disabled={running}>Сверить доставки и схемы за два месяца</button>
    <button type="button" onClick={()=>reconcile(false)} disabled={running}>Сверить схемы и отмены за всю историю</button>
+   <label>С <input type="date" disabled={running} value={range.from} onChange={e=>setRange({...range,from:e.target.value})}/></label>
+   <label>По <input type="date" disabled={running} value={range.to} onChange={e=>setRange({...range,to:e.target.value})}/></label>
+   <button type="button" onClick={()=>reconcile(true,range)} disabled={running||!range.from||!range.to}>Сверить выбранные даты</button>
    {running&&<button type="button" onClick={()=>abort.current?.abort()}>Остановить</button>}
    <span role="status">{message}</span>
   </div>

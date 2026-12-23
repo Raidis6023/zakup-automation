@@ -196,6 +196,7 @@ export function parseOrderRows(orders:XLSX.WorkBook){
   return found.length===1?found[0]:undefined;
  };
  const business=optional('id бизнес-аккаунта'),shop=optional('id магазинов','id магазина'),model=optional('модели работы','модель работы');
+ const shipment=optional('дата отгрузки');
  const delivered=optional('дата доставки заказа'),units=optional('доставлено или возвращено');
  const orderDates=new Map<string,string>();
  for(const r of rs.slice(o.start+1)){
@@ -205,12 +206,13 @@ export function parseOrderRows(orders:XLSX.WorkBook){
   if(d)orderDates.set(orderId,d);
   const price=checkedCents(r[o.price],{workbook:'orders',sheet:orderSheet,row,column:o.price,field:'price'}),quantity=numeric(r[o.quantity]);
   if(quantity!==null&&quantity<0)return fail('Отрицательное количество, строка '+row,{code:'NEGATIVE_QUANTITY',workbook:'orders',sheet:orderSheet,row,column:o.quantity,field:'quantity'});
+  const shipmentDate=shipment?date(r[shipment]):'';
   const deliveryDate=delivered?date(r[delivered]):'';
   const deliveredUnits=units?numeric(r[units]):null;
   const program=model?text(r[model]).toUpperCase():'';
   const reportProgram=program==='FBY'||program==='FBS'?program:undefined;
   result.push({...(business?{reportBusiness:text(r[business])}:{}),...(shop?{reportShop:text(r[shop])}:{}),
-   ...(reportProgram?{reportProgram}:{}),...(deliveryDate?{deliveryDate}:{}),...(deliveredUnits!=null?{deliveredUnits}:{}),source:'income',sheet:orderSheet,row,article,name:text(r[o.name]),orderId,orderDate:d,serviceDate:'',status:text(r[o.status]),quantity,price,amount:quantity===null?0:Math.round(price*quantity),allocation:'sku'});
+   ...(reportProgram?{reportProgram}:{}),...(shipmentDate?{shipmentDate}:{}),...(deliveryDate?{deliveryDate}:{}),...(deliveredUnits!=null?{deliveredUnits}:{}),source:'income',sheet:orderSheet,row,article,name:text(r[o.name]),orderId,orderDate:d,serviceDate:'',status:text(r[o.status]),quantity,price,amount:quantity===null?0:Math.round(price*quantity),allocation:'sku'});
  }
  return {result,orderDates};
 }

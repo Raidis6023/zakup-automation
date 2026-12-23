@@ -91,7 +91,7 @@ export function buildWorkbook(input: MarketReport[], period: Period, catalog: Re
   line("ТК Маяк, ₽", g => sum(g.items.map(r => r.mayak)), "cost", rub);
   line("Артикулы без ЕНОТа", g => g.items.filter(r => !r.code).length, "regular", qty);
   line("Артикулы без расчёта прибыли", g => g.items.filter(r => r.profit == null).length, "regular", qty);
-  line("Прибыль по известным строкам с корректировками, ₽ (предв.)",g=>profitCoverage(g.market?reports.filter(r=>r.market===g.market):reports).partial,"regular",rub);
+  line("Прибыль по рассчитанным дням и товарам с корректировками, ₽ (предв.)",g=>profitCoverage(g.market?reports.filter(r=>r.market===g.market):reports).partial,"regular",rub);
   line("Источник рекламы",g=>g.market?reports.find(r=>r.market===g.market)?.adBasis:"Начисления","summary");
   line("Кампании, справочно (не вычитать), ₽",g=>g.market?reports.find(r=>r.market===g.market)?.campaignSpend:null,"ads",rub);
   const status = line("Полнота данных", g => g.warnings.length ? g.market ? g.warnings.join(" ") : "Предварительно" : "Без предупреждений", "summary");
@@ -109,12 +109,13 @@ export function buildWorkbook(input: MarketReport[], period: Period, catalog: Re
       ["Рентабельность", "regular", profitability], ["ROAS", "stock", "0.00"], ["Прибыль, ₽/шт.", "regular", unit],
       ["ABC по ЕНОТу", "regular"], ["Недостающие данные", "regular", undefined, 42],
       ...extra.map(extraColumn),
+      ...(report.market==="yandex"?[["Прибыль за рассчитанные дни (предв.), ₽","regular",unit] as Column]:[]),
     ];
     table(book.addWorksheet(labels[report.market]), columns, report.items.map(item => [
       item.code, item.article, item.manager, item.name, ratio(item.revenue, report.totals.revenue),
       ...figures(item), item.orders, item.cancellations, item.cost, item.costUnit, item.mayak, item.mayakUnit,
       ratio(item.profit, item.revenue), ratio(item.profit, item.advertising), ratio(item.profit, item.buyouts),
-      index.get(identity(item))?.ranks[report.market], item.gaps.join(", "), ...extra.map(k => item.details[k]),
+      index.get(identity(item))?.ranks[report.market], item.gaps.join(", "), ...extra.map(k => item.details[k]), ...(report.market==="yandex"?[item.dailyProfit??null]:[]),
     ]), 2);
   }
   const managerColumns: Column[] = reports.map(r => ["КМ " + labels[r.market], "regular"]);
@@ -124,6 +125,11 @@ export function buildWorkbook(input: MarketReport[], period: Period, catalog: Re
     ...finance, ...abcColumns, ["Артикулы", "regular", undefined, 42],
   ], rows.map(r => [r.code, ...reports.map(m => r.managers[m.market]), r.name, ...figures(r),
     ...reports.map(m => r.ranks[m.market]), r.articles.join(", ")]), 1);
+  const gaps=reports.flatMap(r=>r.deliveryGaps??[]);
+  if(gaps.length)table(book.addWorksheet("ЯМ · сверка доставок"),[
+    ["Дата заказа","regular",undefined,18],["Номер заказа","regular",undefined,22],["Артикул","regular",undefined,28],
+    ["Причина","regular",undefined,40],["Статус в отчёте Яндекса","regular",undefined,40],
+  ],gaps.map(g=>[g.day,g.orderId,g.article,g.reason,g.status]),2);
   return book;
 }
 

@@ -4,13 +4,13 @@ import {parseOrderRows,readFinanceWorkbook} from './finance-parser';
 import {deliveryRows} from './delivery-ledger';
 type Db=ReturnType<typeof import('../supabase/admin').createAdminClient>;
 
-export async function refreshDeliveries(db:Db,through:string,prior=false){
+export async function refreshDeliveries(db:Db,through:string,prior=false,range?:{from:string;to:string}){
  // Re-read the previous month separately to check older orders even if
  // the provider returned a shortened or incomplete long report.
  const month=Date.parse(through.slice(0,7)+'-01');
- const to=prior?new Date(month-86400000).toISOString().slice(0,10):through;
- const from=prior?to.slice(0,7)+'-01':new Date(Date.parse(to)-84*86400000).toISOString().slice(0,10);
- const jobs=await db.from('panda_ym_delivery_batches').select('report_ref,requested_at')
+ const to=range?.to??(prior?new Date(month-86400000).toISOString().slice(0,10):through);
+ const from=range?.from??(prior?to.slice(0,7)+'-01':new Date(Date.parse(to)-84*86400000).toISOString().slice(0,10));
+ const jobs=await db.from('panda_ym_delivery_batches').select('report_ref,requested_at,first_fact:order_facts->0')
   .eq('date_from',from).eq('date_to',to)
   .or('deliveries.is.null,order_facts.not.is.null').order('requested_at',{ascending:false}).limit(1).maybeSingle();
  if(jobs.error)throw jobs.error;
@@ -33,7 +33,7 @@ export async function refreshDeliveries(db:Db,through:string,prior=false){
   return businessId;
  }
  const job=jobs.data;
- if(!job||Date.now()-Date.parse(job.requested_at)>6*3600000){
+ if(!job||(job.first_fact&&(job.first_fact as {v?:number}).v!==2)||Date.now()-Date.parse(job.requested_at)>6*3600000){
   const businessId=await cabinet();
   const id=(await api('/v2/reports/united-orders/generate?format=FILE&language=RU',
     {businessId,dateFrom:from,dateTo:to})).result?.reportId;
@@ -49,6 +49,7 @@ export async function refreshDeliveries(db:Db,through:string,prior=false){
  const response=await api('/v2/reports/info/'+encodeURIComponent(job.report_ref));
  const status=response.result?.status;
  if(status==='PROCESSING'||status==='PENDING')return {waiting:true};
+ if(status==='DONE'&&response.result?.subStatus==='NO_DATA')return {waiting:false,empty:true};
  if(status!=='DONE'||!response.result.file)throw Error('No orders report');
  const url=new URL(response.result.file);
  if(url.protocol!=='https:'||!/(^|\.)yandex\.(net|ru)$/.test(url.hostname))throw Error('Invalid host');
@@ -58,9 +59,9 @@ export async function refreshDeliveries(db:Db,through:string,prior=false){
  if(bytes.length>40*1024*1024)throw Error('Oversize');
  const {result}=parseOrderRows(readFinanceWorkbook(bytes,'orders'));
  const {facts,programs,conflicts}=orderFacts(result,String(await cabinet()),from,to);
- if(!facts.length)throw Error('Missing order evidence');
+ if(!facts.length)return {waiting:false,empty:true};
  const deliveries=deliveryRows(result.filter(l=>l.deliveryDate&&l.deliveredUnits&&l.orderDate<=to&&(l.orderDate>=from||l.deliveryDate>=from&&l.deliveryDate<=to)));
- if(!deliveries.length)throw Error('Empty report');
+ if(!deliveries.length)return {waiting:false,empty:true};
  const schemes=await saveMissingPrograms(db,programs);
  const saved=await db.from('panda_ym_delivery_batches').update({deliveries,order_facts:facts})
   .eq('report_ref',job.report_ref).is('deliveries',null).select('report_ref').single();

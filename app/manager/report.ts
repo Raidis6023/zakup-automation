@@ -8,7 +8,7 @@ export type Amount = number | null;
 export type Rank = "A" | "B" | "C";
 export type Figures = Record<"profit" | "revenue" | "advertising" | "storage" | "orders" | "buyouts", Amount>;
 export type Item = Figures & {
-  market: Market; modelCode?:string; code: string | null; article: string; name: string | null; manager: string;
+  dailyProfit?: Amount; market: Market; modelCode?:string; code: string | null; article: string; name: string | null; manager: string;
   cancellations: Amount; cost: Amount; costUnit: Amount; mayak: Amount; mayakUnit: Amount;
   gaps: string[]; details: Record<string, number | string | null>;
 };
@@ -16,6 +16,7 @@ export type MarketReport = {
   market: Market; items: Item[]; totals: Figures; adjustment: number; warnings: string[];
   daily: FinancePoint[]; campaignSpend?: Amount; adBasis?: string; allocation?: string; pendingAds?: Amount;
   inTransit?: {units: Amount; value: Amount}; legacyDeliveries?:number;
+  deliveryGaps?:import("../../lib/yandex/report-evidence").DeliveryGap[];
   incomparable?: (keyof Figures)[];
 };
 export type Product = Figures & {
@@ -54,8 +55,9 @@ export function profitCoverage(reports:MarketReport[]) {
   const known=items.filter(x=>x.profit!=null);
   // Each common adjustment belongs to exactly one report. Do not manufacture
   // results for markets with no calculable lines or missing financial dates.
-  const partial=reports.some(r=>!r.items.some(i=>i.profit!=null) || r.incomparable?.includes("revenue"))
-    ? null : sum([...known.map(i=>i.profit),...reports.map(r=>r.adjustment)]);
+  const value=(i:Item)=>i.profit??(i.market==="yandex"?i.dailyProfit??null:null);
+  const partial=reports.some(r=>!r.items.some(i=>value(i)!=null) || r.incomparable?.includes("revenue"))
+    ? null : sum([...items.map(value).filter(v=>v!=null),...reports.map(r=>r.adjustment)]);
   return {known:known.length,count:items.length,partial};
 }
 export function reportSummary(reports: MarketReport[]) {

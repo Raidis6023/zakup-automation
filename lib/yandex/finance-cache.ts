@@ -1,12 +1,13 @@
 import {financeSchemes} from './finance-schemes';
 import {projectDeliveries} from './delivery-ledger';
 import {loadPrograms,orderModel,type Model} from './finance-orders';
-import {cancellationStatus,type Observation} from './cancellation-stage';
+import {confirmedShipments,diagnoseDeliveries,type DeliveryGap,type Fact} from './report-evidence';
+import {cancellationStatus,genericCancellation,stages,type Observation} from './cancellation-stage';
 import {enotLinks,enotPrices,mergeEnotPrices} from '../enot-finance';
 import {isAd,attributeAdvertising,advertisingReview,campaignAmounts,type AdBasis} from './advertising-review';
 import {createAdminClient} from '../supabase/admin';
 import {rules,yandexAdsMayBeMissing,type Line,type ConfirmedReturn} from './finance';
-import {financialReport,type Rate,type Listing,type OrderQuantity} from './finance-profit';
+import {financialReport,dailyProfitLedger,type Rate,type Listing,type OrderQuantity} from './finance-profit';
 export async function readFinance(from:string,to:string,scheme?:'fbo'|'fbs',adBasis:AdBasis='service',includeSchemes=false){
  const db=createAdminClient();
  const {data:latestReport,error}=await db.from('yandex_finance_reports').select('id,date_from,date_to,status,line_count,completed_at,order_units_complete,error')
@@ -151,12 +152,28 @@ export async function readFinance(from:string,to:string,scheme?:'fbo'|'fbs',adBa
   if(lookup.error)throw lookup.error;
   for(const item of lookup.data??[])orderStatus.set(String(item.order_id),String(item.status??''));
  }
+ const deliveryGaps:DeliveryGap[]=[];
+ let deliveryIssues;
+ const needsFacts=orders.some(o=>models.get(String(o.order_id))==='fbs'&&
+  (genericCancellation(o.status)||genericCancellation(orderStatus.get(String(o.order_id))??'')));
+ let facts:Fact[]=[];
+ if(needsFacts||(!scheme&&delivery.legacy)){
+  const saved=await db.rpc('panda_ym_order_facts',{p_from:from,p_to:to});
+  if(saved.error)throw saved.error;
+  facts=saved.data;
+  if(!scheme&&delivery.legacy)deliveryIssues=diagnoseDeliveries(delivery.unmatched,facts,deliveryGaps);
+ }
+ const shipped=confirmedShipments(facts,orders);
  for(const o of orders){
   o.fulfillment=models.get(String(o.order_id))??'unknown';
   if(o.fulfillment==='fbs'||o.fulfillment==='unknown'){
    const id=String(o.order_id);
    o.fbsStatus=cancellationStatus(o.status,orderStatus.get(id),evidence.get(id)??[]);
-   if(o.fulfillment==='fbs')o.status=o.fbsStatus;
+   if(o.fulfillment==='fbs'){
+    if(genericCancellation(o.fbsStatus)&&!evidence.has(id)&&!stages.has(o.status)&&
+      !stages.has(orderStatus.get(id)??'')&&shipped(id,o.article))o.shipmentConfirmed=true;
+    o.status=o.fbsStatus;
+   }
   }
  }
  // Recognize marketplace services once on the billing day, even when
@@ -167,6 +184,7 @@ export async function readFinance(from:string,to:string,scheme?:'fbo'|'fbs',adBa
  const adReview=advertisingReview(lines,from,to,adBasis,scheme?[]:await campaignAmounts(db,from,to));
  const result=financialReport(projected,from,to,rates,listings,orders,report.order_units_complete,verifiedReturns);
  const advertisingPartial={total:yandexAdsMayBeMissing(report.error,!scheme),article:yandexAdsMayBeMissing(report.error,false)};
+ const ledger=dailyProfitLedger();
  const daily=Array.from({length:Math.round((Date.parse(to)-Date.parse(from))/86400000)+1},(_,index)=>{
   const day=new Date(Date.parse(from)+index*86400000).toISOString().slice(0,10);
   // Daily totals must use the same selected source rows as the whole-period calculation.
@@ -179,6 +197,7 @@ export async function readFinance(from:string,to:string,scheme?:'fbo'|'fbs',adBa
     return (l.orderId?l.orderDate:l.serviceDate)===day;
   }).map(l=>l.source==='expense'?{...l,serviceDate:day}:l);
   const item=financialReport(dayLines,day,day,rates,listings,orders,report.order_units_complete,verifiedReturns);
+  ledger.add(item.rows,item.totals.common);
   // A full-day report includes common marketplace charges. If some SKUs lack
   // cost/transport, construct a separately labeled provisional structure
   // from only fully costed SKUs. Never attribute unknown costs to the MP.
@@ -218,7 +237,7 @@ export async function readFinance(from:string,to:string,scheme?:'fbo'|'fbs',adBa
  const vedStates=new Map((vedOrders.data??[]).map(x=>[x.id,x.workflow_status||x.status||'draft']));
  const chinaByMaster=new Map<string,number>();const chinaReady=!products.error&&!vedOrders.error&&!vedItems.error&&[...vedStates.values()].some(v=>['in_transit','dispatched','shipping','on_the_way'].includes(v));
  if(chinaReady)for(const x of vedItems.data??[]){if(!['in_transit','dispatched','shipping','on_the_way'].includes(vedStates.get(x.ved_order_id)??'')||['cancelled','received','rejected'].includes(x.status))continue;const code=productCodes.get(String(x.product_id));if(code)chinaByMaster.set(code,(chinaByMaster.get(code)??0)+Number(x.order_quantity??x.quantity??0));}
- const rows=result.rows.map(p=>{const own=p.master_code?ownByMaster.get(p.master_code):null;const manager=managerByKey.get(p.master_code??'article:'+p.article);return {...p,manager:manager??'Не назначен',dataGaps:manager?p.dataGaps:[...p.dataGaps,'Нет КМ'],marketplaceStock:stockAvailable?marketplaceStock.get(p.article)??0:null,mainStock:own?.main??null,oxStock:own?.ox??null,inChina:chinaReady&&p.master_code?chinaByMaster.get(p.master_code)??0:null,inCrossdock:null as number|null,discontinued:!!(p.master_code&&/выведен|выводится/i.test(statusByMaster.get(p.master_code)??''))};});
+ const rows=result.rows.map(p=>{const own=p.master_code?ownByMaster.get(p.master_code):null;const manager=managerByKey.get(p.master_code??'article:'+p.article);return {...p,knownDaily:ledger.article(p.article),manager:manager??'Не назначен',dataGaps:manager?p.dataGaps:[...p.dataGaps,'Нет КМ'],marketplaceStock:stockAvailable?marketplaceStock.get(p.article)??0:null,mainStock:own?.main??null,oxStock:own?.ox??null,inChina:chinaReady&&p.master_code?chinaByMaster.get(p.master_code)??0:null,inCrossdock:null as number|null,discontinued:!!(p.master_code&&/выведен|выводится/i.test(statusByMaster.get(p.master_code)??''))};});
  // Per-source coverage audit. A sheet omitted by Yandex is UNKNOWN,
  // not an implicit zero-cost service; every source and income is visible.
  const audit=new Map<string,{rows:number;amount:number;excludedRows:number;excludedAmount:number;preserved:boolean}>();
@@ -245,16 +264,9 @@ export async function readFinance(from:string,to:string,scheme?:'fbo'|'fbs',adBa
   excludedAmount:audit.get(name)?.excludedRows?audit.get(name)!.excludedAmount:null,
   status:!audit.has(name)?'not_provided':audit.get(name)?.preserved?'preserved':'present'
  }));
- let deliveryIssues;
- if(!scheme&&delivery.legacy){
-  const facts=await db.rpc('panda_ym_order_facts',{p_from:from,p_to:to});
-  if(facts.error)throw facts.error;
-  const {diagnoseDeliveries}=await import('./report-evidence');
-  deliveryIssues=diagnoseDeliveries(delivery.unmatched,facts.data);
- }
  const fulfillment=includeSchemes&&!scheme?financeSchemes({
   from,to,lines:projected,orders,models,rates,listings,returns:verifiedReturns,managers:managerByKey,report:result,daily
  }):undefined;
- return {...result,fulfillment,rows,report,daily,dailyReconciled,deliveryIssues,sourceAudit,advertisingPartial,adReview,legacyDeliveries:delivery.legacy,
+ return {...result,knownDailyProfit:ledger.total(),fulfillment,rows,report,daily,dailyReconciled,deliveryIssues,deliveryGaps,sourceAudit,advertisingPartial,adReview,legacyDeliveries:delivery.legacy,
   scheme:scheme??null,stockDate:stockAvailable?stockRun.data?.snapshot_date??null:null};
 }

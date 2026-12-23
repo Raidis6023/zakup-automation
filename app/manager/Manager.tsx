@@ -261,7 +261,7 @@ export default function Manager({ scope, yesterday }: Props) {
       {current&&!current.partial&&<div className="mgr-bar mgr-health">
         <ReportDetails reports={current.reports}/>
          {figures.profit==null&&coverage.partial!=null
-          ? <span>Учтены рассчитанные строки и общие корректировки. Итог может измениться.</span>
+          ? <span>Учтены рассчитанные строки и общие корректировки. {current.reports.some(r=>r.market==="yandex")&&"По Яндексу включены все рассчитанные дни каждого артикула. "}Итог может измениться.</span>
           : current.reports.some(r=>r.warnings.length>0)&&<span>Есть пропуски в данных площадок</span>}
       </div>}
     </section>

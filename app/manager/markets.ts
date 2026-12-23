@@ -97,7 +97,7 @@ export function yandexReport(data: Yandex): MarketReport {
   if (data.advertisingPartial.total || data.advertisingPartial.article) warnings.push("Часть рекламы не подтверждена.");
   const items = data.rows.map((r): Item => ({
     market: "yandex", code: r.master_code, manager: r.manager, name: r.name, article: r.article,
-    revenue: rubles(r.income), profit: rubles(r.result), orders: r.orders, buyouts: r.buyouts,
+    revenue: rubles(r.income), profit: rubles(r.result), dailyProfit: rubles(r.knownDaily??null), orders: r.orders, buyouts: r.buyouts,
     advertising: data.advertisingPartial.article && !r.advertising ? null : rubles(r.advertising),
     storage: rubles(r.storage), cancellations: r.cancelledTotal, cost: rubles(r.cogs), costUnit: rubles(r.unitCost),
     mayak: rubles(r.mayak), mayakUnit: rubles(r.mayakUnit), gaps: r.dataGaps,
@@ -122,7 +122,7 @@ export function yandexReport(data: Yandex): MarketReport {
     return { day: d.day, v, provisional: d.compositionPartial,
       composition: c ? { ...v, revenue: rubles(c.income), profit: rubles(c.profit), advertising: rubles(c.advertising) } : undefined };
   });
-  return { market: "yandex", items, totals, warnings, daily, inTransit, legacyDeliveries:data.legacyDeliveries, adBasis:"По дате услуги", incomparable:data.advertisingPartial.total?["advertising","profit"]:[], adjustment: -t.common / 100 };
+  return { market: "yandex", items, totals, warnings, daily, inTransit, legacyDeliveries:data.legacyDeliveries, deliveryGaps:data.deliveryGaps, adBasis:"По дате услуги", incomparable:data.advertisingPartial.total?["advertising","profit"]:[], adjustment: -t.common / 100 };
 }
 
 export async function loadReport(market: Market, range: Period, signal?: AbortSignal): Promise<MarketReport> {
