@@ -3,7 +3,8 @@ import {validDate,type Line} from './finance';
 import {isDelivery} from './delivery-ledger';
 
 type Db=ReturnType<typeof import('../supabase/admin').createAdminClient>;
-export type Fact={v?:2;transferred?:number|null;shipment?:string;id:string;sku:string;day:string;shop:string;business:string;program:string;status:string;dated:boolean};
+export const factVersion=3;
+export type Fact={v?:2|typeof factVersion;transferred?:number|null;cancelledUnits?:number;shipment?:string;id:string;sku:string;day:string;shop:string;business:string;program:string;status:string;dated:boolean};
 
 // Match the order ID within its own business. A name, SKU or neighbouring
 // order cannot prove a fulfilment model. Never replace a confirmed API value.
@@ -21,7 +22,8 @@ export function orderFacts(lines:Line[],business:string,from:string,to:string){
   const program=l.reportBusiness===business&&shop?l.reportProgram??'':'';
   const observed=models.get(l.orderId)??new Set<string>();
   observed.add(shop+'/'+program);models.set(l.orderId,observed);
-  facts.push({v:2,transferred:l.quantity,shipment:l.shipmentDate,id:l.orderId,sku:l.article,day:l.orderDate,shop,business,program,status:l.status,
+  facts.push({v:factVersion,transferred:l.quantity,shipment:l.shipmentDate,id:l.orderId,sku:l.article,day:l.orderDate,shop,business,program,status:l.status,
+   ...(l.blankTransfer&&!l.deliveryDate?{cancelledUnits:l.deliveredUnits}:{}),
    dated:isDelivery(l)&&!!l.deliveryDate&&validDate(l.deliveryDate)&&l.deliveryDate>=l.orderDate&&(l.deliveredUnits??0)>0});
  }
  const programs=new Map<string,string>();
@@ -81,26 +83,54 @@ export function cancellationShops(facts:Fact[],business:string,requested:Set<str
 
 // Evidence applies to one order line only. W can also contain returns.
 // Do not infer a stage from a planned shipment date or a blank quantity.
-export function confirmedShipments(facts:Fact[],orders:{order_id:string;order_date:string;article:string;quantity:number}[]){
+type PackingOrder={order_id:string;order_date:string;article:string;quantity:number};
+type ProductLink={offer_id:string;master_code:string|null};
+export type PackingBasis='shipment'|'cancellation-policy';
+export function packingEvidence(facts:Fact[],orders:PackingOrder[],links:ProductLink[]=[]){
  const key=(id:string,sku:string)=>JSON.stringify([String(id),sku]);
+ // A renamed SKU can bridge two reports only for a one-line order.
+ // Shared ENOTs never authorize matching different orders or splitting a quantity.
+ const codes=new Map<string,string>();
+ for(const {offer_id,master_code} of links){
+  if(!master_code?.trim())continue;
+  codes.set(offer_id,codes.has(offer_id)&&codes.get(offer_id)!==master_code?'':master_code);
+ }
+ const onlyFact=new Map<string,Fact|null>();
+ const counts=new Map<string,number>();
+ for(const o of orders){
+  const id=String(o.order_id);
+  counts.set(id,(counts.get(id)??0)+1);
+ }
  const unique=new Map<string,Fact|null>();
  const shops=new Map<string,string>();
  for(const f of facts){
   const k=key(f.id,f.sku);
+  onlyFact.set(f.id,onlyFact.has(f.id)?null:f);
   unique.set(k,unique.has(k)?null:f);
   const scope=f.business+'/'+f.shop+'/'+f.program;
   shops.set(f.id,shops.has(f.id)&&shops.get(f.id)!==scope?'':scope);
  }
- const seen=new Set<string>(),confirmed=new Set<string>();
+ const seen=new Set<string>(),basis=new Map<string,PackingBasis>();
  for(const o of orders){
-  const k=key(o.order_id,o.article),f=unique.get(k);
-  if(seen.has(k)){confirmed.delete(k);continue;}
+  const id=String(o.order_id),k=key(id,o.article);
+  let f=unique.get(k);
+  if(!unique.has(k)&&counts.get(id)===1){
+   const candidate=onlyFact.get(id),code=codes.get(o.article);
+   if(candidate&&code&&codes.get(candidate.sku)===code)f=candidate;
+  }
+  if(seen.has(k)){basis.delete(k);continue;}
   seen.add(k);
   if(!f||!shops.get(f.id)||f.program!=='FBS'||!safeId(f.business)||!safeId(f.shop)||!safeId(f.id)||
-     f.day!==o.order_date||!Number.isSafeInteger(f.transferred)||f.transferred!==o.quantity||o.quantity<=0)continue;
+     f.day!==o.order_date||!Number.isSafeInteger(o.quantity)||o.quantity<=0)continue;
+  // W only checks the size of this cancelled line. It never proves shipment.
+  if(f.v===factVersion&&f.transferred===null&&!f.dated&&f.cancelledUnits===o.quantity&&/^отмен[её]н$/i.test(f.status.trim())){
+   basis.set(k,'cancellation-policy');
+   continue;
+  }
+  if(f.transferred!==o.quantity)continue;
   if(/^(?:невыкуп(?: |$)|отгружен$)/i.test(f.status.trim())||
     (/^отмен[её]н$/i.test(f.status.trim())&&f.shipment&&validDate(f.shipment)&&f.shipment>=f.day&&
-      f.shipment<=new Date(Date.now()+3*3600000).toISOString().slice(0,10)))confirmed.add(k);
+      f.shipment<=new Date(Date.now()+3*3600000).toISOString().slice(0,10)))basis.set(k,'shipment');
  }
- return (id:string,sku:string)=>confirmed.has(key(id,sku));
+ return (id:string,sku:string)=>basis.get(key(id,sku));
 }
