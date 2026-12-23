@@ -3,8 +3,8 @@ import {validDate,type Line} from './finance';
 import {isDelivery} from './delivery-ledger';
 
 type Db=ReturnType<typeof import('../supabase/admin').createAdminClient>;
-export const factVersion=3;
-export type Fact={v?:2|typeof factVersion;transferred?:number|null;cancelledUnits?:number;shipment?:string;id:string;sku:string;day:string;shop:string;business:string;program:string;status:string;dated:boolean};
+export const factVersion=4;
+export type Fact={refunds?:{id:string;sku:string;units:number}[];v?:2|3|typeof factVersion;transferred?:number|null;cancelledUnits?:number;shipment?:string;id:string;sku:string;day:string;shop:string;business:string;program:string;status:string;dated:boolean};
 
 // Match the order ID within its own business. A name, SKU or neighbouring
 // order cannot prove a fulfilment model. Never replace a confirmed API value.
@@ -63,7 +63,8 @@ export function diagnoseDeliveries(unmatched:Line[],facts:Fact[],details?:Delive
   issues[key]++;
   const reason={absent:'Заказ отсутствует в отчёте',sku:'Не совпал артикул',status:'Другой статус',
    date:'Нет даты или количества доставки',other:'Нужна проверка записи доставки'}[key];
-  details?.push({orderId:String(l.orderId),article:l.article,day:l.orderDate,reason,
+  const returned=match.some(f=>/^возврат(?: |$)/iu.test(f.status.trim()));
+  details?.push({orderId:String(l.orderId),article:l.article,day:l.orderDate,reason:returned?'Нет даты доставки и подтверждения полного возврата денег':reason,
     status:[...new Set(match.map(m=>m.status))].join(', ')});
  }
  return issues;
@@ -123,7 +124,7 @@ export function packingEvidence(facts:Fact[],orders:PackingOrder[],links:Product
   if(!f||!shops.get(f.id)||f.program!=='FBS'||!safeId(f.business)||!safeId(f.shop)||!safeId(f.id)||
      f.day!==o.order_date||!Number.isSafeInteger(o.quantity)||o.quantity<=0)continue;
   // W only checks the size of this cancelled line. It never proves shipment.
-  if(f.v===factVersion&&f.transferred===null&&!f.dated&&f.cancelledUnits===o.quantity&&/^отмен[её]н$/i.test(f.status.trim())){
+  if((f.v===3||f.v===factVersion)&&f.transferred===null&&!f.dated&&f.cancelledUnits===o.quantity&&/^отмен[её]н$/i.test(f.status.trim())){
    basis.set(k,'cancellation-policy');
    continue;
   }

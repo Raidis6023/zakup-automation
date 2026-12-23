@@ -1,6 +1,7 @@
 import {financeSchemes} from './finance-schemes';
 import {financeOffers,type Offer} from './finance-offers';
-import {projectDeliveries} from './delivery-ledger';
+import {projectDeliveries,reconcileRefunds} from './delivery-ledger';
+import {supplementRefunds} from './return-check';
 import {loadPrograms,orderModel,type Model} from './finance-orders';
 import {packingEvidence,diagnoseDeliveries,type DeliveryGap,type Fact} from './report-evidence';
 import {cancellationStatus,genericCancellation,stages,type Observation} from './cancellation-stage';
@@ -132,14 +133,22 @@ export async function readFinance(from:string,to:string,scheme?:'fbo'|'fbs',adBa
 
  // Only confirmed money refunds for returned merchandise. Each must match
  // an existing delivered order/article before the financial result changes.
- const refunds=await db.from('yandex_returns').select('return_id').eq('return_type','RETURN').eq('refund_status','REFUNDED');
- if(refunds.error)throw refunds.error;
  const verifiedReturns:ConfirmedReturn[]=[];
- const ids=(refunds.data??[]).map(x=>x.return_id);
- for(let start=0;start<ids.length;start+=150){
-  const found=await db.from('yandex_return_items').select('return_id,order_id,shop_sku,quantity').in('return_id',ids.slice(start,start+150));
-  if(found.error)throw found.error;
-  for(const r of found.data??[])verifiedReturns.push({return_id:r.return_id,order_id:r.order_id,article:current(r.shop_sku),quantity:r.quantity});
+ for(let offset=0;;offset+=1000){
+  const refunds=await db.from('yandex_returns').select('return_id').eq('return_type','RETURN').eq('refund_status','REFUNDED')
+   .order('return_id').range(offset,offset+999);
+  if(refunds.error)throw refunds.error;
+  const ids=refunds.data.map(x=>x.return_id);
+  for(let start=0;start<ids.length;start+=150){
+   for(let page=0;;page+=1000){
+    const found=await db.from('yandex_return_items').select('return_id,order_id,shop_sku,quantity').in('return_id',ids.slice(start,start+150))
+     .order('return_id').order('order_id').order('shop_sku').range(page,page+999);
+    if(found.error)throw found.error;
+    for(const r of found.data)verifiedReturns.push({return_id:r.return_id,order_id:r.order_id,article:current(r.shop_sku),quantity:r.quantity});
+    if(found.data.length<1000)break;
+   }
+  }
+  if(ids.length<1000)break;
  }
  const orderIds=[...new Set(orders.map(o=>String(o.order_id)))];
  // Preserve the detailed cancellation stage from operational orders. The
@@ -166,11 +175,13 @@ export async function readFinance(from:string,to:string,scheme?:'fbo'|'fbs',adBa
  const needsFacts=orders.some(o=>models.get(String(o.order_id))==='fbs'&&
   (genericCancellation(o.status)||genericCancellation(orderStatus.get(String(o.order_id))??'')));
  let facts:Fact[]=[];
- if(needsFacts||split.size||(!scheme&&delivery.legacy)){
-  const start=[...split.values()].reduce((day,d)=>d.orderDate<day?d.orderDate:day,from);
+ if(needsFacts||delivery.delivered.length||delivery.legacy){
+  const start=delivery.delivered.reduce((day,d)=>d.orderDate<day?d.orderDate:day,from);
   const saved=await db.rpc('panda_ym_order_facts',{p_from:start,p_to:to});
   if(saved.error)throw saved.error;
   facts=(saved.data as Fact[]).map(f=>({...f,sku:current(f.sku)}));
+  supplementRefunds(verifiedReturns,facts,current);
+  reconcileRefunds(delivery,verifiedReturns);
   if(split.size){
    const returns=new Set(facts.filter(f=>/^возврат(?: |$)/i.test(f.status.trim())).map(f=>position(f.id,f.sku)));
    for(const l of lines){

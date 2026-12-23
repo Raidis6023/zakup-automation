@@ -1,7 +1,33 @@
-import {validDate,type Line} from './finance';
+import {netDeliveredEntries,validDate,type ConfirmedReturn,type Line} from './finance';
 
 export const isDelivery=(l:Line)=>l.source==='income'&&l.status.trim().toLowerCase()==='доставлен покупателю';
 const key=(l:Line)=>JSON.stringify([String(l.orderId),l.article]);
+// W on a return is the returned quantity. Only an explicit delivery date
+// and the whole transferred quantity can prove the original delivery.
+export function reportDeliveries(lines:Line[]){
+ const direct=new Set(lines.filter(isDelivery).map(key));
+ const candidates=new Map<string,Line|null>();
+ for(const l of lines){
+  if(l.source!=='income'||!/^возврат(?: |$)/iu.test(l.status.trim())||direct.has(key(l)))continue;
+  const eligible=l.status.trim().toLowerCase()==='возврат оформлен'&&
+   !!l.deliveryDate&&validDate(l.deliveryDate)&&validDate(l.orderDate)&&l.deliveryDate>=l.orderDate&&
+   l.quantity===l.deliveredUnits&&Number.isSafeInteger(l.quantity)&&l.quantity!>0&&l.price>0;
+  candidates.set(key(l),eligible&&!candidates.has(key(l))?l:null);
+ }
+ const proof=lines.filter(l=>isDelivery(l)&&l.deliveryDate&&l.deliveredUnits);
+ for(const l of candidates.values())if(l)proof.push({...l,status:'Доставлен покупателю'});
+ return deliveryRows(proof);
+}
+
+// The money can be reconciled even when the original delivery day is
+// unknown. Keep the raw row and let netDeliveredEntries deduct it once.
+export function reconcileRefunds(projection:ReturnType<typeof projectDeliveries>,refunds:ConfirmedReturn[]){
+ const net=netDeliveredEntries(projection.unmatched,refunds);
+ const settled=new Set(net.filter(r=>r.quantity>0&&r.netQuantity===0&&r.excluded===0)
+  .map(r=>JSON.stringify([String(r.orderId),r.article])));
+ projection.unmatched=projection.unmatched.filter(l=>!settled.has(key(l)));
+ projection.legacy=projection.unmatched.length;
+}
 export function deliveryRows(lines:Line[]){
  const valid=new Map<string,Line>();
  for(const l of lines){

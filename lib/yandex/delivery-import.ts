@@ -1,7 +1,8 @@
-import {factVersion,orderFacts,saveMissingPrograms} from './report-evidence';
+import {factVersion,orderFacts,saveMissingPrograms,type Fact} from './report-evidence';
 import {getIntegrationSecret} from '../integrations/secrets';
 import {parseOrderRows,readFinanceWorkbook} from './finance-parser';
-import {deliveryRows} from './delivery-ledger';
+import {reportDeliveries} from './delivery-ledger';
+import {checkReturns} from './return-check';
 type Db=ReturnType<typeof import('../supabase/admin').createAdminClient>;
 
 export async function refreshDeliveries(db:Db,through:string,prior=false,range?:{from:string;to:string}){
@@ -60,8 +61,12 @@ export async function refreshDeliveries(db:Db,through:string,prior=false,range?:
  const {result}=parseOrderRows(readFinanceWorkbook(bytes,'orders'));
  const {facts,programs,conflicts}=orderFacts(result,String(await cabinet()),from,to);
  if(!facts.length)return {waiting:false,empty:true};
- const deliveries=deliveryRows(result.filter(l=>l.deliveryDate&&l.deliveredUnits&&l.orderDate<=to&&(l.orderDate>=from||l.deliveryDate>=from&&l.deliveryDate<=to)));
+ const deliveries=reportDeliveries(result).filter(l=>l.orderDate<=to&&(l.orderDate>=from||l.deliveryDate!>=from&&l.deliveryDate!<=to));
  if(!deliveries.length)return {waiting:false,empty:true};
+ const first=facts.reduce((start,f)=>f.day<start?f.day:start,from);
+ const priorFacts=await db.rpc('panda_ym_order_facts',{p_from:first,p_to:to});
+ if(priorFacts.error)throw priorFacts.error;
+ await checkReturns(facts,api,priorFacts.data as Fact[]);
  const schemes=await saveMissingPrograms(db,programs);
  const saved=await db.from('panda_ym_delivery_batches').update({deliveries,order_facts:facts})
   .eq('report_ref',job.report_ref).is('deliveries',null).select('report_ref').single();
