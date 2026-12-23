@@ -2,7 +2,7 @@ import { finance,scopeFor } from "@/lib/workspace/policy";
 import { reconcileInvoices } from "../../../../lib/wb/invoice-versions";
 import { recoveryStart, earlierRecoveryEnd, financeDays } from "@/lib/server/november-finance-recovery";
 import { exclusiveOperation } from "@/lib/server/operation-guard";
-import {RECENT_KEY,HISTORY_KEY,advertisingWindowKey,chooseAdvertisingWindow,readSchedulerAdvertisingWindows,chooseSchedulerAdvertisingWindow,advertisingRouteRetryAt,batchSize,missingCampaigns,readAdvertisingCharges,inspectAdvertisingCharges,reconcileAdvertisingDay,reconcileAdvertisingBoundary,ledgerRetryTime,dueBillingDay,activityEvidence,classifyMissingStats,advertisingReconciliation,normalizeFlatStats,normalizeCampaignMetadata,confirmedAdvertisingScope,preflightAdvertisingScope,advertisingBillingScope,advertisingPriorityIds,splitAdvertisingPending,focusedAdvertisingRetry} from '@/lib/wb/advertising-recovery.mjs';
+import {RECENT_KEY,HISTORY_KEY,advertisingWindowKey,chooseAdvertisingWindow,readSchedulerAdvertisingWindows,chooseSchedulerAdvertisingWindow,advertisingRouteRetryAt,batchSize,readAdvertisingCharges,inspectAdvertisingCharges,reconcileAdvertisingDay,reconcileAdvertisingBoundary,ledgerRetryTime,dueBillingDay,activityEvidence,classifyMissingStats,advertisingReconciliation,normalizeFlatStats,normalizeCampaignMetadata,confirmedAdvertisingScope,preflightAdvertisingScope,advertisingBillingScope,advertisingPriorityIds,splitAdvertisingPending,focusedAdvertisingRetry} from '@/lib/wb/advertising-recovery.mjs';
 import {dayMetrics,runHistoryBatches,selectHistoryWindow,unverifiedCampaigns,historyDates} from '@/lib/wb/advertising-history.mjs';
 import { advertisingRequestInterval, restoreAdvertisingRetry, readyAdvertisingCampaigns, nextAdvertisingRetry, campaignRetryDelay, scheduledRetryBatch, primaryAdvertisingBatch, v8CampaignRetryDelay } from '@/lib/wb/advertising-retry.mjs';
 import { decodeWbStatsResponse,safeStackFrames } from '@/infra/scheduler/diagnostics.mjs';
@@ -72,7 +72,7 @@ async function syncOrders(from:string,to:string,changedFrom=from){
 }
 
 
-async function executeAds(from:string,to:string,deadline:number,key:string,scheduled=false,seedKey?:string,preferV4=false,ledgerOnly=false,historyDays:string[]=[]){
+async function executeAds(from:string,to:string,deadline:number,key:string,scheduled=false,seedKey?:string,preferV4=false,ledgerOnly=false,historyDays:string[]=[],repair?:number[]){
  const db=createAdminClient(),token=((await getIntegrationSecret("wb_promotion_token"))||'').trim();
  const save=async(stage:string,info:Json,http:number|null=null,nextAllowed=info.retryAt)=>{
   const updatedAt=new Date().toISOString();
@@ -131,7 +131,7 @@ async function executeAds(from:string,to:string,deadline:number,key:string,sched
   let ledgerRetry=continuing?previous.ledger_retry??0:0;
   let progressAt=continuing?previous.last_progress_at??null:null;
   const refreshAfter=preferV4&&from===to?50*60000:3600000;
-  const needsLedger=!ledger||!ledgerAt||!(Date.now()-Date.parse(ledgerAt)<refreshAfter);
+  const needsLedger=repair?.length===0||!ledger||!ledgerAt||!(Date.now()-Date.parse(ledgerAt)<refreshAfter);
   if(needsLedger&&Date.now()>=(preferV4&&continuing?ledgerRetryTime(previous):ledgerRetry)){
    let http:number|null=null;
    const checkedAt=new Date().toISOString();
@@ -235,10 +235,15 @@ async function executeAds(from:string,to:string,deadline:number,key:string,sched
      deferred.push(id);
    }
   }
+  const reviewIds=new Set((repair??[]).filter(id=>eligible.has(id)&&ledger?.charges[id]?.events));
+  if(reviewIds.size){
+   deferred=[...new Set([...reviewIds,...deferred])];
+   excluded=excluded.filter(id=>!reviewIds.has(id));
+  }
   // Dated or tentative activity can prioritize work. Only a complete
   // fresh ledger permits lifecycle exclusions or daily acceptance.
   const ledgerFresh=Boolean(ledger&&ledgerAt&&Date.now()-Date.parse(ledgerAt)<=3600000);
-  const focus=preferV4&&(ids.some(id=>(previous.attempts?.[id]??0)>=3)||groups.some(g=>[7,11].includes(Number(g.status))&&(g.advert_list?.length??0)>0)||!ledgerFresh);
+  const focus=preferV4&&(repair!==undefined||ids.some(id=>(previous.attempts?.[id]??0)>=3)||groups.some(g=>[7,11].includes(Number(g.status))&&(g.advert_list?.length??0)>0)||!ledgerFresh);
   let recentIds:number[]=continuing&&Array.isArray(previous.recent_activity_ids)?previous.recent_activity_ids.filter(id=>Number.isSafeInteger(id)&&id>0):[];
   let recentAt=continuing?previous.recent_activity_at??null:null;
   if(focus&&(!recentAt||Date.now()-Date.parse(recentAt)>6*3600000)&&Date.now()<deadline-65000){
@@ -336,7 +341,7 @@ async function executeAds(from:string,to:string,deadline:number,key:string,sched
   let pages=0,metadataChecked=false,recordsSaved=continuing?Number(previous.rows_saved)||0:0;
   const nextAttempt=()=>retryAt??(focus?focusedAdvertisingRetry(pendingScope(),retryAfter,backgroundNext,Date.now()):scheduled&&next>=ids.length?nextAdvertisingRetry(deferred,retryAfter,Date.now()):undefined);
   const checkpoint=()=>save('partial',{from,to,ids,next,deferred,attempts,
-   ...(preferV4?{priority_ids:[...priorityIds],history_checked_at:new Date().toISOString(),history_batch:scheduledState.history_batch}:{}),ledger_check:ledgerCheck,ledger_hints:hints,ledger_retry:ledgerRetry,last_progress_at:progressAt,retryAt:nextAttempt()??null,
+   ...(preferV4?{priority_ids:[...priorityIds],billing_review_at:repair!==undefined?new Date().toISOString():scheduledState.billing_review_at,history_checked_at:new Date().toISOString(),history_batch:scheduledState.history_batch}:{}),ledger_check:ledgerCheck,ledger_hints:hints,ledger_retry:ledgerRetry,last_progress_at:progressAt,retryAt:nextAttempt()??null,
    ...(scheduled?{window_retry_at:retryAt??null,retry_after_by_campaign:retryAfter,quota_wait:waitingForQuota}:{}),
    empty_status:emptyStatus??null,empty_campaign_ids:lastEmptyIds,excluded,ledger,ledger_at:ledgerAt,stats,...(scheduled?{stats_path:statsPath,versions,scope:confirmedAdvertisingScope(ids,deferred,excluded,next,stats),billing_scope:advertisingBillingScope(ledger,stats,ids,deferred,excluded,next),...(preferV4?{priority_scope:priorityFacts(),recent_activity_ids:recentIds,recent_activity_at:recentAt,background_next_at:backgroundNext}:{})}:{}),missing_reason:missingReason,missing_absent:missingAbsent,missing_malformed:missingMalformed,reconciliation:advertisingReconciliation(ledger,stats,ids,excluded),limit_status:limitStatus??null,campaigns_all:allIds.length,rows_saved:recordsSaved});
   const recordBatch=(batch:number[],missing:number[],delay:number,retrying:boolean)=>{
@@ -345,7 +350,6 @@ async function executeAds(from:string,to:string,deadline:number,key:string,sched
     deferred=deferred.filter(id=>!selected.has(id));
    }else next+=batch.length;
    deferred=[...new Set([...deferred,...missing])];
-   const until=Date.now()+delay;
    for(const id of missing){
     attempts[id]=(attempts[id]??0)+1;
     if(preferV4)refreshPriority(id);
@@ -429,6 +433,11 @@ async function executeAds(from:string,to:string,deadline:number,key:string,sched
     }catch{/* No exclusion without positive lifecycle evidence. */}
    }
    if(Date.now()>deadline-47000)break;
+   if(repair!==undefined){
+    // Only retry disputed billing IDs in this pass, preserving other cooldowns.
+    ready=ready.filter(id=>reviewIds.has(id));
+    if(!ready.length)break;
+   }
    let backgroundBatch=false;
    if(focus){
     const p=pendingScope(),urgent=new Set(p.priority);
@@ -665,7 +674,8 @@ async function syncAds(from:string,to:string,deadline:number,scheduled=false,pre
     return {ok:true,status:daily.length?'waiting':'complete',archive_pending:oldPending,
      retryAt:new Date(Math.min(Date.now()+5*60000,...next)).toISOString()};
    }
-   const result=await executeAds(selected.from,selected.to,deadline,selected.key,true,'seedKey' in selected&&typeof selected.seedKey==='string'?selected.seedKey:undefined,preferV4,false,history?.days);
+   const result=await executeAds(selected.from,selected.to,deadline,selected.key,true,'seedKey' in selected&&typeof selected.seedKey==='string'?selected.seedKey:undefined,preferV4,false,history?.days,
+    'repair' in selected&&Array.isArray(selected.repair)?selected.repair:undefined);
    // Once yesterday is verified the worker moves to the slower history
    // lane. If the preceding ledger was also due, verify it in the same lock
    // while there is still request budget. Do not replay campaigns.
@@ -719,7 +729,8 @@ async function saveStorage(localId:string,from:string,to:string,remoteId:string,
 
 async function syncStorage(from:string,to:string,deadline:number,scheduled=false){
  const token=((await getIntegrationSecret("wb_read_token"))||process.env.WB_TEST_TOKEN||'').trim();if(!token)throw Error('Не найден WB_READ_TOKEN');const db=createAdminClient();
- let {data:task,error}=await db.from('wb_finance_storage_tasks').select('*').in('status',['pending','generating']).order('created_at').limit(1).maybeSingle();if(error)throw error;
+ const {data:existingTask,error}=await db.from('wb_finance_storage_tasks').select('*').in('status',['pending','generating']).order('created_at').limit(1).maybeSingle();if(error)throw error;
+ let task=existingTask;
  if(!task){
   const older=financeDays(recoveryStart,earlierRecoveryEnd(from));
   const expected=[...older,...days(from,to)];
