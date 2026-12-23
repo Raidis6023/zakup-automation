@@ -192,7 +192,7 @@ export function useMessengerNotifications(pathname: string, disabled = false) {
         setQueue(previous => {
           const remaining = previous.filter(item => chats.some(chat => chat.id === item.id && !chat.muted
             && (chat.notify_id ?? chat.latest) === (item.notify_id ?? item.latest)));
-          return [...remaining, ...fresh];
+          return [...fresh, ...remaining].sort((a, b) => (b.notify_id ?? b.latest) - (a.notify_id ?? a.latest));
         });
         if (fresh.length) notifyDesktop(user_id, {
           ...fresh[0], preview: undefined, batch: fresh.length > 1 ? fresh.length : undefined,
@@ -229,17 +229,21 @@ export function useMessengerNotifications(pathname: string, disabled = false) {
 type ToastProps = { sidebarRef: RefObject<HTMLElement | null>; dismiss: () => void };
 
 export function MessengerToast({ toast, ...props }: ToastProps & { toast: UnreadChat | null }) {
-  return toast && <MessageCard key={toast.id + ":" + (toast.notify_id ?? toast.latest)} toast={toast} {...props} />;
+  return toast && <MessageCard toast={toast} {...props} />;
 }
 
-type Preview = { id: number; sender_name: string; body?: string; file_name?: string; sticker?: string; removed?: string };
+type Preview = { id: number; created_at: string; sender_name: string; body?: string; file_name?: string; sticker?: string; removed?: string };
+const messageTime = new Intl.DateTimeFormat("ru-RU", {hour: "2-digit", minute: "2-digit"});
 
 function MessageCard({ toast, sidebarRef, dismiss }: ToastProps & { toast: UnreadChat }) {
   const viewport = useRef<HTMLDivElement>(null);
-  const [message, setMessage] = useState<Preview>();
-  const [closing, setClosing] = useState(false);
-  const [failed, setFailed] = useState(false);
   const target = toast.notify_id ?? toast.latest;
+  const [preview, setMessage] = useState<Preview>();
+  const message = preview?.id === target ? preview : undefined;
+  const [closingId, setClosing] = useState<number>();
+  const [failedId, setFailed] = useState<number>();
+  const closing = closingId === target;
+  const failed = failedId === target;
 
   useLayoutEffect(() => {
     const sidebar = sidebarRef.current;
@@ -277,15 +281,15 @@ function MessageCard({ toast, sidebarRef, dismiss }: ToastProps & { toast: Unrea
   }, [toast.id, target]);
 
   async function markRead() {
-    setFailed(false);
-    setClosing(true);
+    setFailed(undefined);
+    setClosing(target);
     const [result] = await Promise.all([
       createClient().rpc("workspace_chat_mark_read", {p_chat: toast.id, p_message: target}),
       new Promise(resolve => window.setTimeout(resolve, 210)),
     ]);
     if (result.error) {
-      setFailed(true);
-      setClosing(false);
+      setFailed(target);
+      setClosing(current => current === target ? undefined : current);
       return;
     }
     dismiss();
@@ -298,7 +302,10 @@ function MessageCard({ toast, sidebarRef, dismiss }: ToastProps & { toast: Unrea
   return <div className={styles.toastViewport} ref={viewport}>
     <section className={styles.toast} data-closing={closing} aria-label="Оповещение мессенджера">
       <Link href={"/messenger?chat=" + toast.id} onClick={dismiss} aria-live="polite">
-        <strong>{message?.sender_name || toast.title}</strong>
+        <div className={styles.toastHeading}>
+          <strong>{message?.sender_name || toast.title}</strong>
+          {message?.created_at && <time dateTime={message.created_at}>{messageTime.format(new Date(message.created_at))}</time>}
+        </div>
         <span>{failed ? "Не удалось отметить как прочитанное" : text}</span>
       </Link>
       <button type="button" onClick={markRead} disabled={closing}>Прочитать</button>

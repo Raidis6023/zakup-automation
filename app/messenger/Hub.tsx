@@ -1,6 +1,8 @@
 "use client";
 
-import { DateField, DateTimeField } from "@/app/ui/WorkspaceDateFields";
+import { DateTimeField } from "@/app/ui/WorkspaceDateFields";
+import PeriodPicker from "@/app/ui/PeriodPicker";
+import { shift } from "../manager/report";
 
 import { useConfirmAction } from "@/app/ui/ConfirmAction";
 import { createContext, useContext, useRef, useState, useEffect, useLayoutEffect, type ReactNode } from "react";
@@ -323,6 +325,7 @@ export function SearchPanel({
     }
     return ()=>abort.abort();
   }, [chat, client, people.length]);
+  const today = new Date().toLocaleDateString("sv-SE");
   const args = JSON.stringify({
     chat: scope || undefined,
     q,
@@ -385,7 +388,7 @@ export function SearchPanel({
           Q(e.target.value);
         }}
       />
-      <div className={s.tools}>
+      <div className={s.searchFilters} data-local={!!chat}>
         <select
           aria-label="Тип результата"
           value={kind}
@@ -432,26 +435,9 @@ export function SearchPanel({
             </option>
           ))}
         </select>
-        <label>
-          С
-          <DateField localTime aria-label="С даты"
-            value={from}
-            onChange={(e) => {
-              reset();
-              F(e.target.value);
-            }}
-          />
-        </label>
-        <label>
-          По
-          <DateField localTime aria-label="По дату"
-            value={to}
-            onChange={(e) => {
-              reset();
-              T(e.target.value);
-            }}
-          />
-        </label>
+        <PeriodPicker label="Поиск по переписке" period={{from, to}} yesterday={shift(today, -1)} maxDate={today}
+          onChange={period => { reset(); F(period.from); T(period.to); }}
+          onClear={() => { reset(); F(""); T(""); }} />
       </div>
       <div className={s.results} data-grid={kind === "media"}>
         {items.map((m) => (

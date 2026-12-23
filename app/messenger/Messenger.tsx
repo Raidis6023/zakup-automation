@@ -16,6 +16,7 @@ import { chatTimestamp, mentionAt, insertMention, type Point } from "./chatInter
 import { Avatar, Expressions, Sticker, type StickerId } from "./appearance";
 import { attachmentKind, attachmentLimit, bucket, chatAttachmentKind, createMessageRequestId, uploadAttachment, type DraftAttachment } from "./attachment";
 import { ChatAttachment, LocalAttachment } from "./AttachmentPreview";
+import { PhotoViewer, type PhotoMessage } from "./PhotoViewer";
 import { EmojiText, MessageText } from "./Emoji";
 import { largeMessageEmoji } from "./emojiText";
 import { below, ChatOptions } from "./GroupSettings";
@@ -230,6 +231,7 @@ function Conversation({ returnToResults, chats, prefs, onQuick, detailsOpen, set
     setActionError("");
   },[outboxKey,userId,messages,outgoing,sending]);
   const [downloading, setDownloading] = useState<number | null>(null);
+  const [gallery, setGallery] = useState<{id: number; url: string} | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const threadContent = useRef<HTMLDivElement>(null);
@@ -636,7 +638,7 @@ function Conversation({ returnToResults, chats, prefs, onQuick, detailsOpen, set
     requestAnimationFrame(() => { field?.focus(); field?.setSelectionRange(start + emoji.length, start + emoji.length); });
   }
 
-  async function download(message: Message) {
+  async function download(message: PhotoMessage) {
     if (!message.file_path || !message.file_name || downloading !== null) return;
     setDownloading(message.id);
     setActionError("");
@@ -662,6 +664,9 @@ function Conversation({ returnToResults, chats, prefs, onQuick, detailsOpen, set
 
   return (
     <div className={styles.splitChat} data-wide={wideTopic} data-topic={!!activeTopic}>
+    {gallery && <PhotoViewer client={client} chat={chat.id} initial={gallery} messages={messages}
+      hasOlder={hasOlder} hasNewer={hasNewer} close={() => setGallery(null)} jump={jumpTo}
+      download={download} downloading={downloading !== null} />}
     <section className={styles.conversation} data-custom-file-drop={files ? undefined : ""}
       onDragEnter={dragFiles} onDragOver={dragFiles} onDrop={dropFiles}
       onDragLeave={event => {
@@ -787,6 +792,7 @@ function Conversation({ returnToResults, chats, prefs, onQuick, detailsOpen, set
                       {photo ? (message.quote || message.body) && <div className={styles.photoCaption}>{contents}</div> : contents}
                       {message.file_name && message.file_path && /^voice-.*\.(webm|ogg|m4a)$/i.test(message.file_name)?<Voice client={client} chat={chat.id} path={message.file_path} id={message.id} listened={message.listened} download={()=>void download(message)}/>:message.file_name && message.file_path && <ChatAttachment key={message.file_path} fileName={message.file_name}
                         path={message.file_path} client={client} inline={!files} asDocument={message.file_as_document} icon={<Icon name="file" />}
+                        onPhoto={url => setGallery({id: message.id, url})}
                         fileSize={message.file_size} photoMeta={photo ? status : undefined}
                         downloading={downloading === message.id} disabled={downloading !== null} onDownload={() => void download(message)} />}
                       {!files&&chat.is_group&&!message.removed&&!selection.length&&
@@ -832,7 +838,10 @@ function Conversation({ returnToResults, chats, prefs, onQuick, detailsOpen, set
           </div>
         </div>
         {!files && (!atEnd || hasNewer) && <button type="button" className={styles.jumpLatest}
-          disabled={loadingOlder} onClick={() => void navigateHistory("latest")}>↓ К последним</button>}
+          aria-label="К последним сообщениям" title="К последним сообщениям"
+          disabled={loadingOlder} onClick={() => void navigateHistory("latest")}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7" /></svg>
+        </button>}
         </div>
         {actionError && <p className={styles.error} role="alert">{actionError}</p>}
         {!files&&readOnly&&<p className={styles.notice}>Публиковать могут владелец и модераторы канала.</p>}
