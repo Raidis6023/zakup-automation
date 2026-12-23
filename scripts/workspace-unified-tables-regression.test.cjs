@@ -550,7 +550,18 @@ assert.match(ymResults,/id="ymf-results" actions=\{<>[\s\S]*?\{reportActions\}[\
 for (const source of [ymResults,wbFin,read("app/ozon/financier/FinancierDetailTable.tsx")]) {
   assert.match(source,/<FinancePanel kind="summary"[\s\S]*?className="ozf-kpi-grid"[\s\S]*?<\/FinancePanel>\s*<FinanceDynamics overview[\s\S]*?<FinancePanel kind="products">\s*<div className="ozf-section-tools">[\s\S]*?ozf-financial-scroll/);
   assert.doesNotMatch(source,/mgr-kpis/);
+  assert.match(source,/useAbcColumn\(sort\.key,/);
+  assert.match(source,/showAbc \|\| key !== "abc"/);
+  assert.match(source,/className="ozf-section-tools">\s*<input[^>]*[\s\S]*?<AbcToggle pressed=\{showAbc\} onToggle=\{toggleAbc\}/);
+  assert.match(source,/<AbcRank value=/);
+  assert.doesNotMatch(source,/Сортировка:|Финансовых операций:/);
 }
+const financeAbc=read("app/components/finance/FinanceAbc.tsx");
+assert.match(financeAbc,/useFinanceState\("abc", false\)/);
+assert.match(financeAbc,/if \(showAbc && sortKey === "abc"\) resetSort\(\)/);
+assert.match(financeAbc,/aria-pressed=\{pressed\}[\s\S]*?>ABC-анализ<\/button>/);
+assert.match(read("app/manager/Products.tsx"),/<AbcRank value=[\s\S]*?<AbcToggle pressed=/);
+for (const rank of ["A","B","C"]) assert.ok(commonFinance.includes(".finance-abc-rank[data-rank="+rank+"]"));
 const managerPage=read("app/manager/Manager.tsx");
 assert.match(managerPage,/useState\(resumed\?\.period\.from \?\? shift\(yesterday, -6\)\)/);
 assert.doesNotMatch(managerPage,/Нет сравнения|Скачать финрез XLSX/);

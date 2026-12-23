@@ -1,6 +1,7 @@
 "use client";
 import { displayNumber, exactNumber } from "@/lib/number-display";
 import { useMemo } from "react";
+import { AbcRank, AbcToggle } from "../components/finance/FinanceAbc";
 import { ratio, type Product } from "./report";
 import type { TableView } from "./report-session";
 
@@ -24,7 +25,7 @@ const money = [5, 6, 7, 9];
 
 function cell(v: string | number | null | undefined, i: number) {
   if (v == null || v === "") return "—";
-  if (i > 10) return <span className={"mgr-rank mgr-" + v}>{v}</span>;
+  if (i > 10) return <AbcRank value={v} />;
   if (typeof v === "string") return v;
   const amount = money.includes(i);
   return <span title={exactNumber(i === 8 ? v * 100 : v)} className={i === 5 ? (v < 0 ? "ozf-bad" : "ozf-good") : undefined}>
@@ -54,9 +55,9 @@ export default function Products({ rows, view, onChange }: Props) {
     <div className="ozf-section-tools">
       <input className="workspace-search-field" type="search" value={query} onChange={e => onChange({ ...view, query: e.target.value })}
         placeholder="ЕНОТ, товар или КМ" aria-label="Поиск по товарам" />
-      <button className="ozf-btn mgr-end" aria-pressed={abc} onClick={() => {
+      <AbcToggle pressed={abc} onToggle={() => {
         onChange({ ...view, abc: !abc, sort: abc && sort.col > 10 ? { col: 5, dir: -1 } : sort });
-      }}>ABC-анализ</button>
+      }} />
     </div>
     <div className="mgr-scroll">
       <table aria-label="Результаты по товарам">

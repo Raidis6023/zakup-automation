@@ -5,6 +5,7 @@ import { displayNumber, exactNumber } from "@/lib/number-display";
 import {useFinanceState} from '../../components/finance/finance-view';
 import FinanceDynamics,{type FinanceMetric} from '../../components/finance/FinanceDynamics';
 import FinancePanel from '../../components/finance/FinancePanel';
+import { AbcRank, AbcToggle, useAbcColumn } from "../../components/finance/FinanceAbc";
 import CostPerUnitComparison from '../../components/finance/CostPerUnitComparison';
 import CopyArticle from '../../components/finance/CopyArticle';
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -171,7 +172,7 @@ export default function FinancierDetailTable({
     articleDialog.current?.close();
     setSelectedOffer(null);
   }
-  const [abcMetric]=useState("revenue");
+  const [showAbc, toggleAbc] = useAbcColumn(sort.key, () => setSort({ key: "estimated_result", dir: -1 }));
 
   const abc=useMemo(()=>{
     const sorted=rows.filter(r=>(r.revenue??0)>0).slice().sort((a,b)=>(b.revenue??0)-(a.revenue??0));
@@ -181,7 +182,7 @@ export default function FinancierDetailTable({
       labels.set(r.offer_id,share<0.8?"A":share<0.95?"B":"C");
       running+=r.revenue??0;}
     return labels;
-  },[rows,abcMetric]);
+  },[rows]);
   const display=useMemo(()=>rows.filter(r=>(r.offer_id+" "+(r.master_code??"")+" "+r.manager+" "+(r.name??""))
      .toLocaleLowerCase("ru").includes(search.toLocaleLowerCase("ru")))
     .sort((a,b)=>{
@@ -285,6 +286,7 @@ export default function FinancierDetailTable({
     ["mayak","ТК Маяк, ₽"],["china","В пути из Китая"],["abc","ABC"],
     ["discontinued","Выведено из продажи"]
   ];
+  const columns = defs.filter(([key]) => showAbc || key !== "abc");
   function toggleSort(key:SortKey){
     setSort(s=>({key,dir:s.key===key?(s.dir===1?-1:1):-1}));
   }
@@ -337,11 +339,11 @@ export default function FinancierDetailTable({
     <div className="ozf-section-tools">
       <input className="workspace-search-field" placeholder="ЕНОТ, товар или КМ" aria-label="Поиск товаров" value={search}
         onChange={e=>setSearch(e.target.value)} />
-      <span>Сортировка: {defs.find(d=>d[0]===sort.key)?.[1]} {sort.dir===-1?"↓":"↑"}</span>
+      <AbcToggle pressed={showAbc} onToggle={toggleAbc} />
     </div>
     <div className="ozf-financial-scroll" role="region" aria-label="Финансовые результаты">
       <table className="ozf-table ozf-financial-table">
-        <thead><tr>{defs.map(([key,label])=>
+        <thead><tr>{columns.map(([key,label])=>
           <th key={key}><button type="button" className="ozf-sort-control" onClick={()=>toggleSort(key)}
             aria-label={"Сортировать "+label}>{label}{sort.key===key?(sort.dir===-1?" ↓":" ↑"):<span className="ozf-sort-hint"> ↕</span>}</button>
           </th>)}
@@ -374,7 +376,8 @@ export default function FinancierDetailTable({
             <td title={exactNumber(margin)} className={moneyTone(margin)}>{displayNumber(margin,"unitExpense","₽")}</td>
             <td>
               {r.mayak_expense==null?"—":displayNumber(-Math.abs(r.mayak_expense),"amount")}</td>
-            <td>{qty(r.in_china)}</td><td>{abc.get(r.offer_id)??"—"}</td>
+            <td>{qty(r.in_china)}</td>
+            {showAbc && <td className="finance-abc-cell"><AbcRank value={abc.get(r.offer_id)} /></td>}
             <td className="ozf-checkbox-cell"><label className="ozf-inline-checkbox">
               <input type="checkbox" checked={r.discontinued} disabled={!mayWrite || !r.master_code}
                 aria-label={"Выводится из продажи: "+r.offer_id}
@@ -383,7 +386,7 @@ export default function FinancierDetailTable({
             </label></td>
           </tr>;
         })}
-        {!display.length&&<tr><td colSpan={25} className="ozf-empty">Нет артикулов для выбранного фильтра.</td></tr>}
+        {!display.length&&<tr><td colSpan={columns.length} className="ozf-empty">Нет артикулов для выбранного фильтра.</td></tr>}
         </tbody>
         <tfoot><tr aria-description="Итоги по известным значениям. Проценты взвешены по соответствующим суммам; собственные остатки учтены один раз на ЕНОТ.">
           <td aria-description={profitIsPartial?'Прибыль известна не для всех артикулов: это промежуточная сумма':'Сверка по всем выбранным артикулам'}>{profitIsPartial?'Итого (неполное)':'Итого за период'}</td><td colSpan={2}>{qty(rows.length)} артикулов</td>
@@ -404,7 +407,7 @@ export default function FinancierDetailTable({
           <td>{qty(totalOx)}</td>
           <td>{qty(totalBalance)}</td><td>{displayNumber(profitPerUnit,"unitExpense","₽")}</td>
           <td>{displayNumber(numericSum(rows,r=>r.mayak_expense==null?null:-Math.abs(r.mayak_expense)),"amount")}</td>
-          <td>{qty(totalChina)}</td><td>—</td><td>{qty(rows.filter(r=>r.discontinued).length)}</td>
+          <td>{qty(totalChina)}</td>{showAbc && <td className="finance-abc-cell">—</td>}<td>{qty(rows.filter(r=>r.discontinued).length)}</td>
         </tr></tfoot>
       </table>
     </div>
