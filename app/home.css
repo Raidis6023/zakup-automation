@@ -2605,29 +2605,39 @@ html[data-theme="dark"] .home-header-sync-notification-icon--alert {
   container-type: inline-size;
 }
 .home-marketplace-period-control {
-  display: flex;
-  gap: 5px;
-  flex-shrink: 0;
-  cursor: default;
-}
-.home-marketplace-date {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  padding: 0 5px;
+  justify-content: center;
+  box-sizing: border-box;
+  flex: none;
+  max-width: min(188px, 100%);
+  height: 30px;
+  padding: 0 9px;
   border: 1px solid var(--ws-border);
-  border-radius: 8px;
+  border-radius: var(--ui-control-radius);
   background: var(--ws-surface);
-  color: var(--ws-text-muted);
-  font-size: 11px;
+  color: var(--ws-text);
+  font: var(--ui-font-meta);
   font-weight: 700;
-  white-space: nowrap;
-}
-.home-marketplace-date button[data-workspace-field="date"] {
-  min-height: 28px;
-  padding: 0 2px;
-  font: inherit;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.home-marketplace-period-control:hover:not(:disabled),
+.home-marketplace-period-control[aria-expanded="true"] {
+  color: var(--ui-theme-accent);
+  border-color: var(--ui-theme-primary);
+  background: var(--ui-theme-selection);
+}
+.home-period-short, .home-period-numeric { display: none; }
+@container (max-width: 390px) {
+  .home-marketplace-period-control { height: 27px; }
+  .home-period-full { display: none; }
+  .home-period-short { display: inline; }
+}
+@container (max-width: 300px) {
+  .home-period-short { display: none; }
+  .home-period-numeric { display: inline; }
 }
 .home-marketplace-status {
   grid-column: 1 / -1;
@@ -2669,7 +2679,6 @@ html[data-theme="dark"] .home-header-sync-notification-icon--alert {
     flex-basis: 24px;
     font-size: 13px;
   }
-  .home-marketplace-date button[data-workspace-field="date"] { min-height: 25px; }
   .home-marketplace-card-metrics { height: calc(100% - 69px); }
   .home-marketplace-card-metric { padding: 4px 8px; gap: 4px; }
   .home-shell .home-marketplace-card-metrics .home-marketplace-card-metric strong {

@@ -158,11 +158,12 @@ const css = fs.readFileSync(path.join(root, "app/home.css"), "utf8");
 assert.doesNotMatch(homepage, /sku-list|SeptemberRows|OctoberRows/);
 assert.match(homepage, /homeWidgets\(await workScope\(\)\)/);
 for (const expected of [
-  'DateField variant="inline"', "PERIOD_STORAGE_KEY", "SIZES_STORAGE_KEY", "onPointerDown",
+  "<HomePeriodPicker ", "PERIOD_STORAGE_KEY", "SIZES_STORAGE_KEY", "onPointerDown",
   "home-marketplace-resize-handle", "useHomeReports",
 ]) assert.ok(component.includes(expected), "missing interaction: " + expected);
 assert.doesNotMatch(component, /home-marketplace-month-menu|<select/);
-assert.ok(css.includes(".home-marketplace-date"));
+assert.ok(css.includes(".home-marketplace-period-control"));
+assert.doesNotMatch(component, /<DateField/);
 for (const side of ["top", "left", "bottom", "right", "top-left", "top-right", "bottom-left", "bottom-right"]) {
   assert.ok(css.includes(".home-marketplace-resize-handle--" + side), "missing resize edge " + side);
   assert.ok(component.includes('["' + side + '"'), "missing React resize control " + side);
@@ -176,11 +177,28 @@ require.extensions[".ts"] = (mod, filename) => {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText, filename);
 };
-const { initialPeriods, requestsFor, cardSummary, chartDays } = require("../app/home-finance");
+const { initialPeriods, restorePeriods, requestsFor, cardSummary, chartDays } = require("../app/home-finance");
+const { periodLabels, orderedRange, quickPeriods } = require("../app/home-period");
 const { periodError, reportSummary } = require("../app/manager/report");
 const yesterday = "2026-12-21";
 const current = { from: "2026-12-15", to: yesterday };
 const previous = { from: "2026-11-22", to: "2026-12-01" };
+const stored = { yesterday, periods: { ozon: previous } };
+assert.deepEqual(restorePeriods(yesterday, stored).ozon, previous);
+assert.deepEqual(restorePeriods(yesterday, stored).all, current);
+assert.deepEqual(restorePeriods(yesterday, stored.periods).ozon, current);
+for (const range of Object.values(restorePeriods("2026-12-22", stored))) {
+  assert.deepEqual(range, { from: "2026-12-16", to: "2026-12-22" });
+}
+assert.deepEqual(orderedRange(yesterday, current.from), current);
+assert.deepEqual(periodLabels(current), { full: "15–21 декабря 2026", short: "15–21 дек. 2026", numeric: "15.12–21.12.2026" });
+assert.equal(periodLabels(previous).full, "22 нояб. – 1 дек. 2026");
+assert.equal(periodLabels(orderedRange(yesterday, yesterday)).full, "21 декабря 2026");
+assert.equal(periodLabels({ from: "2025-12-25", to: "2026-01-10" }).numeric, "25.12.2025–10.01.2026");
+assert.equal(quickPeriods(yesterday).find(p => p.label === "7 дней").from, current.from);
+for (const to of ["2024-02-28", "2024-02-29", "2026-12-31"]) {
+  for (const { from } of quickPeriods(to)) assert.equal(periodError({ from, to }, to), "");
+}
 const periods = initialPeriods(yesterday, { ozon: { from: "2026-02-30", to: yesterday } });
 assert.deepEqual(periods.ozon, current);
 assert.equal(requestsFor(periods, yesterday).size, 3);

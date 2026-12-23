@@ -87,7 +87,7 @@ function ClockGlyph() {
     <path d="M12 7v6l4 2" />
   </svg>;
 }
-function Chevron({ left = false }: { left?: boolean }) {
+export function Chevron({ left = false }: { left?: boolean }) {
   return <svg viewBox="0 0 24 24" aria-hidden="true" className={styles.chevron}>
     <path d={left ? "M14 5l-7 7 7 7" : "M10 5l7 7-7 7"} />
   </svg>;
@@ -97,7 +97,7 @@ function Chevron({ left = false }: { left?: boolean }) {
  * All popovers share one layer and positioning scheme.
  * Rendering in a portal prevents clipping by finance and VED tables.
  */
-function PickerPopover({
+export function PickerPopover({
   anchor, onClose, children, width = 320, choice = false,
 }: {
   anchor: RefObject<HTMLButtonElement | null>;
@@ -177,6 +177,21 @@ function PickerPopover({
   );
 }
 
+export function monthCells(month: Date) {
+  const year = month.getFullYear(), mon = month.getMonth();
+  const mondayOffset = (new Date(year, mon, 1).getDay() + 6) % 7;
+  return Array.from({ length: 42 }, (_, index) => {
+    const d = new Date(year, mon, index - mondayOffset + 1);
+    return {
+      key: formatKey(d.getFullYear(), d.getMonth(), d.getDate()),
+      number: d.getDate(),
+      other: d.getMonth() !== mon,
+    };
+  });
+}
+
+export { MONTHS, WEEKDAYS, displayLongDate, initialMonth };
+
 function CalendarPanel({
   value, min, max, choose, clear, localTime,
 }: {
@@ -196,18 +211,7 @@ function CalendarPanel({
     if (focusDay.current) active.current?.focus({ preventScroll: true });
     focusDay.current = false;
   }, [cursor, month]);
-  const cells = useMemo(() => {
-    const year = month.getFullYear(), mon = month.getMonth();
-    const mondayOffset = (new Date(year, mon, 1).getDay() + 6) % 7;
-    return Array.from({ length: 42 }, (_, index) => {
-      const d = new Date(year, mon, index - mondayOffset + 1);
-      return {
-        key: formatKey(d.getFullYear(), d.getMonth(), d.getDate()),
-        number: d.getDate(),
-        other: d.getMonth() !== mon,
-      };
-    });
-  }, [month]);
+  const cells = useMemo(() => monthCells(month), [month]);
   const shift = (delta: number) => {
     const next = new Date(month.getFullYear(), month.getMonth() + delta, 1);
     setMonth(next);

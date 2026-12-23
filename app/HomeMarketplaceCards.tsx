@@ -6,9 +6,10 @@ import {
   type PointerEvent as ReactPointerEvent,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
-import { DateField } from "./ui/WorkspaceDateFields";
-import { initialPeriods, useHomeReports, type PeriodMap } from "./home-finance";
-import { periodError, type Period } from "./manager/report";
+import { todayKrasnoyarsk } from "./ui/WorkspaceDateFields";
+import HomePeriodPicker from "./HomePeriodPicker";
+import { initialPeriods, restorePeriods, useHomeReports } from "./home-finance";
+import { periodError, shift, type Period } from "./manager/report";
 import WorkspaceMarketplaceLogo from "./WorkspaceMarketplaceLogos";
 import HomeFinanceChart from "./HomeFinanceChart";
 import HomeIdlePanda from "./HomeIdlePanda";
@@ -41,7 +42,7 @@ type ResizeState = {
 
 const SLOTS_STORAGE_KEY = "workspace-home-marketplace-card-slots-v2";
 const SIZES_STORAGE_KEY = "workspace-home-marketplace-card-sizes-v1";
-const PERIOD_STORAGE_KEY = "workspace-home-marketplace-periods-v2";
+const PERIOD_STORAGE_KEY = "workspace-home-marketplace-periods-v3";
 const ORIGINS_STORAGE_KEY = "workspace-home-marketplace-card-anchors-v1";
 function formatRubles(value: number | null) {
   return displayNumber(value, "amount", "₽", { card: true });
@@ -100,10 +101,10 @@ function readSavedOrigins(): CardOrigins {
   }
 }
 
-function readSavedPeriods(): Partial<PeriodMap> {
+function readSavedPeriods(yesterday: string) {
   try {
-    return JSON.parse(window.localStorage.getItem(PERIOD_STORAGE_KEY) || "{}") ?? {};
-  } catch { return {}; }
+    return restorePeriods(yesterday, JSON.parse(window.localStorage.getItem(PERIOD_STORAGE_KEY) || "null"));
+  } catch { return initialPeriods(yesterday); }
 }
 
 function store(key: string, value: unknown) {
@@ -111,7 +112,7 @@ function store(key: string, value: unknown) {
   catch { /* Preferences remain functional if local storage is disabled. */ }
 }
 
-export default function HomeMarketplaceCards({ yesterday, accessError, scope, widgets }: {
+export default function HomeMarketplaceCards({ yesterday: serverYesterday, accessError, scope, widgets }: {
   widgets: readonly MetricId[];
   scope: string;
   yesterday: string;
@@ -125,9 +126,11 @@ export default function HomeMarketplaceCards({ yesterday, accessError, scope, wi
   const [slots, setSlots] = useState<SlotMap>(DEFAULT_SLOTS);
   const [sizes, setSizes] = useState<SizeMap>(DEFAULT_SIZES);
   const [origins, setOrigins] = useState<CardOrigins>({});
-  const [saved, setSaved] = useState<Partial<PeriodMap> | null>(null);
-  const [periods, setPeriods] = useState(() => initialPeriods(yesterday));
-  const { summaries, results, retry } = useHomeReports(saved && !accessError ? periods : null, yesterday, widgets);
+  const [selection, setSelection] = useState(() => ({
+    yesterday: serverYesterday, periods: initialPeriods(serverYesterday), ready: false,
+  }));
+  const { yesterday, periods, ready } = selection;
+  const { summaries, results, retry } = useHomeReports(ready && !accessError ? periods : null, yesterday, widgets);
   const [boardSize, setBoardSize] = useState({ width: 0, height: 0, viewportWidth: 0, left: 0, top: 0, ratio: 1 });
   const [draggingId, setDraggingId] = useState<MetricId | null>(null);
   const [dragPosition, setDragPosition] = useState<Position | null>(null);
@@ -136,14 +139,30 @@ export default function HomeMarketplaceCards({ yesterday, accessError, scope, wi
   useEffect(() => {
     const savedSlots = readSavedSlots();
     const savedSizes = readSavedSizes();
-    const savedPeriods = readSavedPeriods();
     const savedOrigins = readSavedOrigins();
     setOrigins(savedOrigins);
     if (savedSlots) setSlots(savedSlots);
     if (savedSizes) setSizes(savedSizes);
-    setSaved(savedPeriods);
-    setPeriods(initialPeriods(yesterday, savedPeriods));
-  }, [yesterday]);
+  }, []);
+
+  useEffect(() => {
+    // Also handle a tab restored from the browser cache or left open overnight.
+    function resume() {
+      if (document.hidden) return;
+      const lastDay = shift(todayKrasnoyarsk(), -1);
+      if (ready && lastDay === yesterday) return;
+      setSelection({ yesterday: lastDay, periods: readSavedPeriods(lastDay), ready: true });
+    }
+    resume();
+    window.addEventListener("pageshow", resume);
+    window.addEventListener("focus", resume);
+    document.addEventListener("visibilitychange", resume);
+    return () => {
+      window.removeEventListener("pageshow", resume);
+      window.removeEventListener("focus", resume);
+      document.removeEventListener("visibilitychange", resume);
+    };
+  }, [ready, yesterday]);
 
   useEffect(() => {
     const board = boardRef.current;
@@ -201,21 +220,17 @@ export default function HomeMarketplaceCards({ yesterday, accessError, scope, wi
     return widgets.filter(other => other !== id).map(other => placed[other]);
   }
 
-  function changePeriod(id: MetricId, field: keyof Period, value: string) {
-    const range = { ...periods[id], [field]: value };
-    if (range.from > range.to) range[field === "from" ? "to" : "from"] = value;
-    setPeriods({ ...periods, [id]: range });
-    if (!periodError(range, yesterday)) {
-      const next = { ...saved, [id]: range };
-      setSaved(next);
-      store(PERIOD_STORAGE_KEY, next);
-    }
+  function changePeriod(id: MetricId, range: Period) {
+    if (periodError(range, yesterday)) return;
+    const next = { yesterday, periods: { ...periods, [id]: range } };
+    setSelection({ ...next, ready: true });
+    store(PERIOD_STORAGE_KEY, next);
   }
 
   function startDrag(event: ReactPointerEvent<HTMLDivElement>, id: MetricId) {
     if (!event.isPrimary || event.button !== 0 || resize || !layout) return;
     // Controls are not drag handles.
-    if ((event.target as HTMLElement).closest("button, .home-marketplace-period-control")) return;
+    if ((event.target as HTMLElement).closest("button, [data-workspace-picker-popup]")) return;
     const card = event.currentTarget.closest("article");
     if (!card) return;
     const cardRect = card.getBoundingClientRect();
@@ -416,17 +431,8 @@ export default function HomeMarketplaceCards({ yesterday, accessError, scope, wi
                 onPointerCancel={endDrag}
               >
                 {brand}
-                <div className="home-marketplace-period-control" role="group" aria-label={"Период · " + metric.title}>
-                  {(["from", "to"] as const).map(field => (
-                    <div key={field} className="home-marketplace-date">
-                      <span>{field === "from" ? "с" : "по"}</span>
-                      <DateField variant="inline" required value={period[field]} max={yesterday}
-                        disabled={!saved || !!accessError}
-                        aria-label={(field === "from" ? "Начало периода · " : "Конец периода · ") + metric.title}
-                        onChange={e => changePeriod(id, field, e.target.value)} />
-                    </div>
-                  ))}
-                </div>
+                <HomePeriodPicker key={yesterday} label={metric.title} period={period} yesterday={yesterday}
+                  disabled={!ready || !!accessError} onChange={range => changePeriod(id, range)} />
               </div>
               <div className="home-marketplace-card-metrics" aria-live="polite">
                 {invalid || !data || typeof data === "string" ? (
