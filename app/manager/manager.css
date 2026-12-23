@@ -95,21 +95,6 @@
 .manager-page .mgr-scroll th:not([aria-sort=none]), .manager-page .mgr-scroll tbody td:nth-child(5) { font-weight: 650; }
 .manager-page .mgr-scroll tbody tr:hover { background: var(--ws-surface-hover); }
 .manager-page .mgr-scroll :is(.ozf-good, .ozf-bad) { background: none !important; }
-.manager-page .mgr-rank {
-  display: inline-grid;
-  vertical-align: middle;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  box-sizing: border-box;
-  font: 700 14px/1 "Golos Text", Arial, sans-serif;
-  background: rgb(var(--tint) / var(--fill, .16));
-  border: 1px solid rgb(var(--tint) / .55);
-  border-radius: 50%;
-}
-.manager-page .mgr-A { --tint: 16 180 89; color: light-dark(#066237, #85f5b1); }
-.manager-page .mgr-B { --tint: 244 193 0; --fill: .23; color: light-dark(#725400, #ffe580); }
-.manager-page .mgr-C { --tint: 238 61 61; color: light-dark(#a51420, #ffacac); }
 .manager-page .mgr-export {
   width: min(410px, 94vw);
   margin: auto;

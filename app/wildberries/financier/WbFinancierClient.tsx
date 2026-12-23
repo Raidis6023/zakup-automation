@@ -8,6 +8,7 @@ import { DateField } from "@/app/ui/WorkspaceDateFields";
 import { FINANCE_TARIFF_EFFECTIVE_FROM } from "@/lib/finance-tariff-date";
 import FinanceDynamics from "../../components/finance/FinanceDynamics";
 import FinancePanel from '../../components/finance/FinancePanel';
+import { AbcRank, AbcToggle, useAbcColumn } from "../../components/finance/FinanceAbc";
 import { wbDailyPoints } from "../../components/finance/finance-series";
 import CostPerUnitComparison from '../../components/finance/CostPerUnitComparison';
 import WbAdvertisingCharts from "../../components/finance/WbAdvertisingCharts";
@@ -79,6 +80,7 @@ useEffect(()=>{const id=setInterval(()=>setNow(Date.now()),1000);return ()=>clea
 const blocked=Boolean(retryAt&&Date.parse(retryAt)>now);
 const [error,setError]=useState(""),[busy,setBusy]=useState(false),[syncing,setSyncing]=useState(false),[progress,setProgress]=useState(""),[filter,setFilter]=useFinanceState("search",""),[selected,setSelected]=useState("");
 const [sort,setSort]=useFinanceState<{key:string;dir:1|-1}>("sort",{key:"profit",dir:-1});
+const [showAbc, toggleAbc] = useAbcColumn(sort.key, () => setSort({ key: "profit", dir: -1 }));
 const [validFrom,setValidFrom]=useState<string>(FINANCE_TARIFF_EFFECTIVE_FROM),[costInput,setCostInput]=useState(""),[mayakInput,setMayakInput]=useState(""),[savingRates,setSavingRates]=useState(false);
 const [managerInput,setManagerInput]=useState(''),[managerSaving,setManagerSaving]=useState(false),[historyBusy,setHistoryBusy]=useState(false),[adsSyncing,setAdsSyncing]=useState(false);
 // Re-read the cache only. Never trigger a marketplace import on this timer.
@@ -124,7 +126,8 @@ async function syncAdvertising(){
 const adsByNm=new Map<string,{spend:number;views:number;clicks:number;orders:number;sum_price:number}>();
 for(const a of data?.ads.items??[]){const k=String(a.nm_id),v=adsByNm.get(k)??{spend:0,views:0,clicks:0,orders:0,sum_price:0};v.spend+=a.spend;v.views+=a.views;v.clicks+=a.clicks;v.orders+=a.orders;v.sum_price+=a.sum_price;adsByNm.set(k,v);}
 const rows=(data?.rows??[]).filter(r=>r.nm_id!=='unallocated').filter(r=>[r.master_code,r.manager,r.article,r.nm_id,r.name].join(" ").toLowerCase().includes(filter.trim().toLowerCase()));
-const columns=[['master_code','ЕНОТ'],['manager','КМ'],['article','Артикул'],['nm_id','Артикул WB'],['profit','Прибыль от продаж, ₽'],['revenue','Выручка, ₽'],['advertising','Реклама, ₽'],['adStats','Кампании, ₽ (справочно)'],['drr','ДРР'],['storage','Хранение, ₽'],['orders','Заказы'],['cancels','Отмены'],['buyouts','Выкупы'],['roas','ROAS'],['inTransit','Товары в пути'],['transitRevenue','Выручка с товарами в пути'],['transitDrr','ДРР с товарами в пути'],['wbStock','Остатки WB'],['crossdock','В пути на склады'],['mainStock','Аведэкс основной'],['oxStock','Аведэкс ОХ'],['totalStock','Итого остатки'],['delivery','Логистика, ₽'],['acceptance','Приёмка, ₽'],['penalty','Штрафы, ₽'],['cogs','Себестоимость, ₽'],['mayak','ТК Маяк, ₽'],['perUnit','Прибыль/ед., ₽'],['china','В пути из Китая'],['abc','ABC'],['discontinued','Выведено из продажи']] as const;
+const defs=[['master_code','ЕНОТ'],['manager','КМ'],['article','Артикул'],['nm_id','Артикул WB'],['profit','Прибыль от продаж, ₽'],['revenue','Выручка, ₽'],['advertising','Реклама, ₽'],['adStats','Кампании, ₽ (справочно)'],['drr','ДРР'],['storage','Хранение, ₽'],['orders','Заказы'],['cancels','Отмены'],['buyouts','Выкупы'],['roas','ROAS'],['inTransit','Товары в пути'],['transitRevenue','Выручка с товарами в пути'],['transitDrr','ДРР с товарами в пути'],['wbStock','Остатки WB'],['crossdock','В пути на склады'],['mainStock','Аведэкс основной'],['oxStock','Аведэкс ОХ'],['totalStock','Итого остатки'],['delivery','Логистика, ₽'],['acceptance','Приёмка, ₽'],['penalty','Штрафы, ₽'],['cogs','Себестоимость, ₽'],['mayak','ТК Маяк, ₽'],['perUnit','Прибыль/ед., ₽'],['china','В пути из Китая'],['abc','ABC'],['discontinued','Выведено из продажи']] as const;
+const columns = defs.filter(([key]) => showAbc || key !== "abc");
 type Key=typeof columns[number][0];
 const abcRanks=(()=>{
  const sorted=[...rows].filter(r=>r.gross_retail>0).sort((a,b)=>b.gross_retail-a.gross_retail);
@@ -153,7 +156,8 @@ const wholeSeries=useMemo(()=>wbDailyPoints(data?.daily??[],data?.ads.items??[])
 const display=(r:Row,k:Key)=>{
  const v=value(r,k);
  if(k==='master_code'||k==='manager'||k==='nm_id')return String(v||'—');
- if(k==='abc'||k==='discontinued')return v===null?'—':String(v);
+ if(k==='abc')return <AbcRank value={v} />;
+ if(k==='discontinued')return v===null?'—':String(v);
  if(['orders','cancels','buyouts','inTransit','wbStock','crossdock','mainStock','oxStock','totalStock','china'].includes(k))return v===null?'—':qty(Number(v));
  if(k==='drr'||k==='transitDrr')return displayNumber(typeof v==='number'?v:null,"percent","%");
   if(k==='roas')return displayNumber(typeof v==='number'?v:null,"coefficient","×");
@@ -286,12 +290,15 @@ return <div className="ozf-layout">
  <p className="ozf-notice">Статус рекламной выгрузки: <b>{adCovered?"завершена":data.ads.items.length||data.ad_sync?.stage==="partial"?"загружена часть данных":"ожидаются данные WB"}</b>{data.ad_sync?.last_error?' · '+data.ad_sync.last_error:''}. В итоге по рекламе показаны удержания WB. {!adCovered&&"Распределение по товарам ожидает полной статистики."} В колонке «Кампании» доступны уже полученные расходы.</p>
 </FinanceDynamics>
 <FinancePanel kind="products">
-<div className="ozf-section-tools"><input className="workspace-search-field" placeholder="ЕНОТ, товар или КМ" aria-label="Поиск товара WB" value={filter} onChange={e=>setFilter(e.target.value)}/><span>Нажми на артикул для расшифровки.</span><span>Артикулов: {rows.length} · Финансовых операций: {data.financial_rows}</span></div>
+<div className="ozf-section-tools">
+   <input className="workspace-search-field" placeholder="ЕНОТ, товар или КМ" aria-label="Поиск товара WB" value={filter} onChange={e=>setFilter(e.target.value)}/>
+   <AbcToggle pressed={showAbc} onToggle={toggleAbc} />
+ </div>
 <div className="ozf-financial-scroll" role="region" aria-label="Финансовый результат WB">
 <table className="ozf-table ozf-financial-table" style={{minWidth:1950}}>
 <thead><tr>{columns.map(([k,label])=><th key={k}><button type="button" className="ozf-sort-control" onClick={()=>setSort(old=>({key:k,dir:old.key===k&&old.dir===-1?1:-1}))}>{label}{sort.key===k?(sort.dir===-1?' ↓':' ↑'):' ↕'}</button></th>)}</tr></thead>
 <tbody>{sortedRows.map(r=><Fragment key={r.nm_id}><tr className={selected===r.nm_id?'ozf-row-active':''}>
-{columns.map(([k])=><td key={k} className={k==='profit'&&r.preliminary_result!==null?(r.preliminary_result<0?'ozf-bad':'ozf-good'):k==='advertising'?r.allocated_ad!==null&&r.gross_retail>0&&r.allocated_ad/r.gross_retail>.11?'ozf-bad':'':''}>
+{columns.map(([k])=><td key={k} className={k==='abc'?'finance-abc-cell':k==='profit'&&r.preliminary_result!==null?(r.preliminary_result<0?'ozf-bad':'ozf-good'):k==='advertising'?r.allocated_ad!==null&&r.gross_retail>0&&r.allocated_ad/r.gross_retail>.11?'ozf-bad':'':''}>
 {k==='article'?<><button className="ozf-article-btn" aria-expanded={selected===r.nm_id} onClick={()=>selectRow(r)}>{selected===r.nm_id?'▾':'▸'} {r.article||r.nm_id}</button><CopyArticle article={r.article||r.nm_id}/></>:display(r,k)}
 </td>)}</tr>
 {selected===r.nm_id&&active&&<tr className="ozf-expanded-row"><td colSpan={columns.length} onClick={e=>e.stopPropagation()}><div className="ozf-expanded-content">
@@ -310,7 +317,7 @@ return <div className="ozf-layout">
 </div></td></tr>}</Fragment>)}</tbody>
 <tfoot><tr><th colSpan={4}>Итого · {rows.length} артикулов</th>
 {columns.slice(4).map(([k])=><th key={k}>
-{totalFor(k)===null?'Нет данных':k==='drr'?displayNumber(totalFor(k),"percent","%"):k==="perUnit"?displayNumber(totalFor(k),"unitExpense"):k==='orders'||k==='cancels'||k==='buyouts'?qty(totalFor(k)!):money(['advertising','adStats','storage','delivery','acceptance','penalty','cogs','mayak'].includes(k)?-totalFor(k)!:totalFor(k)!)}
+{k==='abc'?'—':totalFor(k)===null?'Нет данных':k==='drr'?displayNumber(totalFor(k),"percent","%"):k==="perUnit"?displayNumber(totalFor(k),"unitExpense"):k==='orders'||k==='cancels'||k==='buyouts'?qty(totalFor(k)!):money(['advertising','adStats','storage','delivery','acceptance','penalty','cogs','mayak'].includes(k)?-totalFor(k)!:totalFor(k)!)}
 </th>)}</tr></tfoot>
 </table></div>
 </FinancePanel>
