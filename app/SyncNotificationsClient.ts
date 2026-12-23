@@ -63,14 +63,32 @@ export function dismissSyncNotification(notificationId: string, userId?: string 
       if (error) console.error("Не удалось скрыть уведомление:", error.message);
     });
   }
+  rememberDismissals([notificationId], userId);
+}
+
+function rememberDismissals(ids: string[], userId?: string | null) {
   const dismissed = getDismissedSyncNotificationIds(userId);
-  dismissed.add(notificationId);
+  for (const id of ids) dismissed.add(id);
   try {
     window.localStorage.setItem(getStorageKey(userId), JSON.stringify(Array.from(dismissed)));
   } catch { /* Storage may be blocked. */ }
-  window.dispatchEvent(new CustomEvent(SYNC_NOTIFICATION_DISMISSED_EVENT, {
-    detail: { notificationId, userId: userId ?? null },
-  }));
+  for (const notificationId of ids) {
+    window.dispatchEvent(new CustomEvent(SYNC_NOTIFICATION_DISMISSED_EVENT, {
+      detail: { notificationId, userId: userId ?? null },
+    }));
+  }
+}
+
+export async function clearNotifications(user: string, items: SyncNotification[], accessIds: string[]) {
+  const latest = items.find(item => isServerNotification(item.id));
+  if (latest) {
+    const response = await fetch("/api/home/clear-notifications", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({user, latest: latest.id.slice("server:".length)}),
+    });
+    if (!response.ok || !(await response.json()).ok) throw new Error("Не удалось очистить уведомления");
+  }
+  rememberDismissals([...items.map(item => item.id), ...accessIds.map(id => "access:" + id)], user);
 }
 
 type ServerNotification = {

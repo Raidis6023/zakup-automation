@@ -1,7 +1,7 @@
 import { workScope } from "@/lib/workspace/server";
 import { NextRequest, NextResponse } from "next/server";
 import { skuListUser } from "@/lib/sku-list/server";
-import { readCatalogCardPhotos, readCatalogPhotos } from "@/lib/products/catalog-photos";
+import { addLinkedProductPhotos, readCatalogCardPhotos, readCatalogPhotos } from "@/lib/products/catalog-photos";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -22,6 +22,10 @@ export async function POST(request: NextRequest) {
     const {market}=await workScope();
     if(market && (!byItem || keys.some(key=>!key.startsWith(market+":")))) return NextResponse.json({error:"Недостаточно прав"},{status:403});
     const photos = byItem ? await readCatalogCardPhotos(keys) : await readCatalogPhotos(keys);
+    if (market) {
+      // Preserve exact card photos even when the shared catalog is temporarily unavailable.
+      await addLinkedProductPhotos(market, keys, photos).catch(() => {});
+    }
     return NextResponse.json({photos}, {headers: {"Cache-Control": "private, no-store"}});
   } catch {
     return NextResponse.json({error: "Фотографии временно недоступны"}, {status: 503});

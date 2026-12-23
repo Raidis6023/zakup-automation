@@ -36,8 +36,8 @@ export async function readSkuCatalog(): Promise<CatalogArticle[]> {
   // for imports that have sold out, without adding zero rows to the default view.
   try {
     const [products, flags] = await Promise.all([
-      pages<{master_code: string; offer_id: string; name: string | null}>((start, end) =>
-        admin.from("products").select("master_code,offer_id,name").eq("is_active", true)
+      pages<{master_code: string; offer_id: string; name: string | null; main_photo_url: string | null}>((start, end) =>
+        admin.from("products").select("master_code,offer_id,name,main_photo_url").eq("is_active", true)
           .eq("supply_origin", "own_import").not("master_code", "is", null).order("id").range(start, end)),
       pages<{master_code: string; flag: GlobalFlag}>((start, end) =>
         admin.from("sku_product_flags").select("master_code,flag").order("master_code").order("flag").range(start, end)),
@@ -48,7 +48,7 @@ export async function readSkuCatalog(): Promise<CatalogArticle[]> {
       if (!enot || known.has(enot)) continue;
       known.add(enot);
       cards.push({ marketplace: "warehouse", procurementOnly: true, enot, item: enot,
-        article: row.offer_id || enot, name: row.name, photo: null, sku: null, status: "Активный",
+        article: row.offer_id || enot, name: row.name, photo: row.main_photo_url, sku: null, status: "Активный",
         flags: flags.filter(f => f.master_code === enot).map(f => f.flag) });
     }
   } catch (error) {

@@ -55,6 +55,8 @@ import HomeQuickNoteModal from "./HomeQuickNoteModal";
 
 import {
   dismissSyncNotification,
+  clearNotifications,
+  getDismissedSyncNotificationIds,
   markSyncNotificationRead,
   loadVisibleSyncNotifications,
   SYNC_NOTIFICATION_DISMISSED_EVENT,
@@ -1089,6 +1091,23 @@ export default function HomeHeaderActions() {
   // ==========================================================
 
   const syncNotificationRequest = useRef(0);
+  const [clearing, setClearing] = useState(false);
+  const [clearError, setClearError] = useState(false);
+  async function handleClearNotifications() {
+    if (!currentProfile?.user_id || clearing) return;
+    const accessIds = notifications.map(item => item.id);
+    setClearing(true);
+    setClearError(false);
+    try {
+      await clearNotifications(currentProfile.user_id, syncNotifications, accessIds);
+      ++syncNotificationRequest.current;
+      setNotifications(current => current.filter(item => !accessIds.includes(item.id)));
+    } catch {
+      setClearError(true);
+    } finally {
+      setClearing(false);
+    }
+  }
   const loadSyncNotifications =
     useCallback(
       async () => {
@@ -1275,9 +1294,8 @@ export default function HomeHeaderActions() {
               );
 
 
-          setNotifications(
-            nextNotifications
-          );
+          const hidden = getDismissedSyncNotificationIds(currentProfile?.user_id);
+          setNotifications(nextNotifications.filter(item => !hidden.has("access:" + item.id)));
 
 
           return "success";
@@ -1300,7 +1318,7 @@ export default function HomeHeaderActions() {
         }
 
       },
-      []
+      [currentProfile?.user_id]
     );
 
 
@@ -3617,7 +3635,15 @@ export default function HomeHeaderActions() {
                   <strong>
                     Уведомления
                   </strong>
+                  <button type="button" className={styles.clearNotifications}
+                    disabled={clearing || !currentProfile?.user_id || !(notifications.length || syncNotifications.length)}
+                    onClick={handleClearNotifications}>
+                    Очистить
+                  </button>
                 </div>
+                {clearError && <div className="home-notifications-empty" role="alert">
+                  Не удалось очистить уведомления. Попробуйте ещё раз.
+                </div>}
 
 
                 {

@@ -13,18 +13,23 @@ export function useSkuCatalogPhotos() {
     const controller = new AbortController();
     const requested = new Set<string>();
     const pending: string[] = [];
+    const codes: string[] = [];
+    const retried = new Set<string>();
     let running = false;
     let timer: number | undefined;
     async function load() {
       if (running) return;
       running = true;
-      while (pending.length && !controller.signal.aborted) {
-        const items = pending.splice(0, 80);
+      while ((pending.length || codes.length) && !controller.signal.aborted) {
+        const byCode = !pending.length;
+        const queue = byCode ? codes : pending;
+        const items = queue.splice(0, 80);
+        const lookup = (item: string) => byCode ? item.slice("enot:".length) : item;
         try {
           const response = await fetch("/api/sku-list/photos", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ items }),
+            body: JSON.stringify(byCode ? { codes: items.map(lookup) } : { items }),
             signal: controller.signal,
           });
           if (!response.ok) throw new Error("Не удалось получить фотографии");
@@ -33,12 +38,19 @@ export function useSkuCatalogPhotos() {
           setExtra(previous => {
             const next = { ...previous };
             for (const item of items) {
-              if (data.photos && Object.hasOwn(data.photos, item)) addPhotoUrls(next, item, data.photos[item]);
+              const key = lookup(item);
+              if (data.photos && Object.hasOwn(data.photos, key)) addPhotoUrls(next, item, data.photos[key]);
             }
             return next;
           });
         } catch {
           if (controller.signal.aborted) return;
+          if (items.every(item => !retried.has(item))) {
+            items.forEach(item => retried.add(item));
+            await new Promise(resolve => window.setTimeout(resolve, 600));
+            queue.unshift(...items);
+            continue;
+          }
         }
         setFinished(previous => new Set([...previous, ...items]));
       }
@@ -48,9 +60,9 @@ export function useSkuCatalogPhotos() {
       for (const item of items) {
         if (requested.has(item)) continue;
         requested.add(item);
-        pending.push(item);
+        (item.startsWith("enot:") ? codes : pending).push(item);
       }
-      if (pending.length && !running && timer === undefined) {
+      if ((pending.length || codes.length) && !running && timer === undefined) {
         timer = window.setTimeout(() => {
           timer = undefined;
           void load();

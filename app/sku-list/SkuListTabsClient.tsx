@@ -64,16 +64,30 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo, mar
   const statusFlags = statusCards[0]?.flags ?? [];
   const statusMarkets = markets.filter(market => activeTab === "all" || market.id === activeTab);
   const catalogPhotos = useSkuCatalogPhotos();
+  const byEnot = useMemo(() => {
+    const groups = new Map<string, CatalogArticle[]>();
+    for (const card of cards) {
+      if (!card.enot) continue;
+      const group = groups.get(card.enot);
+      if (group) group.push(card);
+      else groups.set(card.enot, [card]);
+    }
+    return groups;
+  }, [cards]);
 
   function productPhoto(row: DisplayRow, large = false) {
-    const candidates = row.cards.filter(card => card.marketplace !== "warehouse");
-    const keys = candidates.map(keyOf);
+    const related = row.enot ? byEnot.get(row.enot) ?? [] : [];
+    const candidates = [...new Set([...row.cards, ...related])];
+    const keys = candidates.filter(card => card.marketplace !== "warehouse" && /^[^\p{Cc}]{1,160}$/u.test(card.item)).map(keyOf);
+    const fallback = !marketScope && row.enot && /^[\p{L}\p{N}_. -]{1,120}$/u.test(row.enot)
+      ? ["enot:" + row.enot] : [];
     const urls = [...new Set([
-      ...photoUrls(row.cards.map(card => card.photo)),
-      ...keys.flatMap(key => catalogPhotos.photos[key] ?? []),
+      ...photoUrls(candidates.map(card => card.photo)),
+      ...[...keys, ...fallback].flatMap(key => catalogPhotos.photos[key] ?? []),
     ])].filter(url => !catalogPhotos.failed.has(url));
-    return <SkuProductPhoto large={large} urls={urls} pending={keys.some(key => !catalogPhotos.finished.has(key))}
-      onExhausted={() => catalogPhotos.requestPhotos(keys)} onFail={catalogPhotos.markFailed} />;
+    const requests = keys.every(key => catalogPhotos.finished.has(key)) ? fallback : keys;
+    return <SkuProductPhoto large={large} urls={urls} pending={requests.some(key => !catalogPhotos.finished.has(key))}
+      onExhausted={() => catalogPhotos.requestPhotos(requests)} onFail={catalogPhotos.markFailed} />;
   }
 
   useEffect(() => {

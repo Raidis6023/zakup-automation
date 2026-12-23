@@ -92,12 +92,12 @@ function Icon({ name }: { name: keyof typeof glyphs }) {
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={glyphs[name]} /></svg>;
 }
 
-function Delivery({ read, delivered }: { read: number; delivered:boolean }) {
-  const title = read ? "Прочитано · " + read : delivered ? "Доставлено" : "Отправлено";
+function Delivery({ read, delivered }: { read: number | boolean; delivered: boolean }) {
+  const title = read ? (typeof read === "number" ? "Прочитано · " + read : "Прочитано") : delivered ? "Доставлено" : "Отправлено";
   return <span className={styles.delivery} data-read={Boolean(read)} aria-label={title} role="img">
     <svg viewBox="0 0 24 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="m2 8 4 4 9-9" />
-      {(read > 0 || delivered) && <path d="m8 8 4 4 9-9" />}
+      {Boolean(read) && <path d="m8 8 4 4 9-9" />}
     </svg>
   </span>;
 }
@@ -1155,7 +1155,10 @@ export default function Messenger() {
                 </span>
               </span>
               <span className={styles.chatStatus}>
-                {chat.last_at && <time dateTime={chat.last_at} aria-description={fullDate}>{!previewDraft&&chat.receipt&&<span data-read={chat.receipt==="read"} aria-label={chat.receipt==="read"?"Прочитано":chat.receipt==="delivered"?"Доставлено":"Отправлено"}>{chat.receipt==="sent"?"✓ ":"✓✓ "}</span>}{chatTimestamp(chat.last_at,today)}</time>}
+                {chat.last_at && <time dateTime={chat.last_at} aria-description={fullDate}>
+                  {!previewDraft && chat.receipt && <Delivery read={chat.receipt === "read"} delivered={chat.receipt === "delivered"} />}
+                  {chatTimestamp(chat.last_at,today)}
+                </time>}
                 {chat.topic_unread&&<span className={styles.topicBadge} aria-description="Новое в обсуждениях"><ChatIcon name="threads"/></span>}
                 {chat.manual&&!chat.topic_unread&&!chat.unread&&<span className={styles.unread} aria-description="Непрочитанное">•</span>}
                 {chat.unread > 0 && <span className={styles.unread} aria-label={"Непрочитанных · " + chat.unread}>{chat.unread > 99 ? "99+" : chat.unread}</span>}

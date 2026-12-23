@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import setting from "../settings/settings.module.css";
@@ -120,7 +120,7 @@ function notifyDesktop(userId: string, chat: UnreadChat) {
 
 export function useMessengerNotifications(pathname: string, disabled = false) {
   const [unread, setUnread] = useState(0);
-  const [toast, setToast] = useState<UnreadChat | null>(null);
+  const [queue, setQueue] = useState<UnreadChat[]>([]);
   const active = useRef<string | null>(null);
   const currentPath = useRef(pathname);
 
@@ -166,7 +166,7 @@ export function useMessengerNotifications(pathname: string, disabled = false) {
           if (channel) void client.removeChannel(channel);
           owner = user_id;
           seen = new Map();
-          setToast(null);
+          setQueue([]);
           channel = client
             .channel("workspace-messenger:" + user_id)
             .on(
@@ -189,11 +189,14 @@ export function useMessengerNotifications(pathname: string, disabled = false) {
           (chat.notify_id??chat.latest)>(seen.get(chat.id)??0) &&
           (document.hidden || !document.hasFocus() || currentPath.current!=="/messenger" || active.current!==chat.id)
         ) : [];
-        if(fresh.length){
-          const safe={...fresh[0],preview:undefined,batch:fresh.length>1?fresh.length:undefined};
-          setToast(safe);
-          notifyDesktop(user_id,safe);
-        }
+        setQueue(previous => {
+          const remaining = previous.filter(item => chats.some(chat => chat.id === item.id && !chat.muted
+            && (chat.notify_id ?? chat.latest) === (item.notify_id ?? item.latest)));
+          return [...remaining, ...fresh];
+        });
+        if (fresh.length) notifyDesktop(user_id, {
+          ...fresh[0], preview: undefined, batch: fresh.length > 1 ? fresh.length : undefined,
+        });
         for(const chat of chats)seen.set(chat.id,Math.max(seen.get(chat.id)??0,chat.latest));
         setUnread(chats.reduce((total, chat) => total + chat.count, 0));
       } finally {
@@ -219,26 +222,86 @@ export function useMessengerNotifications(pathname: string, disabled = false) {
     };
   }, [disabled]);
 
-  useEffect(() => {
-    if (!toast) return;
-    const timer = window.setTimeout(() => setToast(null), 8000);
-    return () => window.clearTimeout(timer);
-  }, [toast]);
-
-  return { unread, toast, dismiss: () => setToast(null) };
+  const toast = queue[0] ?? null;
+  return { unread, toast, dismiss: () => setQueue(items => items.filter(item => item !== toast)) };
 }
 
-export function MessengerToast({ toast, dismiss }: { toast: UnreadChat | null; dismiss: () => void }) {
-  if (!toast) return null;
-  return (
-    <aside className={styles.toast} aria-label="Оповещение мессенджера">
-      <Link href={toast.batch?"/messenger?filter=unread":"/messenger?chat="+toast.id} onClick={dismiss}>
-        <strong>{toast.preview ? toast.title : "Новое сообщение"}</strong>
-        <span>{toast.batch?"Новые сообщения в чатах · "+toast.batch:toast.preview||toast.title}</span>
+type ToastProps = { sidebarRef: RefObject<HTMLElement | null>; dismiss: () => void };
+
+export function MessengerToast({ toast, ...props }: ToastProps & { toast: UnreadChat | null }) {
+  return toast && <MessageCard key={toast.id + ":" + (toast.notify_id ?? toast.latest)} toast={toast} {...props} />;
+}
+
+type Preview = { id: number; sender_name: string; body?: string; file_name?: string; sticker?: string; removed?: string };
+
+function MessageCard({ toast, sidebarRef, dismiss }: ToastProps & { toast: UnreadChat }) {
+  const viewport = useRef<HTMLDivElement>(null);
+  const [message, setMessage] = useState<Preview>();
+  const [closing, setClosing] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const target = toast.notify_id ?? toast.latest;
+
+  useLayoutEffect(() => {
+    const sidebar = sidebarRef.current;
+    const footer = sidebar?.querySelector(".home-workspaces-secondary");
+    const slot = viewport.current;
+    if (!sidebar || !slot) return;
+    const measure = () => {
+      const rect = sidebar.getBoundingClientRect();
+      const top = footer?.getBoundingClientRect().top;
+      const left = Math.max(0, rect.right);
+      const height = top && rect.bottom > top ? rect.bottom - top : 134;
+      Object.assign(slot.style, {
+        left: left + "px", width: (rect.width >= 200 ? rect.width : 264) + "px",
+        height: Math.max(108, height) + "px", bottom: Math.max(0, window.innerHeight - rect.bottom) + "px",
+      });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(sidebar);
+    if (footer) observer.observe(footer);
+    window.addEventListener("resize", measure);
+    return () => { observer.disconnect(); window.removeEventListener("resize", measure); };
+  }, [sidebarRef]);
+
+  useEffect(() => {
+    // In a group, the chat title isn't the sender. A mention can precede the latest post.
+    const abort = new AbortController();
+    void createClient().rpc("workspace_messenger_hub", {p_op: "page", p_args: {chat: toast.id, target}})
+      .abortSignal(abort.signal).then(({data, error}) => {
+        if (!error && !abort.signal.aborted) {
+          setMessage((data as {messages: Preview[]}).messages.find(item => item.id === target));
+        }
+      });
+    return () => abort.abort();
+  }, [toast.id, target]);
+
+  async function markRead() {
+    setFailed(false);
+    setClosing(true);
+    const [result] = await Promise.all([
+      createClient().rpc("workspace_chat_mark_read", {p_chat: toast.id, p_message: target}),
+      new Promise(resolve => window.setTimeout(resolve, 210)),
+    ]);
+    if (result.error) {
+      setFailed(true);
+      setClosing(false);
+      return;
+    }
+    dismiss();
+    window.dispatchEvent(new Event(messengerChanged));
+  }
+
+  const fallback = target === toast.latest ? toast.preview : undefined;
+  const text = message?.removed ? "Сообщение удалено" : message?.body || message?.file_name ||
+    (message?.sticker ? "Стикер" : fallback || "Новое сообщение");
+  return <div className={styles.toastViewport} ref={viewport}>
+    <section className={styles.toast} data-closing={closing} aria-label="Оповещение мессенджера">
+      <Link href={"/messenger?chat=" + toast.id} onClick={dismiss} aria-live="polite">
+        <strong>{message?.sender_name || toast.title}</strong>
+        <span>{failed ? "Не удалось отметить как прочитанное" : text}</span>
       </Link>
-      <button type="button" onClick={dismiss} aria-label="Закрыть оповещение">
-        ×
-      </button>
-    </aside>
-  );
+      <button type="button" onClick={markRead} disabled={closing}>Прочитать</button>
+    </section>
+  </div>;
 }

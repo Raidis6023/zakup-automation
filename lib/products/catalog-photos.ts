@@ -3,7 +3,7 @@ import { getIntegrationSecret, getOzonCredentials } from "@/lib/integrations/sec
 import { addPhotoUrls, photoUrls, yandexPhotoUrls, type CatalogPhotoMap } from "./catalog-photo-urls";
 
 type Product = {master_code: string; offer_id: string | null; main_photo_url: string | null};
-type Listing = {master_code: string; marketplace: string; external_id: string | number | null; seller_article: string | null};
+type Listing = {master_code: string; marketplace: string; external_id: string | number | null};
 type YandexProduct = {master_code: string | null; offer_id: string; raw_data: unknown};
 type OzonItem = {offer_id?: string; id?: string | number; primary_image?: unknown; images?: unknown};
 type OzonPicture = {product_id?: string | number; primary_photo?: unknown; photo?: unknown};
@@ -133,7 +133,7 @@ export async function readCatalogPhotos(codes: string[]): Promise<CatalogPhotoMa
   // All reads use exact ENOT mappings; no similarity matching or invented CDN URLs.
   const [productQuery, listingQuery, yandexQuery] = await Promise.all([
     admin.from("products").select("master_code,offer_id,main_photo_url").in("master_code", codes).limit(1000),
-    admin.from("marketplace_listings").select("master_code,marketplace,external_id,seller_article")
+    admin.from("marketplace_listings").select("master_code,marketplace,external_id")
       .in("master_code", codes).eq("account_key", "main").eq("is_active", true).limit(1000),
     admin.from("yandex_products").select("master_code,offer_id,raw_data").in("master_code", codes).eq("is_active", true).limit(1000),
   ]);
@@ -148,9 +148,9 @@ export async function readCatalogPhotos(codes: string[]): Promise<CatalogPhotoMa
     if (row.master_code && allowed.has(row.master_code)) addPhotoUrls(result, row.master_code, yandexPhotoUrls(row.raw_data));
   }
 
-  const yandexLinks = listings.filter(row => row.marketplace === "yandex_market" && row.seller_article && allowed.has(row.master_code));
+  const yandexLinks = listings.filter(row => row.marketplace === "yandex_market" && row.external_id != null && allowed.has(row.master_code));
   if (yandexLinks.length) {
-    const owners = uniqueOfferOwners(yandexLinks.map(row => ({code: row.master_code, offer: row.seller_article!})));
+    const owners = uniqueOfferOwners(yandexLinks.map(row => ({code: row.master_code, offer: String(row.external_id)})));
     const mapped = await admin.from("yandex_products").select("master_code,offer_id,raw_data")
       .in("offer_id", [...owners.keys()]).eq("is_active", true).limit(1000);
     for (const row of (mapped.data ?? []) as YandexProduct[]) {
@@ -162,8 +162,8 @@ export async function readCatalogPhotos(codes: string[]): Promise<CatalogPhotoMa
   }
   const ozonLinks = [
     ...products.flatMap(row => row.offer_id && allowed.has(row.master_code) ? [{code: row.master_code, offer: row.offer_id}] : []),
-    ...listings.flatMap(row => row.marketplace === "ozon" && row.seller_article && allowed.has(row.master_code)
-      ? [{code: row.master_code, offer: row.seller_article}] : []),
+    ...listings.flatMap(row => row.marketplace === "ozon" && row.external_id != null && allowed.has(row.master_code)
+      ? [{code: row.master_code, offer: String(row.external_id)}] : []),
   ];
   const ozonOwners = uniqueOfferOwners(ozonLinks);
   const wbLinks = listings.filter(row => row.marketplace === "wildberries" && row.external_id != null && allowed.has(row.master_code));
@@ -179,6 +179,21 @@ export async function readCatalogPhotos(codes: string[]): Promise<CatalogPhotoMa
     if (owners.size === 1) addPhotoUrls(result, [...owners][0], wb.get(id));
   }
   return result;
+}
+
+/** Resolve a restricted user's card on the server. No arbitrary ENOT queries or other card IDs. */
+export async function addLinkedProductPhotos(market: string, keys: string[], photos: CatalogPhotoMap) {
+  const {data, error} = await createAdminClient().rpc("sku_list_live_catalog");
+  if (error || !Array.isArray(data)) return;
+  const allowed = new Set(keys);
+  const products = new Map<string, string>();
+  for (const card of data) {
+    const key = market + ":" + card.item;
+    if (card.marketplace === market && card.enot && allowed.has(key)) products.set(key, card.enot);
+  }
+  if (!products.size) return;
+  const linked = await readCatalogPhotos([...new Set(products.values())]);
+  for (const [key, code] of products) addPhotoUrls(photos, key, linked[code]);
 }
 
 /** Use each marketplace's exact catalog ID even when it has no linked ENOT. */
