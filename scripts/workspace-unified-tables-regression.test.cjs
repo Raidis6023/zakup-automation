@@ -44,8 +44,10 @@ const count = (source,char) => Array.from(source).filter(x=>x===char).length;
 assert.equal(count(css,"{"),count(css,"}"),"CSS block braces");
 console.log("PASS PANDA tables: all workspace table geometry, compact SKU reference, procurement, finance, YM grid, independent light/dark palette and status preservation");
 
-// Grouped header rows must retain the last inner column divider.
-assert.match(css,/\.zakup-sortable-table--breakdown thead > tr\.zakup-products-subheader-row > th:last-child\s*\{\s*border-right: 1px solid var\(--panda-table-border\) !important/);
+// The two header tiers share a continuous background up to the warehouse columns.
+assert.match(css,/\.zakup-products-mp-group\s*\{[^}]*border-bottom: 0 !important/);
+assert.match(css,/table thead > tr > th\s*\{[^}]*border-right: 0 !important/);
+assert.doesNotMatch(css,/\.zakup-products-subheader-row > th:last-child\s*\{[^}]*border-right: [1-9]/);
 assert.match(css,/\.zakup-sortable-table thead > tr > th:is\(:hover, :focus-within\)\s*\{\s*background: var\(--panda-table-hover\) !important/);
 assert.match(css,/\.zakup-sortable-table thead > tr > th > \.zakup-sort-button:hover\s*\{\s*background: transparent !important/);
 const disclosure = read("app/WorkspaceCollapsiblePanel.tsx");

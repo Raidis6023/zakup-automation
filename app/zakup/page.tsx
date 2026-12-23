@@ -74,7 +74,6 @@ export default async function ZakupPage() {
       {problem && <p role="alert" className="china-plan-panel">{problem}</p>}
       <div className="china-plan-workspace">
         <ChinaTransportPlanClient key={run?.id ?? "new"} today={today} runId={run?.id ?? null} plans={plans}
-        seasonalCount={products.filter(p => p.seasonal).length}
         calculation={<>
           <div className="zakup-v2-action-controls">
             <ZakupCalculationInfo />
