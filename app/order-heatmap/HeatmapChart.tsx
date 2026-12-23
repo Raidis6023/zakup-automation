@@ -10,6 +10,7 @@ import { DateField, ChoiceField } from "../ui/WorkspaceDateFields";
 type Series = { hours: number[]; cancelled: number[]; cancellationTimes: number[]; undated: number };
 type Selection = { from: string; to: string; zone: string; article: string };
 type Result = { overall: Series; selected: Series | null };
+export type HeatmapPreview = { source: string; read: (selection: Selection) => Result };
 const format = (n: number) => n.toLocaleString("ru-RU");
 
 function HourlyChart({ title, data, selection, label }: {
@@ -60,8 +61,9 @@ function HourlyChart({ title, data, selection, label }: {
   );
 }
 
-export default function HeatmapChart({ market, label, articleLabel, source, from, to }: {
+export default function HeatmapChart({ market, label, articleLabel, source, from, to, preview }: {
   market: Market; label: string; articleLabel: string; source: string; from: string; to: string;
+  preview?: HeatmapPreview;
 }) {
   const [selection, setSelection] = useState<Selection>({ from, to, zone: "krsk", article: "" });
   const [draft, setDraft] = useState({ from, to, zone: "krsk" });
@@ -77,6 +79,19 @@ export default function HeatmapChart({ market, label, articleLabel, source, from
 
   useEffect(() => {
     const controller = new AbortController();
+    if (preview) {
+      queueMicrotask(() => {
+        if (controller.signal.aborted) return;
+        try {
+          setResult({ data: preview.read(selection), selection });
+        } catch (failure) {
+          setError(failure instanceof Error ? failure.message : "Не удалось построить тестовый график.");
+        } finally {
+          setLoading(false);
+        }
+      });
+      return () => controller.abort();
+    }
     const action = job === 0 ? "read" : requestSource;
     const op = operation(), entry = currentEntry();
     const started = performance.now();
@@ -110,7 +125,7 @@ export default function HeatmapChart({ market, label, articleLabel, source, from
     }
     void read();
     return () => controller.abort();
-  }, [market, selection, job, requestSource]);
+  }, [market, selection, job, requestSource, preview]);
 
   useEffect(() => {
     const info=attempt.current;

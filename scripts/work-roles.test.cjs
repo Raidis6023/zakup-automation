@@ -40,7 +40,7 @@ test("management can read Ozon chart days without access to financial settings",
 test("category managers see heatmap and repricer in the sandbox sidebar only",()=>{
   const React=require("react");
   const {renderToStaticMarkup}=require("react-dom/server");
-  const preview=compile("app/sandbox/preview.ts",{"../ui/workspace-breadcrumb-routes":routes});
+  const preview=compile("app/sandbox/preview.ts",{"../ui/workspace-breadcrumb-routes":routes,"../ui/marketplace-navigation":nav});
   const empty=()=>null;
   let work, sandbox;
   const Shell=compile("app/WorkspaceShell.tsx",{
@@ -68,10 +68,51 @@ test("category managers see heatmap and repricer in the sandbox sidebar only",()
     assert.deepEqual(links(cm),working);
     assert.deepEqual(links(scope("category_manager",slug)),working);
     assert.deepEqual(links(cm,slug),hrefs.map(preview.previewHref));
+    for (const section of ["heatmap","repricer"]) {
+      const href=nav.marketplaceHref(slug,section);
+      const tool=preview.marketplaceTool(href);
+      assert.equal(tool.market.slug,slug);
+      assert.equal(tool.section,section);
+      assert.equal(preview.marketplaceTool(href+"/settings"),null);
+      for (const role of preview.previewRoles) {
+        assert.equal(preview.visibleInPreview(role.value,href),role.value==="all"||role.value===slug);
+      }
+    }
     assert.ok(hrefs.every(href=>pageAllowed(cm,href)));
   }
   const analyst=scopeFor({system_role:"analyst",is_blocked:false,permissions:{"ozon.heatmap":1}});
   assert.ok(links(analyst).includes("/heatmap/ozon"));
+});
+
+test("sandbox menu destinations mount the correct isolated tool for admins and the selected KM",()=>{
+  const React=require("react");
+  const {renderToStaticMarkup}=require("react-dom/server");
+  const shared={"../ui/workspace-breadcrumb-routes":routes,"../ui/marketplace-navigation":nav};
+  const preview=compile("app/sandbox/preview.ts",shared);
+  const demo=compile("app/sandbox/marketplace-tools.ts",{
+    "../../lib/order-heatmap":compile("lib/order-heatmap.ts"),
+    "../../lib/repricer-decision":compile("lib/repricer-decision.ts"),
+  });
+  let role,path;
+  const Screen=compile("app/sandbox/PreviewScreen.tsx",{
+    ...shared,react:React,"react/jsx-runtime":require("react/jsx-runtime"),
+    "next/navigation":{usePathname:()=>path},
+    "./session":{useSandbox:()=>({role,generation:0,drive:{client:()=>({})}})},
+    "./marketplace-tools":demo,"./preview":preview,
+    "../ui/PageHeader":{default:()=>null},"../ui/ButtonLink":{default:()=>null},
+    "../ved/documents/Drive":{default:()=>null},
+    "../order-heatmap/HeatmapPage":{default:props=>props.preview.read && "map-"+props.market},
+    "../ozon/repricer/RepricerPilot":{default:props=>props.canRun && "price-"+props.preview.measure(0)[0].sku},
+  }).default;
+  for(const {slug} of nav.MARKETPLACES){
+    for(const section of ["heatmap","repricer"]){
+      path=preview.previewHref(nav.marketplaceHref(slug,section));
+      const expected=section==="heatmap"?"map-"+slug:"price-"+demo.marketplaceDemo(slug).offers[0].sku;
+      for(role of ["all",slug]) assert.ok(renderToStaticMarkup(React.createElement(Screen)).includes(expected));
+      role=slug==="ozon"?"wildberries":"ozon";
+      assert.ok(!renderToStaticMarkup(React.createElement(Screen)).includes(expected));
+    }
+  }
 });
 
 test("widgets and navigation stay separate from administrative privileges",()=>{

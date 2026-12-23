@@ -8,7 +8,6 @@
 }
 .manager-page .mgr-end { margin-inline-start: auto; }
 .manager-page .mgr-dates { max-width: 100%; }
-.manager-page .mgr-dates [data-workspace-field="date"] { width: 132px; }
 .manager-page .mgr-results { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ui-surface-grid-gap, 14px); }
 .manager-page .mgr-results p { margin: 0; overflow-wrap: anywhere; }
 .manager-page .mgr-kpis {
@@ -162,7 +161,6 @@
   .manager-page .mgr-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @container (max-width: 590px) {
-  .manager-page .mgr-dates [data-workspace-field="date"] { width: 117px; }
   .manager-page .mgr-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .manager-page .mgr-kpis button:last-child { grid-column: span 2; }
   .manager-page .mgr-choice { padding-inline: 7px; }

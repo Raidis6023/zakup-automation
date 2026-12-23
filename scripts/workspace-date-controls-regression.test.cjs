@@ -52,6 +52,7 @@ for (const file of [
   "app/yandex-market/financier/YandexFinancierClient.tsx",
   "app/wildberries/financier/WbFinancierClient.tsx",
   "app/sku-list/SkuListTabsClient.tsx",
+  "app/manager/Manager.tsx",
 ]) {
   const source = get(file);
   assert.equal(source.match(/<PeriodPicker\b/g)?.length, 1, file);

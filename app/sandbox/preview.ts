@@ -1,5 +1,6 @@
 // For simulating navigation only. Never grants permissions to a working route.
 import { canonicalWorkspacePath } from "../ui/workspace-breadcrumb-routes";
+import { MARKETPLACES } from "../ui/marketplace-navigation";
 
 export const previewRoles = [
   {value:"all", label:"Все права"},
@@ -14,6 +15,13 @@ export const previewRoles = [
 
 export const labRoute = (path: string) => path === "/sandbox" || path.startsWith("/sandbox/");
 export const previewHref = (path: string) => path === "/" ? "/sandbox" : "/sandbox" + path;
+
+export function marketplaceTool(href: string) {
+  const [, slug, section, extra] = canonicalWorkspacePath(href).split("/");
+  const market = MARKETPLACES.find(m => m.slug === slug);
+  if (!market || extra !== undefined || (section !== "heatmap" && section !== "repricer")) return null;
+  return { market, section };
+}
 
 export function visibleInPreview(role: string, href: string) {
   const path = canonicalWorkspacePath(href);
