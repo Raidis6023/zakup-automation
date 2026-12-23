@@ -225,13 +225,21 @@ async function discoverCampaigns(auth:string,job:Job,scheduled=false,trace:Recor
  throw new Error("Campaign list has more than 3000 entries; incomplete");
 }
 // Manual admin check. No queue writes, report generation or task changes.
+async function expenseFingerprint(day:string,ids:string[]){
+ const bytes=new TextEncoder().encode(JSON.stringify([day,[...ids].sort()]));
+ const hash=await crypto.subtle.digest("SHA-256",bytes);
+ return Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,"0")).join("");
+}
+
 export async function previewOzonSelection(day:string){
  const auth=await token();
  const trace:Record<string,string|number>={};
  const query="?dateFrom="+encodeURIComponent(day)+"&dateTo="+encodeURIComponent(day);
- let expense:number|null=null;
+ let expense:number|null=null,fingerprint:string|null=null;
  try{
-  expense=campaignIds(await (await api(auth,"/api/client/statistics/expense/json"+query)).json()).length;
+  const ids=campaignIds(await (await api(auth,"/api/client/statistics/expense/json"+query)).json());
+  expense=ids.length;
+  if(expense)fingerprint=await expenseFingerprint(day,ids);
  }catch(error){if(error instanceof PerformanceLimit)throw error;}
  for(const suffix of ["/json",""]){
   try{
@@ -239,7 +247,7 @@ export async function previewOzonSelection(day:string){
    const ids=productCampaignReportIds(await report.text(),day,trace);
    if(!ids.length)continue;
    const waiting=!expense&&needsExpenseRetry(ids.length,trace);
-   return {day,expense,selected:waiting?null:expense||ids.length,total:Number(trace.product_total),
+   return {day,expense,fingerprint,selected:waiting?null:expense||ids.length,total:Number(trace.product_total),
     active:Number(trace.product_active),unknown:Number(trace.product_unknown),zero:Number(trace.product_zero),
     skipped:expense||waiting?null:Number(trace.product_zero_skipped),missing:String(trace.product_missing),
     dateConflict:!!trace.product_date_conflict};
@@ -659,5 +667,109 @@ export async function runHistoricalAdvertising(request:NextRequest){
     retry_after:new Date(Date.now()+delay).toISOString(),
     last_phase:phase,last_error:failure,updated_at:new Date().toISOString()
   }).eq("account_key","main").eq("lease_until",leaseUntil);
+ }
+}
+
+// Rebuild only untouched work. Never replace a requested UUID, completed
+// report, previous error or a campaign with persisted SKU evidence.
+function checkExpenseReport(input:unknown,day:string){
+ const walk=(value:unknown,depth:number):void=>{
+  if(depth>6)throw Error("Unexpected expense nesting");
+  if(Array.isArray(value)){
+   if(value.length>=10000)throw Error("Possible truncation");
+   for(const item of value){
+    if(!campaignIds(item).length)throw Error("Missing expense campaign ID");
+    walk(item,depth+1);
+   }
+  }else if(value&&typeof value==="object"){
+   const row=value as Record<string,unknown>;
+   if(row.hasNext===true||row.hasMore===true||row.nextPageToken||row.nextCursor)throw Error("Incomplete expense report");
+   for(const key of ["date","dateFrom","dateTo"]){
+    const date=row[key];
+    if(typeof date==="string"&&/^\d{4}-\d\d-\d\d/.test(date)&&date.slice(0,10)!==day)throw Error("Expense date mismatch");
+   }
+   for(const key of ["report","rows","list","data","items","campaigns","result","statistics","expenses","daily"]){
+    if(row[key]!=null)walk(row[key],depth+1);
+   }
+  }
+ };
+ walk(input,0);
+}
+
+export function expenseQueuePlan(day:string,selected:string[],tasks:(Task&{metrics_ready:boolean;rows_saved:number})[],facts:string[]){
+ const keep=new Set([...selected,...facts]);
+ if(!selected.length||selected.length>3000||!tasks.length||
+   [...keep].some(id=>!/^\d{4,20}$/.test(id))||
+   tasks.some(t=>t.day!==day||t.date_to!==day))throw Error("Invalid daily selection");
+ const existing=new Set(tasks.map(t=>t.campaign_id));
+ const add=selected.filter(id=>!existing.has(id));
+ const drop=tasks.filter(t=>!keep.has(t.campaign_id)&&t.status==="pending"&&t.last_error===null&&
+   t.report_uuid===null&&t.rows_saved===0&&t.metrics_ready===false);
+ return {add,drop};
+}
+
+export async function rebuildOzonQueue(day:string,actor:string,expected:string){
+ const db=createAdminClient(),now=new Date(),until=new Date(now.getTime()+180000).toISOString();
+ const control="ozon_finance_ad_worker_control",table="ozon_finance_ad_campaign_tasks";
+ const claim=await db.from(control).update({lease_until:until,updated_at:now.toISOString()})
+  .eq("account_key","main").lte("lease_until",now.toISOString())
+  .select("last_phase,retry_after").maybeSingle();
+ if(claim.error||!claim.data)return {ok:false,error:"Обработчик занят. Повторите позже."};
+ try{
+  if(["auth_failed","ozon_global_quota"].includes(claim.data.last_phase)&&Date.parse(claim.data.retry_after)>Date.now())
+   return {ok:false,error:"Действует ограничение Ozon. Повторите позже."};
+  const job=await db.from("ozon_finance_ad_sync_jobs").select("id").eq("account_key","main")
+   .eq("date_from",day).eq("date_to",day).in("status",["pending","running","failed"]).maybeSingle();
+  if(job.error||!job.data)return {ok:false,error:"Нет открытой очереди за выбранный день."};
+  const id=job.data.id;
+  const data=await (await api(await token(),"/api/client/statistics/expense/json?dateFrom="+day+"&dateTo="+day)).json();
+  checkExpenseReport(data,day);
+  const selected=campaignIds(data);
+  if(!selected.length||(await expenseFingerprint(day,selected))!==expected)
+   return {ok:false,error:"Отчёт расходов изменился или недоступен. Проверьте отбор заново."};
+  const tasks:(Task&{metrics_ready:boolean;rows_saved:number})[]=[],facts=new Set<string>();
+  for(let offset=0;;offset+=1000){
+   const r=await db.from(table).select("id,job_id,campaign_id,day,date_to,status,report_uuid,last_error,metrics_ready,rows_saved")
+    .eq("job_id",id).order("id").range(offset,offset+999);
+   if(r.error)throw r.error;
+   tasks.push(...r.data);
+   if(r.data.length<1000)break;
+  }
+  for(let offset=0;;offset+=1000){
+   const r=await db.from("ozon_finance_ad_sku_daily").select("campaign_id")
+    .eq("account_key","main").eq("day",day).order("campaign_id").order("sku").range(offset,offset+999);
+   if(r.error)throw r.error;
+   for(const row of r.data)facts.add(String(row.campaign_id));
+   if(r.data.length<1000)break;
+  }
+  const {add,drop}=expenseQueuePlan(day,selected,tasks,[...facts]);
+  const audit=await db.from("app_audit_events").insert({module:"system",action:"ozon_ad_rebuild_plan",
+   result:"success",object_type:"system_route",object_id:"/api/agents/ozon-finance-ads",actor_id:actor,
+   title:"План пересборки очереди Ozon",details:{day,job_id:id,selected,add,remove:drop.map(t=>t.campaign_id)}});
+  if(audit.error)throw audit.error;
+  for(let i=0;i<add.length;i+=200){
+   const saved=await db.from(table).upsert(add.slice(i,i+200).map(campaign_id=>({
+    job_id:id,campaign_id,day,date_to:day,status:"pending"
+   })),{onConflict:"job_id,campaign_id,day",ignoreDuplicates:true});
+   if(saved.error)throw saved.error;
+  }
+  let removed=0;
+  for(let i=0;i<drop.length;i+=100){
+   if(Date.now()>Date.parse(until)-30000)throw Error("Lease expiring");
+   const batch=drop.slice(i,i+100);
+   const result=await db.from(table).delete().eq("job_id",id).eq("day",day).eq("date_to",day)
+    .eq("status","pending").eq("metrics_ready",false).eq("rows_saved",0)
+    .is("report_uuid",null).is("last_error",null).in("id",batch.map(t=>t.id)).select("id");
+   if(result.error||result.data.length!==batch.length)throw Error("Queue changed");
+   removed+=result.data.length;
+  }
+  const summary={selected:selected.length,removed,added:add.length,total:tasks.length+add.length-removed,
+   completed:tasks.filter(t=>t.status==="complete"&&t.metrics_ready).length};
+  await db.from("app_audit_events").insert({module:"system",action:"ozon_ad_discovery",result:"success",
+   object_type:"system_route",object_id:"/api/agents/ozon-finance-ads",actor_id:actor,title:"Очередь Ozon пересобрана",
+   details:{...summary,selected:summary.total,expense:selected.length,source:"expense",report_from:day,report_to:day}});
+  return {ok:true,...summary};
+ }finally{
+  await db.from(control).update({lease_until:new Date().toISOString()}).eq("account_key","main").eq("lease_until",until);
  }
 }

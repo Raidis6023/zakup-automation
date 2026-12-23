@@ -70,11 +70,26 @@ function Action({children,icon,primary=false,compact=false,disabled=false,title,
 }
 type SelectionPreview=Awaited<ReturnType<typeof import("../../api/agents/ozon-finance-ads/worker").previewOzonSelection>>;
 function OzonSelection(){
+ const [confirming,setConfirming]=useState(false);
+ const [notice,setNotice]=useState("");
+ async function rebuild(){
+  if(status==="busy"||!result?.fingerprint)return;
+  setStatus("busy");setConfirming(false);setNotice("");
+  try{
+   const res=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({action:"ozon_expense_rebuild",day:result.day,fingerprint:result.fingerprint})});
+   const data=await res.json();
+   setNotice(res.ok&&data.ok?
+    day(result.day)+" · В отчёте расходов "+data.selected+". Добавлено "+data.added+", снято с очереди "+data.removed+
+    ". Готово "+data.completed+" из "+data.total+".":data.error||"Не удалось подтвердить пересборку.");
+  }catch{setNotice("Проверьте состояние очереди перед повтором.");}
+  finally{setResult(null);setStatus("idle");}
+ }
  const [result,setResult]=useState<SelectionPreview|null>(null);
  const [status,setStatus]=useState<"idle"|"busy"|"error">("idle");
  async function check(){
   if(status==="busy")return;
-  setStatus("busy");setResult(null);
+  setStatus("busy");setResult(null);setNotice("");setConfirming(false);
   try{
    const res=await fetch(endpoint+"?ozonSelection=1",{cache:"no-store"});
    const payload=await res.json();
@@ -86,7 +101,8 @@ function OzonSelection(){
   <div className="scheduler-group-head"><h3>Ozon · отбор за вчера</h3>
    <button type="button" disabled={status==="busy"} onClick={()=>void check()}>{status==="busy"?"Проверяем…":"Проверить отбор Ozon"}</button></div>
   <div aria-live="polite">
-   {status==="idle"&&!result&&<p>Запрашивает сводный отчёт Ozon без изменения очереди.</p>}
+   {notice&&<p>{notice}</p>}
+   {status==="idle"&&!result&&!notice&&<p>Запрашивает сводный отчёт Ozon без изменения очереди.</p>}
    {status==="error"&&<p>Не удалось проверить отчёт Ozon. Очередь не изменена.</p>}
    {result&&<>
     <p>{day(result.day)} · {result.selected===null?"Нужен повторный запрос расходов. Массовая очередь не создаётся.":<>Для новой очереди — {result.selected} кампаний. Источник — {result.expense?"отчёт расходов":"товарный отчёт"}.</>} В текущей очереди ничего не изменено.</p>
@@ -94,6 +110,11 @@ function OzonSelection(){
     {result.skipped!==null&&<p>Исключено из отбора — {result.skipped}. {result.expense===null?"Отчёт расходов недоступен.":"В отчёте расходов нет идентификаторов кампаний."}</p>}
     {result.missing&&<p>В части строк отсутствуют или не распознаны показатели — {result.missing}.</p>}
     {result.dateConflict&&<p>Есть строки с несовпадающей датой.</p>}
+    {result.fingerprint&&!result.dateConflict&&status!=="busy"&&(confirming?<div>
+     <p>Пересобрать очередь за {day(result.day)} по расходам Ozon? Готовые данные, запрошенные отчёты, задачи с ошибками и кампании с данными по артикулам сохранятся. Остальные незапущенные задачи вне отчёта будут сняты.</p>
+     <button type="button" onClick={()=>void rebuild()}>Подтвердить пересборку</button>{" "}
+     <button type="button" onClick={()=>setConfirming(false)}>Отмена</button>
+    </div>:<button type="button" onClick={()=>setConfirming(true)}>Пересобрать очередь по расходам</button>)}
    </>}
   </div>
  </section>;
