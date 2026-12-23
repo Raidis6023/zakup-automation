@@ -11,7 +11,7 @@ type Evidence={at:string;day:string;source:string;warning:Warning|null};
 type AdHealth=Awaited<ReturnType<typeof import("../../api/admin/scheduler/advertising").advertisingHealth>>;
 type Stage={adProgressAt?:string|null;adObservedAt?:string|null;lane?:string|null;isolated?:boolean;deferred?:boolean;warning:Warning|null;route:string;label:string;state:string;lastState:string;detail:string;updatedAt:string|null;retryAt:string|null;attempts:number|null;canQueue:boolean;canRetry:boolean;queued:boolean;confirmed:Evidence|null};
 type Group={id:string;label:string;isolated:boolean;stages:Stage[]};
-type Coverage={route:string;label:string;from:string;to:string;expected:number;available:boolean;present:number|null;missing:string[]};
+type Coverage={reasons?:Record<string,string>;route:string;label:string;from:string;to:string;expected:number;available:boolean;present:number|null;missing:string[]};
 type ControlCommand="start_all"|"pause"|"resume";
 type Control={protocol:number;paused:boolean;lastCommandId:string|null;lastCommandAction:string|null;lastCommandAppliedAt:string|null;checkedAt:string|null;available:boolean};
 type Snapshot={advertising?:AdHealth|null;engineVersion?:number;quarantinedLanes?:string[];isolatedRoutes?:string[];ok:true;day:string;targetDay:string;reportDay:string|null;reportTargetDay:string|null;checkedAt:string|null;online:boolean;currentReport:boolean;blocked:boolean;quarantined:string[];queueWindowOpen:boolean;queueAccepting:boolean;queueAvailable:boolean;auditAvailable:boolean;journalCode:string;journalConfigured:boolean;control:Control|null;controlReady:boolean;paused:boolean;pendingControl:{id:string;action:ControlCommand;requestedAt:string}|null;capabilities:{pause:boolean;resume:boolean;start:boolean;containerStart:boolean};groups:Group[];coverage:Coverage[]|null};
@@ -89,7 +89,7 @@ function OzonSelection(){
    {status==="idle"&&!result&&<p>Запрашивает сводный отчёт Ozon без изменения очереди.</p>}
    {status==="error"&&<p>Не удалось проверить отчёт Ozon. Очередь не изменена.</p>}
    {result&&<>
-    <p>{day(result.day)} · Для новой очереди — {result.selected} кампаний. Источник — {result.expense?"отчёт расходов":"товарный отчёт"}. В текущей очереди ничего не изменено.</p>
+    <p>{day(result.day)} · {result.selected===null?"Нужен повторный запрос расходов. Массовая очередь не создаётся.":<>Для новой очереди — {result.selected} кампаний. Источник — {result.expense?"отчёт расходов":"товарный отчёт"}.</>} В текущей очереди ничего не изменено.</p>
     <p>Товарный отчёт — {result.total}. Есть активность — {result.active}. Все показатели нулевые — {result.zero}. Требуют проверки — {result.unknown}.</p>
     {result.skipped!==null&&<p>Исключено из отбора — {result.skipped}. {result.expense===null?"Отчёт расходов недоступен.":"В отчёте расходов нет идентификаторов кампаний."}</p>}
     {result.missing&&<p>В части строк отсутствуют или не распознаны показатели — {result.missing}.</p>}
@@ -254,7 +254,7 @@ export default function SchedulerClient(){
         {diagnosticBusy&&<p role="status">Читаем сведения из БД…</p>}
         {diagnosticError&&<p role="alert">{diagnosticError}</p>}
         {coverage&&<div className="scheduler-table-scroll"><table><thead><tr><th>Источник</th><th>Период</th><th>Покрытие</th><th>Неподтверждённые даты</th></tr></thead><tbody>
-          {coverage.map((c,i)=><tr key={c.route+":"+i}><td>{stages.find(s=>s.route===c.route)?.label??c.label}<small>{c.label}</small></td><td>{day(c.from)} – {day(c.to)}</td><td>{c.available?c.present+" / "+c.expected:"Нет доступа"}</td><td>{c.available?(c.missing.length?c.missing.map(v=>v.includes("|")?day(v.split("|")[0])+" ("+(v.endsWith("|sales")?"продажи":"показы")+")":day(v)).join(", "):"Нет пропусков"):"Не проверено"}</td></tr>)}
+          {coverage.map((c,i)=><tr key={c.route+":"+i}><td>{stages.find(s=>s.route===c.route)?.label??c.label}<small>{c.label}</small></td><td>{day(c.from)} – {day(c.to)}</td><td>{c.available?c.present+" / "+c.expected:"Нет доступа"}</td><td>{c.available?(c.missing.length?c.missing.map(v=>v.includes("|")?day(v.split("|")[0])+" ("+(v.endsWith("|sales")?"продажи":"показы")+ ")":c.reasons?.[v]?day(v)+" ("+c.reasons[v]+")":day(v)).join(", "):"Нет пропусков"):"Не проверено"}</td></tr>)}
         </tbody></table></div>}
       </section>}
       {data.groups.map(group=>{

@@ -41,8 +41,13 @@ export async function readSchedulerCoverage(target:string){
           rows.push(...page.data);
           if(page.data.length<1000)break;
         }
-        const verified=billedSkuDays(days,states.data,rows);
-        return {...info,available:true,present:verified.size,missing:days.filter(day=>!verified.has(day))};
+        const issues=new Map<string,{reason:string;ids:number[]}>();
+        const verified=billedSkuDays(days,states.data,rows,Date.now(),issues);
+        const reasons:Record<string,string>={};
+        for(const [day,issue] of issues){
+          reasons[day]=issue.reason==="sku"?"сверка сумм по артикулам":issue.reason==="campaign"?"статистика кампаний со списаниями":"проверка реестра";
+        }
+        return {...info,available:true,present:verified.size,reasons,missing:days.filter(day=>!verified.has(day))};
       }
       let q=createAdminClient().from(s.table).select(s.kind?"day,kind":s.column).gte(s.column,from).lte(s.column,to);
       if(s.account)q=q.eq("account_key","main");

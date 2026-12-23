@@ -600,3 +600,33 @@ test('scheduled route closes all 28 days only after independent persisted SKU an
  assert.equal(lost.spend,18);
  assert.equal(f.sku.length,28);
 });
+
+test('repair 25/28 billed days to 28/28 during background cooldown, never invent full statistics',async()=>{
+ const dates=Array.from({length:28},(_,i)=>new Date(Date.parse(from)+86400000*i).toISOString().slice(0,10));
+ const key=d=>recovery.advertisingWindowKey(d,d);
+ const gaps=dates.slice(9,12);
+ const f=workerFixture([123,124],(ids,call)=>Response.json({rows:[{advertId:123,nmId:456,date:gaps[call-1],
+  placement:'search',conversionType:'direct',currency:'RUB',sum:18,views:100,clicks:3,orders:1,atbs:1,shks:1,sumPrice:90}]}));
+ const stamp=new Date(start).toISOString(),cool=start+6*3600000;
+ for(const d of dates){
+  const ledger={events:1,total:18,charges:{123:{events:1,amount:18}}};
+  f.records.set(key(d),{stage:'partial',updated_at:stamp,last_message:JSON.stringify({
+   from:d,to:d,ids:[123,124],stats:{123:18},next:2,deferred:[124],excluded:[],ledger_at:stamp,ledger,
+   ledger_check:{at:stamp,reason:"OK",accepted:1,rejected:0},rows_saved:1,
+   billing_scope:recovery.advertisingBillingScope(ledger,{123:18},[123,124],[124],[],2),
+   attempts:{124:8},retry_after_by_campaign:{124:cool},retryAt:new Date(cool).toISOString()
+  })});
+  f.sku.push({snapshot_day:d,campaign_id:123,nm_id:456,spend:gaps.includes(d)?16:18});
+ }
+ const count=()=>recovery.billedSkuDays(dates,dates.map(d=>({...f.records.get(key(d)),sync_key:key(d)})),f.sku,start+600000).size;
+ assert.equal(count(),25);
+ for(let i=0;i<3;i++){
+  f.advanceTo(start+i*60000);
+  const result=await f.schedule();
+  assert.equal(count(),26+i,JSON.stringify(result));
+  assert.deepEqual(f.calls[i].ids,[123]);
+  const state=JSON.parse(f.records.get(key(gaps[i])).last_message);
+  assert.deepEqual(state.deferred,[124]);assert.equal(state.retry_after_by_campaign[124],cool);
+ }
+ assert.equal(f.snapshots.length,0);
+});

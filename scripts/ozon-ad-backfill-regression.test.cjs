@@ -199,7 +199,9 @@ testPriority().catch(error=>{console.error(error);process.exitCode=1;});
 const discoveryBegin=src.indexOf('function campaignIds('),discoveryEnd=src.indexOf('export async function previewOzonSelection',discoveryBegin);
 assert(discoveryBegin>=0&&discoveryEnd>discoveryBegin);
 const discoveryCode=ts.transpileModule(src.slice(discoveryBegin,discoveryEnd),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
-const discoveryFactory=new Function('api','PerformanceLimit','productCampaignReportIds',discoveryCode+'\nreturn discoverCampaigns;');
+const {readJobWait,jobWait}=require("../lib/ozon/report-retry.mjs");
+const discoveryFactory=new Function('readJobWait','api','PerformanceLimit','productCampaignReportIds',discoveryCode+'\nreturn discoverCampaigns;').bind(null,readJobWait);
+const retryJob=jobWait("2026-12-07T00:00:00Z");
 const previewCode=ts.transpileModule(src.slice(discoveryBegin,src.indexOf("async function storeTasks",discoveryEnd)).replace("export async function","async function"),{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
 const previewFactory=new Function("api","token","PerformanceLimit","productCampaignReportIds",previewCode+"\nreturn previewOzonSelection;");
 async function testPreview(){
@@ -218,8 +220,36 @@ async function testPreview(){
  await assert.rejects(throttled(scopedDay),Limit);
 }
 testPreview().catch(error=>{console.error(error);process.exitCode=1;});
+async function verifyExpenseRetry(){
+ const code=ts.transpileModule(src.slice(discoveryBegin,src.indexOf("async function markTask",discoveryEnd)).replace("export async function","async function"),{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
+ const build=new Function("api","PerformanceLimit","productCampaignReportIds","readJobWait","jobWait",code+"\nreturn storeTasks;");
+ const job={id:1,date_from:scopedDay,date_to:scopedDay},queued=[],paths=[];
+ const db={from(table){
+  if(table==="ozon_finance_ad_sync_jobs")return {update(patch){return {eq(){Object.assign(job,patch);return {error:null}}}}};
+  if(table==="app_audit_events")return {insert(){return {error:null}}};
+  assert.equal(table,"ozon_finance_ad_campaign_tasks");
+  return {upsert(rows){queued.push(...rows);return {error:null}}};
+ }};
+ let ready=false;
+ const api=async(_,path)=>{
+  paths.push(path);
+  if(path.includes("expense/json"))return Response.json({rows:ready?productRows.slice(0,35):[]});
+  assert(path.includes("product/json"));
+  return Response.json({rows:productRows.map(({campaignId})=>({campaignId}))});
+ };
+ const run=()=>build(api,Error,productCampaignReportIds,readJobWait,jobWait)(db,job,"fixture",true);
+ const first=await run();
+ assert.equal(readJobWait(job.last_error),first);assert.equal(paths.length,1);
+ assert.equal(queued.length,0);
+ const second=await run();
+ assert(Date.parse(second)>Date.parse(first));assert.equal(queued.length,0);
+ ready=true;
+ assert.equal(await run(),35);assert.equal(queued.length,35);
+ assert.equal(paths.filter(x=>x.includes("expense/json")).length,3);
+}
+verifyExpenseRetry().catch(error=>{console.error(error);process.exitCode=1;});
 async function verifyDiscovery(){
- const job={date_from:'2026-12-07',date_to:'2026-12-07'},calls=[];
+ const job={date_from:'2026-12-07',date_to:'2026-12-07',last_error:retryJob},calls=[];
  class Limit extends Error{}
  const api=async(_auth,path)=>{calls.push(path);if(path.includes('expense/json'))return Response.json({rows:[]});if(path.includes('product/json'))return Response.json({rows:[{campaignId:'12345'},{campaignId:'12346'}]});throw new Limit('HTTP 429');};
  assert.deepEqual(await discoveryFactory(api,Limit,productCampaignReportIds)('fixture',job,true),['12345','12346']);
@@ -238,7 +268,7 @@ testProductCsvFallback();
 function testProductCsvFallback(){
  assert.deepEqual(productCampaignReportIds('id;sku;expense\n12345;987654;12'),[]);
  assert.deepEqual(productCampaignReportIds('ID;Название кампании;Расход\n12345;CPC;10'),['12345']);
- const calls=[],job={date_from:'2026-12-07',date_to:'2026-12-07'};
+ const calls=[],job={date_from:'2026-12-07',date_to:'2026-12-07',last_error:retryJob};
  class Limit extends Error{}
  const api=async(_auth,path)=>{
   calls.push(path);

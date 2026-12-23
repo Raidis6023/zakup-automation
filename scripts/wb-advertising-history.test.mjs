@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {PGlite} from "@electric-sql/pglite";
 import {advertisingWindowKey,billedSkuDays} from "../lib/wb/advertising-recovery.mjs";
-import {planHistory,historyChanges,runHistoryBatches,dayMetrics,unverifiedCampaigns,
+import {nextBillingRepair,planHistory,historyChanges,runHistoryBatches,dayMetrics,unverifiedCampaigns,
   nextHistoryDay,historyDates,selectHistoryWindow} from "../lib/wb/advertising-history.mjs";
 import {wbBackgroundDeadline,wbBackgroundDue} from "../infra/scheduler/status.mjs";
 
@@ -204,4 +204,21 @@ test("stalled background reports probe just one day without inventing zeros on a
   assert.equal(changes[0].progress.stats[2],0);
   assert.deepEqual(entries[1].progress.deferred,[2]);
   assert.deepEqual(historyChanges(plan,[],now)[0].progress.deferred,[2]);
+});
+
+test("earlier missing SKU is repaired without resetting other campaigns or bypassing a rate limit",async()=>{
+ const cp=entry(first,[1,2],{stats:{1:15},deferred:[2],rows_saved:1,
+  ledger_check:{reason:"OK",at:stamp,accepted:1,rejected:0}});
+ const db={from(){return {select(){return this},in(){return this},order(){return this},range(){return {data:[]}}}}};
+ const pick=()=>nextBillingRepair(db,[cp],[asState(cp)],now);
+ assert.deepEqual((await pick()).repair,[1]);
+ cp.progress.limit_status=429;cp.progress.retryAt=new Date(now+60000).toISOString();
+ assert.equal(await pick(),undefined);
+ delete cp.progress.limit_status;
+ cp.progress.billing_review_at=stamp;
+ assert.equal(await pick(),undefined);
+ delete cp.progress.billing_review_at;
+ cp.progress.ledger_check.rejected=1;
+ assert.deepEqual((await pick()).repair,[]);
+ assert.deepEqual(cp.progress.deferred,[2]);
 });

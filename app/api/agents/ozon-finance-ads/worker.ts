@@ -143,6 +143,11 @@ function campaignIds(input:unknown):string[]{
  inspect(input,0);
  return [...ids];
 }
+// A single UUID covers at most ten campaigns. A larger ambiguous product
+// list is not a substitute for a missing daily expense report.
+function needsExpenseRetry(count:number,trace:Record<string,string|number>){
+ return count>10 && (Number(trace.product_unknown)>0 || Number(trace.product_zero)===Number(trace.product_total));
+}
 async function discoverCampaigns(auth:string,job:Job,scheduled=false,trace:Record<string,string|number>={}):Promise<string[]>{
  let fromExpense:string[]=[];
  // This lightweight, synchronous method does NOT request an async slot and
@@ -160,6 +165,10 @@ async function discoverCampaigns(auth:string,job:Job,scheduled=false,trace:Recor
   console.warn("Ozon advertising expense discovery unavailable:",message(error).slice(0,180));
  }
  if(fromExpense.length)return fromExpense;
+ const daily=scheduled&&job.date_from===job.date_to;
+ // The first miss is persisted by storeTasks. The scheduler retries expense
+ // before inspecting any fallback, including after a worker restart.
+ if(daily&&!readJobWait(job.last_error))return [];
  if(scheduled){
   // The expense report may be empty or unavailable even though today's
   // CPC data exists. The product campaign report is the documented
@@ -171,13 +180,18 @@ async function discoverCampaigns(auth:string,job:Job,scheduled=false,trace:Recor
     const response=await api(auth,endpoint+query);
     const fromProduct=productCampaignReportIds(await response.text(),job.date_from===job.date_to?job.date_from:undefined,trace);
     trace.product=trace.product_total??fromProduct.length;
-    if(fromProduct.length){trace.source="product";return fromProduct;}
+    if(fromProduct.length){
+     trace.source="product";
+     if(daily&&needsExpenseRetry(fromProduct.length,trace))return [];
+     return fromProduct;
+    }
    }catch(error){
     if(error instanceof PerformanceLimit)throw error;
     console.warn("Ozon product campaign discovery unavailable:",message(error).slice(0,180));
    }
   }
  }
+ if(daily)return [];
  trace.source="catalog";
  const ids=new Set<string>();
  let scanned=0;
@@ -224,9 +238,10 @@ export async function previewOzonSelection(day:string){
    const report=await api(auth,"/api/client/statistics/campaign/product"+suffix+query);
    const ids=productCampaignReportIds(await report.text(),day,trace);
    if(!ids.length)continue;
-   return {day,expense,selected:expense||ids.length,total:Number(trace.product_total),
+   const waiting=!expense&&needsExpenseRetry(ids.length,trace);
+   return {day,expense,selected:waiting?null:expense||ids.length,total:Number(trace.product_total),
     active:Number(trace.product_active),unknown:Number(trace.product_unknown),zero:Number(trace.product_zero),
-    skipped:expense?null:Number(trace.product_zero_skipped),missing:String(trace.product_missing),
+    skipped:expense||waiting?null:Number(trace.product_zero_skipped),missing:String(trace.product_missing),
     dateConflict:!!trace.product_date_conflict};
   }catch(error){if(error instanceof PerformanceLimit)throw error;}
  }
@@ -236,6 +251,14 @@ export async function previewOzonSelection(day:string){
 async function storeTasks(db:Db,job:Job,auth:string,scheduled=false){
  const trace:Record<string,string|number>={};
  const campaigns=await discoverCampaigns(auth,job,scheduled,trace);
+ if(!campaigns.length&&scheduled&&job.date_from===job.date_to){
+  const retryAt=new Date(Date.now()+(readJobWait(job.last_error)?15:5)*60000).toISOString();
+  const save=await db.from("ozon_finance_ad_sync_jobs").update({
+   status:"pending",last_error:jobWait(retryAt),updated_at:new Date().toISOString()
+  }).eq("id",job.id);
+  if(save.error)throw save.error;
+  return retryAt;
+ }
  if(!campaigns.length)throw new Error("No campaigns detected: cannot publish zero advertising");
  if(campaigns.length>3000)throw new Error("Unexpected number of campaigns");
  const rows=campaigns.map(campaign_id=>({
@@ -399,6 +422,12 @@ export async function runHistoricalAdvertising(request:NextRequest){
   if(countError)throw countError;
   if(!count){
     const countCampaigns=await storeTasks(db,selected,await token(),scheduled);
+    if(typeof countCampaigns==="string"){
+      phase="history_cooldown";
+      return json({ok:true,phase,retryAt:countCampaigns,retry_scope:"history",
+       diagnostic_code:"REPORT_NOT_READY",provider_path:"/api/client/statistics/expense/json",
+       report_from:selected.date_from,report_to:selected.date_to});
+    }
     await db.from("ozon_finance_ad_sync_jobs")
       .update({status:"running",last_error:null,updated_at:new Date().toISOString()})
       .eq("id",selected.id);
