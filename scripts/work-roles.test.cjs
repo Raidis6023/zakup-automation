@@ -4,9 +4,9 @@ const fs=require("node:fs");
 const ts=require("typescript");
 const {PGlite}=require("@electric-sql/pglite");
 function compile(path,imports={}){
-  const js=ts.transpileModule(fs.readFileSync(path,"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+  const js=ts.transpileModule(fs.readFileSync(path,"utf8"),{fileName:path,compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText;
   const mod={};
-  new Function("exports","require",js)(mod,k=>{assert.ok(imports[k],k);return imports[k]});
+  new Function("exports","require",js)(mod,k=>{if(k.endsWith(".css"))return {default:{}};assert.ok(imports[k],k);return imports[k]});
   return mod;
 }
 const nav=compile("app/ui/marketplace-navigation.ts");
@@ -14,6 +14,43 @@ const routes=compile("app/ui/workspace-breadcrumb-routes.ts",{"./marketplace-nav
 const {scopeFor,pageAllowed,apiAllowed,homeWidgets}=compile("lib/workspace/policy.ts",{"../../app/ui/workspace-breadcrumb-routes":routes});
 const scope=(system_role,category_marketplace,admin_level="none")=>scopeFor({system_role,category_marketplace,admin_level,is_blocked:false});
 const api=(s,path,method="GET",q="")=>apiAllowed(s,"/api/"+path,method,new URLSearchParams(q));
+
+test("category managers see heatmap and repricer in the sandbox sidebar only",()=>{
+  const React=require("react");
+  const {renderToStaticMarkup}=require("react-dom/server");
+  const preview=compile("app/sandbox/preview.ts",{"../ui/workspace-breadcrumb-routes":routes});
+  const empty=()=>null;
+  let work, sandbox;
+  const Shell=compile("app/WorkspaceShell.tsx",{
+    react:React, "react/jsx-runtime":require("react/jsx-runtime"),
+    "next/link":{default:"a"}, "next/navigation":{usePathname:()=>sandbox?"/sandbox":"/"},
+    "./WorkAccess":{useWork:()=>work}, "@/lib/workspace/policy":{pageAllowed},
+    "./sandbox/preview":preview, "./sandbox/session":{useSandbox:()=>sandbox,EnvironmentSwitch:empty,SandboxToolbar:empty,SandboxHeader:empty},
+    "./ui/marketplace-navigation":nav, "./ui/workspace-breadcrumb-routes":routes,
+    "./messenger/notifications":{useMessengerNotifications:()=>({unread:0}),MessengerToast:empty},
+    "./HomeHeaderIcons":{HomeTasksIcon:empty}, "./ui/sidebar-scroll":{}, "./ui/sidebar-motion":{},
+    ...Object.fromEntries(["HomeHeaderActions","HomeRightPanel","WorkspaceCompanyLogo","EmeraldSidebarIcon","ui/Breadcrumbs"]
+      .map(name=>["./"+name,{default:empty}])),
+  }).default;
+  function links(user,role){
+    work=user;
+    sandbox=role?{role}:null;
+    const html=renderToStaticMarkup(React.createElement(Shell));
+    return [...html.matchAll(/<nav id="workspace-market-[^"]+"[^>]*>([\s\S]*?)<\/nav>/g)]
+      .flatMap(m=>[...m[1].matchAll(/href="([^"]+)"/g)].map(link=>link[1]));
+  }
+  for(const {slug} of nav.MARKETPLACES){
+    const hrefs=nav.marketplaceSections(slug).map(s=>nav.marketplaceHref(slug,s.path));
+    const cm=scope("category_manager",slug,"admin");
+    const working=["/sales/","/financier/","/supplies/"].map(prefix=>prefix+slug);
+    assert.deepEqual(links(cm),working);
+    assert.deepEqual(links(scope("category_manager",slug)),working);
+    assert.deepEqual(links(cm,slug),hrefs.map(preview.previewHref));
+    assert.ok(hrefs.every(href=>pageAllowed(cm,href)));
+  }
+  const analyst=scopeFor({system_role:"analyst",is_blocked:false,permissions:{"ozon.heatmap":1}});
+  assert.ok(links(analyst).includes("/heatmap/ozon"));
+});
 
 test("widgets and navigation stay separate from administrative privileges",()=>{
   const markets=["ozon","wildberries","yandex_market"];
