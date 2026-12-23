@@ -160,6 +160,13 @@ export function apiAllowed(s:Scope,path:string,method:string,query:URLSearchPara
     if (p==="agents/enot-finance" || p==="agents/yandex-program-history") return finance(s,"ozon",true);
     const match=/^agents\/(ozon|wb|yandex)-finance(.*)$/.exec(p);
     if(!match) return s.admin && p==="agents/ozon-performance-check";
+    // Management charts read one compact Ozon report per day. No modes,
+    // extra parameters or finance subroutes belong to this permission.
+    if (p==="agents/ozon-finance" && method==="GET" && level(s,"management") &&
+        query.size===3 && query.get("compact")==="1") {
+      const day=query.get("from");
+      if (day && /^\d{4}-\d{2}-\d{2}$/.test(day) && day===query.get("to")) return true;
+    }
     if (!marketLevel(s,match[1],"financier") && (match[2]||query.has("mode")||query.has("compact"))) return false;
     return finance(s,match[1],!read);
   }

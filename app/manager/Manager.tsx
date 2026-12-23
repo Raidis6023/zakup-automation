@@ -8,7 +8,7 @@ import { loadReport } from "./markets";
 import { markets, labels, byDay, dayCount, shift, previous, periodError, reportSummary, comparable, products, type Market, type MarketReport, type Period } from "./report";
 import Chart, { metrics } from "./Chart";
 import Products from "./Products";
-import { readReportView, saveReportView, type Catalog, type Snapshot, type TableView } from "./report-session";
+import { readReportView, saveReportView, visibleReport, type Catalog, type Snapshot, type TableView } from "./report-session";
 
 type Props = { scope: string; yesterday: string };
 
@@ -118,7 +118,7 @@ export default function Manager({ scope, yesterday }: Props) {
   const [table, setTable] = useState<TableView>(initial?.table ?? { abc: false, query: "", sort: { col: 5, dir: -1 } });
   const [attempt, setAttempt] = useState(resumed?.attempt ?? 0);
   const [longRange, setLongRange] = useState(resumed?.points ? [from, to, ...active].join(":") : "");
-  const [current, setCurrent] = useState<Snapshot | undefined>(resumed);
+  const [snapshot, setCurrent] = useState<Snapshot | undefined>(resumed);
   const [failure, setFailure] = useState<{ key: string; message: string }>();
   const period = useMemo(() => ({ from, to }), [from, to]);
   const invalid = !active.length ? "Выберите хотя бы одну площадку."
@@ -127,25 +127,25 @@ export default function Manager({ scope, yesterday }: Props) {
   const deferred = active.includes("ozon") && dayCount(period) > 31 && longRange !== rangeKey;
   const key = [rangeKey, deferred, attempt].join(":");
   const error = failure?.key === key ? failure.message : "";
+  const current = invalid || (error && snapshot?.key !== key)
+    ? undefined : visibleReport(snapshot, key, period, active);
   const loading = !invalid && !error && current?.key !== key;
-  const stale = !!current && current.key !== key;
 
   useEffect(() => {
-    if (current && !stale && !invalid && !error) {
+    if (current && !loading && !error) {
       saveReportView(scope, { snapshot: current, selected, stack, table });
     }
-  }, [current, stale, invalid, error, scope, selected, stack, table]);
+  }, [current, loading, error, scope, selected, stack, table]);
 
   // Updating the optional comparison must not restart or cancel the request.
-  const getCurrent = useEffectEvent(() => current);
+  const getCurrent = useEffectEvent(() => snapshot);
   useEffect(() => {
     const existing = getCurrent();
-    if (invalid || (existing?.key === key && !existing.partial)) return;
+    if (invalid || (existing?.key === key && !existing.partial && !existing.chartUnavailable)) return;
     const controller = new AbortController();
     const { signal } = controller;
     async function load() {
-      // Commit all sections together. A partial response must never replace a
-      // complete report or mix dates between the chart, table and workbook.
+      // Each section must use the same selection, including after a failed refresh.
       try {
         const [results, ozon, catalog] = await Promise.all([
           Promise.allSettled(active.map(market => loadReport(market, period, signal))),
@@ -169,11 +169,12 @@ export default function Manager({ scope, yesterday }: Props) {
           }
         });
         if (errors.length || ozon === null) {
-          // On a first visit, keep the successfully loaded products available.
-          // During a refresh the entire previous snapshot stays mounted.
-          if (reports.length) setCurrent(previous => previous ?? {
-            key, period, reports, catalog, attempt, points: [], partial: errors.length > 0,
-          });
+          // The workbook uses period reports only. A missing daily chart
+          // should not prevent exporting an otherwise complete selection.
+          setCurrent(reports.length ? {
+            key, period, reports, catalog, attempt, points: [],
+            partial: errors.length > 0, chartUnavailable: ozon === null,
+          } : undefined);
           throw new Error(errors.join(" ") || "Не удалось загрузить график Озона.");
         }
         const points = deferred ? null : byDay(reports.map(r => r.daily), period);
@@ -201,10 +202,10 @@ export default function Manager({ scope, yesterday }: Props) {
   const rows = useMemo(() => products(current?.reports ?? [], catalog ?? {}), [current?.reports, catalog]);
   const waitingWB=current?.reports.some(r=>r.market==="wb"&&r.allocation && r.allocation!=="confirmed");
   useEffect(()=>{
-    if(!waitingWB||invalid||stale)return;
+    if(!waitingWB||loading||error)return;
     const timer=setInterval(()=>{if(!document.hidden)setAttempt(v=>v+1)},90000);
     return ()=>clearInterval(timer);
-  },[waitingWB,invalid,stale]);
+  },[waitingWB,loading,error]);
   const { figures, coverage } = reportSummary(current?.reports ?? []);
   return <div className="ozf-layout mgr-container">
     <section className="ozf-panel mgr-results" aria-label="Сводка">
@@ -217,12 +218,11 @@ export default function Manager({ scope, yesterday }: Props) {
           <DateField value={to} aria-label="Конец периода" onChange={e => setTo(e.target.value)} min={from} max={yesterday}/>
           {loading && current && <span className="mgr-loading" role="status">Обновляем данные…</span>}
         </div>
-        {current && <Download key={current.key} reports={current.reports} period={current.period} catalog={current.catalog.names} disabled={stale}/>}
+        {current && <Download key={current.key} reports={current.reports} period={current.period} catalog={current.catalog.names} disabled={loading || !!current.partial}/>}
       </div>
       {invalid ? <p role="status">{invalid}</p> : error ? <p role="alert" className="ozf-error">
         {error} <button className="ozf-btn" onClick={() => setAttempt(v => v + 1)}>Повторить</button>
       </p> : !current && <p role="status">Формируем сводку…</p>}
-      {stale && !loading && <p role="status">Показаны прежние данные за {current.period.from.split("-").reverse().join(".")} — {current.period.to.split("-").reverse().join(".")} ({current.reports.map(r => names[r.market]).join(", ")}).</p>}
       {current?.catalog.catalogIncomplete && <p>Справочник Озона доступен не полностью. Для части строк показаны названия площадок.</p>}
       {current?.partial && <p role="status">В таблице только загруженные площадки — {current.reports.map(r => names[r.market]).join(", ")}.</p>}
       {current && !current.partial && <div className="mgr-kpis" role="group" aria-label="Показатели на графике">
@@ -252,7 +252,7 @@ export default function Manager({ scope, yesterday }: Props) {
       </div>}
     </section>
     {current && <>
-      {!current.partial && <Chart selected={selected} period={current.period} points={current.points} busy={stale}
+      {!current.partial && !current.chartUnavailable && <Chart selected={selected} period={current.period} points={current.points} busy={loading}
         stack={stack} setStack={setStack} loadLong={() => setLongRange(rangeKey)} />}
       <section className="ozf-panel mgr-products" aria-label="Детализация по товарам">
         <Products rows={rows} view={table} onChange={setTable} />

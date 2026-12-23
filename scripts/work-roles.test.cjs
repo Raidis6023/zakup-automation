@@ -15,6 +15,28 @@ const {scopeFor,pageAllowed,apiAllowed,homeWidgets}=compile("lib/workspace/polic
 const scope=(system_role,category_marketplace,admin_level="none")=>scopeFor({system_role,category_marketplace,admin_level,is_blocked:false});
 const api=(s,path,method="GET",q="")=>apiAllowed(s,"/api/"+path,method,new URLSearchParams(q));
 
+test("management can read Ozon chart days without access to financial settings",()=>{
+  const path="agents/ozon-finance";
+  const day="from=2026-12-16&to=2026-12-16&compact=1";
+  for(const admin of ["none","admin","senior_admin"]){
+    const head=scope("manager",null,admin);
+    assert.ok(api(head,path,"GET",day));
+    assert.ok(!pageAllowed(head,"/financier/ozon"));
+    for(const method of ["POST","PATCH","DELETE"]) assert.ok(!api(head,path,method,day));
+    for(const q of [day+"&mode=settings",day+"&mode=rateHistory",day+"&mode=managers",
+      day+"&compact=1",day+"&to=2026-12-17",day.replace("to=2026-12-16","to=2026-12-17"),
+      "compact=1",day.replace("compact=1","compact=0")]) assert.ok(!api(head,path,"GET",q),q);
+    for(const other of [path+"/settings","agents/wb-finance","agents/yandex-finance"])
+      assert.ok(!api(head,other,"GET",day));
+    assert.ok(!api({...head,permissions:{management:0}},path,"GET",day));
+  }
+  const logistics=scope("procurement");
+  assert.ok(!api(logistics,path,"GET",day));
+  assert.ok(api({...logistics,permissions:{management:1}},path,"GET",day));
+  assert.ok(!api(scope("category_manager","wildberries"),path,"GET",day));
+  assert.ok(!api(scopeFor({system_role:"manager",is_blocked:true}),path,"GET",day));
+});
+
 test("category managers see heatmap and repricer in the sandbox sidebar only",()=>{
   const React=require("react");
   const {renderToStaticMarkup}=require("react-dom/server");
