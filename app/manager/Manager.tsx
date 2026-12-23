@@ -129,13 +129,13 @@ export default function Manager({ scope, yesterday }: Props) {
   const error = failure?.key === key ? failure.message : "";
   const current = invalid || (error && snapshot?.key !== key)
     ? undefined : visibleReport(snapshot, key, period, active);
-  const refreshing = !!current && current.key !== key;
+  const loading = !invalid && !error && current?.key !== key;
 
   useEffect(() => {
-    if (current && !refreshing && !error) {
+    if (current && !loading && !error) {
       saveReportView(scope, { snapshot: current, selected, stack, table });
     }
-  }, [current, refreshing, error, scope, selected, stack, table]);
+  }, [current, loading, error, scope, selected, stack, table]);
 
   // Updating the optional comparison must not restart or cancel the request.
   const getCurrent = useEffectEvent(() => snapshot);
@@ -202,10 +202,10 @@ export default function Manager({ scope, yesterday }: Props) {
   const rows = useMemo(() => products(current?.reports ?? [], catalog ?? {}), [current?.reports, catalog]);
   const waitingWB=current?.reports.some(r=>r.market==="wb"&&r.allocation && r.allocation!=="confirmed");
   useEffect(()=>{
-    if(!waitingWB||refreshing||error)return;
+    if(!waitingWB||loading||error)return;
     const timer=setInterval(()=>{if(!document.hidden)setAttempt(v=>v+1)},90000);
     return ()=>clearInterval(timer);
-  },[waitingWB,refreshing,error]);
+  },[waitingWB,loading,error]);
   const { figures, coverage } = reportSummary(current?.reports ?? []);
   return <div className="ozf-layout mgr-container">
     <section className="ozf-panel mgr-results" aria-label="Сводка">
@@ -216,9 +216,9 @@ export default function Manager({ scope, yesterday }: Props) {
         <div className="mgr-bar mgr-dates">
           <DateField value={from} aria-label="Начало периода" onChange={e => setFrom(e.target.value)} max={yesterday}/>
           <DateField value={to} aria-label="Конец периода" onChange={e => setTo(e.target.value)} min={from} max={yesterday}/>
-          {refreshing && <span className="mgr-loading" role="status">Обновляем данные…</span>}
+          {loading && current && <span className="mgr-loading" role="status">Обновляем данные…</span>}
         </div>
-        {current && <Download key={current.key} reports={current.reports} period={current.period} catalog={current.catalog.names} disabled={refreshing || !!current.partial}/>}
+        {current && <Download key={current.key} reports={current.reports} period={current.period} catalog={current.catalog.names} disabled={loading || !!current.partial}/>}
       </div>
       {invalid ? <p role="status">{invalid}</p> : error ? <p role="alert" className="ozf-error">
         {error} <button className="ozf-btn" onClick={() => setAttempt(v => v + 1)}>Повторить</button>
@@ -252,7 +252,7 @@ export default function Manager({ scope, yesterday }: Props) {
       </div>}
     </section>
     {current && <>
-      {!current.partial && !current.chartUnavailable && <Chart selected={selected} period={current.period} points={current.points} busy={refreshing}
+      {!current.partial && !current.chartUnavailable && <Chart selected={selected} period={current.period} points={current.points} busy={loading}
         stack={stack} setStack={setStack} loadLong={() => setLongRange(rangeKey)} />}
       <section className="ozf-panel mgr-products" aria-label="Детализация по товарам">
         <Products rows={rows} view={table} onChange={setTable} />
