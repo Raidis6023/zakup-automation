@@ -114,6 +114,13 @@ function AdvertisingHealth({value}:{value:AdHealth}){
     <td>{w.complete?"Подтверждено":w.outstanding.length?<details>
      <summary>{w.outstanding.length} камп. · показать ID</summary>
      <div style={{maxWidth:260,maxHeight:140,overflow:"auto",whiteSpace:"normal",overflowWrap:"anywhere"}}>{w.outstanding.join(", ")}</div>
+     {!!w.probes?.length&&<details><summary>Проверка за период · {w.probes.length}</summary>
+      <div style={{maxWidth:320,maxHeight:200,overflow:"auto"}}>{w.probes.map(p=><p key={p.id}>
+       <strong>{p.id}</strong> · {p.reason}
+       <small>fullstats {p.version} · {p.solo?"один ID":"группа"}{p.http?" · HTTP "+p.http:""}{p.days!==null?" · дней в ответе "+p.days:""}</small>
+       <small>{day(p.from)} – {day(p.to)}</small>
+      </p>)}</div>
+     </details>}
     </details>:"Сверка дня"}{w.excluded>0&&<small>Вне периода — {w.excluded}</small>}{w.conflict&&<small>Расход по артикулам требует сверки</small>}</td>
    </tr>)}</tbody></table></div>:<p>Нет доступных дневных записей</p>}
    <p>Здесь показаны отдельные дневные проверки. Полное покрытие статистики проверяется ниже.</p>
