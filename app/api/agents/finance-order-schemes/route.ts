@@ -1,4 +1,4 @@
-import {loadPrograms,orderModel} from '../../../../lib/yandex/finance-orders';
+import {readFinance} from '../../../../lib/yandex/finance-cache';
 import {NextRequest,NextResponse} from 'next/server';
 import {financeAccess} from '../../../../lib/yandex/finance-access';
 import {createAdminClient} from '../../../../lib/supabase/admin';
@@ -30,6 +30,12 @@ export async function GET(req:NextRequest){
   const market=req.nextUrl.searchParams.get('market')??'',from=req.nextUrl.searchParams.get('from')??'',to=req.nextUrl.searchParams.get('to')??'';
   if(!['wb','ozon','yandex'].includes(market)||!validDate(from)||!validDate(to)||from>to||Date.parse(to)-Date.parse(from)>90*86400000)
    return NextResponse.json({error:'Выберите корректный период до 91 дня'},{status:400});
+  if(market==='yandex'){
+   const basis=req.nextUrl.searchParams.get('adBasis')==='order'?'order':'service';
+   const data=await readFinance(from,to,undefined,basis,true);
+   if(!data?.fulfillment)return NextResponse.json({error:'Нет сохранённых финансов ЯМ за период'},{status:404});
+   return NextResponse.json(data.fulfillment,{headers:{'Cache-Control':'private,no-store'}});
+  }
   const db=createAdminClient(),b={fbo:empty(),fbs:empty()};let note='',source='';
   if(market==='wb'){
    type Order={supplier_article:string;nm_id:number;warehouse_type:string;is_cancel:boolean;raw:Record<string,unknown>};
@@ -39,22 +45,6 @@ export async function GET(req:NextRequest){
     add(b[kind],o.supplier_article||String(o.nm_id),!o.is_cancel&&rawPrice!==null&&rawPrice!==undefined&&Number.isFinite(price)?price:null,o.is_cancel);
    }
    note='WB: заказы из оперативной статистики, сумма по цене покупателя finishedPrice без отмен. Это не итоговая выручка по реализации.';source='wb_orders';
-  }else if(market==='yandex'){
-   type Order={order_id:string;status:string};
-   const orders=await pages<Order>(async(a,c)=>{const r=await db.from('yandex_orders').select('order_id,status').gte('creation_date',from).lte('creation_date',to).order('order_id').range(a,c);return r;});
-   const statusById=new Map(orders.map(x=>[x.order_id,x.status])),ids=orders.map(x=>x.order_id);
-   const programs=await loadPrograms(db,ids.map(String));
-   type Line={order_id:string;shop_sku:string;quantity:number;warehouse_name:string;buyer_price:number|null};
-   for(let i=0;i<ids.length;i+=150){
-    const lines=await pages<Line>(async(a,c)=>{const r=await db.from('yandex_order_items').select('order_id,shop_sku,quantity,warehouse_name,buyer_price').in('order_id',ids.slice(i,i+150)).order('order_id').range(a,c);return r;});
-    for(const x of lines){const model=orderModel(programs.get(String(x.order_id)),x.warehouse_name);
-     const kind=model==='fby'?'fbo':model==='fbs'?'fbs':null;if(!kind)continue;
-     const quantity=Math.max(0,Number(x.quantity)||0),cancelled=/CANCELLED|отмен/i.test(statusById.get(x.order_id)??'');
-     const price=x.buyer_price===null?null:Number(x.buyer_price);
-     add(b[kind],x.shop_sku,price!==null&&Number.isFinite(price)&&!cancelled?price*quantity:null,cancelled,quantity);
-    }
-   }
-   note='ЯМ: оперативные заказы, стоимость по цене покупателя без отмен. Схема по данным заказа ЯМ, при их отсутствии — по складу; непроверенные схемы не распределены.';source='yandex_orders';
   }else{
    type Accrual={day:string;unit_number:string;sku:string;amount:number;raw:{accrual_id?:number|string;posting?:{delivery_schema?:string}}};
    const mappings=await pages<{sku:string;offer_id:string}>(async(a,c)=>{const r=await db.from('ozon_finance_sku_map').select('sku,offer_id').eq('account_key','main').order('sku').range(a,c);return r;});

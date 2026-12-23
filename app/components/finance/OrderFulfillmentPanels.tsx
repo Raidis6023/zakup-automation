@@ -6,22 +6,22 @@ import {downloadFinanceWorkbook} from './export-xlsx';
 import CopyArticle from './CopyArticle';
 import TableGridIcon from '../../ui/TableGridIcon';
 import './order-fulfillment.css';
-type Item={article:string;orders:number;cancelled:number|null;amount:number|null};
-type Group={orders:number;cancelled:number|null;amount:number|null;knownAmount:number;articles:Item[]};
-type Payload={ok:boolean;note:string;schemes:{fbo?:Group;fbw?:Group;fbs?:Group|null};fbsError?:string|null;error?:string};
+type Group={orders:number|null;cancelled:number|null;amount:number|null;sheet?:Sheet};
+type Payload={ok:boolean;warning?:string;note:string;schemes:{fbo?:Group;fbw?:Group;fbs?:Group|null};fbsError?:string|null;error?:string};
 type Market='ozon'|'wb'|'yandex';
-type Row={article:string;name:string;master_code:string|null;manager:string;orders:number|null;cancelled:number|null;buyouts:number|null;revenue:number|null;charges:number|null;cogs:number|null;mayak:number|null;advertising:number|null;storage:number|null;packing?:number|null;shipped_units?:number|null;profit:number|null;note:string;details?:Array<{name:string;category:string;count:number|null;amount:number}>};
+type Row={orderAmount?:number|null;article:string;name:string;master_code:string|null;manager:string;orders:number|null;cancelled:number|null;buyouts:number|null;revenue:number|null;charges:number|null;cogs:number|null;mayak:number|null;advertising:number|null;storage:number|null;packing?:number|null;shipped_units?:number|null;profit:number|null;note:string;details?:Array<{name:string;category:string;count:number|null;amount:number}>};
 type Sheet={ok:boolean;source:string;note:string;rows:Row[];error?:string};
 const fmt=(n:number|null,unit="")=>displayNumber(n,unit?"amount":"count",unit);
-function SchemeTable({market,scheme,from,to}:{market:Market;scheme:string;from:string;to:string}){
- const [sheet,setSheet]=useState<Sheet|null>(null),[error,setError]=useState(''),[sort,setSort]=useState<keyof Row>('profit'),[desc,setDesc]=useState(true),[expanded,setExpanded]=useState<string|null>(null);
- useEffect(()=>{const ac=new AbortController();setSheet(null);setError('');setExpanded(null);
+function SchemeTable({market,scheme,from,to,provided}:{provided?:Sheet;market:Market;scheme:string;from:string;to:string}){
+ const [fetched,setSheet]=useState<Sheet|null>(null),[error,setError]=useState(''),[sort,setSort]=useState<keyof Row>('profit'),[desc,setDesc]=useState(true),[expanded,setExpanded]=useState<string|null>(null);
+ const sheet=provided??fetched;
+ useEffect(()=>{if(provided)return;const ac=new AbortController();
   fetch('/api/agents/finance-scheme-report?'+new URLSearchParams({market,scheme,from,to}),{cache:'no-store',signal:ac.signal})
    .then(async r=>{const d=await r.json() as Sheet;if(!r.ok)throw Error(d.error??'Ошибка данных');return d;})
    .then(d=>{if(!ac.signal.aborted)setSheet(d)})
    .catch(e=>{if(!ac.signal.aborted)setError(e instanceof Error?e.message:'Ошибка формирования');});
   return()=>ac.abort();
- },[market,scheme,from,to]);
+ },[market,scheme,from,to,provided]);
  const fields:[keyof Row,string][]=[
   ['article','Артикул'],['name','Товар'],['master_code','ЕНОТ'],['manager','КМ'],
   ['orders',market==='ozon'&&scheme==='fbo'?'Отправления*':'Заказы'],['cancelled','Отмены'],['buyouts','Выкупы'],
@@ -29,13 +29,14 @@ function SchemeTable({market,scheme,from,to}:{market:Market;scheme:string;from:s
   ['storage','Хранение'],['cogs','Себестоимость'],['mayak','ТК Маяк'],
   ['packing','Упаковка FBS'],['profit','Прибыль от продаж']
  ];
- const rows=(sheet?.rows??[]).filter(r=>r.article&&r.article!=='SKU:null'&&r.article!=='SKU:undefined'
+ if(market==='yandex')fields.splice(7,0,['orderAmount','Заказы с субсидиями, ₽']);
+ const rows=(sheet?.rows??[]).filter(r=>market==='yandex'||r.article&&r.article!=='SKU:null'&&r.article!=='SKU:undefined'
   &&[r.orders,r.revenue,r.charges,r.profit,r.packing].some(v=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)>.005))
   .slice().sort((a,b)=>{const x=a[sort],y=b[sort];if(x==null)return y==null?0:1;if(y==null)return -1;const n=typeof x==='number'&&typeof y==='number'?x-y:String(x).localeCompare(String(y),'ru');return desc?-n:n});
  const totals=(key:keyof Row):number|null=>!rows.length||rows.some(r=>r[key]==null)||typeof rows[0]?.[key]!=='number'
   ?null:rows.reduce((v,r)=>v+Number(r[key]),0);
  const value=(r:Row,k:keyof Row)=>typeof r[k]==='number'?fmt(r[k] as number,['orders','cancelled','buyouts','shipped_units'].includes(k)?'':'₽'):String(r[k]??'—');
- const exportBook=()=>downloadFinanceWorkbook(market.toUpperCase()+'_'+scheme+'_финрез_'+from+'_'+to+'.xlsx',[
+ const exportBook=()=>downloadFinanceWorkbook(market.toUpperCase()+'_'+(market==='yandex'&&scheme==='fbo'?'fby':scheme)+'_финрез_'+from+'_'+to+'.xlsx',[
   {name:'Финансовый результат',rows:rows.map(r=>Object.fromEntries(fields.map(([key,label])=>[label,r[key]??null])) as Record<string,string|number|null>)},
   {name:'Контроль',rows:[{Источник:sheet?.source??'',Примечание:sheet?.note??'',Период:from+' — '+to}]}
  ]);
@@ -83,7 +84,7 @@ function SchemePanel({market,scheme,label,from,to,group,note,error}:{market:Mark
    <div className="ozf-scheme-stats">
     <span><small>{market==='ozon'&&scheme==='fbo'?'Начисл. отправлений':'Заказы'}</small><strong>{group?fmt(group.orders):'—'}</strong></span>
     <span><small>Отмены</small><strong>{group?fmt(group.cancelled):'—'}</strong></span>
-    <span><small>Сумма заказов</small><strong>{group?fmt(group.amount,'₽'):'—'}</strong></span>
+    <span><small>{market==='yandex'?'Заказы с субсидиями':'Сумма заказов'}</small><strong>{group?fmt(group.amount,'₽'):'—'}</strong></span>
    </div>
    {market!=='ozon'&&<span className="ozf-scheme-action">{open?'Свернуть':'Финансовый отчёт'}</span>}
   </summary>
@@ -93,15 +94,15 @@ function SchemePanel({market,scheme,label,from,to,group,note,error}:{market:Mark
      <div><h3>{title}: отчёт по финансовым показателям</h3><p>Только операции схемы {title} за {from} — {to}</p></div>
      {market!=='ozon'&&<a className="ozf-btn" href={market==='yandex'?'#ymf-results':'#wb-finance-main'}>К общему финрезу ↑</a>}
     </div>
-    <p className="ozf-notice">{note}</p>
-    <SchemeTable market={market} scheme={scheme} from={from} to={to}/>
+    {note&&<p className="ozf-notice">{note}</p>}
+    <SchemeTable key={[market,scheme,from,to].join('/')} provided={group.sheet} market={market} scheme={scheme} from={from} to={to}/>
    </>}
   </div>}
  </details>;
 }
-export default function OrderFulfillmentPanels({market,from,to,report}:{market:Market;from:string;to:string;report:object}){
+export default function OrderFulfillmentPanels({market,from,to,report,provided}:{provided?:Payload;market:Market;from:string;to:string;report:object}){
  const [saved,save]=useFinanceState<{report:object;data:Payload}|null>('schemes',null);
- const data=saved?.report===report?saved.data:null;
+ const data=provided??(saved?.report===report?saved.data:null);
  const [failure,setFailure]=useState<{report:object;message:string}|null>(null);
  const error=failure?.report===report?failure.message:'';
  useEffect(()=>{
@@ -119,6 +120,7 @@ export default function OrderFulfillmentPanels({market,from,to,report}:{market:M
  },[market,from,to,report,data,save]);
  const first=market==='wb'?'fbw':'fbo';
  return <section className={market==='ozon'?'ozf-scheme-panels ozf-scheme-panels--independent':'ozf-scheme-panels'} aria-label="Финансовые отчёты по схемам отгрузки">
+ {data?.warning&&<p className="ozf-notice" role="status">{data.warning}</p>}
  <SchemePanel market={market} scheme={first} label={market==='wb'?'FBW · склад Wildberries':market==='yandex'?'FBY · склад Яндекс Маркета':'FBO · склад Ozon'} from={from} to={to} group={data?.schemes[first]} note={data?.note??''} error={error}/>
  <SchemePanel market={market} scheme="fbs" label="FBS · склад продавца" from={from} to={to} group={data?.schemes.fbs} note={data?.note??''} error={data?.fbsError??error}/>
  </section>;

@@ -4,11 +4,12 @@ import {readFinance} from '../../../../lib/yandex/finance-cache';
 import {validDate} from '../../../../lib/yandex/finance';
 export const runtime='nodejs';export const dynamic='force-dynamic';
 export async function GET(req:NextRequest){try{
- await financeAccess(undefined, "yandex", false, true);const from=req.nextUrl.searchParams.get('from')??'',to=req.nextUrl.searchParams.get('to')??'';
+ const includeSchemes=req.nextUrl.searchParams.get('schemes')==='1';
+ await financeAccess(undefined, "yandex", false, !includeSchemes);const from=req.nextUrl.searchParams.get('from')??'',to=req.nextUrl.searchParams.get('to')??'';
  if(!validDate(from)||!validDate(to)||from>to)return NextResponse.json({error:'Некорректный период'},{status:400});
  const scheme=req.nextUrl.searchParams.get('scheme');if(scheme!==null&&!['fbo','fbs'].includes(scheme))return NextResponse.json({error:'Неверная схема'},{status:400});
  const adBasis=req.nextUrl.searchParams.get('adBasis')==='order'?'order':'service';
- const data=await readFinance(from,to,scheme as 'fbo'|'fbs'|undefined,adBasis);
+ const data=await readFinance(from,to,scheme as 'fbo'|'fbs'|undefined,adBasis,includeSchemes);
  if(!data){
   const {createAdminClient}=await import('../../../../lib/supabase/admin');
   const db=createAdminClient();
@@ -27,7 +28,7 @@ export async function GET(req:NextRequest){try{
    availableTo=expected;expected=shift(expected);
   }
   if(availableTo){
-   const partial=await readFinance(from,availableTo,scheme as 'fbo'|'fbs'|undefined,adBasis);
+   const partial=await readFinance(from,availableTo,scheme as 'fbo'|'fbs'|undefined,adBasis,includeSchemes);
    if(partial)return NextResponse.json({...partial,
     partial_coverage:true,requested_from:from,requested_to:to,
     coverage_warning:'Выбран период '+from+' — '+to+'. Подтверждённые финансовые данные ЯМ доступны только до '+availableTo+
