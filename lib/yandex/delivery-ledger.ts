@@ -25,8 +25,10 @@ export function reconcileRefunds(projection:ReturnType<typeof projectDeliveries>
  const net=netDeliveredEntries(projection.unmatched,refunds);
  const settled=new Set(net.filter(r=>r.quantity>0&&r.netQuantity===0&&r.excluded===0)
   .map(r=>JSON.stringify([String(r.orderId),r.article])));
+ const reconciled=projection.unmatched.filter(l=>settled.has(key(l)));
  projection.unmatched=projection.unmatched.filter(l=>!settled.has(key(l)));
  projection.legacy=projection.unmatched.length;
+ return reconciled;
 }
 export function deliveryRows(lines:Line[]){
  const valid=new Map<string,Line>();

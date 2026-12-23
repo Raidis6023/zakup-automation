@@ -50,14 +50,32 @@ export function advertisingReview(lines:Line[],from:string,to:string,basis:AdBas
  const keys=[...new Set([...groups.keys(),...costs.keys()])].sort().reverse();
  const days=keys.map(key=>{
   const [day,sheet]=key.split('|'),rows=groups.get(key)??[];
-  const sum=(field:'amount'|'adGross'|'adPoints'|'adBonuses')=>rows.length&&rows.every(r=>Number.isSafeInteger(r[field]))
+  const sum=(field:'amount'|'adGross'|'adPoints'|'adBonuses'|'adJointDiscount')=>rows.length&&rows.every(r=>Number.isSafeInteger(r[field]))
    ?rows.reduce((n,r)=>n+r[field]!,0):null;
-  const amount=sum('amount'),gross=sum('adGross'),points=sum('adPoints'),bonuses=sum('adBonuses');
+  const amount=sum('amount'),gross=sum('adGross');
   const campaign=costs.get(key)??null;
   // Campaign cost and booked cost are two views, never additive.
   const difference=campaign===null||amount===null?null:campaign-amount;
-  const residual=difference===null?null:difference-(points??0)-(bonuses??0);
-  return {day,sheet,amount,gross,points,bonuses,campaign,difference,residual};
+  const balanced=(r:Line)=>r.adGross===r.amount+(r.adPoints??0)+(r.adBonuses??0)+(r.adJointDiscount??0);
+  const known=(field:'adPoints'|'adBonuses'|'adJointDiscount')=>
+   rows.some(r=>r[field]!=null)&&rows.every(r=>Number.isSafeInteger(r[field])||balanced(r))
+    ?rows.reduce((s,r)=>s+(r[field]??0),0):null;
+  const joint=known('adJointDiscount'),points=known('adPoints'),bonuses=known('adBonuses');
+  // The same campaign can pay for banners too. Never infer a discount
+  // from the difference or add a second expense to the financial ledger.
+  const discounts=(points??0)+(bonuses??0)+(joint??0);
+  const beforeBanners=difference===null?null:difference-discounts;
+  let banners:number|null=null;
+  if(sheet===shows&&beforeBanners!==null&&beforeBanners>0&&rows.length&&
+     rows.every(r=>r.adScope&&balanced(r))){
+   const scopes=new Set(rows.map(r=>r.adScope));
+   const linked=(groups.get(day+'|Товарные баннеры')??[]).filter(r=>r.adScope&&scopes.has(r.adScope));
+   const paid=linked.reduce((s,r)=>s+(r.adGross??0),0);
+   if(linked.every(balanced)&&
+      paid===beforeBanners)banners=paid;
+  }
+  const residual=beforeBanners===null?null:beforeBanners-(banners??0);
+  return {day,sheet,amount,gross,points,bonuses,joint,banners,campaign,difference,residual};
  });
  return {basis,service,order,reasons:[...reasons.values()],days};
 }

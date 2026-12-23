@@ -14,6 +14,23 @@ const profit=load("lib/yandex/finance-profit.ts",{"./finance":finance});
 const review=load("lib/yandex/advertising-review.ts",{"./finance":finance});
 const parser=load("lib/yandex/finance-parser.ts",{"./finance":finance},"\nexport {promotionColumns};");
 const day="2026-12-17";
+test("ЯМ · скидка совместной акции и баннеры одной кампании объясняют только сопоставимые расходы",()=>{
+ const shows="Буст продаж, оплата за показы",banner="Товарные баннеры";
+ const line=(sheet,paid,amount,discount,id=12)=>{
+  const parse=parser.promotionColumns({A:"Оплата, ₽",B:"Скидка за участие в совместных акциях",C:"Номер кампании",D:"ID рекламодателя"},sheet);
+  return {source:"expense",sheet,amount,serviceDate:day,...parse({A:paid,B:discount,C:id,D:10})};
+ };
+ const data=[line(shows,95,500,90),line(shows,3,300),line(banner,2,200)];
+ const check=lines=>review.advertisingReview(lines,day,day,"service",[{day,kind:"shows",cost:10000}]);
+ const show=rows=>check(rows).days.find(r=>r.sheet===shows);
+ assert.equal(check(data).service,1000);
+ assert.equal(show(data).joint,9000);
+ assert.equal(show(data).banners,200);
+ assert.equal(show(data).residual,0);
+ assert.equal(show([...data.slice(0,2),line(banner,2,200,undefined,13)]).residual,200);
+ assert.equal(show([...data.slice(0,2),line(banner,3,300)]).residual,200);
+ assert.equal(show([line(shows,100,500)]).residual,9500);
+});
 const row={source:"expense",sheet:"Буст продаж, оплата за продажи",orderId:"test",orderDate:"2026-12-15",
  article:"test",serviceDate:day,allocation:"sku",amount:382120};
 test("service dates retain cross-period Yandex promotions without modifying orders or unrelated fees",()=>{

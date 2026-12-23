@@ -72,7 +72,8 @@ async function returnReconciliation(){
  assert.equal(other[0].refunds,undefined);
  await assert.rejects(checkReturns(replay,async()=>({result:{returns:[{...payment,items:[{shopSku:'old',count:2}]}]}})),/противоречие/);
  verified.push({...verified[0]}); // same refund in operational feed
- reconcileRefunds(p,verified);
+ assert.deepEqual(reconcileRefunds(p,verified),[sale]);
+ assert.deepEqual(reconcileRefunds(p,verified),[]);
  assert.equal(p.legacy,0);
  const after=calc();
  assert.deepEqual([after.income,after.cogs,after.expense,after.mayak,after.result],[0,0,36703,455,-37158]);
