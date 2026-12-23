@@ -1080,7 +1080,11 @@ export default function WorkspaceShell({
                 {MARKETPLACES.map(({slug: market, label, icon}) => {
                   const active = isNavActive(market);
                   const expanded = sectionMenus[market] ?? active;
-                  const sections = marketplaceSections(market).filter(section => visible(marketplaceHref(market, section.path)));
+                  const sections = marketplaceSections(market).filter(({ path }) => {
+                    // Пока инструменты КМ в разработке, оставляем их в меню песочницы.
+                    if (!sandbox && work.role === "category_manager" && (path === "heatmap" || path === "repricer")) return false;
+                    return visible(marketplaceHref(market, path));
+                  });
                   if (!sections.length) return null;
                   const activeSection = marketplaceSectionForPath(market, pathname);
                   return (
