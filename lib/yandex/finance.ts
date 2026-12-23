@@ -1,5 +1,5 @@
 export const RULE_VERSION = 'yandex-finance-2026-11-02-net-deliveries-v2';
-export type Line = {source:'income'|'expense';sheet:string;row:number;article:string;name:string;orderId:string;orderDate:string;reportBusiness?:string;reportShop?:string;reportProgram?:'FBY'|'FBS';shipmentDate?:string;deliveryDate?:string;deliveredUnits?:number;serviceDate:string;status:string;quantity:number|null;price:number;amount:number;adGross?:number;adPoints?:number;adBonuses?:number;allocation:'sku'|'common'|'subscription'};
+export type Line = {source:'income'|'expense';sheet:string;row:number;article:string;name:string;orderId:string;orderDate:string;reportBusiness?:string;reportShop?:string;reportProgram?:'FBY'|'FBS';shipmentDate?:string;deliveryDate?:string;deliveredUnits?:number;excludedUnits?:number;serviceDate:string;status:string;quantity:number|null;price:number;amount:number;adGross?:number;adPoints?:number;adBonuses?:number;allocation:'sku'|'common'|'subscription'};
 export const rules = [
  ['Размещение товаров и услуг','AJ','Стоимость услуги без скидок','J','H','I','AH','sku'],
  ['Программа лояльности и отзывы','P','Тариф за шт.','I','H','','U','sku'],
@@ -36,11 +36,11 @@ export type ConfirmedReturn = {order_id:string;article:string;quantity:number;re
 export type Product = {article:string;name:string;delivered:number;cancelled:number;returned:number;unredeemed:number;deliveredQty:number;cancelledQty:number;returnedQty:number;unredeemedQty:number;buyouts:number;income:number;expenses:Record<string,number>;expense:number;result:number};
 
 export function netDeliveredEntries(lines:Line[],confirmed:ConfirmedReturn[]=[]){
- const deliveries=new Map<string,{orderId:string;article:string;orderDate:string;quantity:number;amount:number}>();
+ const deliveries=new Map<string,{orderId:string;article:string;orderDate:string;quantity:number;amount:number;excluded:number}>();
  for(const l of lines){
   if(l.source!=='income'||l.status.toLowerCase().replace(/ё/g,'е')!=='доставлен покупателю'||!l.article||l.quantity===null||l.quantity<=0)continue;
   const key=(l.orderId||'row:'+l.row)+'|'+l.article,old=deliveries.get(key);
-  deliveries.set(key,{orderId:l.orderId,article:l.article,orderDate:l.orderDate,quantity:(old?.quantity??0)+l.quantity,amount:(old?.amount??0)+Math.round(l.price*l.quantity)});
+  deliveries.set(key,{orderId:l.orderId,article:l.article,orderDate:l.orderDate,excluded:(old?.excluded??0)+(l.excludedUnits??0),quantity:(old?.quantity??0)+l.quantity,amount:(old?.amount??0)+Math.round(l.price*l.quantity)});
  }
  const refunded=new Map<string,number>(),seen=new Set<string>();
  for(const r of confirmed){
@@ -49,7 +49,7 @@ export function netDeliveredEntries(lines:Line[],confirmed:ConfirmedReturn[]=[])
   const key=r.order_id+'|'+r.article;refunded.set(key,(refunded.get(key)??0)+r.quantity);
  }
  return [...deliveries].map(([key,v])=>{
-  const refundedUnits=Math.min(v.quantity,refunded.get(key)??0),refundAmount=Math.round(v.amount*refundedUnits/v.quantity);
+  const refundedUnits=Math.min(v.quantity,Math.max(0,(refunded.get(key)??0)-v.excluded)),refundAmount=Math.round(v.amount*refundedUnits/v.quantity);
   return {...v,refundedUnits,refundAmount,netQuantity:v.quantity-refundedUnits,netAmount:v.amount-refundAmount};
  });
 }

@@ -25,6 +25,7 @@ export function deliveryRows(lines:Line[]){
 export function projectDeliveries(lines:Line[],proof:Line[],from:string,to:string){
  const delivered=deliveryRows(proof);
  const known=new Set(delivered.map(key));
+ const returned=new Set(lines.filter(l=>l.source==='income'&&/^возврат(?: |$)/iu.test(l.status.trim())).map(key));
  const unmatched:Line[]=[];
  const rows=lines.filter(l=>{
   if(!isDelivery(l))return true;
@@ -34,7 +35,10 @@ export function projectDeliveries(lines:Line[],proof:Line[],from:string,to:strin
  });
  for(const l of delivered){
   const day=l.deliveryDate!;
-  if(day>=from&&day<=to)rows.push({...l,orderDate:day,quantity:l.deliveredUnits!,amount:l.price*l.deliveredUnits!});
+  // The delivered line may already exclude returned units. In the order
+  // report V is the transferred quantity, W the quantity of this status.
+  const excludedUnits=l.excludedUnits??(returned.has(key(l))?Math.max(0,(l.quantity??0)-l.deliveredUnits!):0);
+  if(day>=from&&day<=to)rows.push({...l,orderDate:day,quantity:l.deliveredUnits!,excludedUnits,amount:l.price*l.deliveredUnits!});
  }
  return {rows,legacy:unmatched.length,delivered,unmatched};
 }

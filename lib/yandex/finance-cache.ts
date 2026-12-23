@@ -1,4 +1,5 @@
 import {financeSchemes} from './finance-schemes';
+import {financeOffers,type Offer} from './finance-offers';
 import {projectDeliveries} from './delivery-ledger';
 import {loadPrograms,orderModel,type Model} from './finance-orders';
 import {confirmedShipments,diagnoseDeliveries,type DeliveryGap,type Fact} from './report-evidence';
@@ -7,7 +8,7 @@ import {enotLinks,enotPrices,mergeEnotPrices} from '../enot-finance';
 import {isAd,attributeAdvertising,advertisingReview,campaignAmounts,type AdBasis} from './advertising-review';
 import {createAdminClient} from '../supabase/admin';
 import {rules,yandexAdsMayBeMissing,type Line,type ConfirmedReturn} from './finance';
-import {financialReport,dailyProfitLedger,type Rate,type Listing,type OrderQuantity} from './finance-profit';
+import {financialReport,dailyProfitLedger,type Rate,type OrderQuantity} from './finance-profit';
 export async function readFinance(from:string,to:string,scheme?:'fbo'|'fbs',adBasis:AdBasis='service',includeSchemes=false){
  const db=createAdminClient();
  const {data:latestReport,error}=await db.from('yandex_finance_reports').select('id,date_from,date_to,status,line_count,completed_at,order_units_complete,error')
@@ -78,7 +79,23 @@ export async function readFinance(from:string,to:string,scheme?:'fbo'|'fbs',adBa
  // this period. Exclude the original posting from its creation day.
  const proof=await db.rpc('panda_ym_delivery_slice',{p_from:from,p_to:to});
  if(proof.error)throw proof.error;
- const delivery=projectDeliveries(lines,proof.data as Line[],from,to);
+ let rates:Rate[]=[];for(let offset=0;;offset+=1000){const {data,error}=await db.from('yandex_finance_rates').select('master_code,valid_from,cost_cents,mayak_cents,version').order('master_code').order('valid_from').range(offset,offset+999);if(error)throw error;rates.push(...data as Rate[]);if(data.length<1000)break;}
+ for(let offset=0;;offset+=1000){const {data,error}=await db.from('yandex_finance_article_rates').select('article,valid_from,cost_cents,mayak_cents,version').order('article').order('valid_from').range(offset,offset+999);if(error)throw error;rates.push(...data.map(r=>({...r,master_code:null})));if(data.length<1000)break;}
+ const listings:Offer[]=[];for(let offset=0;;offset+=1000){const {data,error}=await db.from('yandex_products').select('offer_id,master_code,raw_data,market_sku,first_seen_at,last_seen_at,is_active').order('id').range(offset,offset+999);if(error)throw error;listings.push(...data.map(x=>({offer_id:x.offer_id,master_code:x.master_code,market_sku:x.market_sku,first_seen_at:x.first_seen_at,last_seen_at:x.last_seen_at,is_active:x.is_active,name:x.raw_data?.offer?.name??null})));if(data.length<1000)break;}
+ const [costs,freight,aliases]=await Promise.all([enotPrices(db,'ozon_finance_costs'),enotPrices(db,'ozon_finance_mayak'),enotLinks(db,'ym')]);
+ rates=mergeEnotPrices(rates,costs.data,freight.data);
+ const byOffer=new Map(listings.map(row=>[row.offer_id,row]));
+ for(const alias of aliases){
+  const match=byOffer.get(alias.item);
+  if(match){
+   match.master_code ||= alias.master_code;
+   if(alias.hidden)match.is_active=false;
+  }
+  else listings.push({offer_id:alias.item,master_code:alias.master_code,name:alias.article});
+ }
+ const {canonical,current,history}=financeOffers(listings,lines,orders,proof.data as Line[]);
+ const delivery=projectDeliveries(lines.map(canonical),(proof.data as Line[]).map(canonical),from,to);
+ for(let i=0;i<orders.length;i++)orders[i]=canonical(orders[i]);
  lines.length=0;
  for(const row of delivery.rows)lines.push(row);
  const received=new Map(delivery.delivered.map(d=>[JSON.stringify([String(d.orderId),d.article]),d.deliveredUnits!]));
@@ -111,17 +128,6 @@ export async function readFinance(from:string,to:string,scheme?:'fbo'|'fbs',adBa
   const selected=lines.filter(l=>l.orderId&&matches(l.orderId));lines.length=0;lines.push(...selected);
   const own=orders.filter(o=>matches(o.order_id));orders.length=0;orders.push(...own);
  }
- let rates:Rate[]=[];for(let offset=0;;offset+=1000){const {data,error}=await db.from('yandex_finance_rates').select('master_code,valid_from,cost_cents,mayak_cents,version').order('master_code').order('valid_from').range(offset,offset+999);if(error)throw error;rates.push(...data as Rate[]);if(data.length<1000)break;}
- for(let offset=0;;offset+=1000){const {data,error}=await db.from('yandex_finance_article_rates').select('article,valid_from,cost_cents,mayak_cents,version').order('article').order('valid_from').range(offset,offset+999);if(error)throw error;rates.push(...data.map(r=>({...r,master_code:null})));if(data.length<1000)break;}
- const listings:Listing[]=[];for(let offset=0;;offset+=1000){const {data,error}=await db.from('yandex_products').select('offer_id,master_code,raw_data').order('id').range(offset,offset+999);if(error)throw error;listings.push(...data.map(x=>({offer_id:x.offer_id,master_code:x.master_code,name:x.raw_data?.offer?.name??null})));if(data.length<1000)break;}
- const [costs,freight,aliases]=await Promise.all([enotPrices(db,'ozon_finance_costs'),enotPrices(db,'ozon_finance_mayak'),enotLinks(db,'ym')]);
- rates=mergeEnotPrices(rates,costs.data,freight.data);
- const byOffer=new Map(listings.map(row=>[row.offer_id,row]));
- for(const alias of aliases){
-  const match=byOffer.get(alias.item);
-  if(match)match.master_code ||= alias.master_code;
-  else listings.push({offer_id:alias.item,master_code:alias.master_code,name:alias.article});
- }
  const managers=await db.from('yandex_finance_managers').select('master_key,manager_name');if(managers.error)throw managers.error;const managerByKey=new Map(managers.data.map(x=>[x.master_key,x.manager_name]));
 
  // Only confirmed money refunds for returned merchandise. Each must match
@@ -133,7 +139,7 @@ export async function readFinance(from:string,to:string,scheme?:'fbo'|'fbs',adBa
  for(let start=0;start<ids.length;start+=150){
   const found=await db.from('yandex_return_items').select('return_id,order_id,shop_sku,quantity').in('return_id',ids.slice(start,start+150));
   if(found.error)throw found.error;
-  for(const r of found.data??[])verifiedReturns.push({return_id:r.return_id,order_id:r.order_id,article:r.shop_sku,quantity:r.quantity});
+  for(const r of found.data??[])verifiedReturns.push({return_id:r.return_id,order_id:r.order_id,article:current(r.shop_sku),quantity:r.quantity});
  }
  const orderIds=[...new Set(orders.map(o=>String(o.order_id)))];
  // Preserve the detailed cancellation stage from operational orders. The
@@ -154,13 +160,25 @@ export async function readFinance(from:string,to:string,scheme?:'fbo'|'fbs',adBa
  }
  const deliveryGaps:DeliveryGap[]=[];
  let deliveryIssues;
+ const position=(id:string,sku:string)=>JSON.stringify([String(id),sku]);
+ const split=new Map(delivery.delivered.filter(d=>(d.quantity??0)>d.deliveredUnits!&&!d.excludedUnits)
+   .map(d=>[position(d.orderId,d.article),d]));
  const needsFacts=orders.some(o=>models.get(String(o.order_id))==='fbs'&&
   (genericCancellation(o.status)||genericCancellation(orderStatus.get(String(o.order_id))??'')));
  let facts:Fact[]=[];
- if(needsFacts||(!scheme&&delivery.legacy)){
-  const saved=await db.rpc('panda_ym_order_facts',{p_from:from,p_to:to});
+ if(needsFacts||split.size||(!scheme&&delivery.legacy)){
+  const start=[...split.values()].reduce((day,d)=>d.orderDate<day?d.orderDate:day,from);
+  const saved=await db.rpc('panda_ym_order_facts',{p_from:start,p_to:to});
   if(saved.error)throw saved.error;
-  facts=saved.data;
+  facts=(saved.data as Fact[]).map(f=>({...f,sku:current(f.sku)}));
+  if(split.size){
+   const returns=new Set(facts.filter(f=>/^возврат(?: |$)/i.test(f.status.trim())).map(f=>position(f.id,f.sku)));
+   for(const l of lines){
+    if(l.source!=='income'||!l.deliveryDate||!l.deliveredUnits)continue;
+    const key=position(l.orderId,l.article),d=split.get(key);
+    if(d&&returns.has(key))l.excludedUnits=d.quantity!-d.deliveredUnits!;
+   }
+  }
   if(!scheme&&delivery.legacy)deliveryIssues=diagnoseDeliveries(delivery.unmatched,facts,deliveryGaps);
  }
  const shipped=confirmedShipments(facts,orders);
@@ -229,7 +247,7 @@ export async function readFinance(from:string,to:string,scheme?:'fbo'|'fbs',adBa
   db.from('ved_orders').select('id,workflow_status,status').limit(10000),db.from('ved_order_items').select('product_id,ved_order_id,status,order_quantity,quantity').limit(10000)
  ]);
  const marketplaceStock=new Map<string,number>();let stockAvailable=false;
- if(stockRun.data&&!stockRun.error){for(let offset=0;;offset+=1000){const {data,error}=await db.from('yandex_stock_snapshots').select('offer_id,available').eq('sync_run_id',stockRun.data.id).order('id').range(offset,offset+999);if(error){marketplaceStock.clear();break;}for(const x of data??[])marketplaceStock.set(x.offer_id,(marketplaceStock.get(x.offer_id)??0)+Number(x.available??0));if(data.length<1000){stockAvailable=true;break;}}}
+ if(stockRun.data&&!stockRun.error){for(let offset=0;;offset+=1000){const {data,error}=await db.from('yandex_stock_snapshots').select('offer_id,available').eq('sync_run_id',stockRun.data.id).order('id').range(offset,offset+999);if(error){marketplaceStock.clear();break;}for(const x of data??[])marketplaceStock.set(current(x.offer_id),(marketplaceStock.get(current(x.offer_id))??0)+Number(x.available??0));if(data.length<1000){stockAvailable=true;break;}}}
  const productCodes=new Map((products.data??[]).map(p=>[String(p.id),String(p.master_code??'')]));
  const ownByMaster=new Map<string,{main:number|null;ox:number|null}>();
  if(!ownStocks.error&&!products.error)for(const s of ownStocks.data??[]){const code=productCodes.get(String(s.product_id));if(!code)continue;const prev=ownByMaster.get(code);const max=(a:number|null,b:unknown)=>b==null?a:a==null?Number(b):Math.max(a,Number(b));ownByMaster.set(code,{main:max(prev?.main??null,s.main_stock),ox:max(prev?.ox??null,s.ox_stock)});}
@@ -237,7 +255,7 @@ export async function readFinance(from:string,to:string,scheme?:'fbo'|'fbs',adBa
  const vedStates=new Map((vedOrders.data??[]).map(x=>[x.id,x.workflow_status||x.status||'draft']));
  const chinaByMaster=new Map<string,number>();const chinaReady=!products.error&&!vedOrders.error&&!vedItems.error&&[...vedStates.values()].some(v=>['in_transit','dispatched','shipping','on_the_way'].includes(v));
  if(chinaReady)for(const x of vedItems.data??[]){if(!['in_transit','dispatched','shipping','on_the_way'].includes(vedStates.get(x.ved_order_id)??'')||['cancelled','received','rejected'].includes(x.status))continue;const code=productCodes.get(String(x.product_id));if(code)chinaByMaster.set(code,(chinaByMaster.get(code)??0)+Number(x.order_quantity??x.quantity??0));}
- const rows=result.rows.map(p=>{const own=p.master_code?ownByMaster.get(p.master_code):null;const manager=managerByKey.get(p.master_code??'article:'+p.article);return {...p,knownDaily:ledger.article(p.article),manager:manager??'Не назначен',dataGaps:manager?p.dataGaps:[...p.dataGaps,'Нет КМ'],marketplaceStock:stockAvailable?marketplaceStock.get(p.article)??0:null,mainStock:own?.main??null,oxStock:own?.ox??null,inChina:chinaReady&&p.master_code?chinaByMaster.get(p.master_code)??0:null,inCrossdock:null as number|null,discontinued:!!(p.master_code&&/выведен|выводится/i.test(statusByMaster.get(p.master_code)??''))};});
+ const rows=result.rows.map(p=>{const own=p.master_code?ownByMaster.get(p.master_code):null;const manager=managerByKey.get(p.master_code??'article:'+p.article);return {...p,formerArticles:history.get(p.article)??[],knownDaily:ledger.article(p.article),manager:manager??'Не назначен',dataGaps:manager?p.dataGaps:[...p.dataGaps,'Нет КМ'],marketplaceStock:stockAvailable?marketplaceStock.get(p.article)??0:null,mainStock:own?.main??null,oxStock:own?.ox??null,inChina:chinaReady&&p.master_code?chinaByMaster.get(p.master_code)??0:null,inCrossdock:null as number|null,discontinued:!!(p.master_code&&/выведен|выводится/i.test(statusByMaster.get(p.master_code)??''))};});
  // Per-source coverage audit. A sheet omitted by Yandex is UNKNOWN,
  // not an implicit zero-cost service; every source and income is visible.
  const audit=new Map<string,{rows:number;amount:number;excludedRows:number;excludedAmount:number;preserved:boolean}>();

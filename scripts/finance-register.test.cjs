@@ -136,6 +136,39 @@ async function run(){
   assert.equal(dec.rows[1].orderDate,'2026-12-01');
   assert.equal((await calc('2026-11-01','2026-12-22')).rows.length,2);
   assert.equal(line.orderDate,'2026-11-29');
+  const {financeOffers}=require('../lib/yandex/finance-offers.ts');
+  const {netDeliveredEntries}=require('../lib/yandex/finance.ts');
+  const old={offer_id:'old',master_code:'E1',market_sku:'123',first_seen_at:'2026-10-01',last_seen_at:'2026-11-01',is_active:true};
+  const fresh={...old,offer_id:'fresh',first_seen_at:'2026-11-02',last_seen_at:'2026-12-01'};
+  const items=[old,fresh,{...old,offer_id:'other',master_code:'E2'}];
+  const earlier={...line,article:'old',quantity:6};
+  const newer={...line,article:'fresh',quantity:6,deliveredUnits:4,excludedUnits:2};
+  const renamed=financeOffers(items,[earlier],[],[newer]);
+  assert.equal(renamed.current('old'),'fresh');
+  assert.equal(renamed.current('other'),'other');
+  assert.equal(renamed.current('unknown'),'unknown');
+  assert.equal(renamed.current(renamed.current('old')),'fresh');
+  assert.deepEqual(renamed.history.get('fresh'),['old']);
+  const newReport=(a,b)=>projectDeliveries([earlier,{...fee,article:'old'}].map(renamed.canonical),
+    [newer,newer].map(renamed.canonical),a,b);
+  const before=newReport('2026-11-01','2026-11-30');
+  assert.equal(before.legacy,0);
+  assert.deepEqual(before.rows,[{...fee,article:'fresh'}]);
+  const after=newReport('2026-11-01','2026-12-01');
+  assert.equal(after.rows.length,2);
+  const refunds=[{article:'old',order_id:'101',quantity:2,return_id:'1'},
+   {article:'fresh',order_id:'101',quantity:2,return_id:'1'}].map(renamed.canonical);
+  const net=netDeliveredEntries(after.rows,refunds);
+  assert.equal(net.length,1);assert.equal(net[0].netQuantity,4);assert.equal(net[0].netAmount,2000);
+  assert.equal(netDeliveredEntries([{...newer,quantity:6,excludedUnits:0}],refunds)[0].netQuantity,4);
+  assert.equal(earlier.article,'old');assert.equal(earlier.quantity,6);
+  const concurrent=[old,{...old,offer_id:'fresh',market_sku:'321'}];
+  assert.equal(financeOffers(concurrent,[],[],[]).current('old'),'old');
+  assert.equal(financeOffers(concurrent,[earlier],[],[newer]).current('old'),'fresh');
+  for(const diff of [{price:3},{quantity:7},{orderId:'102'},{orderDate:'2026-11-28'},{article:'other'}])
+   assert.equal(financeOffers(concurrent,[earlier],[],[{...newer,...diff}]).current('old'),'old');
+  assert.equal(financeOffers(items,[],[{article:'old',order_id:'101'},{article:'fresh',order_id:'101'}],[]).current('old'),'old');
+  assert.equal(financeOffers(items,[],[],[]).current('old'),'fresh');
   const {orderFacts,cancellationShops,diagnoseDeliveries,saveMissingPrograms}=require('../lib/yandex/report-evidence.ts');
   const raw={...line,reportBusiness:'333',reportShop:'88',reportProgram:'FBS'};
   const cancelled={...raw,orderId:'102',status:'Отменён',orderDate:'2026-12-08',deliveryDate:undefined};

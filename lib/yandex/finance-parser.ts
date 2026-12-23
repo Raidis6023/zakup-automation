@@ -214,6 +214,18 @@ export function parseOrderRows(orders:XLSX.WorkBook){
   result.push({...(business?{reportBusiness:text(r[business])}:{}),...(shop?{reportShop:text(r[shop])}:{}),
    ...(reportProgram?{reportProgram}:{}),...(shipmentDate?{shipmentDate}:{}),...(deliveryDate?{deliveryDate}:{}),...(deliveredUnits!=null?{deliveredUnits}:{}),source:'income',sheet:orderSheet,row,article,name:text(r[o.name]),orderId,orderDate:d,serviceDate:'',status:text(r[o.status]),quantity,price,amount:quantity===null?0:Math.round(price*quantity),allocation:'sku'});
  }
+ // W can be split between a delivered line and a return line. Keep
+ // the already removed quantity with the proof even across month boundaries.
+ const returned=new Map<string,number>();
+ const position=(l:Line)=>JSON.stringify([l.orderId,l.article,l.orderDate]);
+ for(const l of result)if(/^возврат(?: |$)/i.test(l.status.trim())&&Number.isSafeInteger(l.deliveredUnits)&&l.deliveredUnits!>0){
+  returned.set(position(l),(returned.get(position(l))??0)+l.deliveredUnits!);
+ }
+ for(const l of result){
+  const count=returned.get(position(l));
+  if(count&&l.deliveredUnits&&l.quantity===count+l.deliveredUnits&&l.status.trim().toLowerCase()==='доставлен покупателю')
+   l.excludedUnits=count;
+ }
  return {result,orderDates};
 }
 

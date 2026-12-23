@@ -104,6 +104,7 @@ export function yandexReport(data: Yandex): MarketReport {
     details: {
       "Упаковка FBS, ₽": rubles(r.packing), "В пути, шт.": r.inTransit,
       "Выручка с товарами в пути, ₽": rubles(r.transitRevenue),
+      "Прежние артикулы ЯМ": r.formerArticles?.join(" · ")||null,
       ...Object.fromEntries(Object.entries(r.expenses).map(([name, amount]) => ["Услуга · " + name + ", ₽", rubles(amount)])),
     },
   }));
