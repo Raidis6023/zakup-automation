@@ -64,6 +64,22 @@ export function financeOffers(offers:Offer[],lines:Line[],orders:OrderQuantity[]
   if(set.size===1&&article!==target&&!aliases.has(target)&&!candidates.get(target)?.has(article))
    aliases.set(article,target);
  }
+ // A historical card can still be active after a rename. For a unique
+ // standardized listing require the same ENOT and a complete model token.
+ // A suffix denotes a different model; never match a partial code.
+ for(const group of groups.values()){
+  const named=group.filter(o=>/(?:^|\s)арт\.\s+\S+/iu.test(o.offer_id));
+  if(named.length!==1)continue;
+  const target=named[0].offer_id;
+  const model=target.match(/(?:^|\s)арт\.\s+([^,\s]+)/iu)?.[1];
+  if(!model||model.length<4||!/[0-9]/.test(model))continue;
+  for(const old of group){
+   const code=old.offer_id;
+   if(code===target||!code.split(/[\s,;()]+/).includes(model))continue;
+   aliases.delete(target);
+   aliases.set(code,target);
+  }
+ }
  // Two actual order items sold together are not two versions of one item.
  const coexisting=new Map<string,Set<string>>();
  for(const o of orders){
@@ -92,10 +108,5 @@ export function financeOffers(offers:Offer[],lines:Line[],orders:OrderQuantity[]
   const article=current(row.article);
   return article===row.article?row:{...row,article};
  };
- const history=new Map<string,string[]>();
- for(const [old,target] of resolved){
-  const list=history.get(target)??[];
-  list.push(old);history.set(target,list);
- }
- return {current,canonical,history};
+ return {current,canonical};
 }

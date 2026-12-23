@@ -146,9 +146,15 @@ async function run(){
   const renamed=financeOffers(items,[earlier],[],[newer]);
   assert.equal(renamed.current('old'),'fresh');
   assert.equal(renamed.current('other'),'other');
+  const previous={...fresh,offer_id:'TEST-123'};
+  const standard={...old,offer_id:'Товар, арт. TEST-123',is_active:false};
+  const model=financeOffers([previous,standard],[],[],[]);
+  assert.equal(model.current('TEST-123'),standard.offer_id);
+  assert.equal(model.current(standard.offer_id),standard.offer_id);
+  const otherVariant={...previous,offer_id:'TEST-123B',market_sku:'777'};
+  assert.equal(financeOffers([otherVariant,standard],[],[],[]).current('TEST-123B'),'TEST-123B');
   assert.equal(renamed.current('unknown'),'unknown');
   assert.equal(renamed.current(renamed.current('old')),'fresh');
-  assert.deepEqual(renamed.history.get('fresh'),['old']);
   const newReport=(a,b)=>projectDeliveries([earlier,{...fee,article:'old'}].map(renamed.canonical),
     [newer,newer].map(renamed.canonical),a,b);
   const before=newReport('2026-11-01','2026-11-30');

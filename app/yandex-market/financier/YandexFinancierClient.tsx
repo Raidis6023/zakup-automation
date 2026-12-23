@@ -91,7 +91,7 @@ export default function YandexFinancierClient(){
  function exportFinancialResult(){
   if(!data)return Promise.resolve();
   const rows=data.rows.map(r=>({"Код товара":r.master_code,"КМ":r.manager,"Артикул":r.article,"Товар":r.name,
-   "Прибыль от продаж, ₽":r.result===null?null:r.result/100,"Выручка, ₽":r.income/100,"Прежние артикулы ЯМ":r.formerArticles?.join(" · ")||"", "Прибыль за рассчитанные дни (предв.), ₽":r.knownDaily==null?null:r.knownDaily/100,
+   "Прибыль от продаж, ₽":r.result===null?null:r.result/100,"Выручка, ₽":r.income/100,"Прибыль за рассчитанные дни (предв.), ₽":r.knownDaily==null?null:r.knownDaily/100,
    "Реклама, ₽":-r.advertising/100,"ДРР, %":r.drr===null?null:r.drr*100,"Хранение, ₽":-r.storage/100,
    "Заказы, шт":r.orders,"Отмены, шт":r.cancelledTotal,"Выкупы, шт":r.buyouts,
    "Себестоимость, ₽":r.cogs===null?null:-r.cogs/100,"Себестоимость, ₽/шт":r.unitCost===null?null:r.unitCost/100,
