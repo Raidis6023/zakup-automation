@@ -48,17 +48,42 @@ export function observedCampaignMetrics<T extends MetricTotals<number|null> & {a
 // Only the documented campaign-level product report, not arbitrary SKU
 // rows. If the provider shape is unknown, fail closed and keep discovery
 // pending (or use the existing campaign list fallback).
-export function productCampaignReportIds(input:unknown,day?:string,trace?:Record<string,string|number>):string[]{
+export function productCampaignReportIds(input:unknown,day?:string,trace?:Record<string,string|number>,money?:{kind:"expense"|"product";paid?:Set<string>}):string[]{
+ const positive=new Set<string>(),unknownMoney=new Set<string>();
  const keep=new Set<string>(),active=new Set<string>(),missing=new Set<number>();
  let dateConflict=false;
  const dimensions=[
-  ["expense","spend","moneyspent","money spent","расход","расход руб","расход с ндс руб","расход р с ндс","расход руб с ндс","расход р"],
+  ["expense","spend","spent","cost","moneyspentwithvat","moneyspent","money spent","расход","расход руб","расход с ндс руб","расход р с ндс","расход руб с ндс","расход р"],
   ["views","impressions","показы"],["clicks","клики"],
   ["tocart","to cart","carts","в корзину","добавления в корзину"],
-  ["orders","заказы","заказы шт","продано товаров","заказано товаров"],["sales","revenue","выручка","выручка руб","выручка р","продажи в продвижении руб","продажи руб","сумма заказов руб"]
+  ["orders","заказы","заказы шт","продано товаров","заказано товаров"],["sales","revenue","ordersmoney","orders money","ordermoney","salesamount","sales amount","ordersamount","orders amount","ordersmoneyfrommodels","ordersmoneymodel","modelordersmoney","modelsmoney","models money","ordersmoneyfrommodel","ordersmoneyrub","soldamount","salesrub","продажи","продажи модели руб","выручка","выручка руб","выручка р","продажи в продвижении руб","продажи р","продажи с рекламы руб","сумма продаж руб","продажи руб","сумма заказов руб"]
  ];
  const observe=(id:string,fields:[string,unknown][])=>{
   if(!day){keep.add(id);return;}
+  if(money){
+   let cost=false,sales=false,noOrders=false,paid=false,invalid=false;
+   for(const [key,v] of fields){
+    const k=norm(key);
+    if(["date","day","дата","datefrom","dateto"].includes(k)){
+     const raw=String(v).trim();
+     const actual=raw.replace(/^(\d\d)\.(\d\d)\.(\d{4})$/,"$3-$2-$1");
+     if(actual!==day&&!actual.startsWith(day+"T"))dateConflict=true;
+    }
+    const i=dimensions.findIndex(names=>names.includes(k));
+    if(i!==0&&i!==5&&i!==4)continue;
+    const raw=String(v??"").replace(/[\s₽]/g,"").replace(",",".");
+    if(!/^-?\d+(?:\.\d+)?$/.test(raw)||!Number.isFinite(Number(raw))){
+     if(i!==4&&raw!==""&&raw!=="—"&&raw!=="-")invalid=true;
+     continue;
+    }
+    if(i===4){if(Number(raw)===0)noOrders=true;continue;}
+    if(i===0)cost=true;else sales=true;
+    if(Number(raw)>0)paid=true;
+   }
+   if(paid)positive.add(id);
+   else if(invalid||(!cost&&money.kind==="expense")||
+     (money.kind==="product"&&!sales&&!noOrders))unknownMoney.add(id);
+  }
   const seen=new Set<number>();
   let nonzero=false,wrongDay=false;
   for(const [key,v] of fields){
@@ -87,6 +112,15 @@ export function productCampaignReportIds(input:unknown,day?:string,trace?:Record
     trace.product_zero=ids.size-keep.size;
     trace.product_missing=[...missing].map(i=>["расходы","показы","клики","корзины","заказы","выручка"][i]).join(", ");
     trace.product_date_conflict=Number(dateConflict);
+  }
+  if(money){
+   const unknown=[...unknownMoney].filter(id=>!positive.has(id)&&!money.paid?.has(id));
+   if(trace){
+    trace.money_positive=positive.size;
+    trace.money_unknown=unknown.length;
+    trace.money_valid=Number(!dateConflict&&!unknown.length&&ids.size>0);
+   }
+   return dateConflict||unknown.length?[]:[...positive];
   }
   return result;
  };
@@ -130,7 +164,7 @@ export function productCampaignReportIds(input:unknown,day?:string,trace?:Record
     // Never use an ordinary product or SKU identifier as a campaign.
     if(row.sku!=null||row.nmId!=null||row.productId!=null)return [];
     const id=row.campaignId??row.campaign_id??row.campaignID??row['ID кампании']??row['Идентификатор кампании']??
-     (row.title!=null||row.name!=null||row.campaignName!=null||row.campaignTitle!=null||row['Название кампании']!=null?row.id:undefined);
+     ((money?.kind==="expense"&&(row.moneySpent!=null||row.money_spent!=null||row.expense!=null||row.spend!=null))||row.title!=null||row.name!=null||row.campaignName!=null||row.campaignTitle!=null||row['Название кампании']!=null?row.id:undefined);
     if(!validId(id))return [];
     ids.add(String(id));
     observe(String(id),Object.entries(row));
@@ -139,10 +173,35 @@ export function productCampaignReportIds(input:unknown,day?:string,trace?:Record
   }
   if(!value||typeof value!=="object")return [];
   const obj=value as Record<string,unknown>;
-  if(obj.error||obj.errors||obj.next||obj.hasNext===true||obj.has_next===true)return [];
-  const candidates=['rows','list','data','report','result','items','campaigns','content'].filter(k=>obj[k]!=null&&typeof obj[k]!=="number");
+  if(obj.error||obj.errors||obj.next||obj.hasNext===true||obj.has_next===true||obj.hasMore===true||obj.nextPageToken||obj.nextCursor)return [];
+  const candidates=['rows','list','data','report','result','items','campaigns','content','expenses','statistics'].filter(k=>obj[k]!=null&&typeof obj[k]!=="number");
   if(candidates.length!==1)return [];
+  if(money&&Array.isArray(obj[candidates[0]])&&Number(obj.totalCount??obj.total_count)>(obj[candidates[0]] as unknown[]).length)return [];
   value=obj[candidates[0]];
  }
  return [];
+}
+
+// Both expensive paths consume the same day-scoped money filter.
+// A failed aggregate report is retried, never replaced by a catalog scan.
+export async function dailyMoneySelection(day:string,request:(path:string)=>Promise<Response>,trace:Record<string,string|number>={}){
+ const query="?dateFrom="+day+"&dateTo="+day;
+ const expense=await (await request("/api/client/statistics/expense/json"+query)).json();
+ const check:Record<string,string|number>={};
+ const paid=productCampaignReportIds(expense,day,check,{kind:"expense"});
+ trace.expense_rows=check.product_total??0;
+ trace.expense_unknown=check.money_unknown??0;
+ if(!check.money_valid)return null;
+ trace.expense=paid.length;
+ for(const suffix of ["/json",""]){
+  const raw=await (await request("/api/client/statistics/campaign/product"+suffix+query)).text();
+  const product:Record<string,string|number>={};
+  const active=productCampaignReportIds(raw,day,product,{kind:"product",paid:new Set(paid)});
+  trace.product_rows=product.product_total??0;
+  trace.product_unresolved=product.money_unknown??0;
+  if(!product.money_valid)continue;
+  Object.assign(trace,product,{source:"money",product:product.product_total});
+  return {ids:[...new Set([...paid,...active])],product:active,paid,raw};
+ }
+ return null;
 }

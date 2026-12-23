@@ -69,6 +69,26 @@ function Action({children,icon,primary=false,compact=false,disabled=false,title,
     disabled={disabled} aria-description={title} aria-expanded={expanded} onClick={onClick}><GlyphIcon kind={icon}/><span>{children}</span></button>;
 }
 type SelectionPreview=Awaited<ReturnType<typeof import("../../api/agents/ozon-finance-ads/worker").previewOzonSelection>>;
+function OzonMoneyCheck(){
+ const [pending,setPending]=useState(false);
+ const [message,setMessage]=useState("");
+ async function run(){
+  setPending(true);
+  try{
+   const res=await fetch(endpoint+"?ozonMoney=1",{cache:"no-store"});
+   const {money:m}=await res.json();
+   if(!res.ok||!m)throw Error();
+   setMessage(day(m.day)+" · "+(m.selected?
+    "Утренний отбор — "+m.selected+". По отчёту расходов — "+m.paid+", дополнительно по товарному отчёту — "+m.extra+".":
+    "Отбор не подтверждён. Нужен повторный запрос. Строк расходов — "+m.expenseRows+", товарных кампаний — "+(m.productRows??"—")+", без подтверждения — "+m.unknown+"."));
+  }catch{setMessage("Не удалось получить сводные отчёты Ozon.");}
+  finally{setPending(false);}
+ }
+ return <div aria-live="polite">
+  <button type="button" disabled={pending} onClick={()=>void run()}>{pending?"Идёт проверка…":"Проверить утренний отбор"}</button>
+  <p>{message||"В утреннюю выгрузку попадают кампании с расходами или продажами больше нуля."}</p>
+ </div>;
+}
 function OzonSelection(){
  const [confirming,setConfirming]=useState(false);
  const [notice,setNotice]=useState("");
@@ -101,11 +121,12 @@ function OzonSelection(){
   <div className="scheduler-group-head"><h3>Ozon · отбор за вчера</h3>
    <button type="button" disabled={status==="busy"} onClick={()=>void check()}>{status==="busy"?"Проверяем…":"Проверить отбор Ozon"}</button></div>
   <div aria-live="polite">
+   <OzonMoneyCheck/>
    {notice&&<p>{notice}</p>}
    {status==="idle"&&!result&&!notice&&<p>Запрашивает сводный отчёт Ozon без изменения очереди.</p>}
    {status==="error"&&<p>Не удалось проверить отчёт Ozon. Очередь не изменена.</p>}
    {result&&<>
-    <p>{day(result.day)} · {result.selected===null?"Нужен повторный запрос расходов. Массовая очередь не создаётся.":<>Для новой очереди — {result.selected} кампаний. Источник — {result.expense?"отчёт расходов":"товарный отчёт"}.</>} В текущей очереди ничего не изменено.</p>
+    <p>{day(result.day)} · {result.selected===null?"Нужен повторный запрос расходов. Массовая очередь не создаётся.":<>Для ручной пересборки — {result.selected} кампаний. Источник — {result.expense?"отчёт расходов":"товарный отчёт"}.</>} В текущей очереди ничего не изменено.</p>
     <p>Товарный отчёт — {result.total}. Есть активность — {result.active}. Все показатели нулевые — {result.zero}. Требуют проверки — {result.unknown}.</p>
     {result.skipped!==null&&<p>Исключено из отбора — {result.skipped}. {result.expense===null?"Отчёт расходов недоступен.":"В отчёте расходов нет идентификаторов кампаний."}</p>}
     {result.missing&&<p>В части строк отсутствуют или не распознаны показатели — {result.missing}.</p>}

@@ -1,3 +1,4 @@
+import {dailyMoneySelection} from "../../../../lib/ozon/campaign-metrics";
 import {getPerformanceToken,PerformanceTokenFailure} from "@/lib/server/ozon-performance-token";
 import {createAdminClient} from '../../../../lib/supabase/admin';
 import {getOzonCredentials} from '../../../../lib/integrations/secrets';
@@ -44,37 +45,20 @@ export function campaignIdsFromReport(data:unknown):string[]{
  }
  walk(data);return [...ids];
 }
-async function knownCampaignIds(db:ReturnType<typeof createAdminClient>):Promise<string[]>{
- const ids=new Set<string>();
- const recent=await db.from('ozon_finance_ad_campaign_tasks').select('campaign_id')
-  .gte('day','2026-10-01').order('day',{ascending:false}).limit(2500);
- if(recent.error)throw recent.error;
- for(const row of recent.data??[])if(isId(String(row.campaign_id)))ids.add(String(row.campaign_id));
- const earlier=await db.from('ozon_finance_ad_sku_daily').select('campaign_id')
-  .gte('day','2026-10-01').order('day',{ascending:false}).limit(1500);
- if(earlier.error)throw earlier.error;
- for(const row of earlier.data??[])if(isId(String(row.campaign_id)))ids.add(String(row.campaign_id));
- return [...ids];
-}
-async function discoverCampaigns(db:ReturnType<typeof createAdminClient>,access:string,day:string):Promise<Discovery>{
- // This method does not consume Ozon Performance's asynchronous report quota,
- // unlike GET /api/client/campaign, which has recently returned HTTP 429.
- const url='https://api-performance.ozon.ru/api/client/statistics/campaign/product/json?dateFrom='+
-  encodeURIComponent(day)+'&dateTo='+encodeURIComponent(day);
- try{
-  const res=await fetch(url,{cache:'no-store',headers:{Authorization:'Bearer '+access,Accept:'application/json'},
-   signal:AbortSignal.timeout(22000)});
-  if(!res.ok)throw Error('campaign/product HTTP '+res.status+' '+(await res.text()).slice(0,130));
-  const raw=await res.json() as unknown;
-  const ids=campaignIdsFromReport(raw);
-  if(ids.length)return {ids,authoritative:true,note:'Статистика кампаний Ozon за '+day};
-  const backup=await knownCampaignIds(db);
-  return {ids:backup,authoritative:false,note:'Отчёт кампаний не вернул ID; используем исторический список ('+backup.length+')'};
- }catch(e){
-  const backup=await knownCampaignIds(db);
-  return {ids:backup,authoritative:false,note:'Не удалось получить актуальные ID: '+
-   (e instanceof Error?e.message:'неизвестно')+'; исторических: '+backup.length};
- }
+async function discoverCampaigns(access:string,day:string):Promise<Discovery>{
+ const selected=await dailyMoneySelection(day,async path=>{
+  const response=await fetch("https://api-performance.ozon.ru"+path,{cache:"no-store",
+   headers:{Authorization:"Bearer "+access},signal:AbortSignal.timeout(22000)});
+  if(!response.ok)throw Error("Ozon selection HTTP "+response.status);
+  return response;
+ });
+ if(!selected)return {ids:[],authoritative:false,note:"Нужны полные отчёты расходов и продаж за "+day};
+ // CPC accepts only product campaign IDs. The historical worker handles
+ // expense-only campaigns from other ad types.
+ const productIds=selected.raw.trim().startsWith("{")||selected.raw.trim().startsWith("[")?
+  campaignIdsFromReport(JSON.parse(selected.raw)):selected.product;
+ const money=new Set(selected.ids);
+ return {ids:productIds.filter(id=>money.has(id)),authoritative:true,note:"Расходы или продажи Ozon за "+day};
 }
 function normalize(entry:SourceRow,day:string):StoredRow{
  if(!entry||typeof entry!=='object')throw Error('Ozon CPC: некорректная строка');
@@ -112,7 +96,7 @@ export async function runDailySkuAdvertising(requestedDay?:string){
   const {performanceClientId:id,performanceClientSecret:secret}=await getOzonCredentials();
   if(!id||!secret)throw Error('Не заданы Performance Client ID/Secret');
   const access=await getPerformanceToken(id,secret);
-  const discovery=await discoverCampaigns(db,access,day);
+  const discovery=await discoverCampaigns(access,day);
   if(!discovery.ids.length)throw Error('Ozon CPC: не удалось определить ни одной кампании. '+discovery.note);
   const rows=new Map<string,StoredRow>(),invalidIds=new Set<string>();
   let requests=0,exhausted=false;
