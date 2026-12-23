@@ -47,6 +47,7 @@ async function run(){
     language sql as 'select null::text,null::text where false';
   `);
   await db.exec(sql("20261223153000_finance_attribution"));
+  await db.exec(sql("20261223173000_yandex_report_facts"));
   const prefix="select panda_sales_prefix('2026-11-27')";
   assert.deepEqual(await one(prefix),[]);
   await db.exec("insert into ozon_sales_sync_runs values ('2026-11-01','2026-11-28','success',28);insert into ozon_sales_daily select 1,'2026-11-01'::date+i,3,0,'c','c','{}' from generate_series(0,26) i");
@@ -135,6 +136,36 @@ async function run(){
   assert.equal(dec.rows[1].orderDate,'2026-12-01');
   assert.equal((await calc('2026-11-01','2026-12-22')).rows.length,2);
   assert.equal(line.orderDate,'2026-11-29');
+  const {orderFacts,cancellationShops,diagnoseDeliveries,saveMissingPrograms}=require('../lib/yandex/report-evidence.ts');
+  const raw={...line,reportBusiness:'333',reportShop:'88',reportProgram:'FBS'};
+  const cancelled={...raw,orderId:'102',status:'Отменён',orderDate:'2026-12-08',deliveryDate:undefined};
+  const {facts,programs}=orderFacts([raw,raw,cancelled],'333','2026-12-01','2026-12-20');
+  assert.deepEqual(programs,[{order_id:'101',program:'FBS'},{order_id:'102',program:'FBS'}]);
+  assert.deepEqual([...cancellationShops(facts,'333',new Set(['101','102'])).get('88')],['102']);
+  assert.equal(cancellationShops(facts,'444',new Set(['102'])).size,0);
+  const november=rows=>orderFacts(rows,'333','2026-11-01','2026-11-30');
+  assert.equal(november([raw,{...raw,reportProgram:'FBY'}]).programs.length,0);
+  assert.equal(november([{...raw,reportShop:undefined}]).programs.length,0);
+  assert.equal(november([line]).programs.length,0);
+  assert.throws(()=>november([{...raw,reportBusiness:'123'}]),/бизнес/);
+  const registry=new Map([['101','FBY']]);
+  const store={from:table=>({upsert:(values,opts)=>{
+   assert.equal(table,'yandex_finance_programs');assert.equal(opts.ignoreDuplicates,true);
+   let count=0;
+   for(const row of values)if(!registry.has(row.order_id)){registry.set(row.order_id,row.program);count++;}
+   return {count};
+  }})};
+  assert.equal(await saveMissingPrograms(store,programs),1);
+  assert.equal(await saveMissingPrograms(store,programs),0);
+  assert.equal(registry.get('101'),'FBY');
+  await db.query("update panda_ym_delivery_batches set order_facts=$1 where report_ref='manual'",[JSON.stringify(facts)]);
+  const audit=()=>one("select panda_ym_order_facts('2026-11-01','2026-11-30')");
+  assert.equal((await audit()).length,2);
+  await db.query("insert into panda_ym_delivery_batches values('next','2026-12-01','2026-12-21',now()+interval '1 day',$1,$2)",[JSON.stringify([raw]),JSON.stringify([facts[0]])]);
+  assert.equal((await audit()).length,1);
+  assert.equal((await calc('2026-11-01','2026-12-22')).rows.length,2);
+  assert.deepEqual(diagnoseDeliveries([raw,{...raw,article:'x'},cancelled,{...raw,orderId:'999'}],facts),
+    {absent:1,sku:1,status:1,date:0,other:1});
   const pending=()=>one("select count(*)::int from panda_unresolved_orders('2026-11-26','2026-11-27')");
   assert.equal(await pending(),1);
   await db.exec("insert into yandex_finance_programs values('111','FBY')");

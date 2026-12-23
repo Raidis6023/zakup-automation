@@ -243,6 +243,13 @@ export async function readFinance(from:string,to:string,scheme?:'fbo'|'fbs',adBa
   excludedAmount:audit.get(name)?.excludedRows?audit.get(name)!.excludedAmount:null,
   status:!audit.has(name)?'not_provided':audit.get(name)?.preserved?'preserved':'present'
  }));
- return {...result,rows,report,daily,dailyReconciled,sourceAudit,advertisingPartial,adReview,legacyDeliveries:delivery.legacy,
+ let deliveryIssues;
+ if(!scheme&&delivery.legacy){
+  const facts=await db.rpc('panda_ym_order_facts',{p_from:from,p_to:to});
+  if(facts.error)throw facts.error;
+  const {diagnoseDeliveries}=await import('./report-evidence');
+  deliveryIssues=diagnoseDeliveries(delivery.unmatched,facts.data);
+ }
+ return {...result,rows,report,daily,dailyReconciled,deliveryIssues,sourceAudit,advertisingPartial,adReview,legacyDeliveries:delivery.legacy,
   scheme:scheme??null,stockDate:stockAvailable?stockRun.data?.snapshot_date??null:null};
 }

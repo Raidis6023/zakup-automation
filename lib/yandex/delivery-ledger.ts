@@ -25,16 +25,16 @@ export function deliveryRows(lines:Line[]){
 export function projectDeliveries(lines:Line[],proof:Line[],from:string,to:string){
  const delivered=deliveryRows(proof);
  const known=new Set(delivered.map(key));
- let legacy=0;
+ const unmatched:Line[]=[];
  const rows=lines.filter(l=>{
   if(!isDelivery(l))return true;
   if(known.has(key(l)))return false;
-  if(l.orderDate>=from&&l.orderDate<=to)legacy++;
+  if(l.orderDate>=from&&l.orderDate<=to)unmatched.push(l);
   return true;
  });
  for(const l of delivered){
   const day=l.deliveryDate!;
   if(day>=from&&day<=to)rows.push({...l,orderDate:day,quantity:l.deliveredUnits!,amount:l.price*l.deliveredUnits!});
  }
- return {rows,legacy,delivered};
+ return {rows,legacy:unmatched.length,delivered,unmatched};
 }

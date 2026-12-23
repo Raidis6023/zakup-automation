@@ -1,12 +1,18 @@
+import {orderFacts,saveMissingPrograms} from './report-evidence';
 import {getIntegrationSecret} from '../integrations/secrets';
 import {parseOrderRows,readFinanceWorkbook} from './finance-parser';
 import {deliveryRows} from './delivery-ledger';
 type Db=ReturnType<typeof import('../supabase/admin').createAdminClient>;
 
-export async function refreshDeliveries(db:Db,to:string){
- const from=new Date(Date.parse(to)-84*86400000).toISOString().slice(0,10);
+export async function refreshDeliveries(db:Db,through:string,prior=false){
+ // Re-read the previous month separately to check older orders even if
+ // the provider returned a shortened or incomplete long report.
+ const month=Date.parse(through.slice(0,7)+'-01');
+ const to=prior?new Date(month-86400000).toISOString().slice(0,10):through;
+ const from=prior?to.slice(0,7)+'-01':new Date(Date.parse(to)-84*86400000).toISOString().slice(0,10);
  const jobs=await db.from('panda_ym_delivery_batches').select('report_ref,requested_at')
-  .eq('date_from',from).eq('date_to',to).order('requested_at',{ascending:false}).limit(1).maybeSingle();
+  .eq('date_from',from).eq('date_to',to)
+  .or('deliveries.is.null,order_facts.not.is.null').order('requested_at',{ascending:false}).limit(1).maybeSingle();
  if(jobs.error)throw jobs.error;
  const keys=[...new Set((await getIntegrationSecret('yandex_api_key_full')??'').split(/\r?\n/).map(k=>k.trim()).filter(Boolean))];
  if(keys.length!==1)throw Error('Missing key');
@@ -19,12 +25,16 @@ export async function refreshDeliveries(db:Db,to:string){
   if(data.status==='ERROR')throw Error('Invalid response');
   return data;
  }
- const job=jobs.data;
- if(!job||Date.now()-Date.parse(job.requested_at)>6*3600000){
+ async function cabinet(){
   const campaign=await getIntegrationSecret('yandex_campaign_id');
   if(!campaign||!/^\d+$/.test(campaign))throw Error('Missing campaign');
   const businessId=(await api('/v2/campaigns/'+campaign)).campaign?.business?.id;
   if(!businessId)throw Error('Missing business');
+  return businessId;
+ }
+ const job=jobs.data;
+ if(!job||Date.now()-Date.parse(job.requested_at)>6*3600000){
+  const businessId=await cabinet();
   const id=(await api('/v2/reports/united-orders/generate?format=FILE&language=RU',
     {businessId,dateFrom:from,dateTo:to})).result?.reportId;
   if(typeof id!=='string'||!id)throw Error('Missing report');
@@ -47,10 +57,13 @@ export async function refreshDeliveries(db:Db,to:string){
  const bytes=Buffer.from(await file.arrayBuffer());
  if(bytes.length>40*1024*1024)throw Error('Oversize');
  const {result}=parseOrderRows(readFinanceWorkbook(bytes,'orders'));
- const deliveries=deliveryRows(result);
+ const {facts,programs,conflicts}=orderFacts(result,String(await cabinet()),from,to);
+ if(!facts.length)throw Error('Missing order evidence');
+ const deliveries=deliveryRows(result.filter(l=>l.deliveryDate&&l.deliveredUnits&&l.orderDate<=to&&(l.orderDate>=from||l.deliveryDate>=from&&l.deliveryDate<=to)));
  if(!deliveries.length)throw Error('Empty report');
- const saved=await db.from('panda_ym_delivery_batches').update({deliveries})
+ const schemes=await saveMissingPrograms(db,programs);
+ const saved=await db.from('panda_ym_delivery_batches').update({deliveries,order_facts:facts})
   .eq('report_ref',job.report_ref).is('deliveries',null).select('report_ref').single();
  if(saved.error)throw saved.error;
- return {waiting:false,deliveries:deliveries.length};
+ return {waiting:false,deliveries:deliveries.length,schemes,conflicts};
 }

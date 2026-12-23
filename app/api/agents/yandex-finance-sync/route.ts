@@ -107,6 +107,9 @@ export async function POST(req:NextRequest){
       readFinanceWorkbook(binary,'orders'),
       missing=>{missingSheets=missing;}
      );
+     const {orderFacts,saveMissingPrograms}=await import('@/lib/yandex/report-evidence');
+     const evidence=orderFacts(lines,String(job.business_id),job.date_from,job.date_to);
+     await saveMissingPrograms(db,evidence.programs);
      const warning=missingSheets.length?'Предупреждение: ЯМ не включил листы услуг: '+missingSheets.map(name=>name.startsWith('Платное хранение')?'Платное хранение':name).join('; ')+'. Их суммы не подтверждены; проверьте источник.':null;
      if(warning)console.warn('[yandex-finance] '+warning);
      diagnosticStep='finance_staging';

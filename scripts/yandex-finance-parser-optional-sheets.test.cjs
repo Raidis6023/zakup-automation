@@ -240,3 +240,25 @@ const shiftedPhysical=parseWorkbooks(readFinanceWorkbook(brokenServiceBytes,'ser
 const transaction=shiftedPhysical.find(x=>x.source==='income');
 assert.equal(transaction.row,9);assert.equal(transaction.article,'SKU1');assert.equal(transaction.amount,30000);
 console.log('PASS Yandex XLSX broken dimension A1: actual ZIP XML, all detail rows, physical coordinates and identical amounts');
+
+{
+ const {parseOrderRows}=require('../lib/yandex/finance-parser.ts');
+ const {orderFacts}=require('../lib/yandex/report-evidence.ts');
+ const tab=orders.SheetNames[0];
+ const book={SheetNames:[tab],Sheets:{[tab]:sheet({
+   A1:'ID бизнес-аккаунта',C1:'ID магазинов',D1:'Модели работы',
+   H1:'Номер заказа',J1:'Дата оформления',L1:'Ваш SKU',M1:'Название товара',
+   N1:'Ваша цена за шт.',V1:'Передано в доставку',W1:'Доставлено или возвращено',
+   X1:'Дата доставки заказа',Y1:'Статус товара',
+   A2:333,C2:88,D2:'FBS',H2:'12345',J2:'2026-11-08',L2:'SKU1',M2:'Товар',
+   N2:100,V2:2,W2:1,X2:'2026-11-20',Y2:'Доставлен покупателю',
+ })}};
+ const {result}=parseOrderRows(book);
+ assert.equal(result[0].deliveredUnits,1);
+ assert.equal(result[0].reportShop,'88');
+ assert.deepEqual(orderFacts(result,'333','2026-11-12','2026-12-09').programs,[{order_id:'12345',program:'FBS'}]);
+ assert.equal(orderFacts(result,'333','2026-12-01','2026-12-09').programs.length,0);
+ assert.equal(parseOrderRows(orders).result[0].reportProgram,undefined);
+ book.Sheets[tab].B1={t:'s',v:'Модель работы'};
+ assert.equal(parseOrderRows(book).result[0].reportProgram,undefined);
+}

@@ -4,7 +4,7 @@ import {clearFinanceSeries} from "../../components/finance/finance-series-cache"
 import {invalidateReportView} from "../../manager/report-session";
 
 type Period={from:string;to:string};
-type Check=Period & {legacy:number;pending:number;rows:number;days:number;blocked:number;balanced:boolean;incompleteDays:number};
+type Check=Period & {legacy:number;issues?:{absent:number;sku:number;status:number;date:number;other:number};pending:number;rows:number;days:number;blocked:number;balanced:boolean;incompleteDays:number};
 const shift=(date:string,n:number)=>new Date(Date.parse(date)+n*86400000).toISOString().slice(0,10);
 export default function YandexHistory(){
  const [running,setRunning]=useState(false),[message,setMessage]=useState("");
@@ -26,11 +26,13 @@ export default function YandexHistory(){
   try{
    let deliveryInfo="";
    if(recent){
-    for(let i=0;;i++){
-     setMessage("Яндекс готовит отчёт о доставках · проверка "+(i+1));
-     const response=await request({deliveries:true});
+    for(const prior of [false,true])for(let i=0;;i++){
+     setMessage((prior?"Отдельно проверяем прошлый месяц":"Сверяем доставки и схемы")+" · запрос "+(i+1));
+     const response=await request({deliveries:true,prior});
      if(!response.waiting){
-      deliveryInfo=response.cached?"Даты доставок уже сохранены. ":"Подтверждено доставок "+response.deliveries+". ";
+      schemes+=response.schemes??0;
+      if(!prior)deliveryInfo=response.cached?"Отчёт уже сохранён. ":"Доставок в основном отчёте "+response.deliveries+". ";
+      if(response.conflicts)deliveryInfo+="Конфликтов схем "+response.conflicts+". ";
       break;
      }
      if(i>=30)throw Error("Яндекс ещё готовит отчёт. Повторите сверку позже.");
@@ -80,6 +82,6 @@ export default function YandexHistory(){
    {running&&<button type="button" onClick={()=>abort.current?.abort()}>Остановить</button>}
    <span role="status">{message}</span>
   </div>
-  {checks.map(c=><p key={c.to}>{c.from} — {c.to} · рассчитано {c.rows-c.blocked} из {c.rows} артикулов · ожидают подтверждения {c.pending} · без даты доставки {c.legacy} · {c.blocked||c.incompleteDays?"неполных дней "+c.incompleteDays:c.balanced?"итог совпал с суммой дней":"проверьте сумму по дням"}</p>)}
+  {checks.map(c=><p key={c.to}>{c.from} — {c.to} · рассчитано {c.rows-c.blocked} из {c.rows} артикулов · ожидают подтверждения {c.pending} · без даты доставки {c.legacy} · {c.blocked||c.incompleteDays?"неполных дней "+c.incompleteDays:c.balanced?"итог совпал с суммой дней":"проверьте сумму по дням"}{c.issues&&<><br/>В новом отчёте Яндекса · заказ не найден {c.issues.absent} · другой артикул {c.issues.sku} · другой статус {c.issues.status} · нет даты или количества {c.issues.date} · прочие расхождения {c.issues.other}</>}</p>)}
  </details>;
 }

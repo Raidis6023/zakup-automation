@@ -8,7 +8,7 @@ const reply=(body:object,status=200)=>Response.json(body,{status,headers:{'Cache
 
 // Called only after the same checks as other administrator scheduler commands.
 // Return coverage counts, not private order details, costs or financial amounts.
-export async function reconcileHistory(input:{deliveries?:boolean;recent?:boolean;from?:unknown;to?:unknown;after?:unknown}){
+export async function reconcileHistory(input:{deliveries?:boolean;prior?:boolean;recent?:boolean;from?:unknown;to?:unknown;after?:unknown}){
  const {from,to,after=''}=input;
  const yesterday=new Date(Date.now()+7*3600000-86400000).toISOString().slice(0,10);
  return exclusiveOperation('ym-cancellation-check',async()=>{
@@ -16,7 +16,7 @@ export async function reconcileHistory(input:{deliveries?:boolean;recent?:boolea
   try{
    if(input.deliveries===true){
     const {refreshDeliveries}=await import('@/lib/yandex/delivery-import');
-    return reply(await refreshDeliveries(db,yesterday));
+    return reply(await refreshDeliveries(db,yesterday,input.prior===true));
    }
    if(from===undefined&&to===undefined){
     const days:string[]=[];
@@ -44,10 +44,11 @@ export async function reconcileHistory(input:{deliveries?:boolean;recent?:boolea
     if(id)pending.add(id);
    }
    return reply({...batch,blocked:blocked.length,pending:pending.size,
-    legacy:report.legacyDeliveries,rows:report.rows.length,days:report.daily.length,balanced:report.dailyReconciled,
+    legacy:report.legacyDeliveries,issues:report.deliveryIssues,rows:report.rows.length,days:report.daily.length,balanced:report.dailyReconciled,
     incompleteDays:report.daily.filter(d=>d.result===null).length});
   }catch(e){
    const status=e instanceof Error?e.message.match(/^Яндекс Маркет · HTTP \d{3}$/)?.[0]:undefined;
+   if(input.deliveries===true&&status==='Яндекс Маркет · HTTP 429')return reply({waiting:true,limited:true});
    console.warn('[yandex] Сверка отмен',from,to,status??'Не завершена');
    return reply({error:(status??'Не удалось завершить сверку')+'. Полученные подтверждения сохранены. Повторите сверку.'},502);
   }

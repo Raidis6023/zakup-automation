@@ -191,7 +191,11 @@ function orderColumns(rs:Cells[]){
 
 export function parseOrderRows(orders:XLSX.WorkBook){
  const result:Line[]=[];const rs=rows(orders,orderSheet)[0],o=orderColumns(rs);
- const optional=(label:string)=>Object.keys(rs[o.start]).find(k=>normalizedHeader(rs[o.start][k])===label);
+ const optional=(...labels:string[])=>{
+  const found=Object.keys(rs[o.start]).filter(k=>labels.includes(normalizedHeader(rs[o.start][k])));
+  return found.length===1?found[0]:undefined;
+ };
+ const business=optional('id бизнес-аккаунта'),shop=optional('id магазинов','id магазина'),model=optional('модели работы','модель работы');
  const delivered=optional('дата доставки заказа'),units=optional('доставлено или возвращено');
  const orderDates=new Map<string,string>();
  for(const r of rs.slice(o.start+1)){
@@ -203,7 +207,10 @@ export function parseOrderRows(orders:XLSX.WorkBook){
   if(quantity!==null&&quantity<0)return fail('Отрицательное количество, строка '+row,{code:'NEGATIVE_QUANTITY',workbook:'orders',sheet:orderSheet,row,column:o.quantity,field:'quantity'});
   const deliveryDate=delivered?date(r[delivered]):'';
   const deliveredUnits=units?numeric(r[units]):null;
-  result.push({...(deliveryDate?{deliveryDate}:{}),...(deliveredUnits!=null?{deliveredUnits}:{}),source:'income',sheet:orderSheet,row,article,name:text(r[o.name]),orderId,orderDate:d,serviceDate:'',status:text(r[o.status]),quantity,price,amount:quantity===null?0:Math.round(price*quantity),allocation:'sku'});
+  const program=model?text(r[model]).toUpperCase():'';
+  const reportProgram=program==='FBY'||program==='FBS'?program:undefined;
+  result.push({...(business?{reportBusiness:text(r[business])}:{}),...(shop?{reportShop:text(r[shop])}:{}),
+   ...(reportProgram?{reportProgram}:{}),...(deliveryDate?{deliveryDate}:{}),...(deliveredUnits!=null?{deliveredUnits}:{}),source:'income',sheet:orderSheet,row,article,name:text(r[o.name]),orderId,orderDate:d,serviceDate:'',status:text(r[o.status]),quantity,price,amount:quantity===null?0:Math.round(price*quantity),allocation:'sku'});
  }
  return {result,orderDates};
 }

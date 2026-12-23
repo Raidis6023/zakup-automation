@@ -57,7 +57,22 @@ async function reconcile(db:Db,from:string,to:string,after:string,signal:AbortSi
     const programs=await savePrograms(db,{orders},requested);
     schemes+=programs.length;
     other+=programs.filter(row=>row.program!=='FBS').length;
-    for(const [shop,group] of groupFbsOrders(orders,requested)){
+    const groups=groupFbsOrders(orders,requested);
+    if(includePrograms){
+     // A closed shop can be missing in the current order API. Use the
+     // exact shop from the report only to request the cancellation stage.
+     const seen=new Set(orders.map(o=>String((o as {orderId?:unknown}).orderId)));
+     const absent=ids.filter(id=>!seen.has(id));
+     if(absent.length){
+      const facts=await db.rpc('panda_ym_order_facts',{p_from:from,p_to:to});
+      if(facts.error)throw facts.error;
+      const {cancellationShops}=await import('./report-evidence');
+      for(const [shop,extra] of cancellationShops(facts.data,business,new Set(absent))){
+       groups.set(shop,[...new Set([...(groups.get(shop)??[]),...extra])]);
+      }
+     }
+    }
+    for(const [shop,group] of groups){
      const stats=await readOrders(keys[0],'/v2/campaigns/'+shop+'/stats/orders',{orders:group.map(Number)},true,signal);
      const rows=stageEvidence(stats,group,business,shop);
      if(!rows.length)continue;
