@@ -2,7 +2,7 @@ import { finance,scopeFor } from "@/lib/workspace/policy";
 import {enotLinks,enotPrices,mergeEnotPrices} from "../../../../lib/enot-finance";
 import { invoiceVersion } from "../../../../lib/wb/invoice-versions";
 import { allocateInvoice, promotionAllocation, invoiceStart, accumulateMoney } from '../../../../lib/wb/invoice-allocation';
-import {advertisingWindowKey} from "@/lib/wb/advertising-recovery.mjs";
+import {advertisingWindowKey,billedSkuDays} from "@/lib/wb/advertising-recovery.mjs";
 import {auditFinanceIdentities} from "@/lib/wb/finance-cursor.mjs";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "../../../../lib/supabase/server";
@@ -242,7 +242,7 @@ export async function GET(request:NextRequest){
   // transfer hundreds of campaign checkpoints to the finance screen.
   const weightFrom=daily.reduce((start,d)=>invoiceStart(d.day)<start?invoiceStart(d.day):start,from);
   const [scheduledJobs,adSnapshots,storageSnapshots,advertisingJob]=await Promise.all([
-   db.from('wb_sync_state').select('sync_key,stage,updated_at')
+   db.from('wb_sync_state').select('sync_key,stage,updated_at,last_message')
     .gte('sync_key',advertisingWindowKey(from,from)).lte('sync_key',advertisingWindowKey(to,to))
     .order('updated_at',{ascending:false}),db.from('wb_finance_ad_snapshots').select('snapshot_day').gte('snapshot_day',weightFrom).lte('snapshot_day',to),db.from('wb_finance_storage_snapshots').select('snapshot_day').gte('snapshot_day',from).lte('snapshot_day',to),db.from('wb_sync_state').select('sync_key,stage,last_message,last_http_status,updated_at').in('sync_key',['wb_ad_fullstats_progress','wb_ad_fullstats_recent_progress'])]);if(adSnapshots.error)throw adSnapshots.error;if(storageSnapshots.error)throw storageSnapshots.error;if(advertisingJob.error)throw advertisingJob.error;
   const weightedAds=await readPages<{snapshot_day:string;campaign_id:number;nm_id:number;spend:number;views:number;clicks:number;orders:number;sum_price:number;payload:Record<string,unknown>|null}>(async(a,b)=>{const q=await db.from('wb_finance_ad_daily').select('snapshot_day,campaign_id,nm_id,spend,views,clicks,orders,sum_price,payload').gte('snapshot_day',weightFrom).lte('snapshot_day',to).order('snapshot_day').order('campaign_id').order('nm_id').range(a,b);return {data:q.data,error:q.error};});
@@ -253,6 +253,7 @@ export async function GET(request:NextRequest){
    const d=String(o.order_date??'').slice(0,10),current=ordersByDay.get(d)??{all:0,byNm:{}};
    current.all++;const key=String(o.nm_id);current.byNm[key]=(current.byNm[key]??0)+1;ordersByDay.set(d,current);
   }
+  const billedDays=scheme?new Set<string>():billedSkuDays(daily.map(d=>d.day),scheduledJobs.data??[],ads);
   const adCoveredDays=new Set((adSnapshots.data??[]).map(row=>row.snapshot_day));
   for(const row of daily){
    const source=ordersByDay.get(row.day);
@@ -384,7 +385,7 @@ export async function GET(request:NextRequest){
   const adProgress:Record<string,unknown>=useScheduled?{}:relevantAdJobs[0]?.progress??{};
   const stage=adsComplete?'complete':useScheduled||adItems.length?'partial':selectedAdJob?.stage??'not_started';
    return NextResponse.json({ok:true,from,to,ad_allocation:promotion.state,allocation_version_saved:versionSaved,finance_missing_days:financeMissingDays,finance_covered_days:coveredDays.size,scheme:scheme??null,unallocated,unallocated_financial:round((unallocatedFinancial?.preliminary_result??0)+attributedAd+attributedStorage),pending_allocation:{advertising:pendingAd,storage:pendingStorage},attributed:{advertising:round(attributedAd),storage:round(attributedStorage),storage_method:'invoice_weighted_by_paid_storage_nm_id'},ad_sync:{stage,last_error:adProgress.last_error??null,processed:adProgress.next??0,total:Array.isArray(adProgress.ids)?adProgress.ids.length:0,updated_at:selectedAdJob?.updated_at??null,from:adProgress.from??null,to:adProgress.to??null,unconfirmed:Array.isArray(adProgress.deferred)?adProgress.deferred.length:0,reconciliation:adProgress.reconciliation??null},promotion_actual:round(bookedPromo),advertising_booked:!scheme&&!financeMissingDays.length?round(bookedPromo):null,other_deductions:round(otherDeductions),financial_rows:financialLines.length,finance_identity_audit:auditFinanceIdentities(lines),daily,rows:allocatedRows,
-    ads:{items:adItems,campaigns:new Set(ads.map(x=>x.campaign_id)).size,coverage:scheme?'not_attributed':adsComplete?'cached_complete':adItems.length?'cached_partial':'not_loaded',warning:scheme?'Не связанные с SRID рекламные списания исключены.':adsComplete?null:'Реклама загружена не за все дни выбранного периода.'},
+    ads:{items:adItems,campaigns:new Set(ads.map(x=>x.campaign_id)).size,coverage:scheme?'not_attributed':adsComplete?'cached_complete':adItems.length?'cached_partial':'not_loaded',warning:scheme?'Не связанные с SRID рекламные списания исключены.':adsComplete?null:'Кампании со списаниями сверены по артикулам за '+billedDays.size+' из '+daily.length+' дн. Статистика всех кампаний неполная.'},
     orders:{rows:orders.length,coverage:ordersComplete?'cached_partial':'not_loaded'},storage:{rows:storage.length,coverage:storageComplete?'cached_complete':storage.length?'cached_partial':'not_loaded'},
     coverage:{finance:financeMissingDays.length?'cached_partial':'cached_complete',advertising:adsComplete?'cached_complete':adItems.length?'cached_partial':'not_loaded',paid_storage:storageComplete?'cached_complete':storage.length?'cached_partial':'not_loaded',orders:ordersComplete?'cached_partial':'not_loaded',advertising_actual_charges:'not_loaded'},
     cache:{status:financeMissingDays.length?'partial':'complete',runDay:latest?.run_day??null,from:from,to:to,completedAt:latest?.completed_at??null,rowsSaved:lines.length},

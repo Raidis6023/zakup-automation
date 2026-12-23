@@ -2,7 +2,7 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {PGlite} from "@electric-sql/pglite";
-import {advertisingWindowKey} from "../lib/wb/advertising-recovery.mjs";
+import {advertisingWindowKey,billedSkuDays} from "../lib/wb/advertising-recovery.mjs";
 import {planHistory,historyChanges,runHistoryBatches,dayMetrics,unverifiedCampaigns,
   nextHistoryDay,historyDates,selectHistoryWindow} from "../lib/wb/advertising-history.mjs";
 import {wbBackgroundDeadline,wbBackgroundDue} from "../infra/scheduler/status.mjs";
@@ -168,4 +168,40 @@ test("Postgres: baseline, immutable raw ledger, versioning, rollback, replay and
     await db.exec("set role authenticated");
     await assert.rejects(save(changes),/permission denied/);
   }finally{await db.close();}
+});
+
+test("28 billed days verified independently of missing background stats, without manufacturing snapshots",()=>{
+  const states=days.map(day=>asState(entry(day,[1,2],{stats:{1:15},rows_saved:2,deferred:[2],
+    ledger_check:{reason:"OK",at:stamp,accepted:1,rejected:0}})));
+  const rows=days.flatMap(snapshot_day=>[1,2].map(nm_id=>({snapshot_day,campaign_id:1,nm_id,spend:7.5})));
+  const later=now+86400000;
+  assert.equal(billedSkuDays(days,states,rows,later).size,28);
+  assert.equal(billedSkuDays(days,states,rows.slice(1),later).size,27);
+  assert.equal(billedSkuDays(days,states,[...rows,rows[0]],later).size,27);
+  for(const patch of [{deferred:[1,2]},{ledger_check:{rejected:1}},{stats:{1:16}},{ledger_at:"2026-01-01"},{excluded:[1]}]){
+    const cp={...JSON.parse(states[0].last_message),...patch};
+    assert.equal(billedSkuDays([first],[asState({key:states[0].sync_key,progress:cp})],rows,later).size,0);
+  }
+});
+
+test("invalid v4 metrics cannot discard a valid billed peer, repeated priority misses use a single day",()=>{
+  const plan=planHistory([entry(first)],new Set([1,2]),[],now);
+  const [result]=historyChanges(plan,{rows:[row(first),row(first,2,-1)]},now);
+  assert.deepEqual(result.progress.deferred,[2]);
+  assert.equal(result.progress.stats[1],15);
+  const retry=planHistory([first,last].map(d=>entry(d,[1,2],{attempts:{1:3},priority_ids:[1]})),new Set([1,2]),[],now);
+  assert.deepEqual([retry.ids,retry.from,retry.to,retry.targets.length],[[1],first,first,1]);
+  assert.deepEqual(historyChanges(retry,{rows:[]},now)[0].progress.deferred,[1,2]);
+});
+
+test("stalled background reports probe just one day without inventing zeros on adjacent dates",()=>{
+  const entries=[first,last].map(d=>entry(d,[1,2],{attempts:{2:7},versions:{2:"v4"},
+    priority_ids:[1],stats:{1:15},deferred:[2]}));
+  const plan=planHistory(entries,new Set([1,2]),[],now);
+  assert.deepEqual([plan.version,plan.from,plan.to,plan.ids],["v3",first,first,[2]]);
+  const changes=historyChanges(plan,[{advertId:2,sum:0,days:[]}],now);
+  assert.equal(changes.length,1);
+  assert.equal(changes[0].progress.stats[2],0);
+  assert.deepEqual(entries[1].progress.deferred,[2]);
+  assert.deepEqual(historyChanges(plan,[],now)[0].progress.deferred,[2]);
 });

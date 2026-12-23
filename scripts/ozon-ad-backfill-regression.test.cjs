@@ -164,6 +164,37 @@ assert.deepEqual(productCampaignReportIds({rows:[{campaignId:'12345'},{id:'12346
 assert.deepEqual(productCampaignReportIds({contentType:'text/csv',content:'ID кампании;Название кампании;Расход\n12345;CPC;1,50'}),['12345']);
 assert.deepEqual(productCampaignReportIds({rows:[{campaignId:'12345'},{sku:'12346',id:'12346'}]}),[]);
 assert.deepEqual(productCampaignReportIds({rows:[{campaignId:'12345'}],next:'more'}),[]);
+const scopedDay="2026-12-07";
+const emptyMetrics={expense:"0,00",views:0,clicks:"0",toCart:0,orders:0,sales:"0.00"};
+const productRows=Array.from({length:1000},(_,i)=>({...emptyMetrics,campaignId:String(10000+i)}));
+productRows[1].orders=1;
+productRows[2].expense="1,35";
+delete productRows[3].sales;
+productRows[4].toCart=null;
+productRows[5].date="2026-12-06";
+productRows[6].models=1;
+const productTrace={};
+assert.deepEqual(productCampaignReportIds({rows:productRows},scopedDay,productTrace),["10001","10002","10003","10004","10005","10006"]);
+assert.equal(productTrace.product_zero_skipped,994);
+assert.equal(productCampaignReportIds({rows:productRows}).length,1000);
+assert.deepEqual(productCampaignReportIds({rows:[productRows[0]]},scopedDay),["10000"]);
+assert.deepEqual(productCampaignReportIds({rows:[productRows[0],productRows[1],{...productRows[0],clicks:1}]},scopedDay),["10000","10001"]);
+assert.deepEqual(productCampaignReportIds("ID кампании;Расход;Показы;Клики;В корзину;Заказы;Выручка\n12345;0;0;0;0;0;0\n12346;0;0;0;0;1;0",scopedDay),["12346"]);
+const prioritySource=src.slice(src.indexOf('let batch=(batchResult.data'),src.indexOf('if(!batch.length)throw new Error("Pending batch disappeared")'));
+const priorityCode=ts.transpileModule('async function prioritize(db,batchResult,scheduled,forceSingle,task,selected){'+prioritySource+'return batch}',{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
+const prioritize=new Function(priorityCode+';return prioritize')();
+async function testPriority(){
+ const original=Array.from({length:10},(_,id)=>({id,campaign_id:String(10000+id)}));
+ const active=[original[8],{id:999,campaign_id:"10999"}];
+ const db={from(table){return {select(){return this},eq(){return this},order(){return this},is(){return this},
+   in(k,ids){assert.deepEqual(ids,["10008","10999"]);return this},limit(){return {data:active}}}}};
+ const task={day:scopedDay,date_to:scopedDay};
+ const batch=await prioritize(db,{data:original},true,false,task,{id:1});
+ assert.deepEqual(batch.map(t=>t.id),[8,999,0,1,2,3,4,5,6,7]);
+ assert.deepEqual(await prioritize(null,{data:original},true,true,task,{}),original);
+ assert.deepEqual(await prioritize(null,{data:original},true,false,{...task,date_to:"2026-12-08"},{}),original);
+}
+testPriority().catch(error=>{console.error(error);process.exitCode=1;});
 const discoveryBegin=src.indexOf('function campaignIds('),discoveryEnd=src.indexOf('async function storeTasks',discoveryBegin);
 assert(discoveryBegin>=0&&discoveryEnd>discoveryBegin);
 const discoveryCode=ts.transpileModule(src.slice(discoveryBegin,discoveryEnd),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
@@ -214,7 +245,7 @@ const statusRow={status:"complete",rows_saved:83,checked_at:"2026-12-09T22:00:00
 assert.deepEqual(confirmedDailyCpc(statusRow,ozDay,ozTime),{day:ozDay,state:"verified",rows_saved:83,source:"cpc_sku_current"});
 for(const invalid of [{...statusRow,status:"failed"},{...statusRow,rows_saved:0},{...statusRow,checked_at:"2026-12-09T20:59:59Z"},{...statusRow,checked_at:"2026-12-10T03:00:00Z"}])assert.equal(confirmedDailyCpc(invalid,ozDay,ozTime),null);
 assert.equal(confirmedDailyCpc({...statusRow,status:"empty",rows_saved:0},ozDay,ozTime).rows_saved,0);
-for(const [age,minutes] of [[0,3],[14,3],[15,10],[59,10],[60,30],[179,30],[180,60],[300,60]]){
+for(const [age,minutes] of [[0,1],[9,1],[10,3],[14,3],[15,10],[59,10],[60,30],[179,30],[180,60],[300,60]]){
  const check=liveReportPolling(new Date(ozTime-age*60000).toISOString(),undefined,ozTime);
  assert.equal(check.waitMinutes,age);assert.equal(check.delay,minutes*60000);
 }
