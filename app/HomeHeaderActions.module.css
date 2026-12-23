@@ -1436,3 +1436,15 @@
     flex: 1;
   }
 }
+.clearNotifications {
+  color: var(--ws-text);
+  border: 1px solid var(--ws-border);
+  border-radius: 8px;
+  background: var(--ws-surface);
+  padding: 5px 10px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.clearNotifications:hover:enabled { border-color: var(--ui-theme-primary); }
+.clearNotifications:disabled { opacity: .5; cursor: default; }

@@ -1231,6 +1231,7 @@ export default function WorkspaceShell({
         }
 
       </aside>
+      {!sandbox && <MessengerToast sidebarRef={sidebarRef} toast={messengerNotifications.toast} dismiss={messengerNotifications.dismiss} />}
 
       {mobileMenuOpen && (
         <button
@@ -1263,10 +1264,7 @@ export default function WorkspaceShell({
                 sandbox ? { ...item, href: linkTo(item.href) } : item)} />
             )}
           </div>
-          {sandbox ? <SandboxHeader /> : <>
-            <HomeHeaderActions />
-            <MessengerToast toast={messengerNotifications.toast} dismiss={messengerNotifications.dismiss} />
-          </>}
+          {sandbox ? <SandboxHeader /> : <HomeHeaderActions />}
 
         </header>
 

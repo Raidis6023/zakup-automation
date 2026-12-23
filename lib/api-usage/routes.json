@@ -54,6 +54,7 @@
   "/api/china/wb-order-feed-sync": ["GET"],
   "/api/china/wb-order-feed-sync-evening": ["GET"],
   "/api/china/wb-order-feed-sync-late": ["GET"],
+  "/api/home/clear-notifications": ["POST"],
   "/api/home/sync-notifications": ["GET"],
   "/api/internal/marketplace-cover-cron": ["GET"],
   "/api/internal/scheduler-diagnostics": ["GET","POST"],

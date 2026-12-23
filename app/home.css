@@ -2814,6 +2814,9 @@ html[data-theme="dark"] .home-header-sync-notification--marketplace.home-header-
 /* Compact bell notifications only. Keep messages readable, preserve status
    colors, row navigation and a separate accessible dismiss hit target. */
 .home-shell .home-bell-popup .home-popup-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   padding: 10px 14px;
 }
 .home-shell .home-bell-popup .home-notifications-list {

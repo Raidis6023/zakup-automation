@@ -168,8 +168,8 @@ export default function EmeraldSidebarIcon({ kind }: { kind: Kind }) {
   if (kind === "references") {
     return (
       <svg className="emerald-sidebar-glyph" viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M6 24.5v-17A3.5 3.5 0 0 1 9.5 4H25v17H9.5a3.5 3.5 0 0 0 0 7H25M23 21v7" />
-        <path d="M11 9h9M11 13h6" />
+        <path d="M25 5H10a4 4 0 0 0-4 4v15a3 3 0 0 0 3 3h16V5Z" />
+        <path d="M6 24a3 3 0 0 1 3-3h16M11 5v16M15 10h6M15 14h4" />
       </svg>
     );
   }
