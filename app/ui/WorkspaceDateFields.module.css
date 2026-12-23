@@ -146,6 +146,19 @@
 
 .trigger.inlineDate:hover:not(:disabled) { color: var(--ws-blue); }
 
+.trigger.rangeTrigger {
+  width: auto;
+  justify-content: center;
+  background: var(--ws-surface);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  border-radius: var(--ui-control-radius, 9px);
+}
+.trigger.rangeTrigger:hover:not(:disabled), .trigger.rangeTrigger[aria-expanded="true"] {
+  color: var(--ui-theme-accent);
+  border-color: var(--ui-theme-primary);
+  background: var(--ui-theme-selection);
+}
 .rangeMonths { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
 .rangeMonths .monthHeader { margin-bottom: 4px; }
 .rangeMonths .arrow:disabled { opacity: .3; cursor: default; }

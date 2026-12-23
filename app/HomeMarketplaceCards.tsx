@@ -7,7 +7,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import { todayKrasnoyarsk } from "./ui/WorkspaceDateFields";
-import HomePeriodPicker from "./HomePeriodPicker";
+import PeriodPicker from "./ui/PeriodPicker";
 import { initialPeriods, restorePeriods, useHomeReports } from "./home-finance";
 import { periodError, shift, type Period } from "./manager/report";
 import WorkspaceMarketplaceLogo from "./WorkspaceMarketplaceLogos";
@@ -431,7 +431,7 @@ export default function HomeMarketplaceCards({ yesterday: serverYesterday, acces
                 onPointerCancel={endDrag}
               >
                 {brand}
-                <HomePeriodPicker key={yesterday} label={metric.title} period={period} yesterday={yesterday}
+                <PeriodPicker variant="card" key={yesterday} label={metric.title} period={period} yesterday={yesterday}
                   disabled={!ready || !!accessError} onChange={range => changePeriod(id, range)} />
               </div>
               <div className="home-marketplace-card-metrics" aria-live="polite">

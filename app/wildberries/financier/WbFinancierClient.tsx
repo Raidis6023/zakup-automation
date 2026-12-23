@@ -5,6 +5,7 @@ import {useWork} from "@/app/WorkAccess";
 import { displayNumber } from "@/lib/number-display";
 import {useFinanceState,useInitialReport} from '../../components/finance/finance-view';
 import { DateField } from "@/app/ui/WorkspaceDateFields";
+import PeriodPicker from "@/app/ui/PeriodPicker";
 import { FINANCE_TARIFF_EFFECTIVE_FROM } from "@/lib/finance-tariff-date";
 import FinanceDynamics from "../../components/finance/FinanceDynamics";
 import FinancePanel from '../../components/finance/FinancePanel';
@@ -74,7 +75,8 @@ export default function WbFinancierClient(){
 
 const [reportCache]=useState(()=>new Map<string,{at:number;data:Data}>());
 const [data,setData]=useFinanceState<Data|null>("report",null);
-const [from,setFrom]=useState(()=>data?.from??day(-7)),[to,setTo]=useState(()=>data?.to??day(-1));
+const [period, setPeriod] = useState(() => ({ from: data?.from ?? day(-7), to: data?.to ?? day(-1) }));
+const { from, to } = period;
 const [retryAt,setRetryAt]=useState(""),[now,setNow]=useState(Date.now());
 useEffect(()=>{const id=setInterval(()=>setNow(Date.now()),1000);return ()=>clearInterval(id);},[]);
 const blocked=Boolean(retryAt&&Date.parse(retryAt)>now);
@@ -247,8 +249,8 @@ function exportMissingData(){
 return <div className="ozf-layout">
 <section className="ozf-panel">
 <div className="ozf-filters">
-<label>С даты <DateField  value={from} onChange={e=>setFrom(e.target.value)} /></label>
-<label>По дату включительно <DateField  value={to} onChange={e=>setTo(e.target.value)} /></label>
+<label>Период<PeriodPicker label="Финансы Wildberries" period={period} yesterday={day(-1)}
+  maxDate={day(0)} disabled={busy} onChange={setPeriod} /></label>
 <label>КМ <select disabled><option>Все КМ · справочник ожидается</option></select></label>
 <button className="ozf-btn ozf-primary" disabled={busy||blocked} onClick={()=>void load()}>{busy?"Загружаем...":blocked?"Лимит WB · ожидание":"Сформировать"}</button>
 <button className="ozf-btn" disabled={busy||blocked} onClick={()=>void load(true)}>Обновить отчёт</button>
