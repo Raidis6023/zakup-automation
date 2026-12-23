@@ -49,7 +49,8 @@ export function observedCampaignMetrics<T extends MetricTotals<number|null> & {a
 // rows. If the provider shape is unknown, fail closed and keep discovery
 // pending (or use the existing campaign list fallback).
 export function productCampaignReportIds(input:unknown,day?:string,trace?:Record<string,string|number>):string[]{
- const keep=new Set<string>();
+ const keep=new Set<string>(),active=new Set<string>(),missing=new Set<number>();
+ let dateConflict=false;
  const dimensions=[
   ["expense","spend","moneyspent","money spent","расход","расход руб","расход с ндс руб","расход р с ндс","расход руб с ндс","расход р"],
   ["views","impressions","показы"],["clicks","клики"],
@@ -59,20 +60,34 @@ export function productCampaignReportIds(input:unknown,day?:string,trace?:Record
  const observe=(id:string,fields:[string,unknown][])=>{
   if(!day){keep.add(id);return;}
   const seen=new Set<number>();
+  let nonzero=false,wrongDay=false;
   for(const [key,v] of fields){
    const k=norm(key);
-   if(["date","day","дата"].includes(k)&&v!==day){keep.add(id);return;}
+   if(["date","day","дата"].includes(k)&&v!==day){wrongDay=true;dateConflict=true;keep.add(id);}
    const i=dimensions.findIndex(names=>names.includes(k));
    if(i<0&&!/^(model|модел)|заказы модели|продажи модели/.test(k))continue;
-   if(v!==0&&!(typeof v==="string"&&/^0+(?:[.,]0+)?$/.test(v.trim()))){keep.add(id);return;}
+   if(v!==0&&!(typeof v==="string"&&/^0+(?:[.,]0+)?$/.test(v.trim()))){
+    keep.add(id);
+    if(i>=0&&(typeof v==="number"||typeof v==="string")&&/^\d+(?:[.,]\d+)?$/.test(String(v).trim())&&Number(String(v).replace(",","."))>0)nonzero=true;
+   }
    if(i>=0)seen.add(i);
   }
-  if(seen.size!==dimensions.length)keep.add(id);
+  if(nonzero&&!wrongDay)active.add(id);
+  if(seen.size!==dimensions.length){
+    keep.add(id);
+    dimensions.forEach((_,i)=>{if(!seen.has(i))missing.add(i);});
+  }
  };
  const selected=(ids:Set<string>)=>{
   // Never publish an empty day from a discovery report alone.
   const result=keep.size?[...ids].filter(id=>keep.has(id)):[...ids];
-  if(trace){trace.product_total=ids.size;trace.product_zero_skipped=ids.size-result.length;}
+  if(trace){
+    trace.product_total=ids.size;trace.product_zero_skipped=ids.size-result.length;
+    trace.product_active=active.size;trace.product_unknown=keep.size-active.size;
+    trace.product_zero=ids.size-keep.size;
+    trace.product_missing=[...missing].map(i=>["расходы","показы","клики","корзины","заказы","выручка"][i]).join(", ");
+    trace.product_date_conflict=Number(dateConflict);
+  }
   return result;
  };
  const validId=(x:unknown)=>typeof x==="string"&&/^\d{4,20}$/.test(x)||typeof x==="number"&&Number.isSafeInteger(x)&&x>=1000;

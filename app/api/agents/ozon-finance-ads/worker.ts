@@ -210,6 +210,29 @@ async function discoverCampaigns(auth:string,job:Job,scheduled=false,trace:Recor
  }
  throw new Error("Campaign list has more than 3000 entries; incomplete");
 }
+// Manual admin check. No queue writes, report generation or task changes.
+export async function previewOzonSelection(day:string){
+ const auth=await token();
+ const trace:Record<string,string|number>={};
+ const query="?dateFrom="+encodeURIComponent(day)+"&dateTo="+encodeURIComponent(day);
+ let expense:number|null=null;
+ try{
+  expense=campaignIds(await (await api(auth,"/api/client/statistics/expense/json"+query)).json()).length;
+ }catch(error){if(error instanceof PerformanceLimit)throw error;}
+ for(const suffix of ["/json",""]){
+  try{
+   const report=await api(auth,"/api/client/statistics/campaign/product"+suffix+query);
+   const ids=productCampaignReportIds(await report.text(),day,trace);
+   if(!ids.length)continue;
+   return {day,expense,selected:expense||ids.length,total:Number(trace.product_total),
+    active:Number(trace.product_active),unknown:Number(trace.product_unknown),zero:Number(trace.product_zero),
+    skipped:expense?null:Number(trace.product_zero_skipped),missing:String(trace.product_missing),
+    dateConflict:!!trace.product_date_conflict};
+  }catch(error){if(error instanceof PerformanceLimit)throw error;}
+ }
+ throw Error("OZON_PRODUCT_UNAVAILABLE");
+}
+
 async function storeTasks(db:Db,job:Job,auth:string,scheduled=false){
  const trace:Record<string,string|number>={};
  const campaigns=await discoverCampaigns(auth,job,scheduled,trace);
