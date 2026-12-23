@@ -81,19 +81,40 @@ export function cancellationShops(facts:Fact[],business:string,requested:Set<str
 
 // Evidence applies to one order line only. W can also contain returns.
 // Do not infer a stage from a planned shipment date or a blank quantity.
-export function confirmedShipments(facts:Fact[],orders:{order_id:string;order_date:string;article:string;quantity:number}[]){
+type PackingOrder={order_id:string;order_date:string;article:string;quantity:number};
+type ProductLink={offer_id:string;master_code:string|null};
+export function confirmedShipments(facts:Fact[],orders:PackingOrder[],links:ProductLink[]=[]){
  const key=(id:string,sku:string)=>JSON.stringify([String(id),sku]);
+ // A renamed SKU can bridge two reports only for a one-line order.
+ // Shared ENOTs never authorize matching different orders or splitting a quantity.
+ const codes=new Map<string,string>();
+ for(const {offer_id,master_code} of links){
+  if(!master_code?.trim())continue;
+  codes.set(offer_id,codes.has(offer_id)&&codes.get(offer_id)!==master_code?'':master_code);
+ }
+ const onlyFact=new Map<string,Fact|null>();
+ const counts=new Map<string,number>();
+ for(const o of orders){
+  const id=String(o.order_id);
+  counts.set(id,(counts.get(id)??0)+1);
+ }
  const unique=new Map<string,Fact|null>();
  const shops=new Map<string,string>();
  for(const f of facts){
   const k=key(f.id,f.sku);
+  onlyFact.set(f.id,onlyFact.has(f.id)?null:f);
   unique.set(k,unique.has(k)?null:f);
   const scope=f.business+'/'+f.shop+'/'+f.program;
   shops.set(f.id,shops.has(f.id)&&shops.get(f.id)!==scope?'':scope);
  }
  const seen=new Set<string>(),confirmed=new Set<string>();
  for(const o of orders){
-  const k=key(o.order_id,o.article),f=unique.get(k);
+  const id=String(o.order_id),k=key(id,o.article);
+  let f=unique.get(k);
+  if(!unique.has(k)&&counts.get(id)===1){
+   const candidate=onlyFact.get(id),code=codes.get(o.article);
+   if(candidate&&code&&codes.get(candidate.sku)===code)f=candidate;
+  }
   if(seen.has(k)){confirmed.delete(k);continue;}
   seen.add(k);
   if(!f||!shops.get(f.id)||f.program!=='FBS'||!safeId(f.business)||!safeId(f.shop)||!safeId(f.id)||

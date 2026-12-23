@@ -304,6 +304,23 @@ test("ЯМ · упаковка только по подтверждённой п
   assert.equal(calc([{...shipped,status:"CANCELLED_IN_PROCESSING"}]).packing,0);
 });
 
+test("ЯМ · переименование SKU не теряет невыкуп FBS только при однозначном ЕНОТ",()=>{
+  const {confirmedShipments}=require("../lib/yandex/report-evidence");
+  const order={order_id:"123",article:"old",quantity:1,order_date:period.from};
+  const fact={id:"123",business:"2",shop:"3",sku:"new",day:period.from,program:"FBS",transferred:1,status:"Невыкуп передан вам"};
+  const links=["old","new"].map(offer_id=>({offer_id,master_code:"code"}));
+  const matches=(facts,orders=[order],codes=links)=>confirmedShipments(facts,orders,codes)("123","old");
+  assert.ok(matches([fact]));
+  assert.ok(!matches([fact],[order],[]));
+  assert.ok(!matches([fact],[order],[links[0],{...links[1],master_code:"different"}]));
+  assert.ok(!matches([fact],[order],[...links,{...links[1],master_code:"different"}]));
+  assert.ok(!matches([fact],[order,{...order,article:"new"}]));
+  assert.ok(!matches([fact,{...fact,sku:"another"}]));
+  for(const change of [{transferred:2},{program:"FBY"},{day:period.to},{shop:""},{id:"321"}]){
+    assert.ok(!matches([{...fact,...change}]));
+  }
+});
+
 test("ЯМ · HTTP 403 из одного магазина не блокирует второй, ошибки 500 видны",async t=>{
   const secrets=require.resolve("../lib/integrations/secrets");
   const prev=require.cache[secrets],orig=global.fetch;

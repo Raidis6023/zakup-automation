@@ -181,7 +181,7 @@ export async function readFinance(from:string,to:string,scheme?:'fbo'|'fbs',adBa
   }
   if(!scheme&&delivery.legacy)deliveryIssues=diagnoseDeliveries(delivery.unmatched,facts,deliveryGaps);
  }
- const shipped=confirmedShipments(facts,orders);
+ const shipped=confirmedShipments(facts,orders,[...listings,...aliases.map(a=>({offer_id:a.item,master_code:a.master_code}))]);
  for(const o of orders){
   o.fulfillment=models.get(String(o.order_id))??'unknown';
   if(o.fulfillment==='fbs'||o.fulfillment==='unknown'){
