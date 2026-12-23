@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { createClient } from "@/lib/supabase/client";
 import { attachmentKind, bucket, chatAttachmentKind } from "./attachment";
-import {Modal} from './Hub';
 import {DocumentPreview} from './DocumentPreview';
 import styles from "./messenger.module.css";
 
@@ -43,7 +42,8 @@ export function LocalAttachment({ file, asDocument, icon, compact = false, onRem
 }
 
 export function ChatAttachment({ fileName, path, client, inline, asDocument, icon, downloading, disabled, onDownload,
-  fileSize, photoMeta }: {
+  fileSize, photoMeta, onPhoto }: {
+  onPhoto: (url: string) => void;
   fileName: string; path: string; client: Client; inline: boolean; asDocument?: boolean; icon: ReactNode;
   downloading: boolean; disabled: boolean; onDownload: () => void;
   fileSize?: number | null; photoMeta?: ReactNode;
@@ -51,7 +51,7 @@ export function ChatAttachment({ fileName, path, client, inline, asDocument, ico
   const kind = chatAttachmentKind(fileName, path, asDocument);
   const container = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
-  const [preview,open]=useState(false),[zoom,Z]=useState(1);
+  const [preview,open]=useState(false);
   const [videoRequested, setVideoRequested] = useState(false);
   const [media, setMedia] = useState<{ url: string | null } | null>(null);
   const shouldSign = inline && (kind === "photo" ? visible : kind === "video" && videoRequested);
@@ -86,15 +86,8 @@ export function ChatAttachment({ fileName, path, client, inline, asDocument, ico
         : <span className={styles.photoPlaceholder} role={media ? "status" : undefined}>
             {icon}{media ? "Фото недоступно" : null}
           </span>}
-      {media?.url&&<><button type="button" className={styles.zoomPhoto} aria-label={"Увеличить "+fileName} onClick={()=>open(true)}/>
-        {preview&&<Modal title={fileName} wide close={()=>{open(false);Z(1)}}>
-          <div className={styles.zoomArea}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={media.url} alt={fileName} style={{width:(zoom*100)+"%"}}/>
-          </div>
-          <div className={styles.tools}><button type="button" disabled={zoom<=1} onClick={()=>Z(zoom-.5)}>−</button>{zoom*100}%<button type="button" disabled={zoom>=4} onClick={()=>Z(zoom+.5)}>+</button><button type="button" onClick={onDownload}>Скачать</button></div>
-        </Modal>}
-      </>}
+      {media?.url && <button type="button" className={styles.zoomPhoto} aria-label={"Увеличить " + fileName}
+        onClick={() => onPhoto(media.url!)} />}
       {photoMeta && <div className={styles.photoMeta}>{photoMeta}</div>}
     </div>;
   }
