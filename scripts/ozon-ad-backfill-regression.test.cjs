@@ -180,6 +180,7 @@ assert.equal(productCampaignReportIds({rows:productRows}).length,1000);
 assert.deepEqual(productCampaignReportIds({rows:[productRows[0]]},scopedDay),["10000"]);
 assert.deepEqual(productCampaignReportIds({rows:[productRows[0],productRows[1],{...productRows[0],clicks:1}]},scopedDay),["10000","10001"]);
 assert.deepEqual(productCampaignReportIds("ID кампании;Расход;Показы;Клики;В корзину;Заказы;Выручка\n12345;0;0;0;0;0;0\n12346;0;0;0;0;1;0",scopedDay),["12346"]);
+assert.deepEqual(productCampaignReportIds("ID кампании;Расход, Р, с НДС;Показы;Клики;В корзину;Продано товаров;Продажи в продвижении, ₽\n12345;0;0;0;0;0;0\n12346;0;0;0;0;0;90",scopedDay),["12346"]);
 const prioritySource=src.slice(src.indexOf('let batch=(batchResult.data'),src.indexOf('if(!batch.length)throw new Error("Pending batch disappeared")'));
 const priorityCode=ts.transpileModule('async function prioritize(db,batchResult,scheduled,forceSingle,task,selected){'+prioritySource+'return batch}',{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
 const prioritize=new Function(priorityCode+';return prioritize')();

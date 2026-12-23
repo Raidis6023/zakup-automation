@@ -51,10 +51,10 @@ export function observedCampaignMetrics<T extends MetricTotals<number|null> & {a
 export function productCampaignReportIds(input:unknown,day?:string,trace?:Record<string,string|number>):string[]{
  const keep=new Set<string>();
  const dimensions=[
-  ["expense","spend","moneyspent","money spent","расход","расход руб","расход с ндс руб"],
+  ["expense","spend","moneyspent","money spent","расход","расход руб","расход с ндс руб","расход р с ндс","расход руб с ндс","расход р"],
   ["views","impressions","показы"],["clicks","клики"],
   ["tocart","to cart","carts","в корзину","добавления в корзину"],
-  ["orders","заказы","заказано товаров"],["sales","revenue","выручка","выручка руб","продажи руб","сумма заказов руб"]
+  ["orders","заказы","заказы шт","продано товаров","заказано товаров"],["sales","revenue","выручка","выручка руб","выручка р","продажи в продвижении руб","продажи руб","сумма заказов руб"]
  ];
  const observe=(id:string,fields:[string,unknown][])=>{
   if(!day){keep.add(id);return;}
