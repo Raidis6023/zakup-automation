@@ -85,7 +85,9 @@ assert.match(read("app/HomeRightPanel.tsx"), /className="home-right-panel-conten
 assert.match(read("app/sku-list/sku-list.css"), /\.sku-list-search input\.workspace-search-field:focus\s*\{[^}]*outline: 0;[^}]*box-shadow: none;/);
 const transport = read("app/zakup/ChinaTransportPlanClient.tsx");
 const transportCss = read("app/zakup/china-transport-plan.css");
-const summary = transport.slice(transport.indexOf('className="china-plan-summary"'), transport.indexOf('{missingPackaging'));
+const summary = transport.slice(transport.indexOf('className="china-plan-summary"'), transport.indexOf('className="china-plan-panel china-plan-demand-panel"'));
+assert.doesNotMatch(summary, /Исключено из автоматического закупа|Не хватает данных о весе|filter=missing/);
+assert.match(summary, /weight\.overweight/);
 for (const label of ["Рекомендация", "Заполняемость", "Свободно", "Под риском"]) assert.ok(summary.includes(label));
 assert.match(summary, /className="china-plan-fill"[\s\S]*?<progress aria-label="Загрузка выбранного транспорта"/);
 assert.match(summary, /volume\(selectedVolume\) \+ " \/ " \+ capacity/);

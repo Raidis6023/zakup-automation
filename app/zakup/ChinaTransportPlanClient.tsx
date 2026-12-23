@@ -16,8 +16,7 @@ const volume = (value: number) => displayNumber(value, "shipmentVolume", "", { c
 const number = (value: number) => displayNumber(value, "count");
 const dateLabel = (today: string, day: number) => dateAt(today, day).split("-").reverse().join(".");
 
-export default function ChinaTransportPlanClient({ today, runId, plans, calculation, seasonalCount }: {
-  seasonalCount: number;
+export default function ChinaTransportPlanClient({ today, runId, plans, calculation }: {
   calculation: ReactNode;
   today: string;
   runId: string | null;
@@ -42,8 +41,6 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
   const blocked = !selected || !selectedLines.length || weight.missing > 0 || weight.overweight || selectedVolume > capacity + 1e-8;
   const outsideLines = selected?.lines.filter(line => line.dueDay !== null &&
     line.dueDay <= reviewDays && line.need > getCartons(line) * line.product.cartonUnits).length ?? 0;
-  const missingPackaging = selected?.lines.filter(({ product, need, dueDay }) => need > 0 &&
-    dueDay !== null && dueDay <= reviewDays && (!product.cartonUnits || !product.cartonM3 || !(product.cartonKg > 0))).length ?? 0;
   const selectedCartons = selectedLines.reduce((sum, line) => sum + getCartons(line), 0);
   const volumeMissing = Math.max(0, capacity - 10 - selectedVolume);
   const queryText = query.trim().toLocaleLowerCase("ru");
@@ -126,11 +123,6 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
         </div>
       </div>
       {weight.overweight && <p role="alert" className="china-plan-notice">Превышен лимит в 20 т. Уменьшите груз на {exactSurplus(weight.kg, payloadKg)} кг.</p>}
-      {seasonalCount > 0 && <p className="china-plan-notice">Исключено из автоматического закупа по признаку «Сезонный» — {seasonalCount}.</p>}
-      {missingPackaging > 0 && <p className="china-plan-notice">
-        Не хватает данных о весе, объёме или вложимости у {missingPackaging} ЕНОТ. Они не вошли в загрузку.{" "}
-        <Link href="/zakup/reference?filter=missing">Открыть «Товары и упаковка»</Link>
-      </p>}
     </section>
     <section className="china-plan-panel china-plan-demand-panel">
       <div className="china-plan-heading">

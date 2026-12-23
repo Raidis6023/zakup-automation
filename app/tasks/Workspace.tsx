@@ -485,6 +485,7 @@ export default function Workspace({
                 </div>
                 {groups.map((g) => {
                   const items = rows.filter((t) => groups.length === 1 || group(t) === g);
+                  if (g === "Без срока") return items.map(card);
                   return items.length ? (
                     <section key={g}>
                       <button

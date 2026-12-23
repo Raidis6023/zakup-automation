@@ -181,7 +181,6 @@ export default function WorkspaceShell({
   const rawPathname = usePathname() ?? "/";
   const sandbox = useSandbox();
   const work = useWork();
-  const [adminAccess, setAdminAccess] = useState(false);
   const route = sandbox ? rawPathname.slice("/sandbox".length) || "/" : rawPathname;
   const pathname = canonicalWorkspacePath(route);
   const linkTo = (href: string) => sandbox ? previewHref(href) : href;
@@ -879,7 +878,7 @@ export default function WorkspaceShell({
                 aria-label=
                   "Рабочие пространства"
               >
-                {(sandbox || adminAccess) && <EnvironmentSwitch sandbox={!!sandbox} />}
+                {(sandbox || work.admin) && <EnvironmentSwitch sandbox={!!sandbox} />}
 
                 <Link
                   href={linkTo("/sku-list")} style={visible("/sku-list") ? undefined : {display:"none"}}
@@ -1265,7 +1264,7 @@ export default function WorkspaceShell({
             )}
           </div>
           {sandbox ? <SandboxHeader /> : <>
-            <HomeHeaderActions onAdminAccess={setAdminAccess} />
+            <HomeHeaderActions />
             <MessengerToast toast={messengerNotifications.toast} dismiss={messengerNotifications.dismiss} />
           </>}
 

@@ -47,7 +47,7 @@ test("category managers see heatmap and repricer in the sandbox sidebar only",()
     react:React, "react/jsx-runtime":require("react/jsx-runtime"),
     "next/link":{default:"a"}, "next/navigation":{usePathname:()=>sandbox?"/sandbox":"/"},
     "./WorkAccess":{useWork:()=>work}, "@/lib/workspace/policy":{pageAllowed},
-    "./sandbox/preview":preview, "./sandbox/session":{useSandbox:()=>sandbox,EnvironmentSwitch:empty,SandboxToolbar:empty,SandboxHeader:empty},
+    "./sandbox/preview":preview, "./sandbox/session":{useSandbox:()=>sandbox,EnvironmentSwitch:()=>"environment-switch",SandboxToolbar:empty,SandboxHeader:empty},
     "./ui/marketplace-navigation":nav, "./ui/workspace-breadcrumb-routes":routes,
     "./messenger/notifications":{useMessengerNotifications:()=>({unread:0}),MessengerToast:empty},
     "./HomeHeaderIcons":{HomeTasksIcon:empty}, "./ui/sidebar-scroll":{}, "./ui/sidebar-motion":{},
@@ -58,6 +58,7 @@ test("category managers see heatmap and repricer in the sandbox sidebar only",()
     work=user;
     sandbox=role?{role}:null;
     const html=renderToStaticMarkup(React.createElement(Shell));
+    assert.equal(html.includes("environment-switch"),user.admin,"switch visibility on first render");
     return [...html.matchAll(/<nav id="workspace-market-[^"]+"[^>]*>([\s\S]*?)<\/nav>/g)]
       .flatMap(m=>[...m[1].matchAll(/href="([^"]+)"/g)].map(link=>link[1]));
   }
