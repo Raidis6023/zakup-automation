@@ -103,7 +103,16 @@ async function syncSales(request: NextRequest) {
 
   const jobDay: string = unfinished?.job_day ?? today;
   const target: string = unfinished?.date_to ?? yesterday;
-  const fromDay: string = unfinished?.date_from ?? shiftDay(target, -34);
+  let fromDay: string = unfinished?.date_from ?? shiftDay(target, -34);
+  if(!unfinished){
+    // flag=0 is indexed by lastChangeDate. Old sales changed yesterday
+    // still arrive and replace their original event, including returns.
+    const published=await db.from("china_wb_operational_days").select("sale_day")
+      .gte("sale_day",fromDay).lt("sale_day",target);
+    if(published.error)throw Error("WB: не удалось проверить даты продаж");
+    const known=new Set((published.data??[]).map(r=>r.sale_day));
+    while(fromDay<target&&known.has(fromDay))fromDay=shiftDay(fromDay,1);
+  }
 
   const { data: current, error: currentError } = unfinished
     ? { data: unfinished, error: null }
@@ -191,7 +200,7 @@ async function syncSales(request: NextRequest) {
 
     const raw: unknown = await response.json();
     if (!Array.isArray(raw)) throw new Error("WB: продажи вернулись не массивом");
-    // An unexpectedly empty initial 35-day window is not evidence of 28 days of zero sales.
+    // An empty first page does not confirm a zero-sales day.
     if (raw.length === 0 && !cursor) {
       throw new Error("WB: пустой начальный ответ. 28-дневный период не подтверждён.");
     }

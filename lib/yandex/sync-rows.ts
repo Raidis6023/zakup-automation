@@ -4,6 +4,7 @@ const keys = {
   products: "id",
   yandex_products: "id",
   yandex_orders: "order_id",
+  yandex_sales_sync_runs: "id",
   yandex_returns: "return_id",
   yandex_order_items: "item_key",
   yandex_return_items: "item_key",

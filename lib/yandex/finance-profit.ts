@@ -48,19 +48,19 @@ export function financialReport(lines:Line[],from:string,to:string,rates:Rate[],
   let packingUnits=0;
   for(const [day,qty] of dailyBuyouts.get(p.article)??[]){if(!qty)continue;const cost=rateAt(master,day,p.article)?.cost_cents;if(cost==null){cogs=null;gaps.push('Нет себестоимости на '+day);}else if(cogs!==null)cogs+=Math.round(qty*cost);}
   const ownOrders=orderByArticle.get(p.article)??[];
-  // Some recent orders exist in the authoritative finance order report, but
-  // their warehouse sync is delayed. Reuse a fulfillment model only when all
-  // other orders of THIS article have the same confirmed model. If FBY/FBS
-  // are mixed, never guess or fabricate a transport expense.
-  const observedSchemes=new Set(ownOrders.map(o=>o.fulfillment).filter(
-   (mode):mode is 'fby'|'fbs'=>mode==='fby'||mode==='fbs'));
-  const inferredScheme=observedSchemes.size===1?[...observedSchemes][0]:null;
+  // Expanding a report must not change a previous day's delivery scheme.
+  const observed=new Map<string,Set<string>>();
+  for(const o of ownOrders)if(o.fulfillment==='fby'||o.fulfillment==='fbs'){
+   const day=observed.get(o.order_date)??new Set<string>();
+   day.add(o.fulfillment);observed.set(o.order_date,day);
+  }
   let inferredOrders=0,mayakUnits=0;
   if(!ordersComplete)gaps.push('Нет полного количества заказанных единиц');
   for(const o of ownOrders){
    if(!o.quantity)continue;
    const missingScheme=o.fulfillment==='unknown'||!o.fulfillment;
-   const fulfillment=missingScheme?inferredScheme:o.fulfillment;
+   const day=observed.get(o.order_date);
+   const fulfillment=missingScheme?(day?.size===1?[...day][0]:null):o.fulfillment;
    if(missingScheme&&fulfillment)inferredOrders+=o.quantity;
    if(fulfillment==='fbs'){
     const status=String(o.fbsStatus??o.status??'').toUpperCase();

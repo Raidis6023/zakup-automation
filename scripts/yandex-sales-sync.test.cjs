@@ -27,16 +27,21 @@ async function test() {
   const cards = offers.map((offer_id, i) => ({ id: i + 1, offer_id, master_code: "code-" + i }));
   const products = cards.slice(49).map((c, i) => ({ ...c, id: "p" + (100 + i) }));
   products.unshift({ id: "p099", offer_id: "other-offer", master_code: cards[0].master_code });
-  const db = { products, yandex_products: cards, yandex_orders: [] };
-  let writes = 0;
-  const keys = { products: "id", yandex_products: "id", yandex_orders: "order_id",
+  const db = { yandex_sales_sync_runs:[], products, yandex_products: cards, yandex_orders: [] };
+  let writes = 0,incremental=false;
+  const keys = { yandex_sales_sync_runs:"id", products: "id", yandex_products: "id", yandex_orders: "order_id",
     yandex_returns: "return_id", yandex_order_items: "item_key", yandex_return_items: "item_key" };
   async function fetch(input, opts) {
     const url = new URL(input);
     const name = url.pathname.split("/").pop();
     const q = url.searchParams;
     if (name === "orders") {
-      const { dateTo } = JSON.parse(opts.body);
+      const { dateTo,dateFrom } = JSON.parse(opts.body);
+      if(incremental){
+        assert.equal(dateTo,dateFrom);
+        return Response.json({result:{orders:[{id:500,status:'DELIVERED',creationDate:dateTo,
+         items:[{shopSku:offers[0],marketSku:'1',count:1,warehouse:{id:1,name:'Test'}}]}]}});
+      }
       return Response.json({ result: { orders: offers.map((shopSku, i) => ({
         id: 100 + i, status: "DELIVERED", creationDate: dateTo,
         items: [{ shopSku, marketSku: String(i + 1), count: 2, warehouse: {id: 1, name: "Test"} }],
@@ -59,7 +64,7 @@ async function test() {
       db[name] = body;
       return Response.json([]);
     }
-    if (name === "yandex_sales_sync_runs") return Response.json(db[name]);
+    if (name === "yandex_sales_sync_runs"&&q.get("order")==="created_at.desc") return Response.json(db[name]);
     const key = keys[name];
     assert.equal(q.get("order"), key + ".asc");
     assert.ok(q.get("select").split(",").includes(key));
@@ -98,6 +103,16 @@ async function test() {
   assert.equal(result.daily_rows.length, 63);
   assert.equal(result.daily_rows.reduce((n,r) => n+r.ordered_quantity, 0), 126);
   assert.equal(result.daily_rows.reduce((n,r) => n+r.returned_quantity, 0), 1);
+  const old=db.yandex_sales_sync_runs[0],end=old.date_to;
+  const yesterday=new Date(Date.parse(end)-86400000).toISOString().slice(0,10);
+  old.date_to=yesterday;
+  for(const row of db.yandex_orders)row.raw_payload.creationDate=yesterday;
+  incremental=true;
+  const refresh=await (await route.GET()).json();
+  assert.equal(refresh.preflight_ok,true,refresh.error);
+  assert.equal(refresh.window_orders_received,64);
+  incremental=false;
+  old.date_to=end;
   const previous = writes;
   products.push({ ...products[1], id: "p999" });
   assert.equal((await route.POST()).status, 409);

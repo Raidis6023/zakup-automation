@@ -163,9 +163,9 @@ test("legacy WB missing, zero, mismatched source and premature snapshots reopen 
  const {http,value}=await f.run();
  assert.equal(http,200);assert.equal(value.complete,false);assert.equal(value.status,"recovery_scheduled");
  assert.equal(value.diagnostic_step,"finance_legacy_recovery");assert.deepEqual(value.missing_report_days,[missing,zero,wrongCount,wrongSource,early]);
- assert.equal(f.job.status,"waiting");assert.equal(f.job.date_from,missing);assert.equal(f.job.date_to,legacyDays.at(-1));assert.equal(f.job.rows_saved,0);
+ assert.equal(f.job.status,"waiting");assert.equal(f.job.date_from,early);assert.equal(f.job.date_to,early);assert.equal(f.job.rows_saved,0);
  const cp=JSON.parse(f.job.last_error.slice("PANDA_WB_RRD_V1:".length));
- assert.equal(cp.cursor,"0");assert.equal(cp.phase,"list");assert.equal(cp.from,missing);assert.equal(cp.to,legacyDays.at(-1));
+ assert.equal(cp.cursor,"0");assert.equal(cp.phase,"list");assert.equal(cp.from,early);assert.equal(cp.to,legacyDays.at(-1));
  assert.equal(f.operations.filter(x=>x.action!=="select").length,1);assert.equal(f.operations.at(-1).table,"wb_finance_cache_jobs");
 });
 test("unknown DB coverage and failed recovery CAS remain diagnostic failures; no published mutation",async()=>{
@@ -181,7 +181,7 @@ test("another process winning the recovery compare-and-set is waiting, not a sec
 });
 test("current-format completed narrow window also recovers a missing older day",async()=>{
  const f=legacyFixture({current:true,missing:[legacyDays[1]]}),{http,value}=await f.run();
- assert.equal(http,200);assert.equal(value.status,"recovery_scheduled");assert.equal(f.job.date_from,legacyDays[1]);assert.equal(f.job.status,"waiting");
+ assert.equal(http,200);assert.equal(value.status,"recovery_scheduled");assert.equal(f.job.date_from,legacyDays[1]);assert.equal(f.job.date_to,legacyDays[1]);assert.equal(f.job.status,"waiting");
 });
 
 

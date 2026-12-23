@@ -1,4 +1,5 @@
 "use client";
+import {periodProfit} from "../../../lib/finance-register";
 import { finance } from "@/lib/workspace/policy";
 import {useWork} from "@/app/WorkAccess";
 import { displayNumber } from "@/lib/number-display";
@@ -205,8 +206,8 @@ async function restoreOctober(){
  }catch(e){setError(e instanceof Error?e.message:'Ошибка восстановления WB');}finally{setHistoryBusy(false);}
 }
 const sum=(fn:(r:Row)=>number)=>rows.reduce((t,r)=>t+fn(r),0);
-const allRatesFilled=rows.length>0&&rows.every(r=>r.preliminary_result!==null)&&(data?.finance_missing_days?.length??0)===0;
-const profitTotal=sum(r=>r.preliminary_result??0)+(data?.unallocated_financial??0);
+const profitTotal=periodProfit(rows.map(r=>r.preliminary_result),data?.unallocated_financial??0,data?.finance_missing_days?.length??0);
+const allRatesFilled=profitTotal!==null;
 const totalAdRevenueByDay=Object.fromEntries((data?.daily??[]).filter(d=>d.finance_complete).map(d=>[d.day,d.rows.reduce((total,r)=>total+r.revenue,0)]));
 const missingRateArticles=rows.filter(r=>r.missing_rates.length>0).length;
 const adCovered=data?.ads.coverage==="cached_complete";
@@ -225,7 +226,8 @@ function exportFinancialResult(){
    "Себестоимость, ₽":r.cogs,"Себестоимость, ₽/шт":r.cost_rub,"ТК Маяк, ₽":r.mayak_expense,
    "ТК Маяк, ₽/шт":r.mayak_rub,"Чего не хватает":r.missing_rates.join("; ")};
   })},
-  {name:"Итоги",rows:[{"Период с":from,"Период по":to,"Предварительный результат, ₽":exportRows.every(r=>r.preliminary_result!==null)?exportRows.reduce((sum,r)=>sum+(r.preliminary_result??0),0):null,
+  {name:"Итоги",rows:[{"Период с":from,"Период по":to,"Предварительный результат, ₽":periodProfit(exportRows.filter(r=>r.nm_id!=="unallocated").map(r=>r.preliminary_result),data.unallocated_financial,data.finance_missing_days?.length??0),
+   "В том числе нераспределённые операции, ₽":data.unallocated_financial,
    "Выручка, ₽":exportRows.filter(r=>r.nm_id!=="unallocated").reduce((sum,r)=>sum+r.gross_retail,0),"Удержания WB за рекламу, ₽":data?.advertising_booked??null,"Статистика кампаний":adCovered?"Полная":data?.ads.items.length?"Частичная":"Ожидается","Реклама распределена, ₽":adCovered?data?.attributed?.advertising??null:null,"Реклама ожидает распределения, ₽":data?.pending_allocation?.advertising??null,"Хранение распределено, ₽":data?.attributed?.storage??null,"Артикулов":exportRows.length}]}
  ]);
 }

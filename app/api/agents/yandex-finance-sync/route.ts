@@ -147,7 +147,7 @@ export async function POST(req:NextRequest){
     else {await update({status:'ready',phase:'done',order_units_complete:true,order_state:{pages},completed_at:new Date().toISOString(),...(scheduled?{next_request_at:null}:{})});
      try{
       const {repairRecent}=await import('@/lib/yandex/cancellation-repair');
-      await repairRecent(db,job.date_from,job.date_to);
+      await repairRecent(db,job.date_from,job.date_to,scheduled);
      }catch{console.warn('[yandex] Сверка отмен FBS не завершена. Сохранённые данные доступны.');}
      // The scheduled cron owns publication. A failed transactional publish
      // must not change this verified source back to failed or erase its warning.

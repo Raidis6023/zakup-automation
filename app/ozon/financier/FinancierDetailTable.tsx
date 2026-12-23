@@ -303,7 +303,7 @@ export default function FinancierDetailTable({
         {(k.name==='Выручка'||k.name.startsWith('Прибыль от продаж'))?<button type="button" className="ozf-kpi-link" onClick={()=>setGraphMetric(k.name==='Выручка'?'revenue':'profit')}>{k.name}</button>:<span>{k.name}</span>}<strong>{k.value}</strong>
       </div>)}
     </div>
-    {profitIsPartial && <p className="ozf-notice" role="status">Прибыль от продаж предварительная. {adReferenceOnly || adUnknown ? "Реклама подтверждена не полностью." : "Часть позиций требует проверки исходных данных."}</p>}
+    {profitIsPartial && <p className="ozf-notice" role="status">Прибыль от продаж предварительная. {sellerAdvertisingUnconfirmed || adReferenceOnly || adUnknown ? "Реклама подтверждена не полностью." : "Часть позиций требует проверки исходных данных."}</p>}
     <details className="ozf-data-details">
       <summary>Подробности о полноте данных и остатках</summary>
     {includeUnallocated&&referenceBySku!==null&&<p className="ozf-notice" role="status" style={{marginTop:8}}>
@@ -332,7 +332,7 @@ export default function FinancierDetailTable({
     </p>}
     </details>
     </FinancePanel>
-    <FinanceDynamics overview key={graphMetric} source={data} marketplace="ozon" revision={data?.cache_updated_at??''} from={data?.from??''} to={data?.to??''} offers={includeUnallocated?undefined:rows.map(r=>r.offer_id)} selected={graphMetric} expectedProfit={profitIsPartial?null:operatingProfit}/>
+    <FinanceDynamics overview key={graphMetric} source={data} marketplace="ozon" revision={data?.cache_updated_at??''} from={data?.from??''} to={data?.to??''} offers={includeUnallocated?undefined:rows.map(r=>r.offer_id)} selected={graphMetric} expectedProfit={missingProfitCount?null:operatingProfit}/>
     <FinancePanel kind="products">
     <div className="ozf-section-tools">
       <input className="workspace-search-field" placeholder="ЕНОТ, товар или КМ" aria-label="Поиск товаров" value={search}

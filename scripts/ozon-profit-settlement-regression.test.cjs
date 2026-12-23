@@ -24,7 +24,7 @@ assert(!handler.includes("missingSettlement"));
 const ui=fs.readFileSync('app/ozon/financier/FinancierDetailTable.tsx','utf8');
 assert(ui.includes('profitIsPartial'));
 assert(ui.includes("Итого (неполное)"));
-assert(ui.includes('profitIsPartial?null:operatingProfit'));
+assert(ui.includes('missingProfitCount?null:operatingProfit'));
 const migration=fs.readFileSync('supabase/migrations/20261110_ozon_finance_active_run_income_reference.sql','utf8');
 assert(migration.includes('d.active_run_id=a.run_id'));
 console.log('PASS Ozon profit: Seller net only, optional fees do not block, unknown actual costs remain null, partial totals identified');

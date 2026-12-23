@@ -101,3 +101,14 @@
   font-size: var(--ui-font-size-compact);
 }
 .bi-bar-percent { fill: white; font: 650 11px var(--ui-font-family); pointer-events: none; }
+
+.finance-days{margin-top:12px;border-top:1px solid var(--ws-border);font-size:13px;white-space:normal}
+.finance-days summary{cursor:pointer;padding:12px 0 6px;font-weight:600}
+.finance-days-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(114px,1fr));gap:6px;margin:8px 0;max-height:240px;overflow:auto;padding:2px}
+.finance-days-grid button{background:var(--ws-surface-soft);color:var(--ws-text);border:1px solid var(--ws-border);border-radius:9px;font:inherit;font-size:11px;padding:7px 4px;cursor:pointer}
+.finance-days-grid button b{display:block;font-size:13px;margin-bottom:2px}
+.finance-days-grid button[data-pending=true]{border-bottom:3px solid #d99543}
+.finance-days-grid button:is(:hover,[aria-pressed=true]){outline:2px solid #da8351;outline-offset:-1px}
+.finance-day-detail{display:flex;flex-wrap:wrap;align-items:center;gap:6px 20px;padding:10px 0}
+.finance-day-detail strong{flex-basis:100%}
+.finance-day-detail b{white-space:nowrap}

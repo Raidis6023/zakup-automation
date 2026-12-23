@@ -1316,6 +1316,26 @@ Promise<PreparedData> {
     );
 
 
+  // A verified previous publication supplies closed orders locally. The
+  // marketplace returns the new day plus targeted status corrections.
+  const runs=await readSyncRows<{id:string;date_from:string;date_to:string;status:string;orders_received:number}>(
+    supabaseUrl,supabaseSecretKey,"yandex_sales_sync_runs","id,date_from,date_to,status,orders_received",
+    {status:"eq.success",date_from:"lte."+dateFrom,date_to:"gte."+shiftDate(dateTo,-1),
+     unmatched_order_items:"eq.0",unmatched_return_items:"eq.0"});
+  const prior=runs.find(r=>r.date_to===shiftDate(dateTo,-1)&&r.status==="success");
+  const cached=prior?await readSyncRows<{order_id:string;raw_payload:YandexOrder}>(
+    supabaseUrl,supabaseSecretKey,"yandex_orders","order_id,raw_payload",
+    {last_sync_run_id:"eq."+prior.id}):[];
+  const reusable=!!prior&&cached.length>0&&cached.length===Number(prior.orders_received)&&
+    cached.every(r=>String(r.raw_payload?.id)===String(r.order_id)&&r.raw_payload?.creationDate);
+  const history=reusable?cached.map(r=>r.raw_payload).filter(r=>{
+    const day=r.creationDate!.slice(0,10);
+    return day>=dateFrom&&day<dateTo;
+  }):[];
+  const refreshDates=new Set([2,6,15,27].map(age=>shiftDate(dateTo,-age)));
+  const refresh=history.filter(r=>!['DELIVERED','CANCELLED','RETURNED'].includes(r.status??'')||
+    refreshDates.has(r.creationDate!.slice(0,10))).map(r=>String(r.id));
+
   const [
     ordersResult,
     returnsResult,
@@ -1328,7 +1348,7 @@ Promise<PreparedData> {
         fetchOrders(
           yandexApiKey,
           campaignId,
-          dateFrom,
+          reusable?dateTo:dateFrom,
           dateTo
         ),
 
@@ -1370,6 +1390,27 @@ Promise<PreparedData> {
 
 
   // ==========================================================
+  if(reusable){
+    if(!ordersResult.orders.length)throw Error("Яндекс не подтвердил новые заказы. Предыдущая выгрузка сохранена.");
+    const verified=await fetchOrdersByIds(yandexApiKey,campaignId,refresh);
+    const requested=new Set(refresh);
+    const byId=new Map(history.map(r=>[String(r.id),r]));
+    for(const row of verified.orders){
+      const id=String(row.id);
+      if(!requested.delete(id)||row.creationDate?.slice(0,10)!==byId.get(id)?.creationDate?.slice(0,10))
+        throw Error("Заказ Яндекса не совпал с данными реестра");
+      byId.set(id,row);
+    }
+    if(requested.size)throw Error("Неполный ответ при сверке заказов Яндекса");
+    for(const row of ordersResult.orders){
+      if(!row.id||byId.has(String(row.id))||row.creationDate?.slice(0,10)!==dateTo)
+        throw Error("Повторный заказ Яндекса или неверная дата");
+      byId.set(String(row.id),row);
+    }
+    ordersResult.orders=[...byId.values()];
+    ordersResult.pages+=verified.requests;
+  }
+
   // KNOWN ORDERS
   // ==========================================================
 

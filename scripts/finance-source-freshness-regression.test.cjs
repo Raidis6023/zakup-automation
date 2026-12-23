@@ -35,7 +35,7 @@ assert(cache.includes("status:!audit.has(name)?'not_provided':audit.get(name)?.p
 const parser=fs.readFileSync('lib/yandex/finance-parser.ts','utf8');
 assert(parser.includes('missing.push(marketingSheet)'),
  'Missing advertising worksheet must remain an unconfirmed expense source');
-assert(cache.includes("warningFromReady?.includes('ЯМ не включил листы услуг')"),
+assert(cache.includes("if(snapshots?.length===days)report=null;"),
  'Prefer preserved day snapshots for source-omitting report');
 assert(cache.includes('source_report_id!==snapshot.source_report_id'),
  'Daily report must preserve source lineage across replacements');

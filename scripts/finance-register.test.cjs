@@ -1,0 +1,117 @@
+const {PGlite}=require('@electric-sql/pglite');
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),ts=require('typescript');
+require.extensions['.ts']=(m,file)=>m._compile(ts.transpileModule(fs.readFileSync(file,'utf8'),{
+ compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,esModuleInterop:true}
+}).outputText,file);
+const {verifyPublishedDays,periodProfit}=require('../lib/finance-register.ts');
+const sql=file=>fs.readFileSync('supabase/migrations/'+file+'.sql','utf8');
+assert.equal(periodProfit([1100,2100],-2689,0),511);
+assert.equal(periodProfit([10,null],-20,0),null);
+assert.equal(periodProfit([10],-20,1),null);
+assert.equal(periodProfit([0],0,0),0);
+
+async function run(){
+ const db=new PGlite();
+ const one=async(q,values=[])=>Object.values((await db.query(q,values)).rows[0])[0];
+ try{
+  await db.exec('create role anon;create role authenticated;create role service_role;');
+  await db.exec(sql('20261018_ozon_financier_agent').split('create table if not exists public.ozon_finance_sku_map')[0]);
+  await db.exec(sql('20261018_ozon_finance_paged_sync'));
+  await db.exec(sql('20261021_financier_rolling_31day_schedule').split('create or replace function')[0]);
+  await db.exec(sql('20261030063827_wb_finance_auxiliary_cache'));
+  await db.exec(sql('20261021_wb_finance_cache'));
+  await db.exec("create table wb_finance_daily_lines(snapshot_day date,line_index int,payload jsonb,source_run_day date,primary key(snapshot_day,line_index));create table wb_finance_daily_snapshots(snapshot_day date primary key,source_run_day date,line_count int,captured_at timestamptz)");
+  await db.exec(sql('20261021_financier_split_multi_sku_item_fees').split('create or replace function public.ozon_finance_unallocated')[0]);
+  await db.exec(`
+   create table ozon_finance_sku_map(account_key text,sku text,offer_id text,master_code text);
+   create table yandex_finance_reports(id uuid,business_id bigint,status text);
+   create table yandex_finance_daily_orders(snapshot_day date,source_report_id uuid,order_id text,quantity int);
+   create table yandex_finance_programs(order_id text,program text);
+   create table products(id int,offer_id text,master_code text);
+   create table ozon_sales_daily(product_id int,sale_date date,sales_quantity int,cancelled_quantity int,cluster_id text,cluster_name text,raw_payload jsonb);
+   create table ozon_sales_sync_runs(date_from date,date_to date,status text,completed_days int);
+   create table ozon_finance_costs(master_code text,unit_cost_rub numeric,valid_from date);
+   create table ozon_finance_mayak(master_code text,unit_cost_rub numeric,valid_from date);
+   create function ozon_finance_ad_by_sku(date,date,text) returns table(sku text)
+    language sql as 'select null::text where false';
+  `);
+  await db.exec(sql('20261020_financier_detailed_report'));
+  await db.exec(sql('20261020_financier_itemized_sku_breakdown'));
+  await db.exec(sql('20261223130000_finance_daily_register'));
+  const prefix="select panda_sales_prefix('2026-11-27')";
+  assert.deepEqual(await one(prefix),[]);
+  await db.exec("insert into ozon_sales_sync_runs values ('2026-11-01','2026-11-28','success',28);insert into ozon_sales_daily select 1,'2026-11-01'::date+i,3,0,'c','c','{}' from generate_series(0,26) i");
+  assert.equal((await one(prefix)).length,27);
+  await db.exec("delete from ozon_sales_daily where sale_date='2026-11-10'");
+  const retained=await one(prefix);
+  assert.equal(retained.length,26);
+  assert.ok(retained.every(row=>row.sale_date!=='2026-11-10'));
+  const plan="select ozon_finance_schedule_window('2026-11-29',28,1)";
+  assert.equal((await one(plan)).missing,28);
+  assert.equal((await one(plan)).already_planned,true);
+  await db.exec(`
+   insert into ozon_finance_accruals(run_id,day,row_index,amount,sku,raw)
+   select run_id,day,n,0.01,n::text,'{}' from ozon_finance_page_jobs cross join generate_series(1,1501) n
+   where day='2026-11-26';
+   insert into ozon_finance_accruals(run_id,day,row_index,amount,sku,unit_number,accrued_category,raw)
+   select run_id,day,0,1,'4000','abc','POSTING',
+     '{"posting":{"delivery_schema":"fbs","products":[{"sku":"4000","commission":{},"quantity":2}]}}'
+   from ozon_finance_page_jobs where day between '2026-11-26' and '2026-11-27';
+   insert into ozon_finance_accruals(run_id,day,row_index,amount,type_id,raw)
+   select run_id,day,1502,-2689,'PPC','{}' from ozon_finance_page_jobs where day='2026-11-26';
+   insert into ozon_finance_sync_days(day,active_run_id,record_count)
+   select day,run_id,(select count(*) from ozon_finance_accruals a where a.run_id=j.run_id)
+   from ozon_finance_page_jobs j;
+   update ozon_finance_page_jobs set status='complete';
+  `);
+  const read=(a,b)=>one("select panda_ozon_register($1,$2,'main')",['2026-11-'+a,'2026-11-'+b]);
+  const report=await read(26,27);
+  assert.equal(report.ledger.length,1503);
+  assert.equal(verifyPublishedDays(report.days,report.ledger),1501+200-268900);
+  assert.throws(()=>verifyPublishedDays(report.days,report.ledger.slice(0,1000)));
+  assert.throws(()=>verifyPublishedDays(report.days.concat(report.days),report.ledger));
+  assert.equal(report.packing[0].amount,40);
+  assert.equal((await read(26,26)).packing[0].amount,40);
+  assert.deepEqual((await read(27,27)).packing,[]);
+  await assert.rejects(db.exec("update ozon_finance_sync_days set record_count=0,active_run_id=gen_random_uuid() where day='2026-11-26'"),/Empty Seller/);
+  await assert.rejects(db.exec("update ozon_finance_sync_days set record_count=2 where day='2026-11-26'"),/Incomplete Seller/);
+  assert.deepEqual((await read(26,27)).days,report.days);
+  assert.equal((await one("select ozon_finance_schedule_window('2026-11-30',28,1)")).refresh,0);
+  assert.deepEqual((await read(26,27)).days,report.days);
+  await db.exec("update ozon_finance_page_jobs set status='complete';delete from ozon_finance_schedule_runs where local_date='2026-11-29'");
+  const sunday=await one(plan);
+  assert.equal(sunday.refresh,1);
+  assert.equal(sunday.weekly_full_refresh,false);
+  const issue=()=>one("select finance_publish_wb_daily('2026-11-27')");
+  await db.exec("insert into wb_finance_cache_jobs(run_day,date_from,date_to,rows_saved,status,completed_at) values('2026-11-27','2026-11-26','2026-11-26',1,'complete',now());insert into wb_finance_cache_lines values('2026-11-27',0,jsonb_build_object('rrDate','2026-11-26','rrdId','900719925474099311'))");
+  assert.equal(await issue(),1);
+  assert.equal(await issue(),1);
+  await db.exec("update wb_finance_cache_jobs set date_from='2026-11-25'");
+  await assert.rejects(issue(),/Incomplete WB/);
+  await db.exec("update wb_finance_cache_jobs set rows_saved=2;insert into wb_finance_cache_lines select run_day,1,payload from wb_finance_cache_lines");
+  await assert.rejects(issue(),/duplicate WB/);
+  assert.equal(await one('select count(*)::int from wb_finance_daily_lines'),1);
+  assert.equal(await one('select count(*)::int from panda_wb_finance_versions'),1);
+  const id=await one("insert into wb_finance_storage_tasks(date_from,date_to,remote_task_id,status) values('2026-11-26','2026-11-26','abc','generating') returning id");
+  await db.exec("insert into wb_finance_storage_daily(snapshot_day,row_key,amount,payload) values('2026-11-26','old',55,'{}')");
+  const next={snapshot_day:'2026-11-26',row_key:'new',amount:33,payload:{}};
+  const publish=(rows,remote='abc')=>one('select panda_publish_storage($1,$2,$3)',[id,remote,JSON.stringify(rows)]);
+  await assert.rejects(publish([]),/Incomplete storage/);
+  await assert.rejects(publish([next],'stale'),/Stale storage/);
+  await assert.rejects(publish([next,next]),/duplicate key/);
+  const amount=async()=>Number(await one('select sum(amount) from wb_finance_storage_daily'));
+  assert.equal(await amount(),55);
+  assert.equal(await publish([next]),1);
+  assert.equal(await publish([next]),0);
+  assert.equal(await amount(),33);
+  assert.equal((await one('select rows from panda_storage_versions'))[0].amount,55);
+  await db.exec("insert into yandex_finance_reports values(gen_random_uuid(),333,'ready');insert into yandex_finance_daily_orders select '2026-11-26',id,'111',1 from yandex_finance_reports");
+  const pending=()=>one("select count(*)::int from panda_unresolved_orders('2026-11-26','2026-11-27')");
+  assert.equal(await pending(),1);
+  await db.exec("insert into yandex_finance_programs values('111','FBY')");
+  assert.equal(await pending(),0);
+  console.log('PASS daily register, publication, retry, rollback, attribution and order repair');
+ }finally{await db.close();}
+}
+run().catch(e=>{console.error(e.message,e.detail,e.stack?.slice(0,420));process.exitCode=1});

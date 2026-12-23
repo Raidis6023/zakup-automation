@@ -84,8 +84,9 @@ function fixture({initial={},replies=[],dbError=null,publishFails=0,coverage=tru
   new Function("require","module","exports","Date","process","fetch","setTimeout",source)(stub,mod,mod.exports,Clock,{env:{CRON_SECRET:secret}},fetcher,sleep);
   return mod.exports;
  }
- const run=async(scheduled=true)=>{
+ const run=async(scheduled=true,background=false)=>{
   const h={authorization:"Bearer "+secret,...(scheduled?{"X-Panda-Scheduler-Engine":"8","X-Panda-Scheduler-Route":route,"X-Panda-Scheduler-Attempt":"2026-12-10T01:24"}:{})};
+  if(background)h["X-Panda-Scheduler-Background"]="1";
   const r=await load(cronPath).GET(new NextRequest("http://panda-web:3000"+route,{headers:h}));return {http:r.status,body:await r.json()};
  };
  const manual=async()=>{const r=await load(workerPath).POST(new NextRequest("http://panda-web:3000/api/agents/yandex-finance-sync",{method:"POST",headers:{authorization:"Bearer "+secret,"content-type":"application/json"},body:JSON.stringify({action:"advance",id})}));return {http:r.status,body:await r.json()};};
@@ -143,7 +144,7 @@ test("published ready source survives SQL error, preserves omitted-sheet warning
 });
 test("partial published coverage remains a real gap, not a success or invented zero",async()=>{
  const f=fixture({initial:{phase:"done",status:"ready",order_units_complete:true},coverage:false});
- const {body}=await f.run();assert.equal(body.coverage_complete,false);assert.equal(body.diagnostic_code,"REPORT_RECONCILIATION");assert.equal(body.missing_report_days.length,28);assert.equal(body.missing_report_days.at(-1),day);
+ const {body}=await f.run();assert.equal(body.coverage_complete,false);assert.equal(body.diagnostic_code,"REPORT_RECONCILIATION");assert.deepEqual(body.missing_report_days,[day]);
  assert.equal(classifyResult(route,true,body,day,200).state,"waiting");assert.equal(f.calls.length,0);
 });
 test("manual worker still returns original error and failed status on the manual path",async()=>{
@@ -157,4 +158,19 @@ test("parser reason sanitizer drops raw workbook values, arbitrary names and mal
  const value=diagnostics.safeYandexFinanceParseReason({code:"INVALID_NUMBER",workbook:"services",sheet:"ACMA:secret",column:"https://signed-url",row:999999999,field:"ACMA:secret",value:"private"});
  assert.deepEqual(value,{code:"INVALID_NUMBER",workbook:"services",sheet:null,column:null,row:null,field:null,format:"XLSX",source_file:"lib/yandex/finance-parser.ts",source_function:"parseWorkbooks"});
  assert.equal(diagnostics.safeYandexFinanceParseReason({code:"ACMA:secret"}),null);
+});
+
+test("a new scheduled finance job requests yesterday only",async()=>{
+ const f=fixture({initial:{status:"missing",phase:"missing"},replies:[new Response(null,{status:429})]});
+ await f.run();
+ const start=f.writes.find(x=>x.patch.phase==="services_request");
+ assert.equal(start.patch.date_from,day);
+ assert.equal(start.patch.date_to,day);
+});
+test("background work requires a published target and stops when no dates are due",async()=>{
+ const f=fixture({initial:{phase:"done",status:"ready",order_units_complete:true}});
+ assert.equal((await f.run(true,true)).body.daily_missing,true);
+ assert.equal((await f.run()).body.coverage_complete,true);
+ assert.equal((await f.run(true,true)).body.history_done,true);
+ assert.equal(f.calls.length,0);
 });

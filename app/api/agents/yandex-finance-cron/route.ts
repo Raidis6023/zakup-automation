@@ -34,7 +34,26 @@ async function executeSchedulerGet(req:NextRequest){
   const rollingFrom=shift(today,-28), rollingTo=shift(today,-1);
   let from=rollingFrom, to=rollingTo;period={from,to};diagnosticStep='finance_coverage';
   const olderDays=financeDays(recoveryStart,earlierRecoveryEnd(rollingFrom));
-  if (olderDays.length) {
+  const background=scheduled&&req.headers.get('X-Panda-Scheduler-Background')==='1';
+  let refreshAfter:string|undefined;
+  if(scheduled){
+   from=rollingTo;
+   if(background){
+    const history=await db.from('yandex_finance_daily_snapshots').select('snapshot_day,captured_at')
+     .in('snapshot_day',[...olderDays,...financeDays(rollingFrom,rollingTo)]);
+    if(history.error)throw history.error;
+    const saved=new Map<string,string>((history.data??[]).map(row=>[row.snapshot_day,row.captured_at]));
+    if(!saved.has(rollingTo))return reply({ok:false,daily_missing:true,coverage_complete:false,to:rollingTo},503);
+    const missing=[...financeDays(rollingFrom,rollingTo).reverse(),...olderDays].find(d=>!saved.has(d));
+    const midnight=Date.parse(today+'T00:00:00+07:00');
+    const correction=[2,3,6,9,16,23,28].map(age=>shift(today,-age))
+     .find(d=>Date.parse(saved.get(d)??'')<midnight);
+    const next=missing??correction;
+    if(!next)return reply({ok:true,phase:'cached',from,to,coverage_complete:true,history_done:true});
+    from=to=next;
+    if(!missing)refreshAfter=new Date(midnight).toISOString();
+   }
+  }else if (olderDays.length) {
    const {data,error}=await db.from('yandex_finance_daily_snapshots')
     .select('snapshot_day').in('snapshot_day',olderDays);
    if(error)throw error;
@@ -56,17 +75,24 @@ async function executeSchedulerGet(req:NextRequest){
   const active=await db.from('yandex_finance_reports').select('id,status,phase,date_from,date_to,next_request_at,report_id,order_state')
    .eq('status','loading').order('created_at',{ascending:false}).limit(1).maybeSingle();
   if(active.error)throw active.error;
-  if(active.data)job=active.data as Job;
+  if(active.data){
+   job=active.data as Job;
+   if(background){from=job.date_from;to=job.date_to;}
+  }
   else{
    let readyQuery=db.from('yandex_finance_reports').select('id,date_from,date_to,status,phase,report_id').eq('status','ready');
    if(scheduled)readyQuery=readyQuery.eq('order_units_complete',true);
+   if(background)readyQuery=readyQuery.eq('date_from',from).eq('date_to',to);
+   if(refreshAfter)readyQuery=readyQuery.gte('created_at',refreshAfter);
    const ready=await readyQuery.lte('date_from',from).gte('date_to',to).order('created_at',{ascending:false}).limit(1).maybeSingle();
    if(ready.error)throw ready.error;
    if(ready.data){
     job=ready.data as Job;diagnosticStep='finance_coverage';
     const snapshot=await db.from('yandex_finance_daily_snapshots').select('source_report_id').eq('snapshot_day',to).maybeSingle();
     if(snapshot.error)throw snapshot.error;
-    if(snapshot.data?.source_report_id!==ready.data.id||!(await coverageComplete())){
+    // Never replay an older, broad report over newer daily publications.
+    if(!snapshot.data||!(await coverageComplete())||
+       ((!scheduled||refreshAfter)&&snapshot.data.source_report_id!==ready.data.id)){
      diagnosticStep='finance_publish';
      const published=await db.rpc('finance_publish_yandex_daily',{p_report_id:ready.data.id});
      if(published.error)throw published.error;

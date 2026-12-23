@@ -62,7 +62,7 @@ export default function YandexFinanceTable({data,onSave,saving,onToggle,statusSa
  const pendingOrders=new Set(blocked.flatMap(r=>r.dataGaps.flatMap(g=>g.match(/стадия отмены FBS заказа (\d+)/)?.slice(1)??[])));
  const dailyPoints=useMemo<FinancePoint[]>(()=>data.daily.map(d=>{
   const amounts={
-   orders:d.orders,buyouts:d.buyouts,revenue:d.income/100,profit:d.result===null?(d.composition===null?null:d.composition.profit/100):d.result/100,
+   orders:d.orders,buyouts:d.buyouts,revenue:d.income/100,profit:d.result===null?null:d.result/100,
    marketplace:d.composition?.marketplace==null?null:d.composition.marketplace/100,
    advertising:d.advertising==null?null:d.advertising/100,
    inbound:d.composition===null?null:d.composition.inbound/100

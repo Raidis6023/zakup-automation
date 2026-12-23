@@ -149,8 +149,9 @@ export async function GET(request:NextRequest){
    .eq('status','complete').order('run_day',{ascending:false}).limit(1).maybeSingle();
   if(latestResult.error)throw latestResult.error;
   const latest=latestResult.data;
-  const snapshotsResult=await db.from('wb_finance_daily_snapshots')
+  const publications=()=>db.from('wb_finance_daily_snapshots')
    .select('snapshot_day,line_count,captured_at').gte('snapshot_day',from).lte('snapshot_day',to).order('snapshot_day');
+  const snapshotsResult=await publications();
   if(snapshotsResult.error)throw snapshotsResult.error;
   const snapshots=snapshotsResult.data??[];
   const coveredDays=new Set(snapshots.filter(x=>x.line_count>0).map(x=>x.snapshot_day));
@@ -163,6 +164,10 @@ export async function GET(request:NextRequest){
     .order('snapshot_day').order('line_index').range(a,b);
    return {data:q.data,error:q.error};
   })).map(x=>x.payload);
+  const end=await publications();
+  if(end.error)throw end.error;
+  if(JSON.stringify(end.data)!==JSON.stringify(snapshots))
+   throw Error('Во время чтения изменились финансовые дни WB. Повторите расчёт.');
   const expected=snapshots.reduce((sum,x)=>sum+Number(x.line_count),0);
   if(lines.length!==expected)throw Error('Не совпали дневные строки WB: '+lines.length+' / '+expected);
   const rates=await readPages<Rate>(async(a,b)=>db.from('wb_finance_unit_rates')
@@ -231,8 +236,8 @@ export async function GET(request:NextRequest){
      cogs:row.cogs,mayak:row.mayak_expense,
     }))};
   });
-  const storage=await readPages<{snapshot_day:string;nm_id:number|null;amount:number}>(async(a,b)=>{const q=await db.from('wb_finance_storage_daily').select('snapshot_day,nm_id,amount').gte('snapshot_day',from).lte('snapshot_day',to).order('snapshot_day').range(a,b);return {data:q.data,error:q.error};});
-  const orders=await readPages<{nm_id:number;is_cancel:boolean;warehouse_type:string;order_date:string}>(async(a,b)=>{const q=await db.from('wb_orders') .select('nm_id,is_cancel,warehouse_type,order_date').gte('order_date',from+'T00:00:00Z').lte('order_date',to+'T23:59:59Z').order('order_date').range(a,b);return {data:q.data,error:q.error};});
+  const storage=await readPages<{snapshot_day:string;nm_id:number|null;amount:number}>(async(a,b)=>{const q=await db.from('wb_finance_storage_daily').select('snapshot_day,nm_id,amount').gte('snapshot_day',from).lte('snapshot_day',to).order('snapshot_day').order('row_key').range(a,b);return {data:q.data,error:q.error};});
+  const orders=await readPages<{nm_id:number;is_cancel:boolean;warehouse_type:string;order_date:string}>(async(a,b)=>{const q=await db.from('wb_orders') .select('nm_id,is_cancel,warehouse_type,order_date').gte('order_date',from+'T00:00:00Z').lte('order_date',to+'T23:59:59Z').order('order_date').order('srid').range(a,b);return {data:q.data,error:q.error};});
   // The v8 scheduler uses distinct daily keys. Read metadata only, never
   // transfer hundreds of campaign checkpoints to the finance screen.
   const [scheduledJobs,adSnapshots,storageSnapshots,advertisingJob]=await Promise.all([

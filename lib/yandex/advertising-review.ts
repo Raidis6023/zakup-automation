@@ -4,7 +4,7 @@ import type {createAdminClient} from '../supabase/admin';
 export type AdBasis='service'|'order';
 const sales='Буст продаж, оплата за продажи';
 const shows='Буст продаж, оплата за показы';
-const isAd=(l:Line)=>l.source==='expense'&&(l.sheet===sales||yandexCommonAdvertisingSheets.some(k=>k===l.sheet));
+export const isAd=(l:Line)=>l.source==='expense'&&(l.sheet===sales||yandexCommonAdvertisingSheets.some(k=>k===l.sheet));
 
 // Only project the attribution date for calculation. Keep the source order,
 // dates, amount and the raw financial lines unchanged for drill-down.

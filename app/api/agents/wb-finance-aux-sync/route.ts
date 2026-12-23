@@ -50,11 +50,22 @@ async function upsertBatches(table:string,rows:Json[],onConflict:string){
  const db=createAdminClient();for(let i=0;i<rows.length;i+=300){const {error}=await db.from(table).upsert(rows.slice(i,i+300),{onConflict});if(error)throw error;}
 }
 
-async function syncOrders(from:string,to:string){
+async function syncOrders(from:string,to:string,changedFrom=from){
  const token=((await getIntegrationSecret("wb_read_token"))||process.env.WB_TEST_TOKEN||'').trim();if(!token)throw Error('Не найден WB_READ_TOKEN');
- const url=new URL('https://statistics-api.wildberries.ru/api/v1/supplier/orders');url.searchParams.set('dateFrom',from+'T00:00:00');url.searchParams.set('flag','0');
+ const url=new URL('https://statistics-api.wildberries.ru/api/v1/supplier/orders');url.searchParams.set('dateFrom',changedFrom+'T00:00:00');url.searchParams.set('flag','0');
  const body=await request(url.toString(),token);if(!Array.isArray(body))throw Error('WB orders: неожиданный формат ответа');
- const selected=(body as Json[]).filter(row=>{const d=String(row.date??row.orderDate??'').slice(0,10);return d>=from&&d<=to&&row.srid;});
+ // flag=0 filters by change time, including late cancellations of older orders.
+ const latest=new Map<string,Json>();
+ for(const row of body as Json[]){
+  const d=String(row?.date??row?.orderDate??'').slice(0,10);
+  if(!row?.srid||!/^\d{4}-\d{2}-\d{2}$/.test(d)||!Number.isFinite(Date.parse(d)))
+   throw Error('WB: неполная строка заказа');
+  if(d>to)continue;
+  const id=String(row.srid),prior=latest.get(id);
+  if(!prior||String(row.lastChangeDate??d)>=String(prior.lastChangeDate??prior.date))latest.set(id,row);
+ }
+ const selected=[...latest.values()];
+ if(!selected.length)throw Error('WB: нет подтверждённых заказов за период');
  const rows=selected.map(row=>({srid:String(row.srid),order_date:String(row.date??row.orderDate),last_change_date:String(row.lastChangeDate??row.date??row.orderDate),nm_id:num(row.nmId),supplier_article:String(row.supplierArticle??''),barcode:String(row.barcode??''),warehouse_name:String(row.warehouseName??''),warehouse_type:String(row.warehouseType??''),is_cancel:Boolean(row.isCancel),cancel_date:row.cancelDate?String(row.cancelDate):null,income_id:num(row.incomeID),raw:row,synced_at:new Date().toISOString()}));
  await upsertBatches('wb_orders',rows,'srid');
  return {ok:true,rows:rows.length,received:body.length,complete:body.length<80000,warning:body.length>=80000?'Достигнут условный лимит 80 000 строк заказов':null};
@@ -690,15 +701,19 @@ function scheduledAuxError(error:unknown,component:'orders'|'storage',from:strin
  return {ok:false,component,diagnostic_code:category,diagnostic_step:category==="DATABASE"?component+"_write":component+"_provider",provider_http_status:http,provider_path:e?.providerPath??null,report_from:from,report_to:to,retryAt:e?.retryAt??null};
 }
 const storageDay=(row:Json)=>String(row.date??row.dt??row.originalDate??'').slice(0,10);
+function storageAmount(row:Json){
+ const raw=row.warehousePrice??row.storageFee??row.amount??row.calcAmount;
+ return typeof raw==='number'||typeof raw==='string'&&raw.trim()!==''?Number(raw):NaN;
+}
 async function saveStorage(localId:string,from:string,to:string,remoteId:string,body:unknown){
  const list=Array.isArray(body)?body:Array.isArray((body as {data?:unknown})?.data)?(body as {data:Json[]}).data:null;
  if(!list)throw Error('WB: отчёт по хранению не содержит подтверждённых данных');
- const now=new Date().toISOString(),records=(list as Json[]).filter(row=>storageDay(row)>=from&&storageDay(row)<=to).map((row,index)=>{const raw=JSON.stringify(row),day=storageDay(row);return {snapshot_day:day,row_key:createHash('sha1').update(raw+'|'+index).digest('hex'),nm_id:num(row.nmId)||null,article:String(row.vendorCode??row.supplierArticle??''),warehouse:String(row.warehouse??row.warehouseName??''),amount:num(row.warehousePrice??row.storageFee??row.amount??row.calcAmount),payload:row,captured_at:now};});
- const db=createAdminClient();const deleted=await db.from('wb_finance_storage_daily').delete().gte('snapshot_day',from).lte('snapshot_day',to);if(deleted.error)throw deleted.error;
- await upsertBatches('wb_finance_storage_daily',records,'snapshot_day,row_key');
- const byDay=new Map<string,number>();for(const row of records)byDay.set(row.snapshot_day,(byDay.get(row.snapshot_day)??0)+1);
- await upsertBatches('wb_finance_storage_snapshots',days(from,to).map(snapshot_day=>({snapshot_day,source_task_id:localId,row_count:byDay.get(snapshot_day)??0,captured_at:now})),'snapshot_day');
- const done=await db.from('wb_finance_storage_tasks').update({status:'complete',completed_at:now,updated_at:now,retry_at:null,last_error:null}).eq('id',localId);if(done.error)throw done.error;
+ const now=new Date().toISOString(),records=(list as Json[]).filter(row=>storageDay(row)>=from&&storageDay(row)<=to).map((row,index)=>{const raw=JSON.stringify(row),day=storageDay(row);return {snapshot_day:day,row_key:createHash('sha1').update(raw+'|'+index).digest('hex'),nm_id:num(row.nmId)||null,article:String(row.vendorCode??row.supplierArticle??''),warehouse:String(row.warehouse??row.warehouseName??''),amount:storageAmount(row),payload:row,captured_at:now};});
+ if(!records.length||records.length!==list.length||records.some(r=>!Number.isFinite(r.amount)))
+  throw Error('WB: отчёт по хранению не содержит подтверждённых данных');
+ const db=createAdminClient();
+ const published=await db.rpc('panda_publish_storage',{p_id:localId,p_remote:remoteId,p_rows:records});
+ if(published.error)throw published.error;
  return {ok:true,from,to,rows:records.length,remote_task_id:remoteId};
 }
 
@@ -713,8 +728,8 @@ async function syncStorage(from:string,to:string,deadline:number,scheduled=false
   const set=new Set((covered.data??[]).map(x=>x.snapshot_day));
   const missing=[...days(from,to),...older].filter(day=>!set.has(day));
   if(scheduled&&!missing.length)return {ok:true,status:'complete',from,to,rows:0,cached:true};
-  const dateFrom=missing[0]??shift(to,-6);
-  const dateTo=missing.length?missing.filter(day=>day>=dateFrom&&day<=shift(dateFrom,7)).at(-1)!:to;
+  const dateFrom=scheduled&&missing.includes(to)?to:missing[0]??shift(to,-6);
+  const dateTo=scheduled?dateFrom:missing.length?missing.filter(day=>day>=dateFrom&&day<=shift(dateFrom,7)).at(-1)!:to;
   const created=await db.from('wb_finance_storage_tasks').upsert({date_from:dateFrom,date_to:dateTo,status:'pending',remote_task_id:null,retry_at:null,last_error:null,updated_at:new Date().toISOString()},{onConflict:'date_from,date_to'}).select('*').single();if(created.error)throw created.error;task=created.data;
  }
  if(scheduled&&task.retry_at&&Date.parse(task.retry_at)>Date.now())return {ok:true,status:'generating',from:task.date_from,to:task.date_to,remote_task_id:task.remote_task_id,retryAt:task.retry_at};
@@ -737,7 +752,9 @@ export async function runAuxiliarySync(scope:'all'|'ads'|'core'|'orders'|'storag
    const value=JSON.parse(cached.data.last_message??'null');
    if(value?.ok===true&&value.complete===true)return value as Awaited<ReturnType<typeof syncOrders>>;
   }
-  const value=await syncOrders(from,to);
+  const previous=await db.from('wb_sync_state').select('stage').eq('sync_key','wb_scheduler_orders_'+shift(to,-1)).maybeSingle();
+  if(previous.error)throw previous.error;
+  const value=await syncOrders(from,to,previous.data?.stage==='complete'?to:from);
   if(value.complete){const saved=await db.from('wb_sync_state').upsert({sync_key:key,stage:'complete',last_message:JSON.stringify(value),updated_at:new Date().toISOString()},{onConflict:'sync_key'});if(saved.error)throw saved.error;}
   return value;
  }).catch(e=>scheduled?scheduledAuxError(e,'orders',from,to):({ok:false,error:e instanceof Error?e.message:String(e)}));

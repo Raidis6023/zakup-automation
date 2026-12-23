@@ -46,7 +46,8 @@ for(const path of ['app/ozon/financier/page.tsx','app/wildberries/financier/page
  assert(source(path).includes('financier.css'),'shared header stylesheet absent in '+path);
 }
 const ym=source('app/yandex-market/financier/YandexFinanceTable.tsx');
-assert(ym.includes('profit:d.result===null?(d.composition===null?null:d.composition.profit/100):d.result/100'));
+assert(ym.includes('profit:d.result===null?null:d.result/100'),'Missing daily profit stays unknown');
+assert(ym.includes('profit:d.composition.profit/100'),'Known component values remain available separately');
 assert(ym.includes('Операций» показывает количество событий'));
 assert(ym.includes('r.details.filter(d=>d.amount===null||d.amount!==0||(d.count??0)>0)'));
 const trend=source('app/ozon/financier/CampaignCharts.tsx');

@@ -1,3 +1,4 @@
+import {verifyPublishedDays} from "../../../../lib/finance-register";
 import { finance,scopeFor } from "@/lib/workspace/policy";
 import {activeArchive} from "../../../../lib/enot-archive";
 import {enotLinks,enotPrices} from "../../../../lib/enot-finance";
@@ -258,19 +259,13 @@ async function syncOneDay(db: ReturnType<typeof createAdminClient>, day: string)
 }
 async function buildReport(db: ReturnType<typeof createAdminClient>, from: string, to: string) {
   const days = dateRange(from, to);
-  const [syncRes, ledgerRes, mappingsRes, costsRes, mayakRes, managersRes, expenseRes, ordersRes, revenueRes, adRes, adDaysRes, adJobsRes, adTasksRes, itemizedRes, transitRes, crossdockRes, crossdockCurrentRes, stocksRes, vedOrdersRes, vedItemsRes, statusesRes, salesRunsRes, typesRes, productsRes, jobsRes, unallocatedRes, unallocatedDailyRes, incomeComponentsRes, fbsPackingRes] =
+  const [registerRes, costsRes, mayakRes, managersRes, expenseRes, adDaysRes, adJobsRes, adTasksRes, transitRes, crossdockRes, crossdockCurrentRes, stocksRes, vedOrdersRes, vedItemsRes, statusesRes, salesRunsRes, typesRes, productsRes, jobsRes, unallocatedRes, unallocatedDailyRes, incomeComponentsRes] =
     await Promise.all([
-      db.from("ozon_finance_sync_days").select("day,record_count,synced_at").eq("account_key", ACCOUNT)
-        .gte("day", from).lte("day", to),
-      db.rpc("ozon_finance_report_v3", { p_from: from, p_to: to, p_account_key: ACCOUNT }),
-      db.from("ozon_finance_sku_map").select("sku,offer_id,master_code").eq("account_key", ACCOUNT),
+      db.rpc("panda_ozon_register",{p_from:from,p_to:to,p_account:ACCOUNT}),
       enotPrices(db,"ozon_finance_costs",to),
       enotPrices(db,"ozon_finance_mayak",to),
       db.from("ozon_finance_managers").select("master_code,manager_name"),
       db.rpc("ozon_finance_cost_breakdown", { p_from: from, p_to: to }),
-      db.rpc("ozon_finance_order_totals", { p_from: from, p_to: to }),
-      db.rpc("ozon_finance_sales_revenue", {p_from:from,p_to:to,p_account:ACCOUNT}),
-      db.rpc("ozon_finance_ad_by_sku",{p_from:from,p_to:to,p_account:ACCOUNT}),
       db.from("ozon_finance_ad_coverage").select("day")
         .eq("account_key",ACCOUNT).gte("day",from).lte("day",to),
       db.from("ozon_finance_ad_sync_jobs").select("id,status,last_error,date_from,date_to,updated_at")
@@ -278,7 +273,6 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
         .order("updated_at",{ascending:false}).limit(3),
       db.from("ozon_finance_ad_campaign_tasks").select("job_id,status,day,date_to")
         .lte("day",to).gte("date_to",from).limit(3000),
-      db.rpc("ozon_finance_itemized_per_sku",{p_from:from,p_to:to,p_account:ACCOUNT}),
       db.rpc("ozon_finance_transit_totals",{p_account:ACCOUNT}),
       db.rpc("ozon_finance_crossdock_totals",{p_account:ACCOUNT}),
       db.from("ozon_finance_crossdock_current").select("published_at").eq("account_key",ACCOUNT).maybeSingle(),
@@ -296,11 +290,20 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
       db.rpc("ozon_finance_unallocated_v3",{p_from:from,p_to:to,p_account:ACCOUNT}),
       db.rpc("ozon_finance_unallocated_daily_v1",{p_from:from,p_to:to,p_account:ACCOUNT}),
        db.rpc("ozon_finance_posting_income_components_v1",{p_from:from,p_to:to,p_account:ACCOUNT}),
-       db.rpc("ozon_finance_fbs_packing_v1",{p_from:from,p_to:to,p_account:ACCOUNT}),
     ]);
-  for (const item of [syncRes, ledgerRes, mappingsRes, costsRes, mayakRes, managersRes, expenseRes, ordersRes, revenueRes, adRes, adDaysRes, adJobsRes, adTasksRes, itemizedRes, transitRes, crossdockRes, crossdockCurrentRes, stocksRes, vedOrdersRes, vedItemsRes, statusesRes, salesRunsRes, typesRes, productsRes, jobsRes, unallocatedRes, unallocatedDailyRes, incomeComponentsRes, fbsPackingRes]) {
+  for (const item of [registerRes, costsRes, mayakRes, managersRes, expenseRes, adDaysRes, adJobsRes, adTasksRes, transitRes, crossdockRes, crossdockCurrentRes, stocksRes, vedOrdersRes, vedItemsRes, statusesRes, salesRunsRes, typesRes, productsRes, jobsRes, unallocatedRes, unallocatedDailyRes, incomeComponentsRes]) {
     if (item.error) throw item.error;
   }
+  const register=registerRes.data as {
+    days:{day:string;record_count:number;actual:number;synced_at:string;amount:number}[];
+    ledger:ReportLine[];packing:FbsPacking[];orders:OrderTotals[];mapping:MapRow[];
+    revenue:RevenueRow[];items:Itemized[];campaigns:AdRow[];
+  };
+  const syncRes={data:register.days}, ledgerRes={data:register.ledger}, mappingsRes={data:register.mapping};
+  const ordersRes={data:register.orders},revenueRes={data:register.revenue},adRes={data:register.campaigns};
+  const itemizedRes={data:register.items},fbsPackingRes={data:register.packing};
+  const signedTotal=verifyPublishedDays(register.days,register.ledger);
+  if(register.days.some(d=>!days.includes(d.day)))throw Error("Начисления Seller вне выбранного периода");
   const loaded = new Set((syncRes.data ?? []).map(r => r.day));
   const missingDays = days.filter(d => !loaded.has(d));
   const mapBySku = new Map((mappingsRes.data as MapRow[] ?? []).map(r => [r.sku, r]));
@@ -401,14 +404,33 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
         (prev?.money??0)+Number(t.open_order_value)});
   }
   for(const [sku,revenue] of revenueBySku){
-    const m=mapBySku.get(sku); if(!m?.offer_id)continue;
-    revenueByOffer.set(m.offer_id,(revenueByOffer.get(m.offer_id)??0)+revenue);
+    const offer=mapBySku.get(sku)?.offer_id||"SKU:"+sku;
+    revenueByOffer.set(offer,(revenueByOffer.get(offer)??0)+revenue);
   }
   // A multi-SKU source accrual can produce several itemized fee lines,
   // but the operational counter must still count its original Ozon row once.
   const operationCount = (syncRes.data ?? []).reduce(
     (sum,r)=>sum+Number(r.record_count??0),0);
   const accounting = emptyAccrualReconciliation();
+  function ensureOffer(offer:string,master:string|null) {
+    let g = byOffer.get(offer);
+    if (!g) {
+      g = { offer_id: offer, master_code: master,
+        name: productByOffer.get(offer)?.name ?? null,
+        manager: (master ? managers.get(master) : null) || "Не назначен",
+        ozon_amount: 0, sold_units: null, buyout_units: null, data_gaps: [], unit_cost: null, cogs: null,
+        mayak_unit: null, mayak_expense: null, mayak_covered_units: null,
+        estimated_result: null, advertising_amount: 0, performance_ad_expense:null,
+        allocated_seller_ppc:0,packing_expense:0,packing_units:0,
+        order_count:null,cancelled_units:null,revenue:null,
+        main_stock:null,ox_stock:null,ozon_stock:null,
+        in_china:null,in_crossdock:null,in_transit:null,
+        transit_revenue:null,transit_drr:null,discontinued:false,
+        details: [] };
+      byOffer.set(offer, g);
+    }
+    return g;
+  }
   const unallocatedDetails = new Map<string, number>();
   let unallocatedSellerPpcCents=0;
   for (const line of ledgerRes.data as ReportLine[] ?? []) {
@@ -442,22 +464,7 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
       unallocatedDetails.set(name, (unallocatedDetails.get(name) ?? 0) + amount);
       continue;
     }
-    let g = byOffer.get(offer);
-    if (!g) {
-      g = { offer_id: offer, master_code: master,
-        name: productByOffer.get(offer)?.name ?? null,
-        manager: (master ? managers.get(master) : null) || "Не назначен",
-        ozon_amount: 0, sold_units: null, buyout_units: null, data_gaps: [], unit_cost: null, cogs: null,
-        mayak_unit: null, mayak_expense: null, mayak_covered_units: null,
-        estimated_result: null, advertising_amount: 0, performance_ad_expense:null,
-        allocated_seller_ppc:0,packing_expense:0,packing_units:0,
-        order_count:null,cancelled_units:null,revenue:null,
-        main_stock:null,ox_stock:null,ozon_stock:null,
-        in_china:null,in_crossdock:null,in_transit:null,
-        transit_revenue:null,transit_drr:null,discontinued:false,
-        details: [] };
-      byOffer.set(offer, g);
-    }
+    const g=ensureOffer(offer,master);
     accounting.directKopecks += amountCents;
     if (advertising.isAdvertising) {
       accounting.advertisingDirectKopecks += amountCents;
@@ -476,6 +483,14 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
   const salesRuns=salesRunsRes.data??[];
   const salesWindowCovered=days.every(day=>salesRuns.some(run=>
     run.date_from<=day && run.date_to>=day));
+  // Orders, sales and accruals have independent event dates. Include costs
+  // even when the seller has not posted any fees for this offer on this day.
+  for(const offer of new Set([...ordersByOffer.keys(),...revenueByOffer.keys(),...fbsPackingByOffer.keys()])){
+    if(!offer||byOffer.has(offer))continue;
+    const o=ordersByOffer.get(offer);
+    if(!o?.orders&&!o?.net_orders&&!revenueByOffer.get(offer)&&!fbsPackingByOffer.has(offer))continue;
+    ensureOffer(offer,o?.master_code??productByOffer.get(offer)?.master_code??null);
+  }
   let totalMayak = 0;
   for (const g of byOffer.values()) {
     const packed=fbsPackingByOffer.get(g.offer_id);
@@ -645,6 +660,7 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
   // Invariant: the Seller finance ledger is partitioned, never augmented by
   // Performance statistics. Throw rather than publish silently doubled amounts.
   assertAdvertisingAccountingInvariant(accounting);
+  if(accounting.ledgerKopecks!==signedTotal)throw Error("Расхождение с дневным реестром Seller");
   return {
     cache_updated_at:(syncRes.data??[]).map(x=>String(x.synced_at??'')).filter(Boolean).sort().at(-1)??null,
     from, to, synced_days: loaded.size, total_days: days.length, missing_days: missingDays,

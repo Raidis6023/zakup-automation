@@ -4661,12 +4661,24 @@ async function executeDailySync(
     // 5. SALES
     // ========================================================
 
-    const salesResult =
-      await getFboPostingsForRange(
-        salesDateFrom,
-        salesDateTo
-      );
-
+    // A rolling calculation is not a rolling download. Use one calendar
+    // day per request, with separate reads only for unpublished days.
+    const previous=await supabaseRpc<SalesWriteRow[]>("panda_sales_prefix",{p_to:addDays(salesDateTo,-1)});
+    const reused=new Set(previous.map(row=>row.sale_date));
+    if(previous.some(row=>row.sale_date<salesDateFrom||row.sale_date>=salesDateTo))
+      throw Error("Не подтверждены границы истории продаж Ozon");
+    const requested=[salesDateTo];
+    for(let day=salesDateFrom;day<salesDateTo;day=addDays(day,1)){
+      if(!reused.has(day))requested.push(day);
+    }
+    const salesResult={postings:[] as FboPosting[],requestsMade:0};
+    for(const day of requested){
+      const part=await getFboPostingsForRange(day,day);
+      if(!part.postings.length||part.postings.some(row=>isoToMoscowDate(row.created_at)!==day))
+        throw Error("Ozon не подтвердил продажи за "+day+". Предыдущие данные сохранены.");
+      salesResult.requestsMade+=part.requestsMade;
+      salesResult.postings=salesResult.postings.concat(part.postings);
+    }
 
     if (
       salesResult
@@ -5339,6 +5351,17 @@ async function executeDailySync(
     // 16. ATOMIC DATABASE WRITE
     // ========================================================
 
+    const postings=new Set<string>();
+    for(const item of salesResult.postings){
+      if(!item.posting_number||postings.has(item.posting_number))
+        throw Error("Ozon вернул отправление без номера или повторил его. Продажи не заменены.");
+      postings.add(item.posting_number);
+    }
+    const covered=new Set(salesData.rows.map(r=>r.sale_date));
+    if(requested.some(day=>!covered.has(day))||[...covered].some(day=>reused.has(day)))
+      throw Error("Дни продаж Ozon неполны или повторяются. Предыдущие данные сохранены.");
+    salesData.rows=previous.concat(salesData.rows);
+
     writeAttempted =
       true;
 
@@ -5527,6 +5550,8 @@ async function executeDailySync(
           sales_date_to:
             salesDateTo,
 
+          fetched_days: requested,
+          reused_days: reused.size,
           sales_window_days:
             SALES_WINDOW_DAYS,
 

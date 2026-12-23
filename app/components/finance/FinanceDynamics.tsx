@@ -7,6 +7,28 @@ import {dailyChanges,percentageComposition,type FinanceMetric,type FinancePoint}
 import {prepareFinanceSeries} from './finance-series-cache';
 export {amounts} from './finance-series';
 export type {FinanceMetric} from './finance-series';
+function DayRegister({points}:{points:FinancePoint[]}){
+ const [selected,setSelected]=useState('');
+ const state=(p:FinancePoint)=>p.v.profit==null?'Нет итога':p.adUnconfirmed?'Сверка рекламы':p.provisional?'Предварительно':'Рассчитано';
+ const pending=points.filter(p=>p.v.profit==null||p.adUnconfirmed||p.provisional);
+ const current=points.find(p=>p.day===selected)??pending[0]??points.at(-1);
+ if(!current)return null;
+ const metrics:FinanceMetric[]=['revenue','profit','advertising','orders','buyouts'];
+ return <details className="finance-days">
+  <summary>Проверка по дням · {points.length} дн. · {pending.length?'Требуют сверки — '+pending.length:'Все дни рассчитаны'}</summary>
+  <div className="finance-days-grid">{points.map(p=>
+   <button key={p.day} type="button" aria-pressed={p.day===current.day} data-pending={state(p)!=='Рассчитано'}
+    onClick={()=>setSelected(p.day)}><b>{p.day.slice(8)}.{p.day.slice(5,7)}</b>{state(p)}</button>)}</div>
+  <div className="finance-day-detail" aria-live="polite">
+   <strong>{current.day.split('-').reverse().join('.')} · {state(current)}</strong>
+   {metrics.map(metric=>{
+    const value=current.v[metric],unit=metric==='orders'||metric==='buyouts'?' шт.':' ₽';
+    return <span key={metric}>{names[metric]} <b>{value==null?'—':value.toLocaleString('ru-RU',{maximumFractionDigits:2})+unit}</b></span>;
+   })}
+  </div>
+ </details>;
+}
+
 const names={orders:'Заказы',buyouts:'Выкупы',revenue:'Выручка',profit:'Прибыль от продаж',marketplace:'Затраты МП',advertising:'Реклама',inbound:'Себестоимость + ТК Маяк'};
 const colors={orders:'#3671c8',buyouts:'#8660c0',revenue:'#198275',profit:'#bc6232',advertising:'#ae4178'};
 const metricKeys=['orders','buyouts','revenue','profit','advertising'] as const;
@@ -43,8 +65,8 @@ export default function FinanceDynamics({marketplace,from,to,offer,offers,select
  const keys=flow?structureKeys:chosen;
  const plot=useMemo(()=>(points??[]).map(p=>({day:p.day,values:flow?percentageComposition(p.composition??p.v):p.v})),[points,flow]);
  const incomplete=Boolean(points&&points.some(p=>p.v.profit===null));
- const actual=points?.reduce((s,p)=>s+(p.v.profit??0),0)??null;
- const mismatch=!incomplete&&expectedProfit!==null&&actual!==null&&Math.abs(actual-expectedProfit)>Math.max(.03,Math.abs(expectedProfit)*.000001);
+ const actual=points&&!incomplete?points.reduce((s,p)=>s+Math.round(p.v.profit!*100),0)/100:null;
+ const mismatch=!incomplete&&expectedProfit!==null&&actual!==null&&Math.round(actual*100)!==Math.round(expectedProfit*100);
  const hasValue=Boolean(plot.some(p=>keys.some(k=>p.values[k]!=null)));
  const hasGaps=Boolean(plot.some(p=>keys.some(k=>p.values[k]==null)));
  const provisionalFlow=Boolean(flow&&points?.some(p=>p.provisional));
@@ -83,6 +105,7 @@ export default function FinanceDynamics({marketplace,from,to,offer,offers,select
  if(overview)return <FinanceChartPanel stacked={flow} onSwitch={setFlow} controls={controls}
    series={flow?bars:lines} note={gapNote}>
    {chart}
+   {points&&<DayRegister points={points}/>}
    {children}
  </FinanceChartPanel>;
  return <section className="ozf-dynamics">

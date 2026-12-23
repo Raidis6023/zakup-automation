@@ -61,22 +61,29 @@ async function reconcileScheduledComplete(db:ReturnType<typeof createAdminClient
   if(checks.some(x=>x.error))return fail();
   for(const x of checks){if(x.missing)missing.push(x.day);else publishedRows+=x.rows;}
  }
- if(!missing.length)return reply({ok:true,status:"complete",from,to,...scope,rowsSaved:publishedRows,verified_coverage:true,legacy_reused:!job.last_error?.startsWith(PREFIX)});
+ // Revisit late invoices one day at a time. A fresh snapshot is the
+ // checkpoint, so a scheduler restart will not replay completed refreshes.
+ const midnight=Date.parse(job.run_day+"T00:00:00+07:00");
+ const correction=job.last_error?.startsWith(PREFIX)&&!missing.length?
+  [3,6,9,16,23,28].map(age=>shift(job.run_day,-age))
+   .find(d=>Date.parse(byDay.get(d)?.captured_at??"")<midnight):undefined;
+ if(!missing.length&&!correction)return reply({ok:true,status:"complete",from,to,...scope,rowsSaved:publishedRows,verified_coverage:true,legacy_reused:!job.last_error?.startsWith(PREFIX)});
  // Reuse the current day's job identity, with compare-and-set against the
  // exact inspected job. Do not delete any rows here. Old staging is
  // overwritten from offset zero only as new validated pages arrive; existing
  // published rows and their snapshots remain intact until the existing
  // transactional publisher is invoked after provider reconciliation.
- const restartFrom=missing[0],cp=initial(restartFrom,to,"daily");
+ const restartFrom=missing.includes(to)?to:missing[0]??correction!;
+ const cp=initial(restartFrom,restartFrom,"daily");
  const retryAt=new Date(Math.max(Date.now()+60000,Date.parse(job.retry_at??"")||0)).toISOString();
  const reset=await db.from("wb_finance_cache_jobs").update({
-  date_from:restartFrom,date_to:to,status:"waiting",next_offset:0,rows_saved:0,completed_at:null,
+  date_from:restartFrom,date_to:restartFrom,status:"waiting",next_offset:0,rows_saved:0,completed_at:null,
   retry_at:retryAt,last_error:PREFIX+JSON.stringify(cp),updated_at:new Date().toISOString()
  }).eq("run_day",job.run_day).eq("status","complete").eq("updated_at",job.updated_at).select("run_day").abortSignal(AbortSignal.timeout(8000));
  if(reset.error)return reply({ok:false,diagnostic_code:"DATABASE",diagnostic_step:"finance_legacy_recovery",provider_http_status:null,missing_report_days:missing,...scope},503);
  if(!reset.data?.length)return reply({ok:true,status:"busy",diagnostic_code:"BUSY",diagnostic_step:"finance_job_lock",provider_http_status:null,retryAt,...scope});
  return reply({ok:true,status:"recovery_scheduled",diagnostic_code:"REPORT_RECONCILIATION",diagnostic_step:"finance_legacy_recovery",provider_http_status:null,
-  from:restartFrom,to,report_from:restartFrom,report_to:to,finance_phase:"list",rowsSaved:0,pages_processed:0,missing_report_days:missing,retryAt});
+  from:restartFrom,to:restartFrom,report_from:restartFrom,report_to:restartFrom,finance_phase:"list",rowsSaved:0,pages_processed:0,missing_report_days:missing,retryAt});
 }
 async function work(req:NextRequest,_attempt:number,_started:number,history?:{run_day:string;from:string;to:string},scheduledRecovery=false){
  if(!process.env.CRON_SECRET||req.headers.get("authorization")!=="Bearer "+process.env.CRON_SECRET)return reply({ok:false,error:"Unauthorized"},401);
@@ -85,7 +92,8 @@ async function work(req:NextRequest,_attempt:number,_started:number,history?:{ru
  return exclusiveOperation("wb-finance-detailed",()=>loadFinance(token,history,scheduledRecovery),()=>reply({ok:true,status:"busy",diagnostic_code:"BUSY",retryAt:new Date(Date.now()+60000).toISOString()}));
 }
 async function loadFinance(token:string,history?:{run_day:string;from:string;to:string},scheduledRecovery=false){
- const db=createAdminClient(),currentDay=todayKras(),day=history?.run_day??currentDay,to=history?.to??shift(currentDay,-1);
+ const db=createAdminClient(),currentDay=todayKras(),day=history?.run_day??currentDay;
+ let to=history?.to??shift(currentDay,-1);
  const period=history?"weekly":"daily";
  let from=history?.from??shift(currentDay,-31);
  const read=await db.from("wb_finance_cache_jobs").select("*").eq("run_day",day).maybeSingle();
@@ -119,7 +127,8 @@ async function loadFinance(token:string,history?:{run_day:string;from:string;to:
   const snapshots=await db.from("wb_finance_daily_snapshots").select("snapshot_day,line_count").gte("snapshot_day",from).lte("snapshot_day",to);
   if(snapshots.error)return reply({ok:false,error:"Не удалось проверить финансовые даты WB",diagnostic_code:"DATABASE",diagnostic_step:"finance_coverage",provider_http_status:null},503);
   const known=new Set((snapshots.data??[]).filter(x=>Number(x.line_count)>0).map(x=>x.snapshot_day));
-  from=financeDays(from,to).find(d=>!known.has(d))??to;
+  from=scheduledRecovery&&!known.has(to)?to:financeDays(from,to).find(d=>!known.has(d))??to;
+  if(scheduledRecovery)to=from;
  }
  let cp:Checkpoint;
  try{
@@ -127,6 +136,7 @@ async function loadFinance(token:string,history?:{run_day:string;from:string;to:
   cp=job?readCheckpoint(job,period)??initial(from,to,period):initial(from,to,period);
  }catch(e){return reply({ok:false,error:e instanceof Error?e.message:"Не удалось прочитать контрольную точку",diagnostic_code:"REPORT_PARSE_FAILED",diagnostic_step:"finance_checkpoint",provider_http_status:null},503);}
  from=cp.from;
+ if(!history&&cp.from===cp.to&&cp.to<to&&cp.from>=shift(currentDay,-31))to=cp.to;
  if(cp.to!==to)return reply({ok:false,error:"Период финансового задания изменился",diagnostic_code:"REPORT_PARSE_FAILED",diagnostic_step:"finance_checkpoint",provider_http_status:null,report_from:cp.from,report_to:cp.to,finance_phase:cp.phase},409);
  // Legacy partial offset is not a valid rrdId. Restart only unpublished
  // staging rows, keeping all published daily snapshots intact.

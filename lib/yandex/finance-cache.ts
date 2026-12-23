@@ -1,7 +1,7 @@
 import {loadPrograms,orderModel,type Model} from './finance-orders';
 import {cancellationStatus,type Observation} from './cancellation-stage';
 import {enotLinks,enotPrices,mergeEnotPrices} from '../enot-finance';
-import {attributeAdvertising,advertisingReview,campaignAmounts,type AdBasis} from './advertising-review';
+import {isAd,attributeAdvertising,advertisingReview,campaignAmounts,type AdBasis} from './advertising-review';
 import {createAdminClient} from '../supabase/admin';
 import {rules,yandexAdsMayBeMissing,type Line,type ConfirmedReturn} from './finance';
 import {financialReport,type Rate,type Listing,type OrderQuantity} from './finance-profit';
@@ -10,19 +10,15 @@ export async function readFinance(from:string,to:string,scheme?:'fbo'|'fbs',adBa
  let {data:report,error}=await db.from('yandex_finance_reports').select('id,date_from,date_to,status,line_count,completed_at,order_units_complete,error')
   .eq('status','ready').lte('date_from',from).gte('date_to',to).order('created_at',{ascending:false}).limit(1).maybeSingle();
  if(error)throw error;
- const warningFromReady=report?.error??null;
- // When the provider omits entire expense sheets, a raw ready report cannot
- // include older confirmed entries of those categories. Prefer the
- // authoritative published daily snapshots when every date is available.
- if(report&&warningFromReady?.includes('ЯМ не включил листы услуг')){
-  const expectedDays=Math.round((Date.parse(to)-Date.parse(from))/86400000)+1;
-  const history=await db.from('yandex_finance_daily_snapshots').select('snapshot_day')
-   .gte('snapshot_day',from).lte('snapshot_day',to).order('snapshot_day');
-  if(history.error)throw history.error;
-  if((history.data??[]).length===expectedDays&&history.data?.every((x,i)=>
-   x.snapshot_day===new Date(Date.parse(from)+i*86400000).toISOString().slice(0,10)))
-   report=null;
- }
+ const days=Math.round((Date.parse(to)-Date.parse(from))/86400000)+1;
+ if(days<1||days>366)return null;
+ const publications=()=>db.from('yandex_finance_daily_snapshots')
+  .select('snapshot_day,line_count,order_count,captured_at,source_report_id')
+  .gte('snapshot_day',from).lte('snapshot_day',to).order('snapshot_day');
+ const {data:snapshots,error:snapshotError}=await publications();
+ if(snapshotError)throw snapshotError;
+ // Never mix a legacy export with published daily versions.
+ if(snapshots?.length===days)report=null;
  const lines:Line[]=[],orders:OrderQuantity[]=[];
  if(report){
   for(let offset=0;offset<report.line_count;offset+=1000){
@@ -36,12 +32,6 @@ export async function readFinance(from:string,to:string,scheme?:'fbo'|'fbs',adBa
    if(error)throw error;orders.push(...data as OrderQuantity[]);if(data.length<1000)break;
   }
  }else{
-  const days=Math.round((Date.parse(to)-Date.parse(from))/86400000)+1;
-  if(days<1||days>366)return null;
-  const {data:snapshots,error:snapshotError}=await db.from('yandex_finance_daily_snapshots')
-   .select('snapshot_day,line_count,order_count,captured_at,source_report_id')
-   .gte('snapshot_day',from).lte('snapshot_day',to).order('snapshot_day');
-  if(snapshotError)throw snapshotError;
   if((snapshots??[]).length!==days)return null;
   for(let i=0;i<days;i++){
    const day=new Date(Date.parse(from)+i*86400000).toISOString().slice(0,10);
@@ -63,6 +53,20 @@ export async function readFinance(from:string,to:string,scheme?:'fbo'|'fbs',adBa
    }
    if(orders.length-ordersBefore!==snapshot.order_count)throw Error('Неполные дневные заказы ЯМ '+day);
   }
+  const end=await publications();
+  if(end.error)throw end.error;
+  if(JSON.stringify(end.data)!==JSON.stringify(snapshots))
+   throw Error('Во время чтения обновились дневные отчёты ЯМ. Повторите расчёт.');
+  const origins=[...new Set(snapshots!.map(s=>s.source_report_id))];
+  const warnings=new Set<string>();
+  for(let i=0;i<origins.length;i+=80){
+   const ids=origins.slice(i,i+80);
+   const sources=await db.from('yandex_finance_reports').select('id,error').in('id',ids);
+   if(sources.error)throw sources.error;
+   if(sources.data?.length!==ids.length)warnings.add('Часть исходных отчётов ЯМ недоступна');
+   for(const row of sources.data??[])if(row.error)warnings.add(row.error);
+  }
+  const warningFromReady=[...warnings].join('\n')||null;
   report={id:'daily-history',date_from:from,date_to:to,status:'ready',line_count:lines.length,completed_at:snapshots![snapshots!.length-1].captured_at,order_units_complete:true,error:warningFromReady};
  }
  if(!report)return null;
@@ -136,7 +140,11 @@ export async function readFinance(from:string,to:string,scheme?:'fbo'|'fbs',adBa
    if(o.fulfillment==='fbs')o.status=o.fbsStatus;
   }
  }
- const projected=attributeAdvertising(lines,adBasis);
+ // Recognize marketplace services once on the billing day, even when
+ // the related order predates the report. Preserve the original for audit.
+ const projected=attributeAdvertising(lines,adBasis).map(l=>
+  l.source==='expense'&&l.orderId&&l.serviceDate&&
+  (adBasis==='service'||!isAd(l))?{...l,orderDate:l.serviceDate}:l);
  const adReview=advertisingReview(lines,from,to,adBasis,scheme?[]:await campaignAmounts(db,from,to));
  const result=financialReport(projected,from,to,rates,listings,orders,report.order_units_complete,verifiedReturns);
  const advertisingPartial={total:yandexAdsMayBeMissing(report.error,!scheme),article:yandexAdsMayBeMissing(report.error,false)};

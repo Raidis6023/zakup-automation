@@ -1,9 +1,13 @@
+const fs=require('node:fs'),ts=require('typescript');
+require.extensions['.ts']=(m,file)=>m._compile(ts.transpileModule(fs.readFileSync(file,'utf8'),{
+ compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,esModuleInterop:true}
+}).outputText,file);
 const assert=require('node:assert/strict');
-const {financialReport}=require('../.profit-build/lib/yandex/finance-profit');
-const {orderQuantities}=require('../.profit-build/lib/yandex/finance-orders');
+const {financialReport}=require('../lib/yandex/finance-profit');
+const {orderQuantities}=require('../lib/yandex/finance-orders');
 const inc=(article,day,qty=1)=>({source:'income',sheet:'orders',row:1,article,name:article,orderId:article+day,orderDate:day,serviceDate:'',status:'Доставлен покупателю',quantity:qty,price:10000,amount:10000*qty,allocation:'sku'});
 const exp={...inc('A','2026-10-01'),source:'expense',sheet:'Буст продаж, оплата за продажи',serviceDate:'2026-10-02',amount:1000};
-const order=(article,day,qty)=>({order_id:article+day,item_id:'1',article,name:article,order_date:day,quantity:qty,status:'DELIVERED'});
+const order=(article,day,qty)=>({order_id:article+day,item_id:'1',article,name:article,order_date:day,quantity:qty,status:'DELIVERED',fulfillment:'fby'});
 const listing=[{offer_id:'A',master_code:'000AAA',name:'A'},{offer_id:'B',master_code:'000AAA',name:'B'}];
 const rates=[{master_code:'000AAA',valid_from:'2026-10-01',cost_cents:2000,mayak_cents:300,version:1},{master_code:'000AAA',valid_from:'2026-10-15',cost_cents:4000,mayak_cents:500,version:1}];
 let r=financialReport([inc('A','2026-10-01'),inc('A','2026-10-16'),exp],'2026-10-01','2026-10-26',rates,listing,[order('A','2026-10-01',2),order('A','2026-10-16',3)],true);

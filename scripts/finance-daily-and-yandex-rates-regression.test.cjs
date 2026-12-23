@@ -15,6 +15,11 @@ const orders=[
  {order_id:'A',item_id:'1',article,name:'Люстра',order_date:'2026-11-03',quantity:1,status:'DELIVERY',fulfillment:'fby'},
  {order_id:'B',item_id:'2',article,name:'Люстра',order_date:'2026-11-04',quantity:1,status:'DELIVERY',fulfillment:'unknown'}
 ];
+const otherDay=financialReport(lines,from,to,rates,[],orders,true);
+assert.equal(otherDay.rows[0].mayak,null,'Do not borrow an unrelated day’s scheme');
+assert.equal(otherDay.rows[0].result,null);
+assert.equal(financialReport(lines,to,to,rates,[],orders,true).rows[0].result,null);
+orders[1].order_date=orders[0].order_date;
 let result=financialReport(lines,from,to,rates,[{offer_id:article,master_code:null,name:'Люстра'}],orders,true);
 assert.equal(result.rows[0].mayak,3000);
 assert.equal(result.rows[0].cogs,38000);

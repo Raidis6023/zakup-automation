@@ -278,6 +278,7 @@ function progressValue(body,depth=0){
  }
  return value;
 }
+const ymFinance="/api/agents/yandex-finance-cron";
 const yandexAds="/api/agents/yandex-finance-campaigns-cron";
 const advertisingRoutes=["/api/agents/ozon-finance-ads","/api/agents/wb-finance-ads-cron"];
 export function advertisingRetryManaged(route,body,state,now){
@@ -309,8 +310,9 @@ export function wbBackgroundDeadline(now,...deadlines){
 export function wbDailyInvalidated(body,targetDay){
  return body?.wb_daily_confirmation?.day===targetDay&&body.wb_daily_confirmation.state==="incomplete";
 }
-export function advertisingBackgroundRoute(route){return route===yandexAds||advertisingRoutes.includes(route);}
+export function advertisingBackgroundRoute(route){return route===ymFinance||route===yandexAds||advertisingRoutes.includes(route);}
 export function advertisingBackgroundStage(route,stage){
+ if(route===ymFinance)return stage?.state==="complete"&&stage.financeHistoryPending===true;
  if(route===yandexAds)return stage?.state==="complete"&&!!promotionWarning(route,stage.warning?.reports,stage.warning)?.report_day;
  return wbBackgroundStage(route,stage)||route===advertisingRoutes[0]&&stage?.state==="complete"&&promotionWarning(route,stage.warning?.reports,stage.warning)?.kind==="OZON_ADVERTISING_PARTIAL";
 }
@@ -320,11 +322,12 @@ export function advertisingBackgroundDue(route,stage,now){
 export function advertisingBackgroundDeadline(route,now,...deadlines){
  // A live Ozon UUID already has an explicit polling deadline. Keep all
  // longer provider cooldowns and the conservative fallback for idle jobs.
- if(route===yandexAds)return maxRetryAt(new Date(now+180000).toISOString(),...deadlines);
+ if(route===ymFinance||route===yandexAds)return maxRetryAt(new Date(now+180000).toISOString(),...deadlines);
  const planned=deadlines.some(value=>Date.parse(value)>now);
  return route===advertisingRoutes[0]?maxRetryAt(new Date(now+(planned?120000:300000)).toISOString(),...deadlines):wbBackgroundDeadline(now,...deadlines);
 }
 export function advertisingDailyInvalidated(route,body,targetDay){
+ if(route===ymFinance)return body?.daily_missing===true;
  if(route===advertisingRoutes[1])return wbDailyInvalidated(body,targetDay);
  return route===advertisingRoutes[0]&&(diagnosticFacts(body).category==="AUTH"||
   body?.ozon_daily_confirmation?.day===targetDay&&body.ozon_daily_confirmation.state==="incomplete");

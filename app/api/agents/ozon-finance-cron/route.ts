@@ -1,4 +1,4 @@
-import { recoveryStart, earlierRecoveryEnd, financeDays } from "@/lib/server/november-finance-recovery";
+import { financeDayShift, recoveryStart, earlierRecoveryEnd, financeDays } from "@/lib/server/november-finance-recovery";
 import { getOzonCredentials } from "../../../../lib/integrations/secrets";
 import { NextRequest, NextResponse } from "next/server";
 import { POST as processOneFinancePage } from "../ozon-finance-sync/route";
@@ -98,11 +98,12 @@ async function executeSchedulerGet(request: NextRequest) {
     .select("day").eq("account_key","main").gte("day",windowFrom).lt("day",localToday);
   if(publishedError)return reply({ok:false,error:publishedError.message},503);
   const publishedDays=new Set((published??[]).map(row=>row.day));
-  // Missing days always beat refreshes. Otherwise the rolling 7-day refresh
+  // Missing days always beat refreshes. Otherwise the scheduled refresh
   // can keep putting old dates back at the head of the queue forever.
   pending.sort((a,b)=>{
     const aMissing=publishedDays.has(a.day)?1:0,bMissing=publishedDays.has(b.day)?1:0;
-    return aMissing-bMissing||Number(a.day<windowFrom)-Number(b.day<windowFrom)||a.day.localeCompare(b.day);
+    const yesterday=financeDayShift(localToday,-1);
+    return Number(b.day===yesterday)-Number(a.day===yesterday)||aMissing-bMissing||Number(a.day<windowFrom)-Number(b.day<windowFrom)||a.day.localeCompare(b.day);
   });
 
   // Do NOT use user-supplied URLs. Fixed same-origin endpoint, credential
