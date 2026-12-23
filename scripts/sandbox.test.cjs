@@ -46,6 +46,43 @@ test("sandbox previews are isolated from working clients, each other and the nex
   await assert.rejects(fetch(url));
 });
 
+test("marketplace previews use local, consistent test offers and hourly events",()=>{
+  const heatmap=load("lib/order-heatmap.ts");
+  const {marketplaceDemo}=load("app/sandbox/marketplace-tools.ts",{
+    "../../lib/order-heatmap":heatmap,
+    "../../lib/repricer-decision":load("lib/repricer-decision.ts"),
+  });
+  const skus=new Set();
+  for(const market of heatmap.markets){
+    const demo=marketplaceDemo(market);
+    const range={from:"2025-12-01",to:"2025-12-07",article:"",zone:"msk"};
+    const {overall,selected}=demo.heatmap.read(range);
+    assert.equal(selected,null);
+    assert.equal(overall.hours.length,24);
+    assert.ok(overall.cancellationTimes.length>0);
+    assert.equal(overall.cancelled.reduce((a,b)=>a+b,0),overall.cancellationTimes.length);
+    assert.notDeepEqual(demo.heatmap.read({...range,zone:"krsk"}).overall.hours,overall.hours);
+    const parts=demo.offers.map(({sku,offerId})=>{
+      assert(!skus.has(sku));
+      skus.add(sku);
+      const result=demo.heatmap.read({...range,article:sku});
+      assert.deepEqual(result.overall,overall);
+      assert.deepEqual(result.selected,demo.heatmap.read({...range,article:offerId.toLowerCase()}).selected);
+      return result.selected;
+    });
+    for(const field of ["hours","cancelled"]) for(let i=0;i<24;i++)
+      assert.equal(overall[field][i],parts.reduce((sum,row)=>sum+row[field][i],0));
+    assert.throws(()=>demo.heatmap.read({...range,article:"missing"}),/Артикул не найден/);
+    assert.throws(()=>demo.heatmap.read({...range,to:"2025-12-31"}),/30 дней/);
+    const rows=demo.measure(0);
+    assert.ok(rows.some(row=>row.proposal>row.sellerPrice));
+    assert.ok(rows.some(row=>!row.belowTarget));
+    assert.ok(rows.some(row=>row.sellerPrice===null && row.proposal===null));
+    assert.notDeepEqual(rows,demo.measure(1));
+    assert.deepEqual(rows,marketplaceDemo(market).measure(0));
+  }
+});
+
 test("server verifies real admin status independently of role simulation",async()=>{
   for(const level of ["senior_admin","admin","none",null]){
     for(const blocked of [false,true]){

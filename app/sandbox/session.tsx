@@ -7,7 +7,7 @@ import { ChoiceField } from "../ui/WorkspaceDateFields";
 import { useConfirmAction } from "../ui/ConfirmAction";
 import WorkspaceModeSwitcher from "../WorkspaceModeSwitcher";
 import { PreviewDrive } from "./drive";
-import { previewRoles, visibleInPreview } from "./preview";
+import { marketplaceTool, previewHref, previewRoles, visibleInPreview } from "./preview";
 import s from "./sandbox.module.css";
 
 type Session = { role:string; choose:(role:string)=>void; drive:PreviewDrive; reset:()=>void; generation:number; alerts?:ReactNode };
@@ -40,7 +40,7 @@ export function EnvironmentSwitch({sandbox}:{sandbox:boolean}) {
   const pathname=usePathname();
   // Only map screens with an explicitly registered, isolated implementation.
   const work=pathname==="/sandbox/ved/documents"?"/ved/documents":"/";
-  const destination=pathname==="/ved/documents"?"/sandbox/ved/documents":"/sandbox";
+  const destination=pathname==="/ved/documents" || marketplaceTool(pathname) ? previewHref(pathname) : "/sandbox";
   return <div className={s.switcher} role="group" aria-label="Режим рабочего пространства">
     <Link href={sandbox?work:pathname} prefetch={false} aria-current={!sandbox?"page":undefined}
       onClick={event=>{if(!sandbox)event.preventDefault()}} aria-label="Рабочее" title="Рабочее">

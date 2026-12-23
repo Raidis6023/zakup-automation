@@ -563,7 +563,7 @@ assert.match(financeAbc,/aria-pressed=\{pressed\}[\s\S]*?>ABC-анализ<\/but
 assert.match(read("app/manager/Products.tsx"),/<AbcRank value=[\s\S]*?<AbcToggle pressed=/);
 for (const rank of ["A","B","C"]) assert.ok(commonFinance.includes(".finance-abc-rank[data-rank="+rank+"]"));
 const managerPage=read("app/manager/Manager.tsx");
-assert.match(managerPage,/useState\(resumed\?\.period\.from \?\? shift\(yesterday, -6\)\)/);
+assert.match(managerPage,/resumed\?\.period \?\? \{ from: shift\(yesterday, -6\), to: yesterday \}/);
 assert.doesNotMatch(managerPage,/Нет сравнения|Скачать финрез XLSX/);
 assert.match(managerPage,/>Скачать<\/button>/);
 assert.doesNotMatch(read("app/manager/Products.tsx"),/<tfoot>|Итого по товарам/);

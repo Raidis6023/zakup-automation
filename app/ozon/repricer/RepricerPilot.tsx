@@ -11,11 +11,14 @@ const moscowTime = new Intl.DateTimeFormat("ru-RU", {
   timeZone: "Europe/Moscow", dateStyle: "short", timeStyle: "medium",
 });
 
-export default function RepricerPilot({ canRun, offers }: {
+export default function RepricerPilot({ canRun, offers, preview }: {
   canRun: boolean;
   offers: readonly { sku: string; offerId: string; target: number }[];
+  preview?: { measure: (step: number) => PilotReport["rows"] };
 }) {
   const [report, setReport] = useState<PilotReport>();
+  const [step, setStep] = useState(0);
+  const rows = preview ? preview.measure(step) : report?.rows;
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [retryAt, setRetryAt] = useState(0);
@@ -27,6 +30,10 @@ export default function RepricerPilot({ canRun, offers }: {
   }, [retryAt]);
 
   async function measure() {
+    if (preview) {
+      setStep(n => n + 1);
+      return;
+    }
     setPending(true);
     setError("");
     try {
@@ -54,6 +61,7 @@ export default function RepricerPilot({ canRun, offers }: {
         </Button>
       ) : <p>Запуск замера доступен администратору.</p>}
       </div>
+      {preview && <p className={styles.note} role="status">Тестовый замер №{step + 1}. Кнопка меняет пример цен и пересчитывает рекомендации. На площадку ничего не отправляется.</p>}
       {retryAt > 0 && <p className={styles.note}>Следующий замер после {moscowTime.format(new Date(retryAt))} МСК.</p>}
       {error && <p role="alert" className={styles.alert}>{error}</p>}
       {report && (
@@ -73,7 +81,7 @@ export default function RepricerPilot({ canRun, offers }: {
           </thead>
           <tbody>
             {offers.map((offer) => {
-              const row = report?.rows.find((entry) => entry.sku === offer.sku);
+              const row = rows?.find((entry) => entry.sku === offer.sku);
               let decision = "Ожидает замера";
               if (row && !row.belowTarget) decision = "Пропустить";
               if (row?.belowTarget) {

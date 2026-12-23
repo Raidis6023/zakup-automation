@@ -1,7 +1,7 @@
 "use client";
 import { displayNumber } from "@/lib/number-display";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { DateField } from "../ui/WorkspaceDateFields";
+import PeriodPicker from "../ui/PeriodPicker";
 import type { FinanceMetric } from "../components/finance/finance-series";
 import { dailyOzon } from "./daily-ozon";
 import { loadReport } from "./markets";
@@ -111,8 +111,8 @@ export default function Manager({ scope, yesterday }: Props) {
   const [initial] = useState(() => readReportView(scope));
   const resumed = initial?.snapshot;
   const [active, setActive] = useState<Market[]>(() => resumed?.reports.map(r => r.market) ?? [...markets]);
-  const [from, setFrom] = useState(resumed?.period.from ?? shift(yesterday, -6));
-  const [to, setTo] = useState(resumed?.period.to ?? yesterday);
+  const [period, setPeriod] = useState<Period>(() => resumed?.period ?? { from: shift(yesterday, -6), to: yesterday });
+  const { from, to } = period;
   const [selected, setSelected] = useState<FinanceMetric[]>(initial?.selected ?? ["orders", "buyouts"]);
   const [stack, setStack] = useState(initial?.stack ?? false);
   const [table, setTable] = useState<TableView>(initial?.table ?? { abc: false, query: "", sort: { col: 5, dir: -1 } });
@@ -120,7 +120,6 @@ export default function Manager({ scope, yesterday }: Props) {
   const [longRange, setLongRange] = useState(resumed?.points ? [from, to, ...active].join(":") : "");
   const [snapshot, setCurrent] = useState<Snapshot | undefined>(resumed);
   const [failure, setFailure] = useState<{ key: string; message: string }>();
-  const period = useMemo(() => ({ from, to }), [from, to]);
   const invalid = !active.length ? "Выберите хотя бы одну площадку."
     : periodError(period, yesterday);
   const rangeKey = [from, to, ...active].join(":");
@@ -214,8 +213,7 @@ export default function Manager({ scope, yesterday }: Props) {
           <button key={m} className="mgr-choice" aria-pressed={active.includes(m)}
             onClick={() => setActive(toggle(active, m))}>{names[m]}</button>)}</div>
         <div className="mgr-bar mgr-dates">
-          <DateField value={from} aria-label="Начало периода" onChange={e => setFrom(e.target.value)} max={yesterday}/>
-          <DateField value={to} aria-label="Конец периода" onChange={e => setTo(e.target.value)} min={from} max={yesterday}/>
+          <PeriodPicker label="Финансы руководителя" period={period} yesterday={yesterday} onChange={setPeriod} />
           {loading && current && <span className="mgr-loading" role="status">Обновляем данные…</span>}
         </div>
         {current && <Download key={current.key} reports={current.reports} period={current.period} catalog={current.catalog.names} disabled={loading || !!current.partial}/>}

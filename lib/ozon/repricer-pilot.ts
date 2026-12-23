@@ -1,9 +1,10 @@
 import { read as readWorkbook, utils } from "xlsx";
+import { priceDecision } from "../repricer-decision";
 
-export const pilotOffers = [
+export const pilotOffers: readonly { sku: string; offerId: string; target: number; maxSellerPrice: number }[] = [
   { sku: "3125666986", offerId: "колун 3600 гр AVA-1952", target: 1717, maxSellerPrice: 4000 },
   { sku: "3125835126", offerId: "колун 4500 гр AVA-1953", target: 1826, maxSellerPrice: 4000 },
-] as const;
+];
 
 function normalize(value: unknown) {
   return String(value ?? "").trim().replace(/\s+/g, " ").toLowerCase();
@@ -46,10 +47,7 @@ export function inspectPilotReport(file: ArrayBuffer) {
     const sellerPrice = money(row[seller]);
     if (buyerPrice === null) throw new Error("Нет цены покупателя для SKU " + offer.sku);
 
-    const belowTarget = Math.round(buyerPrice * 100) < offer.target * 99;
-    const proposal = belowTarget && sellerPrice !== null && sellerPrice < offer.maxSellerPrice
-      ? Math.min(offer.maxSellerPrice, Math.ceil(sellerPrice * offer.target / buyerPrice))
-      : null;
+    const { belowTarget, proposal } = priceDecision(offer, buyerPrice, sellerPrice);
 
     return {
       sku: offer.sku, offerId: offer.offerId, target: offer.target, buyerPrice, sellerPrice, belowTarget, proposal,
