@@ -64,6 +64,7 @@ test("Возврат в Руководство сохраняет только �
   assert.equal(readReportView("a"), view);
   assert.equal(readReportView("b"), undefined);
   saveReportView("a", { ...view, snapshot: { ...view.snapshot, partial: true } });
+  saveReportView("a", { ...view, snapshot: { ...view.snapshot, chartUnavailable: true } });
   saveReportView("a", { ...view, snapshot: { ...view.snapshot, reports: [] } });
   assert.equal(readReportView("a"), view);
   saveReportView("b", view);
@@ -71,6 +72,47 @@ test("Возврат в Руководство сохраняет только �
   clearReportView();
   assert.equal(readReportView("b"), undefined);
 });
+test("Включение Озона и смена дат не оставляют прежнюю таблицу под новыми фильтрами",()=>{
+  const { visibleReport } = require("../app/manager/report-session");
+  const pair = {key:"pair",period,reports:sample().slice(1)};
+  const active = ["wb","yandex"];
+  assert.equal(visibleReport(pair,"all",period,markets),undefined);
+  assert.equal(visibleReport(pair,"other",period,["ozon","wb"]),undefined);
+  assert.equal(visibleReport(pair,"earlier",previous(period),active),undefined);
+  assert.equal(visibleReport(pair,"refresh",period,active),pair);
+  const fresh = {key:"all",period,reports:sample(),chartUnavailable:true};
+  assert.equal(visibleReport(fresh,"all",period,markets),fresh);
+  assert.equal(visibleReport(fresh,"retry",period,markets),undefined);
+});
+
+test("Руководство загружает каждый день Ozon с рабочими правами и суммирует три площадки",async t=>{
+  const { dailyOzon } = require("../app/manager/daily-ozon");
+  const { scopeFor, apiAllowed } = require("../lib/workspace/policy");
+  const scope = scopeFor({system_role:"manager",is_blocked:false,permissions:{widgets:0}});
+  const days = [];
+  t.mock.method(globalThis,"fetch",async url=>{
+    const {pathname,searchParams:q} = new URL(url,"https://test.invalid");
+    assert.equal(pathname,"/api/agents/ozon-finance");
+    assert.equal(q.get("compact"),"1");
+    assert.equal(q.get("from"),q.get("to"));
+    assert.ok(apiAllowed(scope,pathname,"GET",q));
+    days.push(q.get("from"));
+    return Response.json({ok:true,missing_days:[],advertising:{finance_total:-5},
+      rows:[{offer_id:"O1",order_count:4,buyout_units:3,revenue:120,estimated_result:32,
+        cogs:40,mayak_expense:2,packing_expense:1,advertising_amount:-5}]});
+  });
+  const range = {from:"2026-12-16",to:"2026-12-22"};
+  const points = await dailyOzon(range,new AbortController().signal,"manager-test");
+  assert.deepEqual(days.sort(),Array.from({length:7},(_,i)=>"2026-12-"+(16+i)));
+  assert.equal(points.length,7);
+  const other = points.map(({day})=>({day,v:{orders:2,buyouts:1,advertising:3}}));
+  for (const {v} of byDay([points,other,other],range)) {
+    assert.equal(v.orders,8);
+    assert.equal(v.buyouts,5);
+    assert.equal(v.advertising,11);
+  }
+});
+
 test("Раздельные ABC по площадкам и непривязанные товары",()=>{
   const reports=sample();
   for(const report of reports){
