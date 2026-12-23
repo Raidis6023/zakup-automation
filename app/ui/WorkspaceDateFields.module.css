@@ -145,3 +145,54 @@
 }
 
 .trigger.inlineDate:hover:not(:disabled) { color: var(--ws-blue); }
+
+.rangeMonths { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.rangeMonths .monthHeader { margin-bottom: 4px; }
+.rangeMonths .arrow:disabled { opacity: .3; cursor: default; }
+.rangeMonths .day {
+  width: 100%;
+  height: 32px;
+  margin: 1px 0;
+  border-radius: var(--ui-control-radius);
+  font: var(--ui-font-label);
+}
+.rangeMonths .day[aria-pressed="true"]:not(.selected) {
+  border-radius: 0;
+  background: var(--ui-theme-selection);
+  color: var(--ui-theme-text);
+}
+.rangeMonths .selected {
+  background: var(--ui-theme-primary);
+  color: var(--ui-theme-primary-text);
+  font-weight: 700;
+  box-shadow: none;
+}
+.rangeMonths .day:focus-visible { outline: 2px solid var(--ui-theme-accent); outline-offset: -2px; }
+.rangeShortcuts {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  border-top: 1px solid var(--ui-theme-border);
+  margin-top: 10px;
+  padding-top: 10px;
+}
+.rangeShortcuts button {
+  border: 0;
+  border-radius: var(--ui-control-radius);
+  background: transparent;
+  color: var(--ui-theme-accent);
+  padding: 0 10px;
+  min-height: var(--ui-control-height-compact);
+  font: var(--ui-font-label);
+  cursor: pointer;
+}
+.rangeShortcuts button:hover, .rangeShortcuts button[aria-pressed="true"] { background: var(--ui-theme-selection); }
+@media (min-width: 580px) {
+  .rangeMonths > :first-child .arrow:last-child,
+  .rangeMonths > :last-child .arrow:first-child { visibility: hidden; }
+}
+@media (max-width: 579px) {
+  .rangeMonths { grid-template-columns: minmax(0, 1fr); }
+  .rangeMonths > :first-child { display: none; }
+}

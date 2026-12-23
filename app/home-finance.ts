@@ -7,6 +7,11 @@ import {
 } from "./manager/report";
 
 export type PeriodMap = Record<MetricId, Period>;
+export function restorePeriods(yesterday: string, saved: { yesterday: string; periods: Partial<PeriodMap> } | null) {
+  // The business-day marker is independent of the user's chosen end date.
+  return initialPeriods(yesterday, saved?.yesterday === yesterday ? saved.periods : undefined);
+}
+
 const sources: Record<MetricId, readonly Market[]> = {
   all: markets, ozon: ["ozon"], wildberries: ["wb"], "yandex-market": ["yandex"],
 };
