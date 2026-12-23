@@ -19,6 +19,21 @@ const row=(date,advertId=1,spend=15)=>({date,advertId,placement:"search",currenc
 const asState=e=>({sync_key:e.key,stage:"partial",updated_at:e.updatedAt,last_message:JSON.stringify(e.progress)});
 const asWindow=e=>({from:e.progress.from,to:e.progress.to,key:e.key,updatedAt:e.updatedAt});
 
+test("sparse v3 requires exact period totals and no conflicting SKU or ledger",()=>{
+  const entries=[first,last].map(d=>entry(d,[2],{versions:{2:"v4"}}));
+  const plan=planHistory(entries,new Set([2]),[],now);
+  const totals={sum:15,sum_price:90,orders:1,atbs:1,shks:1,views:12,clicks:2,canceled:0};
+  const day={...totals,date:first,apps:[{appType:1,nms:[{...totals,nmId:77}]}]};
+  const report={...totals,advertId:2,days:[day]};
+  const check=(extra,stored)=>historyChanges(plan,[{...report,...extra}],now,stored)[1].progress.stats[2];
+  assert.equal(check({}),0);
+  for(const extra of [{orders:2},{sum:15.01},{views:undefined},{canceled:1},{days:[day,day]},
+    {days:[{...day,date:"bad"}]},{boosterStats:[{date:last}]}])assert.equal(check(extra),undefined);
+  assert.equal(check({},new Set([last+"/2"])),undefined);
+  entries[1].progress.ledger.charges[2]={events:1,amount:1};
+  assert.equal(check({}),undefined);
+});
+
 test("split by campaign AND day, preserve attributed orders, no fake gaps or double counting",()=>{
   const a=entry(first),b=entry(last);
   const plan=planHistory([a,b],new Set([1,2]),[],now);

@@ -630,3 +630,48 @@ test('repair 25/28 billed days to 28/28 during background cooldown, never invent
  }
  assert.equal(f.snapshots.length,0);
 });
+
+test('28 daily checkpoints retire stale pauses during cooldown without inventing statistics',async()=>{
+ const dates=Array.from({length:28},(_,i)=>new Date(Date.parse(from)+86400000*i).toISOString().slice(0,10));
+ const paused=Array.from({length:365},(_,i)=>200+i),ids=[123,124,...paused];
+ const old='2026-08-01T10:00:00Z',stamp=new Date(start).toISOString(),cool=start+6*3600000;
+ const key=d=>recovery.advertisingWindowKey(d,d);
+ const f=workerFixture(ids,()=>Response.json({rows:[]}),3,()=>Response.json({adverts:[
+  {status:9,advert_list:[{advertId:123},{advertId:124}]},
+  {status:11,advert_list:paused.map(advertId=>({advertId,changeTime:old}))}
+ ]}),url=>url.searchParams.get('advertIds').split(',').map(id=>({advertId:Number(id),status:11,
+  timestamps:{created:'2026-01-01T00:00:00Z',updated:old}})));
+ for(const d of dates){
+  const ledger={events:1,total:18,charges:{123:{events:1,amount:18}}};
+  f.records.set(key(d),{stage:'partial',updated_at:stamp,last_message:JSON.stringify({
+   from:d,to:d,ids,stats:{123:18,124:0},next:ids.length,deferred:paused,excluded:[],ledger_at:stamp,ledger,
+   ledger_check:{at:stamp,reason:"OK",accepted:1,rejected:0},rows_saved:2,
+   billing_scope:recovery.advertisingBillingScope(ledger,{123:18,124:0},ids,paused,[],ids.length),
+   retry_after_by_campaign:Object.fromEntries(paused.map(id=>[id,cool])),retryAt:new Date(cool).toISOString()
+  })});
+  f.sku.push({snapshot_day:d,campaign_id:123,nm_id:456,spend:18},{snapshot_day:d,campaign_id:124,nm_id:457,spend:0,orders:1});
+ }
+ for(let i=0;i<28;i++){
+  f.advanceTo(start+i*60000);
+  const result=await f.schedule();
+  assert.equal(f.snapshots.length,i+1,JSON.stringify(result).slice(0,450));
+ }
+ for(const d of dates){
+  const state=JSON.parse(f.records.get(key(d)).last_message);
+  assert.deepEqual(state.scope,{requested:367,confirmed:2,excluded:365,pending:0});
+  assert.deepEqual(state.stats,{123:18,124:0});
+ }
+ assert.equal(f.calls.length,0);
+ assert.equal(f.sku.length,56);
+});
+
+test('inactive scope needs both clocks, matching statuses and no contrary activity',()=>{
+ const old='2026-08-01T10:00:00Z',recent='2026-10-23T10:00:00Z';
+ const list=(changeTime=old,status=11)=>[{status,advert_list:[{advertId:123,changeTime}]}];
+ const details=(updated=old,started=null)=>[{advertId:123,source:3,status:11,timestamps:{created:'2026-01-01T00:00:00Z',updated,started}}];
+ const check=(groups=list(),meta=details(),charges={},saved=[])=>recovery.inactiveAdvertisingIds([123],groups,meta,from,{charges},new Set(saved));
+ assert.deepEqual(check(),[123]);
+ for(const result of [check(list(recent)),check(list(old,9)),check([...list(),...list()]),check([],[]),
+  check(list(),details(recent)),check(list(),details(null)),check(list(),details(old,recent)),
+  check(list(),details(),{123:{events:1,amount:0}}),check(list(),details(),{},[123])])assert.deepEqual(result,[]);
+});
