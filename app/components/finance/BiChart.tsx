@@ -3,6 +3,7 @@ import { displayNumber } from "@/lib/number-display";
 import {useEffect,useId,useRef,useState} from 'react';
 import './bi-charts.css';
 import {observeWorkspaceGeometry} from '../../ui/sidebar-motion';
+import {chartGrid} from './chart-grid';
 export type ChartPoint={day:string;values:Record<string,number|null>};
 export type ChartSeries={key:string;label:string;color:string;negativeColor?:string;unit?:string};
 function metricFor(unit:string,key:string) {
@@ -32,11 +33,15 @@ export default function BiChart({points,series,unit='₽',stacked=false,zero=fal
  const h=fit?height:compact?270:!stacked&&count<=8?340:476;
  const axes=stacked?[unit]:Array.from(new Set(series.map(item=>item.unit??unit)));
  const axisUnit=axes[0]??unit, rightUnit=axes[1];
+ const crossings=new Map<string,number>();
  const domainFor=(axis:string)=>{
   if(stacked)return [0,100];
   const values=points.flatMap(p=>series.filter(s=>(s.unit??unit)===axis).map(s=>p.values[s.key])
    .filter((v):v is number=>v!=null&&Number.isFinite(v)));
-  return chartDomain(values,zero||values.some(v=>v<0));
+  const negative=values.some(v=>v<0);
+  const domain=chartDomain(values,zero||negative);
+  if(negative&&values.some(v=>v>0))crossings.set(axis,-domain[0]/(domain[1]-domain[0]));
+  return domain;
  };
  const domains=new Map(axes.map(axis=>[axis,domainFor(axis)]));
  const ticks=[0,.25,.5,.75,1];
@@ -56,6 +61,7 @@ export default function BiChart({points,series,unit='₽',stacked=false,zero=fal
  const leftTicks=tickLabels(axisUnit),rightTicks=rightUnit?tickLabels(rightUnit):null;
  const gutter=(labels:string[])=>Math.max(76,18+Math.max(...labels.map(s=>s.length))*7);
  const left=gutter(leftTicks),right=rightTicks?gutter(rightTicks):20,top=fit?14:22,bottom=fit?36:48;
+ const grid=chartGrid(ticks,h-top-bottom,crossings.get(axisUnit),crossings.get(rightUnit));
  const w=Math.max(left+right+100,fit?width:Math.max(measured,140+count*(stacked&&insidePercent?44:24)));
  const plot=w-left-right;
  const labelInterval=Math.max(1,Math.ceil(count/Math.max(1,Math.floor(plot/55))));
@@ -80,12 +86,22 @@ export default function BiChart({points,series,unit='₽',stacked=false,zero=fal
   <clipPath id={id+s.key+'positive'} key={s.key+'positive'}><rect x={left} y={top} width={plot} height={Math.max(0,Math.min(h-bottom,y(0,s.unit))-top)}/></clipPath>,
   <clipPath id={id+s.key+'negative-clip'} key={s.key+'negative-clip'}><rect x={left} y={Math.max(top,Math.min(h-bottom,y(0,s.unit)))} width={plot} height={Math.max(0,h-bottom-Math.max(top,Math.min(h-bottom,y(0,s.unit))))}/></clipPath>
  ])}</defs>
- {ticks.map((t,i)=>{
+ {grid.regular.map(({at:t,index:i})=>{
   const lineY=h-bottom-t*(h-top-bottom);
   return <g key={t}>
    <line x1={left} x2={w-right} y1={lineY} y2={lineY} stroke="currentColor" opacity=".09"/>
    <text x={left-10} y={lineY+4} textAnchor="end" className="bi-axis">{leftTicks[i]}</text>
    {rightTicks&&<text x={w-right+9} y={lineY+4} className="bi-axis">{rightTicks[i]}</text>}
+  </g>;
+ })}
+
+ {grid.zeros.map(z=>{
+  const lineY=h-bottom-z.at*(h-top-bottom);
+  return <g key={z.at}>
+   <line data-zero="" x1={z.split&&z.right?left+plot/2:left} x2={z.split&&z.left?left+plot/2:w-right}
+     y1={lineY} y2={lineY} stroke="var(--ws-text-muted)" strokeDasharray="5 3"/>
+   {z.left&&<text x={left-10} y={lineY+4} textAnchor="end" className="bi-axis">0 {axisUnit}</text>}
+   {z.right&&<text x={w-right+9} y={lineY+4} className="bi-axis">0 {rightUnit}</text>}
   </g>;
  })}
 

@@ -1,35 +1,40 @@
 "use client";
 
 import { useLayoutEffect, useRef, useState } from "react";
-import { orderedRange, periodLabels, quickPeriods } from "./home-period";
-import { periodError, shift, type Period } from "./manager/report";
+import { orderedRange, periodLabels, quickPeriods } from "../home-period";
+import { periodError, shift, type Period } from "../manager/report";
 import {
   Chevron, displayLongDate, initialMonth, MONTHS, monthCells, PickerPopover, WEEKDAYS,
-} from "./ui/WorkspaceDateFields";
-import styles from "./ui/WorkspaceDateFields.module.css";
+} from "./WorkspaceDateFields";
+import styles from "./WorkspaceDateFields.module.css";
 
 type Props = {
   label: string;
   period: Period;
   yesterday: string;
-  disabled: boolean;
+  maxDate?: string;
+  variant?: "card" | "field";
+  disabled?: boolean;
   onChange: (range: Period) => void;
 };
 
-export default function HomePeriodPicker({ label, period, yesterday, disabled, onChange }: Props) {
+export default function PeriodPicker({ label, period, yesterday, maxDate = yesterday, variant = "field", disabled, onChange }: Props) {
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const text = periodLabels(period);
   return <>
-    <button type="button" className="home-marketplace-period-control" ref={anchor}
+    <button type="button" ref={anchor} data-workspace-field="period"
+      className={variant === "card" ? "home-marketplace-period-control" : styles.trigger + " " + styles.rangeTrigger}
       aria-label={`Период · ${label} · ${text.full}`} aria-haspopup="dialog" aria-expanded={open}
       disabled={disabled} onClick={() => setOpen(value => !value)}>
-      <span className="home-period-full">{text.full}</span>
-      <span className="home-period-short">{text.short}</span>
-      <span className="home-period-numeric">{text.numeric}</span>
+      {variant === "card" ? <>
+        <span className="home-period-full">{text.full}</span>
+        <span className="home-period-short">{text.short}</span>
+        <span className="home-period-numeric">{text.numeric}</span>
+      </> : text.full}
     </button>
     {open && !disabled && <PickerPopover anchor={anchor} width={620} onClose={() => setOpen(false)}>
-      <RangeCalendar period={period} yesterday={yesterday} onChange={range => {
+      <RangeCalendar period={period} yesterday={yesterday} maxDate={maxDate} onChange={range => {
         setOpen(false);
         onChange(range);
         anchor.current?.focus({ preventScroll: true });
@@ -41,7 +46,7 @@ export default function HomePeriodPicker({ label, period, yesterday, disabled, o
 const offsets: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
 const moveMonth = (date: Date, delta: number) => new Date(date.getFullYear(), date.getMonth() + delta, 1);
 
-function RangeCalendar({ period, yesterday, onChange }: Pick<Props, "period" | "yesterday" | "onChange">) {
+function RangeCalendar({ period, yesterday, maxDate = yesterday, onChange }: Pick<Props, "period" | "yesterday" | "maxDate" | "onChange">) {
   const [right, setRight] = useState(() => initialMonth(period.to));
   const [start, setStart] = useState("");
   const [hover, setHover] = useState("");
@@ -49,7 +54,7 @@ function RangeCalendar({ period, yesterday, onChange }: Pick<Props, "period" | "
   const active = useRef<HTMLButtonElement>(null);
   const focusDay = useRef(true);
   const range = start ? orderedRange(start, hover || start) : period;
-  const allowed = (key: string) => key <= yesterday && (!start || !periodError(orderedRange(start, key), yesterday));
+  const allowed = (key: string) => key <= maxDate && (!start || !periodError(orderedRange(start, key), maxDate));
   const left = moveMonth(right, -1);
   const firstAllowed = (month: Date) => monthCells(month).find(day => !day.other && allowed(day.key))?.key;
   const previousDay = firstAllowed(left);

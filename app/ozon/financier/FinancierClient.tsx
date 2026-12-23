@@ -5,7 +5,7 @@ import {useWork} from "@/app/WorkAccess";
 import { displayNumber } from "@/lib/number-display";
 import { useConfirmAction } from "@/app/ui/ConfirmAction";
 import {useFinanceState,useInitialReport} from '../../components/finance/finance-view';
-import { DateField } from "@/app/ui/WorkspaceDateFields";
+import PeriodPicker from "@/app/ui/PeriodPicker";
 import Link from "next/link";
 import {clearFinanceSeries} from '../../components/finance/finance-series-cache';
 import OzonMissingRateEditor from "./OzonMissingRateEditor";
@@ -77,8 +77,8 @@ export default function FinancierClient() {
 
   const ask = useConfirmAction();
   const [data, setData] = useFinanceState<FinanceReport | null>("report",null);
-  const [from, setFrom] = useState(() => data?.from ?? isoShift(-7));
-  const [to, setTo] = useState(() => data?.to ?? isoShift(-1));
+  const [period, setPeriod] = useState(() => ({ from: data?.from ?? isoShift(-7), to: data?.to ?? isoShift(-1) }));
+  const { from, to } = period;
   const [appliedFrom,setAppliedFrom] = useState(from);
   const [appliedTo,setAppliedTo] = useState(to);
   const [managerFilter, setManagerFilter] = useFinanceState("manager","Все КМ");
@@ -376,8 +376,8 @@ export default function FinancierClient() {
   return (
     <section className="ozf-layout">
       <div className="ozf-panel ozf-filters">
-        <label>С даты<DateField max={isoShift(-1)} value={from} onChange={e=>setFrom(e.target.value)} disabled={busy}/></label>
-        <label>По дату (включительно)<DateField max={isoShift(-1)} value={to} onChange={e=>setTo(e.target.value)} disabled={busy}/></label>
+        <label>Период<PeriodPicker label="Финансы Ozon" period={period} yesterday={isoShift(-1)}
+          disabled={busy} onChange={setPeriod} /></label>
         <label>КМ<select disabled={busy||loading} value={pendingManager} onChange={e=>setPendingManager(e.target.value)}>
           {managers.map(m=><option key={m} value={m}>{m}</option>)}
         </select></label>

@@ -25,8 +25,6 @@ const targets = [
   "app/components/finance/KeywordAnalyticsClient.tsx",
   "app/VedProductionPanel.tsx",
   "app/ozon/financier/RatesEditorClient.tsx",
-  "app/ozon/financier/FinancierClient.tsx",
-  "app/yandex-market/financier/YandexFinancierClient.tsx",
   "app/wildberries/financier/WbFinancierClient.tsx",
   "app/ved/commercial-offers/VedOfferUploadDialog.tsx",
   "app/ved/registry/calculator/VedCalculator.tsx",
@@ -49,10 +47,20 @@ assert.ok(!notes.includes('type="datetime-local"'), "Native date/time control re
 const quick = get("app/HomeQuickNoteModal.tsx");
 assert.ok(quick.includes("<TimeField"), "Header notes must use shared time picker");
 assert.ok(!quick.includes('type="time"'), "Native time picker remains");
-const sku = get("app/sku-list/SkuListTabsClient.tsx");
-assert.ok(sku.includes("<DateField"), "SKU period must use the shared date picker");
-assert.ok(sku.includes('aria-label="Начало периода"') && sku.includes('aria-label="Конец периода"'),
-  "SKU period must allow selecting both dates");
+for (const file of [
+  "app/ozon/financier/FinancierClient.tsx",
+  "app/yandex-market/financier/YandexFinancierClient.tsx",
+  "app/wildberries/financier/WbFinancierClient.tsx",
+  "app/sku-list/SkuListTabsClient.tsx",
+]) {
+  const source = get(file);
+  assert.equal(source.match(/<PeriodPicker\b/g)?.length, 1, file);
+  assert.match(source, /<PeriodPicker[^>]*period=\{period\}[^>]*onChange=\{setPeriod\}/);
+  assert.doesNotMatch(source, /<DateField[^>]*value=\{(?:from|to)\}|type="date"/);
+}
+const picker = get("app/ui/PeriodPicker.tsx");
+assert.match(picker, /\[left, right\]\.map/);
+assert.match(picker, /if \(start\) return onChange\(orderedRange\(start, day\)\)/);
 const header = get("app/HomeHeaderActions.tsx");
 assert.ok(header.includes('target.closest("[data-workspace-picker-popup]")'),
   "Header note modal must stay open when using the portaled time picker");
@@ -77,6 +85,6 @@ assert.match(shared,/data-workspace-field="date"/);
 assert.match(css,/\.choiceTrigger\.fieldTrigger\s*\{[^}]*height: var\(--ui-control-height-compact\);[^}]*border: 1px solid var\(--ws-border/);
 const heatmap = get("app/order-heatmap/HeatmapChart.tsx");
 assert.match(heatmap,/<ChoiceField variant="field" value=\{draft.zone\}/);
-assert.doesNotMatch(sku,/<ChoiceField variant="field"/);
+assert.doesNotMatch(get("app/sku-list/SkuListTabsClient.tsx"),/<ChoiceField variant="field"/);
 assert.match(get("app/order-heatmap/heatmap.module.css"),/\.filters \.field > button\[data-workspace-field\]\s*\{[^}]*height: var\(--ui-control-height-compact\)/);
 console.log("PASS framed standalone timezone and equal finance/heatmap picker geometry, unchanged inline SKU chips");

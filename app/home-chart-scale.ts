@@ -29,8 +29,11 @@ export function homeChartScale(values: (number | null)[], unit: Unit) {
   const labels = numbers.map(v => compact.format(v));
   // Narrow ranges at high values can otherwise have identical compact labels.
   const distinct = new Set(labels).size === labels.length ? labels : numbers.map(v => precise.format(v));
+  const y = (value: number) => (top - value * factor) / (top - bottom) * 100;
   return {
     labels: distinct.map(label => label + " " + unit),
-    y: (value: number) => (top - value * factor) / (top - bottom) * 100,
+    zero: low < 0 && high > 0 ? y(0) / 100 : undefined,
+    unit,
+    y,
   };
 }

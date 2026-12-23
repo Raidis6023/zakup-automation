@@ -8,11 +8,11 @@ import Button from "@/app/ui/Button";
 import CloseButton from "@/app/ui/CloseButton";
 import ProductDetailsDialog from "@/app/ui/ProductDetailsDialog";
 import MetricsStrip from "@/app/ui/MetricsStrip";
-import { DateField } from "@/app/ui/WorkspaceDateFields";
+import PeriodPicker from "@/app/ui/PeriodPicker";
 import SkuProductPhoto, { useSkuCatalogPhotos } from "./SkuProductPhoto";
 import { photoUrls } from "@/lib/products/catalog-photo-urls";
 import {
-  globalFlags, localStatuses, markets, isSkuDate, krasnoyarskToday, periodDays,
+  globalFlags, localStatuses, markets, isSkuDate, krasnoyarskToday, periodDays, skuDay,
   type CatalogArticle, type GlobalFlag, type LocalStatus, type Market, type PeriodMetrics,
 } from "@/lib/sku-list/model";
 
@@ -39,9 +39,9 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo, mar
 }) {
   const [cards, setCards] = useState(catalog ?? emptyCatalog);
   const [activeTab, setActiveTab] = useState<"all" | Market>(marketScope??"all");
-  const [from, setFrom] = useState(initialFrom);
-  const [to, setTo] = useState(initialTo);
-  const [period, setPeriod] = useState<{ from: string; to: string; metrics: PeriodMetrics } | null>(null);
+  const [period, setPeriod] = useState({ from: initialFrom, to: initialTo });
+  const { from, to } = period;
+  const [loadedPeriod, setLoadedPeriod] = useState<{ from: string; to: string; metrics: PeriodMetrics } | null>(null);
   const [periodError, setPeriodError] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   useEffect(() => {
@@ -96,7 +96,7 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo, mar
         .then(async response => {
           if (!response.ok) throw new Error("Не удалось загрузить выручку и выкупы за период.");
           const metrics: PeriodMetrics = await response.json();
-          if (!controller.signal.aborted) setPeriod({ from, to, metrics });
+          if (!controller.signal.aborted) setLoadedPeriod({ from, to, metrics });
         })
         .catch(() => {
           if (!controller.signal.aborted) setPeriodError("Не удалось загрузить выручку и выкупы за период.");
@@ -105,7 +105,7 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo, mar
     return () => { clearTimeout(timer); controller.abort(); };
   }, [catalog, from, to, valid]);
 
-  const metrics = valid && period?.from === from && period?.to === to ? period.metrics : null;
+  const metrics = valid && loadedPeriod?.from === from && loadedPeriod.to === to ? loadedPeriod.metrics : null;
   const rows = useMemo(() => {
     const groups = new Map<string, CatalogArticle[]>();
     const indexes = new Map(markets.map(market => [market.id, new Map(metrics?.[market.id].rows.map(row => [row.item, row]))]));
@@ -239,10 +239,8 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo, mar
           })}
         </div>
         <div className="sku-list-period-controls">
-          <div className="sku-list-period-control"><span>с</span><DateField variant="inline" value={from} max={to}
-            aria-label="Начало периода" onChange={event => setFrom(event.target.value)} /></div>
-          <div className="sku-list-period-control"><span>по</span><DateField variant="inline" value={to} min={from} max={today}
-            aria-label="Конец периода" onChange={event => setTo(event.target.value)} /></div>
+          <PeriodPicker label="Список артикулов" period={period} yesterday={skuDay(today, -1)}
+            maxDate={today} onChange={setPeriod} />
         </div>
         <div className="sku-list-filters">
           <label className="sku-list-search">

@@ -138,22 +138,21 @@
   font-variant-numeric: tabular-nums;
 }
 .home-plot-axis {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  justify-content: space-between;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  justify-items: end;
+  align-items: start;
   flex: none;
-  margin: -5px 8px -5px 0;
+  margin-inline-end: 8px;
   line-height: 12px;
   white-space: nowrap;
 }
-.home-plot-axis:last-child { align-items: flex-start; margin-inline: 8px 0; }
+.home-plot-axis > * { grid-area: 1 / 1; position: relative; transform: translateY(-50%); }
+.home-plot-axis:last-child { justify-items: start; margin-inline: 8px 0; }
 .home-plot-area {
   position: relative;
   flex: 1;
   cursor: crosshair;
-  border-block: 1px solid var(--ws-border);
-  background: linear-gradient(var(--ws-border), var(--ws-border)) center / 100% 1px no-repeat;
 }
 .home-plot-area > * { pointer-events: none; }
 .home-plot-area > svg { position: absolute; width: 100%; height: 100%; overflow: visible; }

@@ -1,4 +1,5 @@
 import { homeChartScale } from "./home-chart-scale";
+import { chartGrid } from "./components/finance/chart-grid";
 import { observeWorkspaceGeometry } from "./ui/sidebar-motion";
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { FinanceMetric, FinancePoint } from "./components/finance/finance-series";
@@ -68,14 +69,23 @@ function scale(points: FinancePoint[], series: Option[], unit: Option["unit"]) {
   return homeChartScale(keys.flatMap(s => points.map(p => p.v[s.key])), unit);
 }
 
-function Axis({ axis }: { axis: NonNullable<ReturnType<typeof homeChartScale>> }) {
-  return <div className="home-plot-axis">{axis.labels.map(label =>
-    <span key={label}>{label}</span>
-  )}</div>;
+function Axis({ axis, grid }: {
+  axis: NonNullable<ReturnType<typeof homeChartScale>>;
+  grid: ReturnType<typeof chartGrid>;
+}) {
+  return <div className="home-plot-axis">
+    {grid.regular.map(({ at, index }) => {
+      const label = axis.labels.length === 2 ? (at === 0.5 ? null : axis.labels[at]) : axis.labels[index];
+      return label && <span key={at} style={{ top: at * 100 + "%" }}>{label}</span>;
+    })}
+    {axis.zero !== undefined && <strong style={{ top: axis.zero * 100 + "%" }}>0 {axis.unit}</strong>}
+  </div>;
 }
 
 export default function HomeFinancePlot({ points, metrics }: { points: FinancePoint[]; metrics: FinanceMetric[] }) {
   const [cursor, setCursor] = useState<number | null>(null);
+  const area = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState(0);
   const { left, right, lines } = useMemo(() => {
     const series = options.filter(s => metrics.includes(s.key));
     const cash = scale(points, series, "₽");
@@ -91,6 +101,16 @@ export default function HomeFinancePlot({ points, metrics }: { points: FinancePo
     });
     return { left: cash ?? counts, right: cash ? counts : null, lines };
   }, [metrics, points]);
+  const hasData = !!left;
+  useLayoutEffect(() => {
+    const el = area.current;
+    if (!el) return;
+    const measure = () => setHeight(el.clientHeight);
+    measure();
+    const geometry = observeWorkspaceGeometry(el, [el], measure);
+    return () => geometry.dispose();
+  }, [hasData]);
+  const grid = chartGrid([0, .5, 1], height, left?.zero, right?.zero);
   const active = cursor == null ? null : points[cursor];
   const percent = cursor == null || points.length < 2 ? 50 : cursor * 100 / (points.length - 1);
   return <>
@@ -99,8 +119,8 @@ export default function HomeFinancePlot({ points, metrics }: { points: FinancePo
     )}</div>
     {!left ? <div className="home-chart-message">Нет данных за выбранный период</div> :
     <div className="home-plot">
-      <Axis axis={left} />
-      <div className="home-plot-area" tabIndex={0} role="group" aria-label="Динамика по дням. Для выбора даты используйте стрелки."
+      <Axis axis={left} grid={grid} />
+      <div ref={area} className="home-plot-area" tabIndex={0} role="group" aria-label="Динамика по дням. Для выбора даты используйте стрелки."
         onPointerMove={e => {
           const box = e.currentTarget.getBoundingClientRect();
           setCursor(Math.round(Math.min(1, Math.max(0, (e.clientX - box.left) / box.width)) * (points.length - 1)));
@@ -113,6 +133,11 @@ export default function HomeFinancePlot({ points, metrics }: { points: FinancePo
           setCursor(Math.max(0, Math.min(points.length - 1, (cursor ?? -1) + (e.key === "ArrowLeft" ? -1 : 1))));
         }}>
         <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+          {grid.regular.map(({ at }) => <line key={at} x2="100" y1={at*100} y2={at*100}
+            stroke="var(--ws-border)" vectorEffect="non-scaling-stroke" />)}
+          {grid.zeros.map(z => <line key={z.at} data-zero="" x1={z.split && z.right ? 50 : 0}
+            x2={z.split && z.left ? 50 : 100} y1={z.at*100} y2={z.at*100} stroke="currentColor"
+            strokeDasharray="5 3" vectorEffect="non-scaling-stroke" />)}
           {lines.map(s => <path key={s.key} d={s.path} fill="none" strokeWidth={2} stroke={s.color}
             strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke"/>)}
         </svg>
@@ -131,7 +156,7 @@ export default function HomeFinancePlot({ points, metrics }: { points: FinancePo
           </div>
         </>}
       </div>
-      {right && <Axis axis={right} />}
+      {right && <Axis axis={right} grid={grid} />}
     </div>}
   </>;
 }

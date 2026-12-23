@@ -3,7 +3,7 @@ import { finance } from "@/lib/workspace/policy";
 import {useWork} from "@/app/WorkAccess";
 import { displayNumber } from "@/lib/number-display";
 import {useFinanceState,useInitialReport} from '../../components/finance/finance-view';
-import { DateField } from "@/app/ui/WorkspaceDateFields";
+import PeriodPicker from "@/app/ui/PeriodPicker";
 import {useEffect,useRef,useState} from 'react';
 import {rules} from '../../../lib/yandex/finance';
 import type {readFinance} from '../../../lib/yandex/finance-cache';
@@ -46,7 +46,11 @@ export default function YandexFinancierClient(){
 
  const [data,setData]=useFinanceState<Data|null>("report",null);
  const defaultTo=shift(localDay(),-1),defaultFrom=shift(defaultTo,-6);
- const [from,setFrom]=useState(data?.requested_from??data?.from??defaultFrom),[to,setTo]=useState(data?.requested_to??data?.to??defaultTo);
+ const [period, setPeriod] = useState(() => ({
+   from: data?.requested_from??data?.from??defaultFrom,
+   to: data?.requested_to??data?.to??defaultTo,
+ }));
+ const { from, to } = period;
  const [adBasis,setAdBasis]=useState<'service'|'order'>(data?.adReview.basis??'service');
  const [adBusy,setAdBusy]=useState(false),[adStatus,setAdStatus]=useState('');
  const [rateRevision,setRateRevision]=useState(0);
@@ -114,7 +118,10 @@ export default function YandexFinancierClient(){
  const optionalSheetsWarning=Boolean(data?.report.error?.startsWith('Предупреждение: ЯМ не включил листы услуг:'));
  const sourceName=(name:string)=>name.startsWith('Платное хранение')?'Платное хранение':name;
  return <div className="ozf-layout">
- <section className="ozf-panel ozf-filters"><label>С даты<DateField value={from} onChange={e=>setFrom(e.target.value)} max={shift(localDay(),-1)} disabled={busy}/></label><label>По дату (включительно)<DateField value={to} onChange={e=>setTo(e.target.value>shift(localDay(),-1)?shift(localDay(),-1):e.target.value)} max={shift(localDay(),-1)} disabled={busy}/></label><label>Учёт рекламы<select className="ozf-btn" value={adBasis} disabled={busy} onChange={ev=>setAdBasis(ev.target.value==='order'?'order':'service')}><option value="service">По дате услуги</option><option value="order">По дате заказа</option></select></label><button className="ozf-btn ozf-primary" onClick={load} disabled={busy}>Сформировать</button><button className="ozf-btn" onClick={sync} disabled={!mayWrite || busy}>Загрузить / продолжить из ЯМ</button><button className="ozf-btn" disabled={!mayWrite || adBusy} onClick={async()=>{setAdBusy(true);setAdStatus('Загружаем рекламные отчёты…');try{const r=await fetch('/api/agents/yandex-finance-campaigns-cron',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({from,to})}),j=await r.json();setAdStatus(r.ok?'Реклама ЯМ '+from+' — '+to+': '+String(j.phase??'обработка')+'; готово за запуск: '+String(j.finished??0):'Ошибка рекламы: '+String(j.error??r.status));}catch(e){setAdStatus(String(e))}finally{setAdBusy(false)}}}>{adBusy?'Выгружаем рекламу…':'Продолжить рекламу ЯМ'}</button><span role="status">{adStatus}</span><span role="status">{busy?'Загрузка… ':''}{progress}</span></section>
+ <section className="ozf-panel ozf-filters">
+   <label>Период<PeriodPicker label="Финансы Яндекс Маркета" period={period} yesterday={defaultTo}
+     disabled={busy} onChange={setPeriod} /></label>
+   <label>Учёт рекламы<select className="ozf-btn" value={adBasis} disabled={busy} onChange={ev=>setAdBasis(ev.target.value==='order'?'order':'service')}><option value="service">По дате услуги</option><option value="order">По дате заказа</option></select></label><button className="ozf-btn ozf-primary" onClick={load} disabled={busy}>Сформировать</button><button className="ozf-btn" onClick={sync} disabled={!mayWrite || busy}>Загрузить / продолжить из ЯМ</button><button className="ozf-btn" disabled={!mayWrite || adBusy} onClick={async()=>{setAdBusy(true);setAdStatus('Загружаем рекламные отчёты…');try{const r=await fetch('/api/agents/yandex-finance-campaigns-cron',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({from,to})}),j=await r.json();setAdStatus(r.ok?'Реклама ЯМ '+from+' — '+to+': '+String(j.phase??'обработка')+'; готово за запуск: '+String(j.finished??0):'Ошибка рекламы: '+String(j.error??r.status));}catch(e){setAdStatus(String(e))}finally{setAdBusy(false)}}}>{adBusy?'Выгружаем рекламу…':'Продолжить рекламу ЯМ'}</button><span role="status">{adStatus}</span><span role="status">{busy?'Загрузка… ':''}{progress}</span></section>
  {error&&<p role="alert" className="ymf-warning">{error}</p>}
  {data&&<>
  <AdvertisingDetails review={data.adReview}/>

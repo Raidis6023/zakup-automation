@@ -158,7 +158,7 @@ const css = fs.readFileSync(path.join(root, "app/home.css"), "utf8");
 assert.doesNotMatch(homepage, /sku-list|SeptemberRows|OctoberRows/);
 assert.match(homepage, /homeWidgets\(await workScope\(\)\)/);
 for (const expected of [
-  "<HomePeriodPicker ", "PERIOD_STORAGE_KEY", "SIZES_STORAGE_KEY", "onPointerDown",
+  '<PeriodPicker variant="card"', "PERIOD_STORAGE_KEY", "SIZES_STORAGE_KEY", "onPointerDown",
   "home-marketplace-resize-handle", "useHomeReports",
 ]) assert.ok(component.includes(expected), "missing interaction: " + expected);
 assert.doesNotMatch(component, /home-marketplace-month-menu|<select/);
@@ -263,6 +263,19 @@ assert.equal(summary("ozon").profit,15);
 console.log("PASS homepage: independent finance periods, shared totals, missing data, resizing and layout");
 
 const { homeChartScale } = require("../app/home-chart-scale");
+const { chartGrid } = require("../app/components/finance/chart-grid");
+const mixed = homeChartScale([40000, null, -35000], "₽");
+assert.equal(mixed.zero, mixed.y(0) / 100);
+assert.equal(homeChartScale([0, 10, null], "₽").zero, undefined);
+assert.equal(homeChartScale([-100, -10, null], "₽").zero, undefined);
+const gridAt = (height, left, right) => chartGrid([0, .5, 1], height, left, right);
+assert.deepEqual(gridAt(246, mixed.zero).regular.map(t => t.at), [0, 1]);
+assert.equal(gridAt(240, .5, .5).zeros.length, 1);
+assert.equal(gridAt(240, .5, .52).zeros.every(z => z.split), true);
+assert.equal(gridAt(240, undefined, .75).zeros[0].left, false);
+assert.equal(gridAt(240, .6).regular.length, 3);
+assert.equal(gridAt(110, .6).regular.length, 2);
+assert.deepEqual(gridAt(110, .98).regular.map(t => t.at), [0, .5]);
 const ozonSales = homeChartScale([720000, 1149600, null, 978400], "₽");
 assert.ok(ozonSales.y(1149600) > 0 && ozonSales.y(1149600) < 10);
 assert.ok(ozonSales.y(720000) > 90 && ozonSales.y(720000) < 100);
