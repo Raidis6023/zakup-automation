@@ -1,7 +1,7 @@
 import {calculate,yandexCommonAdvertisingSheets,netDeliveredEntries,type ConfirmedReturn,type Line,type Product} from './finance';
 export type Rate={master_code:string|null;article?:string;valid_from:string;cost_cents:number|null;mayak_cents:number|null;version:number};
 export type Listing={offer_id:string;master_code:string|null;name:string|null};
-export type OrderQuantity={order_id:string;item_id:string;article:string;name:string;order_date:string;quantity:number;status:string;fbsStatus?:string;shipmentConfirmed?:boolean;fulfillment?:'fby'|'fbs'|'unknown'|'other';in_transit_quantity?:number|null;realization_total_cents?:number|null};
+export type OrderQuantity={order_id:string;item_id:string;article:string;name:string;order_date:string;quantity:number;status:string;fbsStatus?:string;packingBasis?:import('./report-evidence').PackingBasis;fulfillment?:'fby'|'fbs'|'unknown'|'other';in_transit_quantity?:number|null;realization_total_cents?:number|null};
 export type Detail={name:string;category:string;count:number|null;amount:number|null};
 export type FinancialProduct=Omit<Product,'result'>&{master_code:string|null;orders:number|null;orderValue:number|null;cancelledTotal:number;unitCost:number|null;mayakUnit:number|null;cogs:number|null;mayak:number|null;packing:number|null;result:number|null;advertising:number;storage:number;drr:number|null;roas:number|null;profitPerUnit:number|null;inTransit:number|null;transitRevenue:number|null;transitDrr:number|null;dataGaps:string[];details:Detail[];rateHistory:Rate[]};
 export function financialReport(lines:Line[],from:string,to:string,rates:Rate[],listings:Listing[],orders:OrderQuantity[],ordersComplete:boolean,returns:ConfirmedReturn[]=[]){
@@ -22,7 +22,7 @@ export function financialReport(lines:Line[],from:string,to:string,rates:Rate[],
    const key=o.order_id+'\0'+o.item_id,prior=seen.get(key);
    if(prior){
     if(prior.article!==o.article||prior.quantity!==o.quantity||prior.order_date!==o.order_date||
-       prior.fulfillment!==o.fulfillment||prior.status!==o.status||prior.shipmentConfirmed!==o.shipmentConfirmed||prior.fbsStatus!==o.fbsStatus||
+       prior.fulfillment!==o.fulfillment||prior.status!==o.status||prior.packingBasis!==o.packingBasis||prior.fbsStatus!==o.fbsStatus||
        prior.in_transit_quantity!==o.in_transit_quantity||prior.realization_total_cents!==o.realization_total_cents)
       throw Error('Разные данные одной позиции заказа ЯМ '+o.order_id);
     continue;
@@ -65,10 +65,11 @@ export function financialReport(lines:Line[],from:string,to:string,rates:Rate[],
    if(fulfillment==='fbs'){
     const status=String(o.fbsStatus??o.status??'').toUpperCase();
     if(['CANCELLED_BEFORE_PROCESSING','CANCELLED_IN_PROCESSING','UNPAID'].includes(status))continue;
-    if((status==='CANCELLED'||status==='CANCELLED_UNKNOWN')&&!o.shipmentConfirmed){
+    if((status==='CANCELLED'||status==='CANCELLED_UNKNOWN')&&!o.packingBasis){
      packing=null;gaps.push('Неизвестна стадия отмены FBS заказа '+o.order_id+' для упаковки');continue;
     }
-    if(o.shipmentConfirmed)gaps.push('Передача в доставку подтверждена отчётом для упаковки FBS заказа '+o.order_id);
+    if(o.packingBasis==='cancellation-policy')gaps.push('Упаковка FBS заказа '+o.order_id+' по правилу для отмен без отметки передачи: '+o.quantity+' × 20 ₽');
+    if(o.packingBasis==='shipment')gaps.push('Передача в доставку подтверждена отчётом для упаковки FBS заказа '+o.order_id);
     packingUnits+=o.quantity;
     if(packing!==null)packing+=o.quantity*2000;
     continue;

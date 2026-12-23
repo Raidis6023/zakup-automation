@@ -198,6 +198,11 @@ export function parseOrderRows(orders:XLSX.WorkBook){
  const business=optional('id бизнес-аккаунта'),shop=optional('id магазинов','id магазина'),model=optional('модели работы','модель работы');
  const shipment=optional('дата отгрузки');
  const delivered=optional('дата доставки заказа'),units=optional('доставлено или возвращено');
+ const sheet=orders.Sheets[orders.SheetNames.find(n=>normalizedSheet(n)===normalizedSheet(orderSheet))!];
+ const blank=(column:string,row:number)=>{
+  const cell=sheet[column+row];
+  return !cell||(!cell.f&&cell.t!=='e'&&!text(cell.v));
+ };
  const orderDates=new Map<string,string>();
  for(const r of rs.slice(o.start+1)){
   const orderId=text(r[o.order]),article=text(r[o.sku]);if(!orderId||!article)continue;
@@ -211,7 +216,12 @@ export function parseOrderRows(orders:XLSX.WorkBook){
   const deliveredUnits=units?numeric(r[units]):null;
   const program=model?text(r[model]).toUpperCase():'';
   const reportProgram=program==='FBY'||program==='FBS'?program:undefined;
+  // numeric() also returns null for invalid input. Only an actual empty
+  // transfer cell in a cancellation row qualifies for the packing policy.
+  const blankTransfer=reportProgram==='FBS'&&/^отмен[её]н$/i.test(text(r[o.status]))&&
+   blank(o.quantity,row)&&!!delivered&&blank(delivered,row);
   result.push({...(business?{reportBusiness:text(r[business])}:{}),...(shop?{reportShop:text(r[shop])}:{}),
+   ...(blankTransfer?{blankTransfer:true}:{}),
    ...(reportProgram?{reportProgram}:{}),...(shipmentDate?{shipmentDate}:{}),...(deliveryDate?{deliveryDate}:{}),...(deliveredUnits!=null?{deliveredUnits}:{}),source:'income',sheet:orderSheet,row,article,name:text(r[o.name]),orderId,orderDate:d,serviceDate:'',status:text(r[o.status]),quantity,price,amount:quantity===null?0:Math.round(price*quantity),allocation:'sku'});
  }
  // W can be split between a delivered line and a return line. Keep

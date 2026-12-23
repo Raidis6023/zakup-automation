@@ -285,11 +285,11 @@ test("ЯМ · один неполный день не скрывает весь 
 });
 
 test("ЯМ · упаковка только по подтверждённой передаче, без дублей",()=>{
-  const {confirmedShipments}=require("../lib/yandex/report-evidence");
+  const {packingEvidence}=require("../lib/yandex/report-evidence");
   const {financialReport}=require("../lib/yandex/finance-profit");
   const order={order_id:"123",item_id:"1",article:"A",quantity:2,order_date:period.from,fulfillment:"fbs",status:"CANCELLED_UNKNOWN"};
   const fact={id:"123",business:"2",shop:"3",sku:"A",day:period.from,program:"FBS",transferred:2,status:"Невыкуп принят"};
-  const matches=(facts,orders=[order])=>confirmedShipments(facts,orders)("123","A");
+  const matches=(facts,orders=[order])=>packingEvidence(facts,orders)("123","A");
   assert.ok(matches([fact]));
   assert.ok(matches([{...fact,status:"Отменён",shipment:period.from}]));
   assert.ok(!matches([fact,fact]));
@@ -299,17 +299,17 @@ test("ЯМ · упаковка только по подтверждённой п
   }
   const calc=orders=>financialReport([],period.from,period.to,[],[],orders,true).rows[0];
   assert.equal(calc([order]).packing,null);
-  const shipped={...order,shipmentConfirmed:true};
+  const shipped={...order,packingBasis:"shipment"};
   assert.equal(calc([shipped,shipped]).packing,4000);
   assert.equal(calc([{...shipped,status:"CANCELLED_IN_PROCESSING"}]).packing,0);
 });
 
 test("ЯМ · переименование SKU не теряет невыкуп FBS только при однозначном ЕНОТ",()=>{
-  const {confirmedShipments}=require("../lib/yandex/report-evidence");
+  const {packingEvidence}=require("../lib/yandex/report-evidence");
   const order={order_id:"123",article:"old",quantity:1,order_date:period.from};
   const fact={id:"123",business:"2",shop:"3",sku:"new",day:period.from,program:"FBS",transferred:1,status:"Невыкуп передан вам"};
   const links=["old","new"].map(offer_id=>({offer_id,master_code:"code"}));
-  const matches=(facts,orders=[order],codes=links)=>confirmedShipments(facts,orders,codes)("123","old");
+  const matches=(facts,orders=[order],codes=links)=>packingEvidence(facts,orders,codes)("123","old");
   assert.ok(matches([fact]));
   assert.ok(!matches([fact],[order],[]));
   assert.ok(!matches([fact],[order],[links[0],{...links[1],master_code:"different"}]));

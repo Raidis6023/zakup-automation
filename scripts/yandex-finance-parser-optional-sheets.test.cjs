@@ -259,6 +259,39 @@ console.log('PASS Yandex XLSX broken dimension A1: actual ZIP XML, all detail ro
  assert.equal(result[0].shipmentDate,'2026-11-10');
  assert.deepEqual(orderFacts(result,'333','2026-11-12','2026-12-09').programs,[{order_id:'12345',program:'FBS'}]);
  assert.equal(orderFacts(result,'333','2026-12-01','2026-12-09').programs.length,0);
+ const {packingEvidence}=require('../lib/yandex/report-evidence.ts');
+ const {financialReport}=require('../lib/yandex/finance-profit.ts');
+ const order={order_id:"12345",article:"SKU1",item_id:"1",quantity:2,order_date:"2026-11-08",fulfillment:"fbs",status:"CANCELLED_UNKNOWN"};
+ const check=(changes={},modify={})=>{
+  const s={...book.Sheets[tab],Y2:{t:"s",v:"Отменён"},W2:{t:"n",v:2}};
+  delete s.V2;delete s.X2;
+  Object.assign(s,changes);
+  const rows=parseOrderRows({SheetNames:[tab],Sheets:{[tab]:s}}).result;
+  const {facts}=orderFacts(rows,"333","2026-11-01","2026-11-30");
+  const stored=JSON.parse(JSON.stringify(facts));
+  return packingEvidence([{...stored[0],...modify}],[order])("12345","SKU1");
+ };
+ const packingBasis=check();
+ assert.equal(packingBasis,'cancellation-policy');
+ assert.equal(check({Y2:{t:'s',v:'Отменен'},AC2:undefined}),'cancellation-policy');
+ for(const change of [{V2:{t:'n',v:0}},{V2:{t:'s',v:'error'}},{V2:{t:'e',v:7}},
+  {W2:{t:'n',v:1}},{W2:undefined},{X2:{t:'s',v:'2026-11-13'}},{X1:undefined},
+  {Y2:{t:'s',v:'Оформлен'}},{D2:{t:'s',v:'FBY'}},{C2:undefined}]){
+  assert.equal(check(change),undefined);
+ }
+ for(const mod of [{v:2},{dated:true},{transferred:1},{day:'2026-11-02'}])assert.equal(check({},mod),undefined);
+ const calc=orders=>financialReport([],'2026-11-01','2026-11-30',[],[],orders,true).rows[0];
+ const resolved={...order,packingBasis};
+ const charged=calc([resolved,resolved]);
+ assert.equal(charged.packing,4000);
+ assert.equal(charged.result,-4000);
+ assert.match(charged.dataGaps.join(),/по правилу.*2 × 20/);
+ assert.doesNotMatch(charged.dataGaps.join(),/подтверждена/);
+ assert.equal(calc([{...resolved,status:'CANCELLED_BEFORE_PROCESSING'}]).packing,0);
+ assert.equal(calc([{...resolved,status:'CANCELLED_IN_PROCESSING'}]).packing,0);
+ assert.equal(calc([{...order,status:'CANCELLED_IN_DELIVERY'}]).packing,4000);
+ assert.equal(calc([resolved,{...order,order_id:'999'}]).packing,null);
+ assert.equal(calc([{...resolved,fulfillment:'fby'}]).packing,0);
  assert.equal(parseOrderRows(orders).result[0].reportProgram,undefined);
  book.Sheets[tab].B1={t:'s',v:'Модель работы'};
  assert.equal(parseOrderRows(book).result[0].reportProgram,undefined);

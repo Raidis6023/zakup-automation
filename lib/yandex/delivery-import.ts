@@ -1,4 +1,4 @@
-import {orderFacts,saveMissingPrograms} from './report-evidence';
+import {factVersion,orderFacts,saveMissingPrograms} from './report-evidence';
 import {getIntegrationSecret} from '../integrations/secrets';
 import {parseOrderRows,readFinanceWorkbook} from './finance-parser';
 import {deliveryRows} from './delivery-ledger';
@@ -33,7 +33,7 @@ export async function refreshDeliveries(db:Db,through:string,prior=false,range?:
   return businessId;
  }
  const job=jobs.data;
- if(!job||(job.first_fact&&(job.first_fact as {v?:number}).v!==2)||Date.now()-Date.parse(job.requested_at)>6*3600000){
+ if(!job||(job.first_fact&&(job.first_fact as {v?:number}).v!==factVersion)||Date.now()-Date.parse(job.requested_at)>6*3600000){
   const businessId=await cabinet();
   const id=(await api('/v2/reports/united-orders/generate?format=FILE&language=RU',
     {businessId,dateFrom:from,dateTo:to})).result?.reportId;

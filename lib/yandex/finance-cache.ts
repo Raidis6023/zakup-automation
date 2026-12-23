@@ -2,7 +2,7 @@ import {financeSchemes} from './finance-schemes';
 import {financeOffers,type Offer} from './finance-offers';
 import {projectDeliveries} from './delivery-ledger';
 import {loadPrograms,orderModel,type Model} from './finance-orders';
-import {confirmedShipments,diagnoseDeliveries,type DeliveryGap,type Fact} from './report-evidence';
+import {packingEvidence,diagnoseDeliveries,type DeliveryGap,type Fact} from './report-evidence';
 import {cancellationStatus,genericCancellation,stages,type Observation} from './cancellation-stage';
 import {enotLinks,enotPrices,mergeEnotPrices} from '../enot-finance';
 import {isAd,attributeAdvertising,advertisingReview,campaignAmounts,type AdBasis} from './advertising-review';
@@ -181,7 +181,7 @@ export async function readFinance(from:string,to:string,scheme?:'fbo'|'fbs',adBa
   }
   if(!scheme&&delivery.legacy)deliveryIssues=diagnoseDeliveries(delivery.unmatched,facts,deliveryGaps);
  }
- const shipped=confirmedShipments(facts,orders,[...listings,...aliases.map(a=>({offer_id:a.item,master_code:a.master_code}))]);
+ const packing=packingEvidence(facts,orders,[...listings,...aliases.map(a=>({offer_id:a.item,master_code:a.master_code}))]);
  for(const o of orders){
   o.fulfillment=models.get(String(o.order_id))??'unknown';
   if(o.fulfillment==='fbs'||o.fulfillment==='unknown'){
@@ -189,7 +189,11 @@ export async function readFinance(from:string,to:string,scheme?:'fbo'|'fbs',adBa
    o.fbsStatus=cancellationStatus(o.status,orderStatus.get(id),evidence.get(id)??[]);
    if(o.fulfillment==='fbs'){
     if(genericCancellation(o.fbsStatus)&&!evidence.has(id)&&!stages.has(o.status)&&
-      !stages.has(orderStatus.get(id)??'')&&shipped(id,o.article))o.shipmentConfirmed=true;
+      !stages.has(orderStatus.get(id)??'')){
+     const basis=packing(id,o.article);
+     if(basis==='shipment'||(basis==='cancellation-policy'&&
+        [o.status,orderStatus.get(id)].every(s=>!s||genericCancellation(s)||s==='UNKNOWN')))o.packingBasis=basis;
+    }
     o.status=o.fbsStatus;
    }
   }
