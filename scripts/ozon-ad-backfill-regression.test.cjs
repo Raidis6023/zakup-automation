@@ -159,12 +159,35 @@ verifyReportReuse().catch(error=>{console.error(error);process.exitCode=1;});
 // without falling into the throttled generic campaign list.
 const productCode=ts.transpileModule(fs.readFileSync('lib/ozon/campaign-metrics.ts','utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
 const productModule={exports:{}};new Function('module','exports',productCode)(productModule,productModule.exports);
-const {productCampaignReportIds}=productModule.exports;
+const {productCampaignReportIds,dailyMoneySelection}=productModule.exports;
 assert.deepEqual(productCampaignReportIds({rows:[{campaignId:'12345'},{id:'12346',title:'CPC'}]}),['12345','12346']);
 assert.deepEqual(productCampaignReportIds({contentType:'text/csv',content:'ID кампании;Название кампании;Расход\n12345;CPC;1,50'}),['12345']);
 assert.deepEqual(productCampaignReportIds({rows:[{campaignId:'12345'},{sku:'12346',id:'12346'}]}),[]);
 assert.deepEqual(productCampaignReportIds({rows:[{campaignId:'12345'}],next:'more'}),[]);
 const scopedDay="2026-12-07";
+const testMoney=require("node:test");
+testMoney("Ozon daily filter keeps revenue without spend and spend without sales, never clicks alone",async()=>{
+ const expenses=[{id:"10001",moneySpent:"0,01"},{id:"10002",moneySpent:"0"},{id:"10003",moneySpent:"0"}];
+ const products=Array.from({length:1000},(_,i)=>({campaignId:String(10000+i),date:scopedDay,orders:0,views:51,clicks:7,toCart:2,expense:"0"}));
+ Object.assign(products[2],{orders:1,ordersMoney:"12,50"});
+ Object.assign(products[3],{orders:2,sales:0});
+ Object.assign(products[4],{orders:1,sales:"0.01"});
+ Object.assign(products[5],{expense:1.5});
+ const request=async path=>Response.json({rows:path.includes("/expense/")?expenses:products});
+ const actual=await dailyMoneySelection(scopedDay,request);
+ assert.deepEqual(actual.ids,["10001","10002","10004","10005"]);
+ assert.equal(actual.paid.length,1);
+ products[6].orders=3;
+ assert.equal(await dailyMoneySelection(scopedDay,request),null);
+ products[6].orders=0;products[6].date="2026-12-06";
+ assert.equal(await dailyMoneySelection(scopedDay,request),null);
+ assert.equal(await dailyMoneySelection(scopedDay,async()=>Response.json({rows:expenses,hasNext:true})),null);
+ assert.equal(await dailyMoneySelection(scopedDay,async()=>Response.json({rows:[{id:"10001",moneySpent:"???"}]})),null);
+});
+testMoney("Ozon all-zero confirmation never schedules a full list",async()=>{
+ const response=await dailyMoneySelection(scopedDay,async()=>Response.json({rows:[{campaignId:"10001",expense:0,sales:0}]}));
+ assert.deepEqual(response.ids,[]);
+});
 const emptyMetrics={expense:"0,00",views:0,clicks:"0",toCart:0,orders:0,sales:"0.00"};
 const productRows=Array.from({length:1000},(_,i)=>({...emptyMetrics,campaignId:String(10000+i)}));
 productRows[1].orders=1;
@@ -200,7 +223,7 @@ const discoveryBegin=src.indexOf('function campaignIds('),discoveryEnd=src.index
 assert(discoveryBegin>=0&&discoveryEnd>discoveryBegin);
 const discoveryCode=ts.transpileModule(src.slice(discoveryBegin,discoveryEnd),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
 const {readJobWait,jobWait}=require("../lib/ozon/report-retry.mjs");
-const discoveryFactory=new Function('readJobWait','api','PerformanceLimit','productCampaignReportIds',discoveryCode+'\nreturn discoverCampaigns;').bind(null,readJobWait);
+const discoveryFactory=new Function('dailyMoneySelection','readJobWait','api','PerformanceLimit','productCampaignReportIds',discoveryCode+'\nreturn discoverCampaigns;').bind(null,dailyMoneySelection,readJobWait);
 const retryJob=jobWait("2026-12-07T00:00:00Z");
 const previewCode=ts.transpileModule(src.slice(discoveryBegin,src.indexOf("async function storeTasks",discoveryEnd)).replace("export async function","async function"),{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
 const previewFactory=new Function("api","token","PerformanceLimit","productCampaignReportIds",previewCode+"\nreturn previewOzonSelection;");
@@ -222,7 +245,7 @@ async function testPreview(){
 testPreview().catch(error=>{console.error(error);process.exitCode=1;});
 async function verifyExpenseRetry(){
  const code=ts.transpileModule(src.slice(discoveryBegin,src.indexOf("async function markTask",discoveryEnd)).replace("export async function","async function"),{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
- const build=new Function("api","PerformanceLimit","productCampaignReportIds","readJobWait","jobWait",code+"\nreturn storeTasks;");
+ const build=new Function("dailyMoneySelection","api","PerformanceLimit","productCampaignReportIds","readJobWait","jobWait",code+"\nreturn storeTasks;").bind(null,dailyMoneySelection);
  const job={id:1,date_from:scopedDay,date_to:scopedDay},queued=[],paths=[];
  const db={from(table){
   if(table==="ozon_finance_ad_sync_jobs")return {update(patch){return {eq(){Object.assign(job,patch);return {error:null}}}}};
@@ -233,9 +256,9 @@ async function verifyExpenseRetry(){
  let ready=false;
  const api=async(_,path)=>{
   paths.push(path);
-  if(path.includes("expense/json"))return Response.json({rows:ready?productRows.slice(0,35):[]});
+  if(path.includes("expense/json"))return Response.json({rows:ready?productRows.slice(0,35).map(x=>({campaignId:x.campaignId,moneySpent:"2,30"})):[]});
   assert(path.includes("product/json"));
-  return Response.json({rows:productRows.map(({campaignId})=>({campaignId}))});
+  return Response.json({rows:productRows.map(({campaignId},i)=>({campaignId,expense:0,orders:0,sales:i===999?1:0}))});
  };
  const run=()=>build(api,Error,productCampaignReportIds,readJobWait,jobWait)(db,job,"fixture",true);
  const first=await run();
@@ -244,20 +267,21 @@ async function verifyExpenseRetry(){
  const second=await run();
  assert(Date.parse(second)>Date.parse(first));assert.equal(queued.length,0);
  ready=true;
- assert.equal(await run(),35);assert.equal(queued.length,35);
+ assert.equal(await run(),36);assert.equal(queued.length,36);assert.equal(queued[35].campaign_id,"10999");
  assert.equal(paths.filter(x=>x.includes("expense/json")).length,3);
 }
 verifyExpenseRetry().catch(error=>{console.error(error);process.exitCode=1;});
 async function verifyDiscovery(){
  const job={date_from:'2026-12-07',date_to:'2026-12-07',last_error:retryJob},calls=[];
  class Limit extends Error{}
- const api=async(_auth,path)=>{calls.push(path);if(path.includes('expense/json'))return Response.json({rows:[]});if(path.includes('product/json'))return Response.json({rows:[{campaignId:'12345'},{campaignId:'12346'}]});throw new Limit('HTTP 429');};
+ const api=async(_auth,path)=>{calls.push(path);if(path.includes('expense/json'))return Response.json({rows:[{id:"12345",moneySpent:12}]});if(path.includes('product/json'))return Response.json({rows:[{campaignId:'12345',expense:12},{campaignId:'12346',sales:10}]});throw new Limit('HTTP 429');};
  assert.deepEqual(await discoveryFactory(api,Limit,productCampaignReportIds)('fixture',job,true),['12345','12346']);
  assert.equal(calls.length,2);assert.ok(!calls.some(path=>path.startsWith('/api/client/campaign?')));
  calls.length=0;
- await assert.rejects(discoveryFactory(api,Limit,productCampaignReportIds)('fixture',job,false),Limit);
+ const manual=async(_auth,path)=>{calls.push(path);if(path.includes("expense/json"))return Response.json({rows:[]});throw new Limit("HTTP 429");};
+ await assert.rejects(discoveryFactory(manual,Limit,productCampaignReportIds)('fixture',job,false),Limit);
  assert.ok(calls[1].startsWith('/api/client/campaign?'));
- const limited=async(_auth,path)=>{if(path.includes('expense/json'))return Response.json({rows:[]});throw new Limit('HTTP 429');};
+ const limited=async()=>{throw new Limit("HTTP 429");};
  await assert.rejects(discoveryFactory(limited,Limit,productCampaignReportIds)('fixture',job,true),Limit);
  console.log('PASS Ozon dated campaign discovery: product report bypasses generic campaign list; manual and real quota unchanged');
 }
@@ -272,7 +296,8 @@ function testProductCsvFallback(){
  class Limit extends Error{}
  const api=async(_auth,path)=>{
   calls.push(path);
-  if(path.includes('expense/json')||path.includes('product/json'))return Response.json({rows:[]});
+  if(path.includes('expense/json'))return Response.json({rows:[{id:"12345",moneySpent:10}]});
+  if(path.includes('product/json'))return Response.json({rows:[]});
   if(path.includes('statistics/campaign/product?'))return new Response('ID кампании;Название кампании;Расход\n12345;CPC;10');
   throw new Limit('HTTP 429');
  };

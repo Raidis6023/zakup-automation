@@ -86,7 +86,7 @@ export async function advertisingHealth(day:string){
   if(error)throw error;
   const r=data?.[0]?.details;
   if(!r)return null;
-  return {source:r.source==="expense"?"расходы":r.source==="product"?"товарные кампании":"каталог",
+  return {source:r.source==="money"?"расходы или продажи":r.source==="expense"?"расходы":r.source==="product"?"товарные кампании":"каталог",
    scanned:size(r.scanned),selected:size(r.selected),expense:size(r.expense),product:size(r.product)};
  };
  const [yandex,wildberries,ozon]=await Promise.all([ym().catch(()=>null),wb().catch(()=>null),oz().catch(()=>null)]);

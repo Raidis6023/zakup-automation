@@ -2,7 +2,7 @@ import {getPerformanceToken,PerformanceTokenFailure} from "@/lib/server/ozon-per
 import {reportRetry,nextReportRetry,reportState,jobWait,readJobWait,reusableStatisticsReport,liveReportPolling} from "@/lib/ozon/report-retry.mjs";
 import { getOzonCredentials } from "../../../../lib/integrations/secrets";
 import { NextRequest, NextResponse } from "next/server";
-import {parseCampaignCSV,campaignHeaders,productCampaignReportIds,type CampaignLine} from "../../../../lib/ozon/campaign-metrics";
+import {dailyMoneySelection,parseCampaignCSV,campaignHeaders,productCampaignReportIds,type CampaignLine} from "../../../../lib/ozon/campaign-metrics";
 import { inflateRawSync } from "node:zlib";
 import { createAdminClient } from "../../../../lib/supabase/admin";
 
@@ -149,6 +149,15 @@ function needsExpenseRetry(count:number,trace:Record<string,string|number>){
  return count>10 && (Number(trace.product_unknown)>0 || Number(trace.product_zero)===Number(trace.product_total));
 }
 async function discoverCampaigns(auth:string,job:Job,scheduled=false,trace:Record<string,string|number>={}):Promise<string[]>{
+ if(scheduled&&job.date_from===job.date_to){
+  try{
+   const result=await dailyMoneySelection(job.date_from,path=>api(auth,path),trace);
+   return result?.ids??[];
+  }catch(error){
+   if(error instanceof PerformanceLimit)throw error;
+   return [];
+  }
+ }
  let fromExpense:string[]=[];
  // This lightweight, synchronous method does NOT request an async slot and
  // returns a daily campaign expense ledger. It is the primary discovery path.
@@ -165,10 +174,6 @@ async function discoverCampaigns(auth:string,job:Job,scheduled=false,trace:Recor
   console.warn("Ozon advertising expense discovery unavailable:",message(error).slice(0,180));
  }
  if(fromExpense.length)return fromExpense;
- const daily=scheduled&&job.date_from===job.date_to;
- // The first miss is persisted by storeTasks. The scheduler retries expense
- // before inspecting any fallback, including after a worker restart.
- if(daily&&!readJobWait(job.last_error))return [];
  if(scheduled){
   // The expense report may be empty or unavailable even though today's
   // CPC data exists. The product campaign report is the documented
@@ -182,7 +187,6 @@ async function discoverCampaigns(auth:string,job:Job,scheduled=false,trace:Recor
     trace.product=trace.product_total??fromProduct.length;
     if(fromProduct.length){
      trace.source="product";
-     if(daily&&needsExpenseRetry(fromProduct.length,trace))return [];
      return fromProduct;
     }
    }catch(error){
@@ -191,7 +195,6 @@ async function discoverCampaigns(auth:string,job:Job,scheduled=false,trace:Recor
    }
   }
  }
- if(daily)return [];
  trace.source="catalog";
  const ids=new Set<string>();
  let scanned=0;
@@ -668,6 +671,13 @@ export async function runHistoricalAdvertising(request:NextRequest){
     last_phase:phase,last_error:failure,updated_at:new Date().toISOString()
   }).eq("account_key","main").eq("lease_until",leaseUntil);
  }
+}
+
+export async function previewDailyMoney(day:string){
+ const auth=await token(),trace:Record<string,string|number>={};
+ const report=await dailyMoneySelection(day,path=>api(auth,path),trace);
+ return {day,selected:report?.ids.length??null,paid:trace.expense??null,extra:report?report.ids.length-report.paid.length:null,
+  expenseRows:trace.expense_rows,productRows:trace.product_rows??null,unknown:Number(trace.expense_unknown||trace.product_unresolved||0)};
 }
 
 // Rebuild only untouched work. Never replace a requested UUID, completed

@@ -136,6 +136,12 @@ async function snapshot(includeEvidence=true){
 }
 export async function GET(request:NextRequest){
   const a=await access();if(a.status!==200)return json({ok:false},a.status);
+  if(request.nextUrl.searchParams.get("ozonMoney")==="1"){
+    try{
+      const {previewDailyMoney}=await import("../../agents/ozon-finance-ads/worker");
+      return json({ok:true,money:await previewDailyMoney(shiftDay(reportDay(new Date()),-1))});
+    }catch{return json({ok:false},503);}
+  }
   if(request.nextUrl.searchParams.get("ozonSelection")==="1"){
     try{
       const {previewOzonSelection}=await import("../../agents/ozon-finance-ads/worker");
