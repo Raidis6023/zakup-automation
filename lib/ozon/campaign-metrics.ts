@@ -48,7 +48,33 @@ export function observedCampaignMetrics<T extends MetricTotals<number|null> & {a
 // Only the documented campaign-level product report, not arbitrary SKU
 // rows. If the provider shape is unknown, fail closed and keep discovery
 // pending (or use the existing campaign list fallback).
-export function productCampaignReportIds(input:unknown):string[]{
+export function productCampaignReportIds(input:unknown,day?:string,trace?:Record<string,string|number>):string[]{
+ const keep=new Set<string>();
+ const dimensions=[
+  ["expense","spend","moneyspent","money spent","расход","расход руб","расход с ндс руб","расход р с ндс","расход руб с ндс","расход р"],
+  ["views","impressions","показы"],["clicks","клики"],
+  ["tocart","to cart","carts","в корзину","добавления в корзину"],
+  ["orders","заказы","заказы шт","продано товаров","заказано товаров"],["sales","revenue","выручка","выручка руб","выручка р","продажи в продвижении руб","продажи руб","сумма заказов руб"]
+ ];
+ const observe=(id:string,fields:[string,unknown][])=>{
+  if(!day){keep.add(id);return;}
+  const seen=new Set<number>();
+  for(const [key,v] of fields){
+   const k=norm(key);
+   if(["date","day","дата"].includes(k)&&v!==day){keep.add(id);return;}
+   const i=dimensions.findIndex(names=>names.includes(k));
+   if(i<0&&!/^(model|модел)|заказы модели|продажи модели/.test(k))continue;
+   if(v!==0&&!(typeof v==="string"&&/^0+(?:[.,]0+)?$/.test(v.trim()))){keep.add(id);return;}
+   if(i>=0)seen.add(i);
+  }
+  if(seen.size!==dimensions.length)keep.add(id);
+ };
+ const selected=(ids:Set<string>)=>{
+  // Never publish an empty day from a discovery report alone.
+  const result=keep.size?[...ids].filter(id=>keep.has(id)):[...ids];
+  if(trace){trace.product_total=ids.size;trace.product_zero_skipped=ids.size-result.length;}
+  return result;
+ };
  const validId=(x:unknown)=>typeof x==="string"&&/^\d{4,20}$/.test(x)||typeof x==="number"&&Number.isSafeInteger(x)&&x>=1000;
  const parseCsvIds=(value:string):string[]=>{
   const rows=csv(value.replace(/^\uFEFF/,''));
@@ -69,8 +95,9 @@ export function productCampaignReportIds(input:unknown):string[]{
    if(/^(итого|всего|total)$/i.test(id))continue;
    if(!validId(id))return [];
    ids.add(String(id));
+   observe(String(id),rows[header].map((key,i)=>[key,row[i]]));
   }
-  return [...ids];
+  return selected(ids);
  };
  let value=input;
  for(let depth=0;depth<6;depth++){
@@ -91,8 +118,9 @@ export function productCampaignReportIds(input:unknown):string[]{
      (row.title!=null||row.name!=null||row.campaignName!=null||row.campaignTitle!=null||row['Название кампании']!=null?row.id:undefined);
     if(!validId(id))return [];
     ids.add(String(id));
+    observe(String(id),Object.entries(row));
    }
-   return [...ids];
+   return selected(ids);
   }
   if(!value||typeof value!=="object")return [];
   const obj=value as Record<string,unknown>;

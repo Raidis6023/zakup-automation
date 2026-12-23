@@ -169,8 +169,8 @@ async function discoverCampaigns(auth:string,job:Job,scheduled=false,trace:Recor
   for(const endpoint of ["/api/client/statistics/campaign/product/json","/api/client/statistics/campaign/product"]){
    try{
     const response=await api(auth,endpoint+query);
-    const fromProduct=productCampaignReportIds(await response.text());
-    trace.product=fromProduct.length;
+    const fromProduct=productCampaignReportIds(await response.text(),job.date_from===job.date_to?job.date_from:undefined,trace);
+    trace.product=trace.product_total??fromProduct.length;
     if(fromProduct.length){trace.source="product";return fromProduct;}
    }catch(error){
     if(error instanceof PerformanceLimit)throw error;
@@ -436,7 +436,25 @@ export async function runHistoricalAdvertising(request:NextRequest){
     const batchResult=await batchQuery.order("campaign_id",{ascending:true})
       .limit(forceSingle?1:10);
     if(batchResult.error)throw batchResult.error;
-    const batch=(batchResult.data??[]) as Task[];
+    let batch=(batchResult.data??[]) as Task[];
+    if(scheduled&&!forceSingle&&task.day===task.date_to&&batch.length===10){
+      // CPC is only a priority hint. It never confirms a missing report,
+      // replaces an in-flight UUID or removes pending campaigns.
+      const facts=await db.from("ozon_finance_ad_sku_daily").select("campaign_id")
+        .eq("account_key","main").eq("day",task.day).eq("metrics_version",2)
+        .order("expense_rub",{ascending:false}).limit(1000);
+      if(!facts.error&&facts.data?.length){
+        const active=[...new Set(facts.data.map(row=>String(row.campaign_id)))].slice(0,50);
+        const priority=await db.from("ozon_finance_ad_campaign_tasks")
+          .select("id,job_id,campaign_id,day,date_to,status,report_uuid,last_error")
+          .eq("job_id",selected.id).eq("status","pending").eq("day",task.day)
+          .eq("date_to",task.date_to).is("last_error",null).in("campaign_id",active)
+          .order("campaign_id").limit(10);
+        if(!priority.error&&priority.data?.length){
+          batch=[...new Map([...(priority.data as Task[]),...batch].map(row=>[row.id,row])).values()].slice(0,10);
+        }
+      }
+    }
     if(!batch.length)throw new Error("Pending batch disappeared");
     const campaigns=batch.map(x=>x.campaign_id);
     // Recover an exact recent external report before consuming another
@@ -473,7 +491,7 @@ export async function runHistoricalAdvertising(request:NextRequest){
       throw new Error("Batch UUID was not persisted to every campaign");
     phase="report_requested";
     const age=liveReportPolling(Date.now(),reused?.created,Date.now());
-    delay=reused?.state==="OK"?60000:scheduled&&reused?age.delay:2*60*1000;
+    delay=reused?.state==="OK"?60000:scheduled?age.delay:2*60*1000;
     return json({ok:true,phase,uuid,batch_size:campaigns.length,
       campaigns,period:task.day+".."+task.date_to,
       ...(scheduled?{report_id:uuid,report_from:task.day,report_to:task.date_to,
