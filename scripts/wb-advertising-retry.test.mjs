@@ -675,3 +675,34 @@ test('inactive scope needs both clocks, matching statuses and no contrary activi
   check(list(),details(recent)),check(list(),details(null)),check(list(),details(old,recent)),
   check(list(),details(),{123:{events:1,amount:0}}),check(list(),details(),{},[123])])assert.deepEqual(result,[]);
 });
+
+test('scheduler verifies 28 stalled dates with a sparse campaign report and preserves paid rows',async()=>{
+ const dates=Array.from({length:28},(_,i)=>new Date(Date.parse(from)+86400000*i).toISOString().slice(0,10));
+ const key=d=>recovery.advertisingWindowKey(d,d);
+ const stamp=new Date(start).toISOString(),cool=start+6*3600000;
+ const pending=Array.from({length:15},(_,i)=>200+i),ids=[123,...pending];
+ const m={sum:0,views:0,clicks:0,orders:1,shks:1,atbs:1,canceled:0,sum_price:100};
+ const f=workerFixture(ids,batch=>Response.json(batch.map(advertId=>({advertId,...m,
+  days:[{date:from,...m,apps:[{appType:1,nms:[{nmId:567,...m}]}]}]}))));
+ for(const d of dates){
+  const ledger={events:1,total:18,charges:{123:{events:1,amount:18}}};
+  f.records.set(key(d),{stage:'partial',updated_at:stamp,last_message:JSON.stringify({
+   from:d,to:d,ids,stats:{123:18},next:ids.length,deferred:pending,excluded:[],ledger_at:stamp,ledger,
+   lifecycle_checked_at:stamp,priority_ids:[123],attempts:Object.fromEntries(pending.map(id=>[id,6])),
+   ledger_check:{at:stamp,reason:"OK",accepted:1,rejected:0},rows_saved:1,
+   billing_scope:recovery.advertisingBillingScope(ledger,{123:18},ids,pending,[],ids.length),
+   retry_after_by_campaign:Object.fromEntries(pending.map(id=>[id,cool])),retryAt:new Date(cool).toISOString()
+  })});
+  f.sku.push({snapshot_day:d,campaign_id:123,nm_id:456,spend:18});
+ }
+ for(let i=0;i<29;i++){
+  f.advanceTo(start+i*60000);
+  await f.schedule();
+ }
+ assert.equal(f.calls.length,1);
+ assert.deepEqual(f.calls[0].ids,pending);
+ assert.equal(f.snapshots.length,28);
+ assert.equal(f.sku.filter(r=>r.spend===18).length,28);
+ assert.equal(f.sku.filter(r=>r.orders===1&&r.snapshot_day===from).length,15);
+ assert.equal(f.sku.length,43);
+});

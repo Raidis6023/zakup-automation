@@ -7,6 +7,11 @@ import {shiftDay} from "@/app/admin/scheduler/model.mjs";
 
 const time=()=>AbortSignal.timeout(3500);
 const size=(v:unknown)=>typeof v==="number"&&Number.isSafeInteger(v)&&v>=0?v:null;
+const probeLabels:Record<string,string>={
+ omitted:"WB не вернул ID",empty:"Пустой ответ",invalid:"Неполные или некорректные данные",
+ unbalanced:"Нет подтверждения по итогам периода",stored:"Расхождение с сохранёнными строками",
+ http:"Ошибка запроса",reported:"Получены строки",balanced:"Проверено по итогам периода"
+};
 const reasons:Record<string,string>={
  OK:"проверен",MATCHED_DAY:"подтверждён двумя запросами",MATCHED_BOUNDARY:"сверено три запроса",DAY_MISMATCH:"не совпали списания за день",INVALID_BODY:"некорректный ответ",EMPTY_BODY:"пустой ответ",BUDGET:"отложен до следующего запуска",
  MISSING_TIME:"нет времени списания",INVALID_TIME:"неверная дата",DUPLICATE:"дубликат",
@@ -59,7 +64,14 @@ export async function advertisingHealth(day:string){
     const unresolved=new Set([...(Array.isArray(p.deferred)?p.deferred:[]),...ids.slice(size(p.next)??0)]);
     const skip=new Set(Array.isArray(p.excluded)?p.excluded:[]);
     const outstanding=ids.filter(id=>unresolved.has(id)&&!skip.has(id));
-    return [{day:String(p.from),batch,outstanding,excluded:skip.size,complete:row.stage==="complete",
+    const probes=outstanding.flatMap(id=>{
+     const probe=p.period_probes?.[id];
+     if(!probe||!Object.hasOwn(probeLabels,probe.reason)||
+        ![probe.from,probe.to].every(v=>typeof v==="string"&&/^\d{4}-\d\d-\d\d$/.test(v)))return [];
+     return [{id,version:probe.version==="v4"?"v4":"v3",reason:probeLabels[probe.reason],http:size(probe.http),solo:probe.solo===true,
+      days:size(probe.days),from:String(probe.from),to:String(probe.to)}];
+    });
+    return [{day:String(p.from),batch,outstanding,probes,excluded:skip.size,complete:row.stage==="complete",
      conflict:p.missing_reason==="SKU_RECONCILIATION",confirmed:size(p.scope?.confirmed),total:size(p.ids?.length),
      pending:size(p.priority_scope?.priority_pending),background:size(p.priority_scope?.background_pending),
      ledger:ledgerDescription(d,!!verified),http:size(d?.http),rejected:size(d?.rejected),

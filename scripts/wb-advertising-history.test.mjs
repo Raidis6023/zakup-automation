@@ -4,7 +4,7 @@ import {readFileSync} from "node:fs";
 import {PGlite} from "@electric-sql/pglite";
 import {advertisingWindowKey,billedSkuDays} from "../lib/wb/advertising-recovery.mjs";
 import {nextBillingRepair,planHistory,historyChanges,runHistoryBatches,dayMetrics,unverifiedCampaigns,
-  nextHistoryDay,historyDates,selectHistoryWindow} from "../lib/wb/advertising-history.mjs";
+  periodPlan,nextHistoryDay,historyDates,selectHistoryWindow} from "../lib/wb/advertising-history.mjs";
 import {wbBackgroundDeadline,wbBackgroundDue} from "../infra/scheduler/status.mjs";
 
 const now=Date.parse("2026-12-18T03:00:00Z");
@@ -18,6 +18,62 @@ const row=(date,advertId=1,spend=15)=>({date,advertId,placement:"search",currenc
   conversionType:"direct",views:12,clicks:2,atbs:1,orders:1,shks:1,sum:spend,sumPrice:90});
 const asState=e=>({sync_key:e.key,stage:"partial",updated_at:e.updatedAt,last_message:JSON.stringify(e.progress)});
 const asWindow=e=>({from:e.progress.from,to:e.progress.to,key:e.key,updatedAt:e.updatedAt});
+
+const stalled=(day,ids)=>entry(day,[1,...ids],{stats:{1:15},priority_ids:[1],deferred:ids,
+  lifecycle_checked_at:stamp,attempts:Object.fromEntries(ids.map(id=>[id,6])),
+  retry_after_by_campaign:Object.fromEntries(ids.map(id=>[id,now+6*3600000])),retryAt:new Date(now+6*3600000).toISOString()});
+const metrics={sum:15,sum_price:90,orders:1,atbs:1,shks:1,views:12,clicks:2,canceled:0};
+const reportFor=(advertId,date)=>({advertId,...metrics,days:[{...metrics,date,
+  apps:[{appType:1,nms:[{...metrics,nmId:77}]}]}]});
+
+test("15 recurring IDs across 28 days use one period and only certify balanced residuals",()=>{
+  const ids=Array.from({length:15},(_,i)=>101+i),eligible=new Set(ids);
+  const entries=days.map(d=>stalled(d,ids));
+  assert.equal(nextHistoryDay(entries,now),first);
+  const plan=periodPlan(entries,eligible,[],now);
+  assert.deepEqual([plan.from,plan.to,plan.ids],[first,last,ids]);
+  const changes=historyChanges(plan,ids.map(id=>reportFor(id,first)),now,new Set(),200);
+  assert.equal(changes.length,28);
+  assert.equal(changes.flatMap(c=>c.rows).length,15);
+  for(const c of changes){
+    assert.deepEqual(c.progress.deferred,[]);
+    assert.equal(c.progress.stats[1],15);
+    assert.equal(c.progress.scope.confirmed,16);
+    assert.equal(c.progress.period_probes[101].reason,c.progress.from===first?"reported":"balanced");
+  }
+});
+
+test("period retry isolates only missing IDs, never certifies blank, invalid, conflicting or throttled reports",()=>{
+  const eligible=new Set([2,3]),e=stalled(days[5],[2,3]);
+  const plan=periodPlan([e],eligible,[],now);
+  assert.ok(plan.from<=first&&plan.to>=last);
+  const [gap]=historyChanges(plan,[reportFor(2,first)],now,new Set(),200);
+  assert.deepEqual(gap.progress.deferred,[3]);
+  assert.equal(gap.progress.period_probes[3].reason,"omitted");
+  assert.equal(periodPlan([gap],eligible,[],now+50000),undefined);
+  const solo=periodPlan([gap],eligible,[],now+61000);
+  assert.deepEqual(solo.ids,[3]);
+  for(const [body,code,reason] of [[[],200,"empty"],[null,204,"http"],[null,400,"http"],[{},200,"invalid"],
+    [[{...reportFor(3,first),orders:2}],200,"unbalanced"]]){
+    const [ch]=historyChanges(solo,body,now+61000,new Set(),code);
+    assert.deepEqual(ch.progress.deferred,[3]);
+    assert.equal(ch.progress.period_probes[3].reason,reason);
+    assert.equal(ch.progress.period_probes[3].http,code);
+    assert.equal(ch.progress.stats[3],undefined);
+  }
+  const [empty]=historyChanges(solo,[],now+61000,new Set(),200);
+  const flat=periodPlan([empty],eligible,[],now+122000);
+  assert.equal(flat.version,"v4");
+  assert.deepEqual(historyChanges(flat,{rows:[]},now+122000,new Set(),200)[0].progress.deferred,[3]);
+  assert.deepEqual(historyChanges(flat,{rows:[row(days[5],3)]},now+122000,new Set(),200)[0].progress.deferred,[]);
+  const [conflict]=historyChanges(solo,[reportFor(3,first)],now,new Set([last+"/3"]),200);
+  assert.equal(conflict.progress.period_probes[3].reason,"stored");
+  assert.deepEqual(conflict.progress.deferred,[3]);
+  for(const patch of [{limit_status:429},{quota_wait:true},{window_retry_at:e.progress.retryAt},
+    {ledger_hints:[2,3]},{priority_ids:[1,2,3]},{ledger:{charges:{2:{events:1},3:{events:1}}}}]){
+    assert.equal(periodPlan([{...e,progress:{...e.progress,...patch}}],eligible,[],now),undefined);
+  }
+});
 
 test("sparse v3 requires exact period totals and no conflicting SKU or ledger",()=>{
   const entries=[first,last].map(d=>entry(d,[2],{versions:{2:"v4"}}));
