@@ -154,6 +154,17 @@ export async function POST(request:NextRequest){
   if(request.headers.get("content-type")?.split(";")[0].trim().toLowerCase()!=="application/json")return json({ok:false,error:"Ожидается JSON-команда"},415);
   const body=await request.json().catch(()=>null);
   const action=typeof body?.action==="string"?body.action:"";
+  if(action==="ozon_expense_rebuild"){
+    if(!a.userId||request.headers.get("sec-fetch-site")!=="same-origin")return json({ok:false},403);
+    const day=shiftDay(reportDay(new Date()),-1);
+    if(body.day!==day||typeof body.fingerprint!=="string"||!/^[0-9a-f]{64}$/.test(body.fingerprint))
+      return json({ok:false,error:"Запросите свежий отбор за вчера."},400);
+    try{
+      const {rebuildOzonQueue}=await import("../../agents/ozon-finance-ads/worker");
+      const result=await rebuildOzonQueue(day,a.userId,body.fingerprint);
+      return json(result,result.ok?200:409);
+    }catch{return json({ok:false,error:"Пересборка не подтверждена. Обновите состояние очереди перед повтором."},503);}
+  }
   if(action==="ym_cancellations"){
     if(request.headers.get("sec-fetch-site")!=="same-origin")return json({ok:false},403);
     const {reconcileHistory}=await import("./yandex-history");
