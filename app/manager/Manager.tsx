@@ -5,7 +5,7 @@ import { DateField } from "../ui/WorkspaceDateFields";
 import type { FinanceMetric } from "../components/finance/finance-series";
 import { dailyOzon } from "./daily-ozon";
 import { loadReport } from "./markets";
-import { markets, labels, byDay, dayCount, shift, previous, periodError, reportSummary, comparable, products, type Market, type MarketReport, type Period } from "./report";
+import { sum, markets, labels, byDay, dayCount, shift, previous, periodError, reportSummary, comparable, products, type Market, type MarketReport, type Period } from "./report";
 import Chart, { metrics } from "./Chart";
 import Products from "./Products";
 import { readReportView, saveReportView, visibleReport, type Catalog, type Snapshot, type TableView } from "./report-session";
@@ -227,6 +227,20 @@ export default function Manager({ scope, yesterday }: Props) {
       {current?.partial && <p role="status">В таблице только загруженные площадки — {current.reports.map(r => names[r.market]).join(", ")}.</p>}
       {current && !current.partial && <div className="mgr-kpis" role="group" aria-label="Показатели на графике">
         {metrics.map(m => {
+          const campaigns=m.key==="advertising"&&current.reports.some(r=>r.market!=="yandex");
+          if(campaigns){
+            const spend=sum(current.reports.map(r=>r.market==="yandex"?r.totals.advertising:r.campaignSpend??null));
+            const partial=current.reports.some(r=>r.warnings.some(w=>/реклам|распредел/i.test(w)));
+            return <button className="mgr-choice" key={m.key} aria-pressed={selected.includes(m.key)}
+              onClick={()=>setSelected(old=>old.includes(m.key)?old.filter(x=>x!==m.key):[...old,m.key])}>
+              {current.reports.some(r=>r.market==="yandex")?"Реклама · кампании и услуги ЯМ":"Реклама · кампании"}
+              <strong>{rub(spend)}</strong>
+              <small>По начислениям · {rub(figures.advertising)}</small>
+              {partial&&<small>Статистика предварительная</small>}
+            </button>;
+          }
+          const marketY=current.reports.find(r=>r.market==="yandex");
+          const transit=marketY?.inTransit;
           const comparison = change(figures[m.key], current.old?.[m.key]);
           return <button className="mgr-choice" key={m.key} aria-pressed={selected.includes(m.key)}
             onClick={() => setSelected(old => old.includes(m.key) ? old.filter(x => x !== m.key) : [...old, m.key])}>
@@ -235,7 +249,9 @@ export default function Manager({ scope, yesterday }: Props) {
             <small>{coverage.partial==null?"Неполные данные":"Предварительно"} · {coverage.known} из {coverage.count} строк</small></>:<>
           <strong>{figures[m.key] == null ? "—" :
             displayNumber(figures[m.key], m.unit === "шт." ? "count" : "amount", m.unit, { card: true })}</strong>
-            {comparison && <small>{comparison}</small>}</>}
+            {comparison && <small>{comparison}</small>}
+            {m.key==="revenue"&&transit?.units!=null&&transit.units>0&&<small>ЯМ в пути · {transit.units} шт. · {rub(transit.value)}</small>}
+            {(m.key==="profit"||m.key==="revenue")&&!!marketY?.legacyDeliveries&&<small>ЯМ предварительно · уточняются даты доставки</small>}</>}
             {m.key==="advertising"&&(figures.advertising==null
               ? <small>Нет полных начислений · {current.reports.filter(r=>r.totals.advertising==null).map(r=>names[r.market]).join(", ")}</small>
               : current.reports.some(r=>r.allocation==="provisional")

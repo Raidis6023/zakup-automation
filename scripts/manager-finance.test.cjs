@@ -247,3 +247,19 @@ test("WB: сверка без открытого браузера, повтор�
     await assert.rejects(db.exec("select * from public.wb_invoice_rechecks('2026-12-16','2026-12-17')"));
   }finally{await db.close()}
 });
+
+test("Сопоставление только по SKU, неоднозначный ЕНОТ остаётся без изменения",()=>{
+ const {resolveFinanceSku,splitSellerClicks}=require('../lib/ozon/finance-attribution');
+ const map=resolveFinanceSku([{sku:'123',offer_id:'old',master_code:null},{sku:'456',offer_id:'keep',master_code:'other'}],
+  [{sku:'123',offer_id:'new',master_code:'A'},{sku:'456',offer_id:'wrong',master_code:'B'}],[]);
+ assert.equal(map.get('123').offer_id,'new');
+ assert.equal(map.get('456').offer_id,'keep');
+ const charges=['a','b'].map(day=>({day,type_id:'41',amount:-1.01}));
+ const spend=['123','456'].map((sku,i)=>({day:i?'b':'a',sku,expense:i?111:5}));
+ const split=splitSellerClicks(charges,spend,map,new Set(['a','b']),-202);
+ assert.deepEqual([...split],[['new',-1.01],['keep',-1.01]]);
+ assert.deepEqual([...splitSellerClicks(charges,spend,map,new Set(['b']),-202)],[['keep',-1.01]]);
+ const {invoiceStart}=require('../lib/wb/invoice-allocation');
+ assert.equal(invoiceStart('2026-11-01'),'2026-10-26');
+ assert.equal(invoiceStart('2026-11-02'),'2026-11-02');
+});

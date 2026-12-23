@@ -26,7 +26,7 @@ export function promotionAllocation(common:number, items:ReadonlyArray<{nm_id:nu
     weights.set(nm,(weights.get(nm)??0)+Math.round(spend*100));
   }
   const split = financeReady ? allocateInvoice(common,weights) : new Map<string,number>();
-  const state = !financeReady || (Math.round(common*100)!==0 && !split.size)
+  const state:"pending"|"provisional"|"confirmed" = !financeReady || (Math.round(common*100)!==0 && !split.size)
     ? 'pending' : complete ? 'confirmed' : 'provisional';
   function attributed(nm:string) {
     if (!financeReady) return null;
@@ -35,4 +35,17 @@ export function promotionAllocation(common:number, items:ReadonlyArray<{nm_id:nu
     return Math.round(((split.get(nm)??0)+(direct.get(nm)??0))*100)/100;
   }
   return {state,split,attributed};
+}
+
+// Sunday charges in the WB statement cover a calendar week. Use its fixed
+// campaign weights even if the user opens only Sunday or crosses a month.
+export function invoiceStart(day:string){
+  const date=new Date(day+'T00:00:00Z');
+  if(date.getUTCDay()===0)date.setUTCDate(date.getUTCDate()-6);
+  return date.toISOString().slice(0,10);
+}
+
+export function accumulateMoney(target:Map<string,number>,parts:ReadonlyMap<string,number>){
+  for(const [key,value] of parts)
+    target.set(key,(Math.round((target.get(key)??0)*100)+Math.round(value*100))/100);
 }

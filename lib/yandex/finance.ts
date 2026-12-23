@@ -1,5 +1,5 @@
 export const RULE_VERSION = 'yandex-finance-2026-11-02-net-deliveries-v2';
-export type Line = {source:'income'|'expense';sheet:string;row:number;article:string;name:string;orderId:string;orderDate:string;serviceDate:string;status:string;quantity:number|null;price:number;amount:number;adGross?:number;adPoints?:number;adBonuses?:number;allocation:'sku'|'common'|'subscription'};
+export type Line = {source:'income'|'expense';sheet:string;row:number;article:string;name:string;orderId:string;orderDate:string;deliveryDate?:string;deliveredUnits?:number;serviceDate:string;status:string;quantity:number|null;price:number;amount:number;adGross?:number;adPoints?:number;adBonuses?:number;allocation:'sku'|'common'|'subscription'};
 export const rules = [
  ['Размещение товаров и услуг','AJ','Стоимость услуги без скидок','J','H','I','AH','sku'],
  ['Программа лояльности и отзывы','P','Тариф за шт.','I','H','','U','sku'],
@@ -99,11 +99,28 @@ export function calculate(lines:Line[],from:string,to:string,confirmed:Confirmed
  const shippedRevenue=lines.filter(l=>l.source==='income'&&within(l.orderDate)&&l.status.toLowerCase().replace(/ё/g,'е')==='отгружен'&&l.quantity!==null).reduce((s,l)=>s+Math.round(l.price*(l.quantity??0)),0);
  const weights=[...products.values()].filter(p=>p.buyouts>0).sort((a,b)=>a.article.localeCompare(b.article));
  const denominator=weights.reduce((s,p)=>s+p.buyouts,0);
- if(subscription&&denominator){
-  const total=Math.abs(subscription);const allocations=weights.map(p=>{const exact=total*p.buyouts/denominator;return {p,n:Math.floor(exact),remainder:exact-Math.floor(exact)}});
-  let residual=total-allocations.reduce((s,a)=>s+a.n,0);allocations.sort((a,b)=>b.remainder-a.remainder||a.p.article.localeCompare(b.p.article));
-  for(const a of allocations){if(residual>0){a.n++;residual--;}a.p.expenses['Подписки']=a.n*Math.sign(subscription);}
- }else if(subscription){common['Подписки']=subscription;for(const [day,amount] of Object.entries(subscriptionDaily))addDaily(commonDailyRaw,'Подписки',day,amount);}
+ // Split each invoice on its service day. A day without buyouts stays common.
+ for(const [date,amount] of Object.entries(subscriptionDaily)){
+  if(!amount)continue;
+  const units=new Map<string,number>();
+  for(const r of delivered)if(r.orderDate===date&&r.netQuantity>0)
+   units.set(r.article,(units.get(r.article)??0)+r.netQuantity);
+  const count=[...units.values()].reduce((a,b)=>a+b,0);
+  if(!count){
+   common['Подписки']=(common['Подписки']??0)+amount;
+   addDaily(commonDailyRaw,'Подписки',date,amount);
+   continue;
+  }
+  const parts=[...units].map(([article,n])=>{
+   const exact=Math.abs(amount)*n/count;
+   return {article,cents:Math.floor(exact),fraction:exact%1};
+  }).sort((a,b)=>b.fraction-a.fraction||a.article.localeCompare(b.article));
+  const rest=Math.abs(amount)-parts.reduce((s,item)=>s+item.cents,0);
+  parts.forEach(({article,cents},i)=>{
+   const expenses=products.get(article)!.expenses;
+   expenses['Подписки']=(expenses['Подписки']??0)+(cents+Number(i<rest))*Math.sign(amount);
+  });
+ }
  const rows=[...products.values()].map(p=>{p.expense=Object.values(p.expenses).reduce((s,v)=>s+v,0);p.result=p.income-p.expense;return p;}).sort((a,b)=>b.result-a.result);
  const totals={income:rows.reduce((s,p)=>s+p.income,0),deliveredRevenue,refundedRevenue,confirmedReturnUnits,shippedRevenue,allocated:rows.reduce((s,p)=>s+p.expense,0),common:Object.values(common).reduce((s,v)=>s+v,0),expenses:Object.values(articleTotals).reduce((s,v)=>s+v,0),result:0,buyouts:rows.reduce((s,p)=>s+p.buyouts,0),subscription,subscriptionDenominator:denominator};
  totals.result=totals.income-totals.expenses;

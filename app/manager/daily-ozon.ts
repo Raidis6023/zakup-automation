@@ -12,7 +12,9 @@ export async function dailyOzon({ from, to }: Period, signal: AbortSignal, revis
       const report=days[i].report;
       const ad=report.advertising?.finance_total;
       const advertising=report.missing_days?.length || ad==null?null:Math.abs(ad);
-      return {...point,v:{...point.v,advertising},composition:{...(point.composition??point.v),advertising}};
+      const spend=report.advertising?.partial_performance_total;
+      const campaign=spend===undefined?advertising:spend||report.ads_covered?Math.abs(spend??0):null;
+      return {...point,v:{...point.v,advertising:campaign},composition:{...(point.composition??point.v),advertising}};
     }));
   }
   return points;

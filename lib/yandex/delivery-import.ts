@@ -1,0 +1,56 @@
+import {getIntegrationSecret} from '../integrations/secrets';
+import {parseOrderRows,readFinanceWorkbook} from './finance-parser';
+import {deliveryRows} from './delivery-ledger';
+type Db=ReturnType<typeof import('../supabase/admin').createAdminClient>;
+
+export async function refreshDeliveries(db:Db,to:string){
+ const from=new Date(Date.parse(to)-84*86400000).toISOString().slice(0,10);
+ const jobs=await db.from('panda_ym_delivery_batches').select('report_ref,requested_at')
+  .eq('date_from',from).eq('date_to',to).order('requested_at',{ascending:false}).limit(1).maybeSingle();
+ if(jobs.error)throw jobs.error;
+ const keys=[...new Set((await getIntegrationSecret('yandex_api_key_full')??'').split(/\r?\n/).map(k=>k.trim()).filter(Boolean))];
+ if(keys.length!==1)throw Error('Missing key');
+ async function api(path:string,body?:object){
+  const res=await fetch('https://api.partner.market.yandex.ru'+path,{
+   headers:{'Api-Key':keys[0],'Content-Type':'application/json'},method:body?'POST':'GET',
+   body:body?JSON.stringify(body):undefined,redirect:'error',cache:'no-store',signal:AbortSignal.timeout(35000)});
+  if(!res.ok)throw Error('Яндекс Маркет · HTTP '+res.status);
+  const data=await res.json();
+  if(data.status==='ERROR')throw Error('Invalid response');
+  return data;
+ }
+ const job=jobs.data;
+ if(!job||Date.now()-Date.parse(job.requested_at)>6*3600000){
+  const campaign=await getIntegrationSecret('yandex_campaign_id');
+  if(!campaign||!/^\d+$/.test(campaign))throw Error('Missing campaign');
+  const businessId=(await api('/v2/campaigns/'+campaign)).campaign?.business?.id;
+  if(!businessId)throw Error('Missing business');
+  const id=(await api('/v2/reports/united-orders/generate?format=FILE&language=RU',
+    {businessId,dateFrom:from,dateTo:to})).result?.reportId;
+  if(typeof id!=='string'||!id)throw Error('Missing report');
+  const saved=await db.from('panda_ym_delivery_batches').insert({date_from:from,date_to:to,report_ref:id});
+  if(saved.error)throw saved.error;
+  return {waiting:true};
+ }
+ const done=await db.from('panda_ym_delivery_batches').select('report_ref').eq('report_ref',job.report_ref)
+   .not('deliveries','is',null).maybeSingle();
+ if(done.error)throw done.error;
+ if(done.data)return {waiting:false,cached:true};
+ const response=await api('/v2/reports/info/'+encodeURIComponent(job.report_ref));
+ const status=response.result?.status;
+ if(status==='PROCESSING'||status==='PENDING')return {waiting:true};
+ if(status!=='DONE'||!response.result.file)throw Error('No orders report');
+ const url=new URL(response.result.file);
+ if(url.protocol!=='https:'||!/(^|\.)yandex\.(net|ru)$/.test(url.hostname))throw Error('Invalid host');
+ const file=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(60000),redirect:'error'});
+ if(!file.ok)throw Error('Яндекс Маркет · HTTP '+file.status);
+ const bytes=Buffer.from(await file.arrayBuffer());
+ if(bytes.length>40*1024*1024)throw Error('Oversize');
+ const {result}=parseOrderRows(readFinanceWorkbook(bytes,'orders'));
+ const deliveries=deliveryRows(result);
+ if(!deliveries.length)throw Error('Empty report');
+ const saved=await db.from('panda_ym_delivery_batches').update({deliveries})
+  .eq('report_ref',job.report_ref).is('deliveries',null).select('report_ref').single();
+ if(saved.error)throw saved.error;
+ return {waiting:false,deliveries:deliveries.length};
+}

@@ -15,6 +15,7 @@ export type Item = Figures & {
 export type MarketReport = {
   market: Market; items: Item[]; totals: Figures; adjustment: number; warnings: string[];
   daily: FinancePoint[]; campaignSpend?: Amount; adBasis?: string; allocation?: string; pendingAds?: Amount;
+  inTransit?: {units: Amount; value: Amount}; legacyDeliveries?:number;
   incomparable?: (keyof Figures)[];
 };
 export type Product = Figures & {

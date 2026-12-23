@@ -1,3 +1,4 @@
+import {resolveFinanceSku,splitSellerClicks} from '../../../../lib/ozon/finance-attribution';
 import {verifyPublishedDays} from "../../../../lib/finance-register";
 import { finance,scopeFor } from "@/lib/workspace/policy";
 import {activeArchive} from "../../../../lib/enot-archive";
@@ -100,7 +101,7 @@ function dateRange(from: string, to: string): string[] {
   const start = Date.parse(from + "T00:00:00Z");
   const end = Date.parse(to + "T00:00:00Z");
   const days = Math.round((end - start) / 86400000) + 1;
-  if (days > MAX_DAYS || days < 1) throw new Error("Выберите период не более 31 дня");
+  if (days > MAX_DAYS || days < 1) throw new Error("Выберите период не более 366 дней");
   return Array.from({ length: days }, (_, i) => new Date(start + i * 86400000).toISOString().slice(0, 10));
 }
 function amountOf(money: unknown): string {
@@ -297,7 +298,7 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
   const register=registerRes.data as {
     days:{day:string;record_count:number;actual:number;synced_at:string;amount:number}[];
     ledger:ReportLine[];packing:FbsPacking[];orders:OrderTotals[];mapping:MapRow[];
-    revenue:RevenueRow[];items:Itemized[];campaigns:AdRow[];
+    revenue:RevenueRow[];items:Itemized[];campaigns:AdRow[];sku_links:MapRow[];campaign_days:(AdRow & {day:string})[];
   };
   const syncRes={data:register.days}, ledgerRes={data:register.ledger}, mappingsRes={data:register.mapping};
   const ordersRes={data:register.orders},revenueRes={data:register.revenue},adRes={data:register.campaigns};
@@ -306,7 +307,7 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
   if(register.days.some(d=>!days.includes(d.day)))throw Error("Начисления Seller вне выбранного периода");
   const loaded = new Set((syncRes.data ?? []).map(r => r.day));
   const missingDays = days.filter(d => !loaded.has(d));
-  const mapBySku = new Map((mappingsRes.data as MapRow[] ?? []).map(r => [r.sku, r]));
+  const mapBySku = resolveFinanceSku(mappingsRes.data,register.sku_links,productsRes.data??[]);
   const productByOffer = new Map((productsRes.data as Product[] ?? []).filter(p => p.offer_id).map(p => [p.offer_id!, p]));
   const managers = new Map((managersRes.data as Manager[] ?? []).map(r => [r.master_code, r.manager_name]));
   const expenses = new Map((expenseRes.data as Expense[] ?? []).map(r => [r.offer_id, r]));
@@ -491,6 +492,11 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
     if(!o?.orders&&!o?.net_orders&&!revenueByOffer.get(offer)&&!fbsPackingByOffer.has(offer))continue;
     ensureOffer(offer,o?.master_code??productByOffer.get(offer)?.master_code??null);
   }
+  const split=splitSellerClicks(unallocatedDailyRes.data??[],register.campaign_days,mapBySku,adCoverage,unallocatedSellerPpcCents);
+  for(const [sku,link] of mapBySku){
+    const offer=link.offer_id||'SKU:'+sku;
+    if(split.get(offer))ensureOffer(offer,link.master_code??productByOffer.get(offer)?.master_code??null);
+  }
   let totalMayak = 0;
   for (const g of byOffer.values()) {
     const packed=fbsPackingByOffer.get(g.offer_id);
@@ -568,26 +574,18 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
   }
   // Attribution of the REAL Seller PPC charge to SKU. The Performance
   // amounts are weights only, never a second expense booked to profit.
-  // While coverage is incomplete the charge stays in unallocated Seller
-  // totals. Redistribution leaves total company profit invariant.
+  // Allocate by posting day, never by the selected report range.
   let allocatedPpcCents=0;
-  const allWeight=[...adByOffer.values()].reduce((sum,v)=>sum+Math.max(0,v),0);
-  if(adComplete && unallocatedSellerPpcCents<0 && allWeight>0){
-    const ordered=[...adByOffer.entries()].filter(([,weight])=>weight>0)
-      .sort((a,b)=>b[1]-a[1]);
-    for(const [offer,weight] of ordered){
-      const row=byOffer.get(offer);
-      if(!row)continue; // unknown SKU allocation remains unallocated
-      const portion=Math.min(-unallocatedSellerPpcCents+allocatedPpcCents,
-        Math.round(-unallocatedSellerPpcCents*weight/allWeight));
-      if(portion<=0)continue;
-      const signed=-portion;
-      row.allocated_seller_ppc=fromKopecks(signed);
-      row.advertising_amount=round(row.advertising_amount+row.allocated_seller_ppc);
-      if(row.estimated_result!==null)
-        row.estimated_result=round(row.estimated_result+row.allocated_seller_ppc);
-      allocatedPpcCents+=signed;
-    }
+  for(const [offer,portion] of split){
+    if(!portion)continue;
+    const row=byOffer.get(offer);
+    if(!row)continue;
+    const signed=toKopecks(portion);
+    row.allocated_seller_ppc=fromKopecks(signed);
+    row.advertising_amount=round(row.advertising_amount+row.allocated_seller_ppc);
+    if(row.estimated_result!==null)
+      row.estimated_result=round(row.estimated_result+row.allocated_seller_ppc);
+    allocatedPpcCents+=signed;
   }
   // Build per-article Ozon service lines from RAW nested finance operations.
   // The database reconciliation guarantees sum(service amounts) = Seller ledger.
@@ -858,7 +856,12 @@ async function importWorkbookRows(db: ReturnType<typeof createAdminClient>, rows
 }
 
 function fail(e: unknown, status = 500) {
-  const message = e instanceof Error ? e.message : String(e);
+  const fault = e as {code?:unknown;message?:unknown}|null;
+  const message = e instanceof Error ? e.message : typeof e==="string" ? e
+    : fault?.message==="Invalid finance scope" ? "Проверьте даты отчёта и обновление реестра Ozon."
+    : fault?.code==="57014" ? "Превышено время расчёта. Выберите меньший период."
+    : "Не удалось получить данные реестра Ozon. Повторите запрос.";
+  if (status>=500 && typeof e==="object") console.error("[ozon-finance]",fault?.code, message);
   return NextResponse.json({ ok: false, error: message }, { status });
 }
 export async function GET(request: NextRequest) {

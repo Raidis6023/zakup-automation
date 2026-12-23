@@ -26,12 +26,12 @@ async function readOrders(key:string,path:string,body:object,stats:boolean,signa
  return all;
 }
 
-export async function repairBatch(db:Db,from:string,to:string,after:string,signal:AbortSignal){
- return reconcile(db,from,to,after,signal,false);
+export async function repairBatch(db:Db,from:string,to:string,after:string,signal:AbortSignal,includePrograms=false){
+ return reconcile(db,from,to,after,signal,false,includePrograms);
 }
 
-async function reconcile(db:Db,from:string,to:string,after:string,signal:AbortSignal,history:boolean){
- const pending=await db.rpc('ym_pending_cancellations',{p_from:from,p_to:to,p_after:after});
+async function reconcile(db:Db,from:string,to:string,after:string,signal:AbortSignal,history:boolean,includePrograms=false){
+ const pending=await db.rpc(includePrograms?'panda_order_repair_page':'ym_pending_cancellations',{p_from:from,p_to:to,p_after:after});
  if(pending.error)throw pending.error;
  const candidates:{id:string;business:string|null}[]=pending.data;
  let batch=candidates.slice(0,50);
@@ -43,7 +43,7 @@ async function reconcile(db:Db,from:string,to:string,after:string,signal:AbortSi
   batch=[...ids.values()];
  }
  const businesses=new Set(batch.map(r=>r.business).filter(safeId));
- let confirmed=0,other=0;
+ let confirmed=0,other=0,schemes=0;
  if(businesses.size){
   const keys=[...new Set((await getIntegrationSecret('yandex_api_key_full')??'').split(/\r?\n/).map(k=>k.trim()).filter(Boolean))];
   if(keys.length!==1)throw Error('Missing key');
@@ -55,6 +55,7 @@ async function reconcile(db:Db,from:string,to:string,after:string,signal:AbortSi
     const orders=await readOrders(keys[0],'/v1/businesses/'+business+'/orders',{orderIds:ids.map(Number)},false,signal);
     const requested=new Set(ids);
     const programs=await savePrograms(db,{orders},requested);
+    schemes+=programs.length;
     other+=programs.filter(row=>row.program!=='FBS').length;
     for(const [shop,group] of groupFbsOrders(orders,requested)){
      const stats=await readOrders(keys[0],'/v2/campaigns/'+shop+'/stats/orders',{orders:group.map(Number)},true,signal);
@@ -69,7 +70,7 @@ async function reconcile(db:Db,from:string,to:string,after:string,signal:AbortSi
    }
   }
  }
- return {next:candidates.length>50?batch[49].id:null,checked:batch.length,confirmed,other};
+ return {next:candidates.length>50?batch[49].id:null,checked:batch.length,confirmed,other,schemes};
 }
 
 // Keep a verified finance publication available even during a statistics API outage.

@@ -1,3 +1,4 @@
+import {projectDeliveries} from './delivery-ledger';
 import {loadPrograms,orderModel,type Model} from './finance-orders';
 import {cancellationStatus,type Observation} from './cancellation-stage';
 import {enotLinks,enotPrices,mergeEnotPrices} from '../enot-finance';
@@ -70,6 +71,22 @@ export async function readFinance(from:string,to:string,scheme?:'fbo'|'fbs',adBa
   report={id:'daily-history',date_from:from,date_to:to,status:'ready',line_count:lines.length,completed_at:snapshots![snapshots!.length-1].captured_at,order_units_complete:true,error:warningFromReady};
  }
  if(!report)return null;
+ // Read the latest confirmed delivery once, including orders opened before
+ // this period. Exclude the original posting from its creation day.
+ const proof=await db.rpc('panda_ym_delivery_slice',{p_from:from,p_to:to});
+ if(proof.error)throw proof.error;
+ const delivery=projectDeliveries(lines,proof.data as Line[],from,to);
+ lines.length=0;
+ for(const row of delivery.rows)lines.push(row);
+ const received=new Map(delivery.delivered.map(d=>[JSON.stringify([String(d.orderId),d.article]),d.deliveredUnits!]));
+ for(const o of orders){
+  const key=JSON.stringify([String(o.order_id),o.article]);
+  const qty=received.get(key)??0;
+  if(!qty)continue;
+  const open=o.in_transit_quantity??(['DELIVERY','PICKUP'].includes(o.status)?o.quantity:0);
+  o.in_transit_quantity=Math.min(open,Math.max(0,o.quantity-qty));
+  received.set(key,Math.max(0,qty-o.quantity));
+ }
  // The business report covers more stores than the operational feed.
  // Prefer the order's own program even if there is no warehouse record.
  const modelIds=[...new Set([...orders.map(o=>String(o.order_id)),...(scheme?lines.map(l=>l.orderId).filter(Boolean):[])])];
@@ -226,6 +243,6 @@ export async function readFinance(from:string,to:string,scheme?:'fbo'|'fbs',adBa
   excludedAmount:audit.get(name)?.excludedRows?audit.get(name)!.excludedAmount:null,
   status:!audit.has(name)?'not_provided':audit.get(name)?.preserved?'preserved':'present'
  }));
- return {...result,rows,report,daily,dailyReconciled,sourceAudit,advertisingPartial,adReview,
+ return {...result,rows,report,daily,dailyReconciled,sourceAudit,advertisingPartial,adReview,legacyDeliveries:delivery.legacy,
   scheme:scheme??null,stockDate:stockAvailable?stockRun.data?.snapshot_date??null:null};
 }

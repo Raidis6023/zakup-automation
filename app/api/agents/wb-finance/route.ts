@@ -1,7 +1,7 @@
 import { finance,scopeFor } from "@/lib/workspace/policy";
 import {enotLinks,enotPrices,mergeEnotPrices} from "../../../../lib/enot-finance";
 import { invoiceVersion } from "../../../../lib/wb/invoice-versions";
-import { allocateInvoice, promotionAllocation } from '../../../../lib/wb/invoice-allocation';
+import { allocateInvoice, promotionAllocation, invoiceStart, accumulateMoney } from '../../../../lib/wb/invoice-allocation';
 import {advertisingWindowKey} from "@/lib/wb/advertising-recovery.mjs";
 import {auditFinanceIdentities} from "@/lib/wb/finance-cursor.mjs";
 import { NextRequest, NextResponse } from "next/server";
@@ -240,11 +240,13 @@ export async function GET(request:NextRequest){
   const orders=await readPages<{nm_id:number;is_cancel:boolean;warehouse_type:string;order_date:string}>(async(a,b)=>{const q=await db.from('wb_orders') .select('nm_id,is_cancel,warehouse_type,order_date').gte('order_date',from+'T00:00:00Z').lte('order_date',to+'T23:59:59Z').order('order_date').order('srid').range(a,b);return {data:q.data,error:q.error};});
   // The v8 scheduler uses distinct daily keys. Read metadata only, never
   // transfer hundreds of campaign checkpoints to the finance screen.
+  const weightFrom=daily.reduce((start,d)=>invoiceStart(d.day)<start?invoiceStart(d.day):start,from);
   const [scheduledJobs,adSnapshots,storageSnapshots,advertisingJob]=await Promise.all([
    db.from('wb_sync_state').select('sync_key,stage,updated_at')
     .gte('sync_key',advertisingWindowKey(from,from)).lte('sync_key',advertisingWindowKey(to,to))
-    .order('updated_at',{ascending:false}),db.from('wb_finance_ad_snapshots').select('snapshot_day').gte('snapshot_day',from).lte('snapshot_day',to),db.from('wb_finance_storage_snapshots').select('snapshot_day').gte('snapshot_day',from).lte('snapshot_day',to),db.from('wb_sync_state').select('sync_key,stage,last_message,last_http_status,updated_at').in('sync_key',['wb_ad_fullstats_progress','wb_ad_fullstats_recent_progress'])]);if(adSnapshots.error)throw adSnapshots.error;if(storageSnapshots.error)throw storageSnapshots.error;if(advertisingJob.error)throw advertisingJob.error;
-  const ads=await readPages<{snapshot_day:string;campaign_id:number;nm_id:number;spend:number;views:number;clicks:number;orders:number;sum_price:number;payload:Record<string,unknown>|null}>(async(a,b)=>{const q=await db.from('wb_finance_ad_daily').select('snapshot_day,campaign_id,nm_id,spend,views,clicks,orders,sum_price,payload').gte('snapshot_day',from).lte('snapshot_day',to).order('snapshot_day').order('campaign_id').order('nm_id').range(a,b);return {data:q.data,error:q.error};});
+    .order('updated_at',{ascending:false}),db.from('wb_finance_ad_snapshots').select('snapshot_day').gte('snapshot_day',weightFrom).lte('snapshot_day',to),db.from('wb_finance_storage_snapshots').select('snapshot_day').gte('snapshot_day',from).lte('snapshot_day',to),db.from('wb_sync_state').select('sync_key,stage,last_message,last_http_status,updated_at').in('sync_key',['wb_ad_fullstats_progress','wb_ad_fullstats_recent_progress'])]);if(adSnapshots.error)throw adSnapshots.error;if(storageSnapshots.error)throw storageSnapshots.error;if(advertisingJob.error)throw advertisingJob.error;
+  const weightedAds=await readPages<{snapshot_day:string;campaign_id:number;nm_id:number;spend:number;views:number;clicks:number;orders:number;sum_price:number;payload:Record<string,unknown>|null}>(async(a,b)=>{const q=await db.from('wb_finance_ad_daily').select('snapshot_day,campaign_id,nm_id,spend,views,clicks,orders,sum_price,payload').gte('snapshot_day',weightFrom).lte('snapshot_day',to).order('snapshot_day').order('campaign_id').order('nm_id').range(a,b);return {data:q.data,error:q.error};});
+  const ads=weightedAds.filter(row=>row.snapshot_day>=from);
   const ordersByDay=new Map<string,{all:number;byNm:Record<string,number>}>();
   for(const o of orders){
    if(scheme&&(scheme==='fbw'?o.warehouse_type!=='Склад WB':o.warehouse_type!=='Склад продавца'))continue;
@@ -283,26 +285,57 @@ export async function GET(request:NextRequest){
   const otherDeductions=financialLines.filter(l=>num(l.deduction)!==0&&!promotionLine(l))
    .reduce((total,l)=>total+Math.abs(num(l.deduction)),0);
   const adItems:AdItem[]=scheme?[]:ads.map(row=>({nm_id:Number(row.nm_id),date:row.snapshot_day,campaign_id:Number(row.campaign_id),spend:Number(row.spend),views:Number(row.views),clicks:Number(row.clicks),orders:Number(row.orders),sum_price:Number(row.sum_price),atbs:num((row.payload as Record<string,unknown>|null)?.atbs)}));
-  const adsComplete=!scheme&&(adSnapshots.data?.length??0)===expectedDays;
+  const adsComplete=!scheme&&daily.every(d=>adCoveredDays.has(d.day));
   const storageComplete=!scheme&&(storageSnapshots.data?.length??0)===expectedDays;
   const ordersComplete=orders.length>0;
   if(adSnapshots.error || storageSnapshots.error) throw adSnapshots.error ?? storageSnapshots.error;
+  const storageDays=new Set((storageSnapshots.data??[]).map(r=>r.snapshot_day));
+  const adSplit=new Map<string,number>(), storageSplit=new Map<string,number>();
   const directPromo=new Map<string,number>();
-  for(const line of financialLines) if(promotionLine(line)&&num(line.nmId)>0){
-    const id=String(line.nmId);
-    directPromo.set(id,(directPromo.get(id)??0)+Math.abs(num(line.deduction)));
+  const versions:ReturnType<typeof invoiceVersion>[]=[];
+  let allocationState:'pending'|'provisional'|'confirmed'=scheme?'pending':adsComplete?'confirmed':'provisional';
+  for(const {day,finance_complete} of daily){
+    if(scheme||!finance_complete)continue;
+    const lines=financialLinesByDay.get(day)??[];
+    const direct=new Map<string,number>();
+    let common=0,storageAmount=0;
+    for(const line of lines){
+      const id=String(line.nmId),amount=Math.abs(num(line.deduction));
+      if(num(line.nmId)===0)storageAmount+=Math.abs(num(line.paidStorage));
+      if(!promotionLine(line))continue;
+      if(num(line.nmId)>0)direct.set(id,(direct.get(id)??0)+amount);
+      else common+=amount;
+    }
+    if(common||direct.size){
+      const start=invoiceStart(day);
+      const weights=weightedAds.filter(a=>a.snapshot_day>=start&&a.snapshot_day<=day)
+        .map(a=>({nm_id:Number(a.nm_id),spend:Number(a.spend)}));
+      const complete=Array.from({length:start===day?1:7},(_,i)=>
+        adCoveredDays.has(new Date(Date.parse(start)+i*86400000).toISOString().slice(0,10))).every(Boolean);
+      const split=promotionAllocation(common,weights,direct,complete,true);
+      if(split.state==='pending'||allocationState==='confirmed')allocationState=split.state;
+      accumulateMoney(adSplit,split.split);
+      accumulateMoney(directPromo,direct);
+      versions.push(invoiceVersion(start,day,common+[...direct.values()].reduce((a,b)=>a+b,0),common,direct,split));
+    }
+    if(storageAmount&&storageDays.has(day)){
+      const weights=new Map<string,number>();
+      for(const a of storage)if(a.snapshot_day===day&&a.nm_id){
+        const id=String(a.nm_id);
+        weights.set(id,(weights.get(id)??0)+Math.max(0,num(a.amount)));
+      }
+      accumulateMoney(storageSplit,allocateInvoice(storageAmount,weights));
+    }
   }
-  const promotion=promotionAllocation(bookedPromoCommon,adItems,directPromo,adsComplete,!scheme&&!financeMissingDays.length);
-  const adSplit=promotion.split;
+  const promotion={state:allocationState,attributed:(id:string)=>{
+    if(scheme||(!directPromo.has(id)&&!adSplit.has(id)&&allocationState!=='confirmed'))return null;
+    return round((directPromo.get(id)??0)+(adSplit.get(id)??0));
+  }};
   let versionSaved=true;
-  if(!scheme&&!financeMissingDays.length&&bookedPromo>0){
-    const version=invoiceVersion(from,to,bookedPromo,bookedPromoCommon,directPromo,promotion);
-    const saved=await db.from('wb_invoice_allocations').upsert(version,{onConflict:'digest',ignoreDuplicates:true});
+  if(versions.length){
+    const saved=await db.from('wb_invoice_allocations').upsert(versions,{onConflict:'digest',ignoreDuplicates:true});
     versionSaved=!saved.error;
   }
-  const storageWeights=new Map<string,number>();
-  if(storageComplete)for(const a of storage){if(!a.nm_id)continue;const nm=String(a.nm_id);storageWeights.set(nm,(storageWeights.get(nm)??0)+Math.max(0,num(a.amount)));}
-  const storageSplit=storageComplete?allocateInvoice(bookedStorageCommon,storageWeights):new Map<string,number>();
   const recorded=new Set(enriched.map(r=>r.nm_id));
   // Include products that have storage/advertising fees but no sales this month.
   for(const nm of new Set([...adSplit.keys(),...storageSplit.keys()])){
@@ -318,7 +351,7 @@ export async function GET(request:NextRequest){
   const allocatedRows=enriched.map(row=>{
    const bookAd=adSplit.get(row.nm_id)??0,bookStorage=storageSplit.get(row.nm_id)??0;
    const directStorage=row.storage_in_report??0;
-   const financialStorage=storageComplete?bookStorage+directStorage:directStorage;
+   const financialStorage=bookStorage+directStorage;
    return {...row,allocated_ad:promotion.attributed(row.nm_id),
     allocated_storage:storageComplete?round(financialStorage):null,
     external_storage:storageComplete?round(financialStorage):row.external_storage,

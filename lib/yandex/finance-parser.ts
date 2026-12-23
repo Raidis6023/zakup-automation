@@ -189,9 +189,10 @@ function orderColumns(rs:Cells[]){
  return {start,order:c.order_id!,sku:c.sku!,name:c.name!,created:c.order_date!,price:c.price!,quantity:c.quantity!,status:c.status!};
 }
 
-export function parseWorkbooks(services:XLSX.WorkBook,orders:XLSX.WorkBook,onMissing?:(missing:string[])=>void):Line[]{
- const missing:string[]=[];
+export function parseOrderRows(orders:XLSX.WorkBook){
  const result:Line[]=[];const rs=rows(orders,orderSheet)[0],o=orderColumns(rs);
+ const optional=(label:string)=>Object.keys(rs[o.start]).find(k=>normalizedHeader(rs[o.start][k])===label);
+ const delivered=optional('дата доставки заказа'),units=optional('доставлено или возвращено');
  const orderDates=new Map<string,string>();
  for(const r of rs.slice(o.start+1)){
   const orderId=text(r[o.order]),article=text(r[o.sku]);if(!orderId||!article)continue;
@@ -200,8 +201,16 @@ export function parseWorkbooks(services:XLSX.WorkBook,orders:XLSX.WorkBook,onMis
   if(d)orderDates.set(orderId,d);
   const price=checkedCents(r[o.price],{workbook:'orders',sheet:orderSheet,row,column:o.price,field:'price'}),quantity=numeric(r[o.quantity]);
   if(quantity!==null&&quantity<0)return fail('Отрицательное количество, строка '+row,{code:'NEGATIVE_QUANTITY',workbook:'orders',sheet:orderSheet,row,column:o.quantity,field:'quantity'});
-  result.push({source:'income',sheet:orderSheet,row,article,name:text(r[o.name]),orderId,orderDate:d,serviceDate:'',status:text(r[o.status]),quantity,price,amount:quantity===null?0:Math.round(price*quantity),allocation:'sku'});
+  const deliveryDate=delivered?date(r[delivered]):'';
+  const deliveredUnits=units?numeric(r[units]):null;
+  result.push({...(deliveryDate?{deliveryDate}:{}),...(deliveredUnits!=null?{deliveredUnits}:{}),source:'income',sheet:orderSheet,row,article,name:text(r[o.name]),orderId,orderDate:d,serviceDate:'',status:text(r[o.status]),quantity,price,amount:quantity===null?0:Math.round(price*quantity),allocation:'sku'});
  }
+ return {result,orderDates};
+}
+
+export function parseWorkbooks(services:XLSX.WorkBook,orders:XLSX.WorkBook,onMissing?:(missing:string[])=>void):Line[]{
+ const missing:string[]=[];
+ const {result,orderDates}=parseOrderRows(orders);
  for(const [sheet,col,label,sku,order,created,service,allocation] of rules){
   for(const sr of rows(services,sheet,sheet!==placementSheet,missing)){
    if(!sr.length){

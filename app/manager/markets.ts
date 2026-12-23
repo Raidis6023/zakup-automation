@@ -43,7 +43,8 @@ export function ozonReport(data: Ozon): MarketReport {
   const totals = total(items);
   totals.profit = sum([totals.profit, data.unallocated_amount]);
   totals.storage = sum([totals.storage, storage(data.unallocated_details ?? [])]);
-  const campaignSpend = expense(data.advertising?.partial_performance_total ?? data.ads_partial_spend ?? null);
+  const rawSpend=expense(data.advertising?.partial_performance_total ?? data.ads_partial_spend ?? null);
+  const campaignSpend=rawSpend||data.ads_covered?rawSpend:null;
   totals.advertising = data.missing_days.length ? null : expense(data.advertising?.finance_total ?? null);
   if (campaignSpend && !totals.advertising) warnings.push("Реклама ещё не отражена в начислениях Seller.");
   if (data.missing_days.length) totals.profit = null;
@@ -80,13 +81,18 @@ export function wbReport(data: WbFinanceReport): MarketReport {
   if(data.orders?.coverage!=="cached_complete") incomparable.push("orders");
   if(data.ads.coverage!=="cached_complete" || data.storage?.coverage!=="cached_complete") incomparable.push("profit");
   return { market:"wb",items,totals,adjustment:data.unallocated_financial,warnings,incomparable,
-    campaignSpend:sum(data.ads.items.map(a=>a.spend)),adBasis:"Удержания WB",pendingAds:data.pending_allocation?.advertising,
+    campaignSpend:sum(data.ads.items.map(a=>a.spend))??(data.ads.coverage==="cached_complete"?0:null),adBasis:"Удержания WB",pendingAds:data.pending_allocation?.advertising,
     allocation:data.ad_allocation,
-    daily:wbDailyPoints(data.daily,data.ads.items).map(p=>({...p,v:{...p.v,advertising:p.composition?.advertising??null}})) };
+    daily:wbDailyPoints(data.daily,data.ads.items) };
 }
 
 export function yandexReport(data: Yandex): MarketReport {
   const warnings: string[] = [];
+  if(data.legacyDeliveries)warnings.push("Без подтверждённой даты доставки · "+data.legacyDeliveries+" строк. По ним временно используется дата заказа.");
+  const inTransit={
+    units:sum(data.rows.map(r=>r.inTransit??null)),
+    value:sum(data.rows.map(r=>r.transitRevenue==null?null:rubles(r.transitRevenue-r.income))),
+  };
   if (data.coverage_warning) warnings.push(data.coverage_warning);
   if (data.advertisingPartial.total || data.advertisingPartial.article) warnings.push("Часть рекламы не подтверждена.");
   const items = data.rows.map((r): Item => ({
@@ -116,7 +122,7 @@ export function yandexReport(data: Yandex): MarketReport {
     return { day: d.day, v, provisional: d.compositionPartial,
       composition: c ? { ...v, revenue: rubles(c.income), profit: rubles(c.profit), advertising: rubles(c.advertising) } : undefined };
   });
-  return { market: "yandex", items, totals, warnings, daily, adBasis:"По дате услуги", incomparable:data.advertisingPartial.total?["advertising","profit"]:[], adjustment: -t.common / 100 };
+  return { market: "yandex", items, totals, warnings, daily, inTransit, legacyDeliveries:data.legacyDeliveries, adBasis:"По дате услуги", incomparable:data.advertisingPartial.total?["advertising","profit"]:[], adjustment: -t.common / 100 };
 }
 
 export async function loadReport(market: Market, range: Period, signal?: AbortSignal): Promise<MarketReport> {
