@@ -88,7 +88,7 @@ export function buildProductsWorkbook(
  sh.getCell("A5").font={size:10,italic:true,color:{argb:"FF64748B"}};
  sh.getRow(5).height=24;
  sh.getRow(6).height=10;
- const head=sh.getRow(7);head.values=[undefined,...HEADER];head.height=42;
+ const head=sh.getRow(7);head.values=[...HEADER];head.height=42;
  head.eachCell(cell=>{
   cell.fill={type:"pattern",pattern:"solid",fgColor:{argb:"FF"+c.color}};
   cell.font={name:"Aptos",size:10,bold:true,color:{argb:"FFFFFFFF"}};

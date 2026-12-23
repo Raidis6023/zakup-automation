@@ -1,3 +1,4 @@
+import {financeSchemes} from './finance-schemes';
 import {projectDeliveries} from './delivery-ledger';
 import {loadPrograms,orderModel,type Model} from './finance-orders';
 import {cancellationStatus,type Observation} from './cancellation-stage';
@@ -6,11 +7,12 @@ import {isAd,attributeAdvertising,advertisingReview,campaignAmounts,type AdBasis
 import {createAdminClient} from '../supabase/admin';
 import {rules,yandexAdsMayBeMissing,type Line,type ConfirmedReturn} from './finance';
 import {financialReport,type Rate,type Listing,type OrderQuantity} from './finance-profit';
-export async function readFinance(from:string,to:string,scheme?:'fbo'|'fbs',adBasis:AdBasis='service'){
+export async function readFinance(from:string,to:string,scheme?:'fbo'|'fbs',adBasis:AdBasis='service',includeSchemes=false){
  const db=createAdminClient();
- let {data:report,error}=await db.from('yandex_finance_reports').select('id,date_from,date_to,status,line_count,completed_at,order_units_complete,error')
+ const {data:latestReport,error}=await db.from('yandex_finance_reports').select('id,date_from,date_to,status,line_count,completed_at,order_units_complete,error')
   .eq('status','ready').lte('date_from',from).gte('date_to',to).order('created_at',{ascending:false}).limit(1).maybeSingle();
  if(error)throw error;
+ let report=latestReport;
  const days=Math.round((Date.parse(to)-Date.parse(from))/86400000)+1;
  if(days<1||days>366)return null;
  const publications=()=>db.from('yandex_finance_daily_snapshots')
@@ -89,7 +91,7 @@ export async function readFinance(from:string,to:string,scheme?:'fbo'|'fbs',adBa
  }
  // The business report covers more stores than the operational feed.
  // Prefer the order's own program even if there is no warehouse record.
- const modelIds=[...new Set([...orders.map(o=>String(o.order_id)),...(scheme?lines.map(l=>l.orderId).filter(Boolean):[])])];
+ const modelIds=[...new Set([...orders.map(o=>String(o.order_id)),...(scheme||includeSchemes?lines.map(l=>l.orderId).filter(Boolean):[])])];
  const verified=await loadPrograms(db,modelIds);
  const models=new Map<string,Model>();
  const fallback=modelIds.filter(id=>!verified.has(id));
@@ -250,6 +252,9 @@ export async function readFinance(from:string,to:string,scheme?:'fbo'|'fbs',adBa
   const {diagnoseDeliveries}=await import('./report-evidence');
   deliveryIssues=diagnoseDeliveries(delivery.unmatched,facts.data);
  }
- return {...result,rows,report,daily,dailyReconciled,deliveryIssues,sourceAudit,advertisingPartial,adReview,legacyDeliveries:delivery.legacy,
+ const fulfillment=includeSchemes&&!scheme?financeSchemes({
+  from,to,lines:projected,orders,models,rates,listings,returns:verifiedReturns,managers:managerByKey,report:result,daily
+ }):undefined;
+ return {...result,fulfillment,rows,report,daily,dailyReconciled,deliveryIssues,sourceAudit,advertisingPartial,adReview,legacyDeliveries:delivery.legacy,
   scheme:scheme??null,stockDate:stockAvailable?stockRun.data?.snapshot_date??null:null};
 }

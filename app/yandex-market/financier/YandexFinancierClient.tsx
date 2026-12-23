@@ -57,7 +57,7 @@ export default function YandexFinancierClient(){
   const [error,setError]=useState(""),[busy,setBusy]=useState(false),[progress,setProgress]=useState(''),[savingRate,setSavingRate]=useState(false),[statusSaving,setStatusSaving]=useState(false);
  const alive=useRef(true);useEffect(()=>{alive.current=true;return()=>{alive.current=false}},[]);
  async function request(url:string,body?:unknown){const r=await fetch(url,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:undefined,body:body?JSON.stringify(body):undefined,cache:'no-store'});const d=await r.json();if(!r.ok)throw new Error(d.error??'Ошибка запроса');return d;}
- async function load(){setError('');setBusy(true);try{const d=await request(`/api/agents/yandex-finance?from=${from}&to=${to}&adBasis=${adBasis}`);if(alive.current){setData(d);setProgress('');}}catch(e){if(alive.current)setError(e instanceof Error?e.message:'Ошибка');}finally{if(alive.current)setBusy(false);}}
+ async function load(){setError('');setBusy(true);try{const d=await request(`/api/agents/yandex-finance?schemes=1&from=${from}&to=${to}&adBasis=${adBasis}`);if(alive.current){setData(d);setProgress('');}}catch(e){if(alive.current)setError(e instanceof Error?e.message:'Ошибка');}finally{if(alive.current)setBusy(false);}}
  useInitialReport(!!data,load);
  async function sync(){setBusy(true);setError('');try{
   if(to>shift(localDay(),-1))throw new Error('Нельзя выгружать будущие даты. Последний полный календарный день: '+shift(localDay(),-1)+'.');
@@ -69,14 +69,14 @@ export default function YandexFinancierClient(){
    if(job.status==='loading')await new Promise(resolve=>setTimeout(resolve,job.phase==='order_units_pull'?500:8000));
   }
   if(job.status==='failed')throw new Error(job.error??'Не удалось загрузить отчёты');
-  if(alive.current){setProgress(job.error?'Отчёты загружены. '+job.error:'Отчёты загружены');setData(await request(`/api/agents/yandex-finance?from=${from}&to=${to}&adBasis=${adBasis}`));}
+  if(alive.current){setProgress(job.error?'Отчёты загружены. '+job.error:'Отчёты загружены');setData(await request(`/api/agents/yandex-finance?schemes=1&from=${from}&to=${to}&adBasis=${adBasis}`));}
  }catch(e){if(alive.current)setError(e instanceof Error?e.message:'Ошибка');}finally{if(alive.current)setBusy(false);}}
  async function saveRate(value:RateInput){setSavingRate(true);setBusy(true);setError('');try{
   await request('/api/agents/yandex-finance-rates',value);
   clearFinanceSeries();
   setRateRevision(n=>n+1);
   if(data&&alive.current){
-   const fresh:Data=await request(`/api/agents/yandex-finance?from=${data.from}&to=${data.to}&adBasis=${data.adReview.basis}`);
+   const fresh:Data=await request(`/api/agents/yandex-finance?schemes=1&from=${data.from}&to=${data.to}&adBasis=${data.adReview.basis}`);
    setData(fresh);
    const target=fresh.rows.find(r=>r.article===value.article);
    const stillMissing=target?.result===null&&target.dataGaps.length>0;
@@ -87,7 +87,7 @@ export default function YandexFinancierClient(){
  }catch(e){if(alive.current)setError(e instanceof Error?e.message:'Ошибка сохранения');}
  finally{if(alive.current){setSavingRate(false);setBusy(false);}}}
  async function toggleStatus(master:string,checked:boolean){setStatusSaving(true);setError('');try{await request('/api/agents/yandex-finance-status',{master_code:master,discontinued:checked});if(alive.current)setData(current=>current?{...current,rows:current.rows.map(r=>r.master_code===master?{...r,discontinued:checked}:r)}:current);}catch(e){if(alive.current)setError(e instanceof Error?e.message:'Не удалось сохранить статус');}finally{if(alive.current)setStatusSaving(false);}}
- async function saveManager(article:string,manager:string){await request('/api/agents/yandex-finance-manager',{article,manager});if(data)setData(await request(`/api/agents/yandex-finance?from=${data.from}&to=${data.to}&adBasis=${data.adReview.basis}`));}
+ async function saveManager(article:string,manager:string){await request('/api/agents/yandex-finance-manager',{article,manager});if(data)setData(await request(`/api/agents/yandex-finance?schemes=1&from=${data.from}&to=${data.to}&adBasis=${data.adReview.basis}`));}
  function exportFinancialResult(){
   if(!data)return Promise.resolve();
   const rows=data.rows.map(r=>({"Код товара":r.master_code,"КМ":r.manager,"Артикул":r.article,"Товар":r.name,
@@ -141,7 +141,7 @@ export default function YandexFinancierClient(){
     <td>{x.status==='present'?'Есть операции':x.status==='preserved'?'Сохранено из предыдущего подтверждённого отчёта':'Нет листа/операций в отчёте'}</td></tr>)}
   </tbody></table></div></div>
  </details>
- <OrderFulfillmentPanels market="yandex" from={data.from} to={data.to} report={data}/>
+ <OrderFulfillmentPanels market="yandex" from={data.from} to={data.to} report={data} provided={data.fulfillment}/>
  <YandexFinanceTable data={data} onSave={saveRate} saving={savingRate} onToggle={toggleStatus} statusSaving={statusSaving} onManager={saveManager} rateRevision={rateRevision} reportActions={<div className="ozf-report-actions"><button className="ozf-btn" onClick={()=>void exportFinancialResult()}>Скачать</button><button className="ozf-btn" onClick={()=>void exportMissingData()}>Недостающие данные XLSX · {data.rows.filter(r=>r.dataGaps.length>0||!r.master_code||r.manager==="Не назначен").length}</button></div>}/>
  <section className="ozf-panel" id="ymf-unallocated"><h2>Нераспределённые расходы</h2><AccrualBreakdownList
    items={Object.entries(data.common).map(([name,amount])=>({name,amount,daily:data.commonDetails?.[name]??[]}))} market="yandex" from={data.from} to={data.to}

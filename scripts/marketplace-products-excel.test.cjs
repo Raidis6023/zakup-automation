@@ -33,6 +33,25 @@ const sample={
    sales:20,average:20/28,cancellations:1,stock:50,stockDays:70},
  ],
 };
+for(const market of ["ozon","wildberries","yandex"])test(market+": exported column labels match the actual cells",async()=>{
+ const book=buildProductsWorkbook(market,[sample],28);
+ const restored=await new ExcelJS.Workbook().xlsx.load(await book.xlsx.writeBuffer());
+ const sh=restored.getWorksheet("Данные по товарам");
+ assert.deepEqual(sh.getRow(7).values.slice(1),[
+  "Уровень","ЕНОТ","SKU / артикул МП","Артикул продавца","Наименование товара",
+  "Кластер","Склад","Продажи за период","Среднее / день","Отмены","Остаток","Дней запаса","Доля продаж"
+ ]);
+ assert.equal(sh.getCell("N7").value,null);
+ assert.deepEqual(sh.getRow(8).values.slice(8),[70,2.5,3,180,72,1]);
+ assert.equal(sh.getCell("C8").value,"0012300");
+ assert.equal(sh.getCell("M8").numFmt,"0.0%");
+ for(const n of [6,7,13])assert.equal(Boolean(sh.getColumn(n).hidden),market==="wildberries");
+ if(market!=="wildberries"){
+  assert.equal(sh.getCell("F9").value,"Центр");
+  assert.deepEqual(sh.getRow(9).values.slice(8,13),[50,50/28,2,130,72.8]);
+  assert.equal(sh.getCell("M9").result,50/70);
+ }
+});
 test("Ozon: separate .xlsx with total row and collapsible real clusters",async()=>{
  const book=buildProductsWorkbook("ozon",[sample],28,new Date("2026-11-06T03:00:00Z"));
  const sh=book.getWorksheet("Данные по товарам");

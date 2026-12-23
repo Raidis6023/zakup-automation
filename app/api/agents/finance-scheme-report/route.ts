@@ -9,7 +9,6 @@ export const runtime='nodejs';export const dynamic='force-dynamic';export const 
 type Detail={name:string;category:string;count:number|null;amount:number};
 type Row={article:string;name:string;master_code:string|null;manager:string;orders:number|null;cancelled:number|null;buyouts:number|null;revenue:number|null;charges:number|null;cogs:number|null;mayak:number|null;advertising:number|null;storage:number|null;packing:number|null;shipped_units?:number|null;details?:Detail[];profit:number|null;note:string};
 const num=(x:unknown)=>{const v=Number(x??0);return Number.isFinite(v)?v:0;};
-const cents=(x:unknown)=>x==null?null:num(x)/100;
 async function pages<T>(load:(start:number,end:number)=>Promise<{data:T[]|null;error:unknown}>):Promise<T[]>{
  const all:T[]=[];for(let start=0;;start+=1000){const r=await load(start,start+999);if(r.error)throw r.error;all.push(...r.data??[]);if((r.data?.length??0)<1000)break;}return all;
 }
@@ -19,10 +18,9 @@ export async function GET(req:NextRequest){try{
  if(!['ozon','yandex','wb'].includes(market)||!['fbo','fbs','fbw'].includes(scheme)||!validDate(from)||!validDate(to)||from>to||Date.parse(to)-Date.parse(from)>90*86400000||scheme==='fbw'&&market!=='wb'||scheme==='fbo'&&market==='wb')
   return NextResponse.json({error:'Проверьте МП, схему и период'},{status:400});
  if(market==='yandex'){
-  const d=await readFinance(from,to,scheme as 'fbo'|'fbs');
-  if(!d)return NextResponse.json({error:'Нет сохранённых финансов ЯМ за период'},{status:404});
-  const rows:Row[]=d.rows.map(r=>({article:r.article,name:r.name,master_code:r.master_code,manager:r.manager,orders:r.orders,cancelled:r.cancelledTotal,buyouts:r.buyouts,revenue:cents(r.income),charges:cents(r.expense),cogs:cents(r.cogs),mayak:cents(r.mayak),advertising:cents(r.advertising),storage:cents(r.storage),packing:cents(r.packing),profit:cents(r.result),details:r.details.filter(d=>d.amount!==null).map(d=>({name:d.name,category:d.category,count:d.count,amount:cents(d.amount)??0})),note:r.dataGaps.join('; ')}));
-  return NextResponse.json({ok:true,source:'yandex_finance_lines по ID заказа',rows,note:'Та же формула финансового результата ЯМ, но только исходные операции заказов выбранной схемы. Общие расходы без ID заказа остаются в основном финансовом результате и здесь не распределены.'},{headers:{'Cache-Control':'private,no-store'}});
+  const d=await readFinance(from,to,undefined,q.get('adBasis')==='order'?'order':'service',true);
+  if(!d?.fulfillment)return NextResponse.json({error:'Нет сохранённых финансов ЯМ за период'},{status:404});
+  return NextResponse.json(d.fulfillment.schemes[scheme==='fbs'?'fbs':'fbo'].sheet,{headers:{'Cache-Control':'private,no-store'}});
  }
  if(market==='wb'){
   const url=new URL(req.url);url.pathname='/api/agents/wb-finance';url.searchParams.delete('market');url.searchParams.set('scheme',scheme);
@@ -140,7 +138,7 @@ export async function GET(req:NextRequest){try{
  const rows:Row[]=[];
  for(const [sku,v] of grouped){
   const link=bySku.get(sku),master=link?.master_code??null,article=link?.offer_id??'SKU:'+sku;
-  let count=0,packed=packedBySku.get(sku);
+  let count=0;const packed=packedBySku.get(sku);
   v.packedUnits=kind==='fbs'?(packed?.units??0):0;
   v.packing=kind==='fbs'?(packed?.amount??0):0;
   for(const posted of v.units.values()){
