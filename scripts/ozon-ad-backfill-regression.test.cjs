@@ -196,10 +196,28 @@ async function testPriority(){
  assert.deepEqual(await prioritize(null,{data:original},true,false,{...task,date_to:"2026-12-08"},{}),original);
 }
 testPriority().catch(error=>{console.error(error);process.exitCode=1;});
-const discoveryBegin=src.indexOf('function campaignIds('),discoveryEnd=src.indexOf('async function storeTasks',discoveryBegin);
+const discoveryBegin=src.indexOf('function campaignIds('),discoveryEnd=src.indexOf('export async function previewOzonSelection',discoveryBegin);
 assert(discoveryBegin>=0&&discoveryEnd>discoveryBegin);
 const discoveryCode=ts.transpileModule(src.slice(discoveryBegin,discoveryEnd),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
 const discoveryFactory=new Function('api','PerformanceLimit','productCampaignReportIds',discoveryCode+'\nreturn discoverCampaigns;');
+const previewCode=ts.transpileModule(src.slice(discoveryBegin,src.indexOf("async function storeTasks",discoveryEnd)).replace("export async function","async function"),{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
+const previewFactory=new Function("api","token","PerformanceLimit","productCampaignReportIds",previewCode+"\nreturn previewOzonSelection;");
+async function testPreview(){
+ class Limit extends Error{}
+ const preview=previewFactory(async(_,path)=>{
+  assert(path.includes("dateFrom="+scopedDay+"&dateTo="+scopedDay));
+  assert(path.startsWith("/api/client/statistics/expense/json?")||path.startsWith("/api/client/statistics/campaign/product/json?"));
+  return Response.json({rows:path.includes("expense/json")?[]:productRows});
+ },async()=>"fixture",Limit,productCampaignReportIds);
+ const result=await preview(scopedDay);
+ assert.deepEqual([result.total,result.active,result.zero,result.unknown,result.selected,result.skipped],[1000,2,994,4,6,994]);
+ assert.equal(result.dateConflict,true);
+ assert.equal(result.missing,"выручка");
+ assert(!JSON.stringify(result).includes("10001"));
+ const throttled=previewFactory(async()=>{throw new Limit()},async()=>"fixture",Limit,productCampaignReportIds);
+ await assert.rejects(throttled(scopedDay),Limit);
+}
+testPreview().catch(error=>{console.error(error);process.exitCode=1;});
 async function verifyDiscovery(){
  const job={date_from:'2026-12-07',date_to:'2026-12-07'},calls=[];
  class Limit extends Error{}

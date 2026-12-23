@@ -68,6 +68,36 @@ function Action({children,icon,primary=false,compact=false,disabled=false,title,
   return <button type="button" className={"scheduler-control"+(primary?" scheduler-control--primary":"")+(compact?" scheduler-control--compact":"")}
     disabled={disabled} aria-description={title} aria-expanded={expanded} onClick={onClick}><GlyphIcon kind={icon}/><span>{children}</span></button>;
 }
+type SelectionPreview=Awaited<ReturnType<typeof import("../../api/agents/ozon-finance-ads/worker").previewOzonSelection>>;
+function OzonSelection(){
+ const [result,setResult]=useState<SelectionPreview|null>(null);
+ const [status,setStatus]=useState<"idle"|"busy"|"error">("idle");
+ async function check(){
+  if(status==="busy")return;
+  setStatus("busy");setResult(null);
+  try{
+   const res=await fetch(endpoint+"?ozonSelection=1",{cache:"no-store"});
+   const payload=await res.json();
+   if(!res.ok||!payload.ok||!payload.selection)throw Error();
+   setResult(payload.selection);setStatus("idle");
+  }catch{setStatus("error");}
+ }
+ return <section aria-label="Отбор кампаний Ozon">
+  <div className="scheduler-group-head"><h3>Ozon · отбор за вчера</h3>
+   <button type="button" disabled={status==="busy"} onClick={()=>void check()}>{status==="busy"?"Проверяем…":"Проверить отбор Ozon"}</button></div>
+  <div aria-live="polite">
+   {status==="idle"&&!result&&<p>Запрашивает сводный отчёт Ozon без изменения очереди.</p>}
+   {status==="error"&&<p>Не удалось проверить отчёт Ozon. Очередь не изменена.</p>}
+   {result&&<>
+    <p>{day(result.day)} · Для новой очереди — {result.selected} кампаний. Источник — {result.expense?"отчёт расходов":"товарный отчёт"}. В текущей очереди ничего не изменено.</p>
+    <p>Товарный отчёт — {result.total}. Есть активность — {result.active}. Все показатели нулевые — {result.zero}. Требуют проверки — {result.unknown}.</p>
+    {result.skipped!==null&&<p>Исключено из отбора — {result.skipped}. {result.expense===null?"Отчёт расходов недоступен.":"В отчёте расходов нет идентификаторов кампаний."}</p>}
+    {result.missing&&<p>В части строк отсутствуют или не распознаны показатели — {result.missing}.</p>}
+    {result.dateConflict&&<p>Есть строки с несовпадающей датой.</p>}
+   </>}
+  </div>
+ </section>;
+}
 function AdvertisingHealth({value}:{value:AdHealth}){
  const {ozon,wildberries,yandex}=value;
  return <>
@@ -218,6 +248,7 @@ export default function SchedulerClient(){
         </dl>
         {warnings.length>0&&<><h3>Предупреждения по данным</h3>
           {warnings.map(stage=><p key={stage.route}>{warningText(stage.warning!,data.targetDay)}</p>)}</>}
+        <OzonSelection/>
         {adHealth&&<AdvertisingHealth value={adHealth}/>}
         <h3>Фактическое покрытие данных</h3><p className="scheduler-muted">Проверяются сохранённые отметки покрытия. Это не заменяет подтверждение всех операций этапа. Отсутствие записи не означает нулевые продажи.</p>
         {diagnosticBusy&&<p role="status">Читаем сведения из БД…</p>}
