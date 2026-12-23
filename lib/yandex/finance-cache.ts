@@ -181,7 +181,10 @@ export async function readFinance(from:string,to:string,scheme?:'fbo'|'fbs',adBa
   if(saved.error)throw saved.error;
   facts=(saved.data as Fact[]).map(f=>({...f,sku:current(f.sku)}));
   supplementRefunds(verifiedReturns,facts,current);
-  reconcileRefunds(delivery,verifiedReturns);
+  const settled=reconcileRefunds(delivery,verifiedReturns);
+  for(const l of settled)deliveryGaps.push({orderId:String(l.orderId),article:l.article,day:l.orderDate,
+   reason:'Полный возврат. Выручка и себестоимость обнулены. Дата доставки не подтверждена.',
+   status:'Возврат денег подтверждён'});
   if(split.size){
    const returns=new Set(facts.filter(f=>/^возврат(?: |$)/i.test(f.status.trim())).map(f=>position(f.id,f.sku)));
    for(const l of lines){

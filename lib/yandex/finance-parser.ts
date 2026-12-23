@@ -154,11 +154,16 @@ const observedServiceSheets=new Set<string>([
 ]);
 // Read optional evidence only from the same header as the billed amount.
 // A missing column or blank value must never become a zero or a discount.
-function promotionColumns(header:Cells){
+function promotionColumns(header:Cells,sheet=''){
  const optional=(role:RegExp)=>{
   const columns=matchingCols(header,role);
   return columns.length===1?columns[0]:null;
  };
+ const display=sheet==='Буст продаж, оплата за показы'||sheet==='Товарные баннеры';
+ const campaign=display?optional(/^номер кампании$/):null;
+ const advertiser=display?optional(/^id рекламодателя$/):null;
+ const joint=display?optional(/^скидка за участие в совместных акциях(?:,? ₽)?$/):null;
+ const paid=display?optional(/^оплата,? ₽$/):null;
  const gross=optional(/^стоимость услуги (?:без скидок(?: и наценок)?|до (?:вычета баллов|скидок))(?:,? ₽)?$/);
  const points=optional(/^(?:оплата баллами(?: маркета)?|списано баллов(?: маркета)?|скидка (?:за счет баллов|баллами)(?: маркета)?|уменьшение стоимости услуги за счет баллов)(?:,? ₽)?$/);
  const bonuses=optional(/^оплата бонусами(?:,? ₽)?$/);
@@ -167,7 +172,9 @@ function promotionColumns(header:Cells){
    if(!col||row[col]==null||!String(row[col]).trim())return undefined;
    try{return cents(row[col]);}catch{return undefined;}
   };
-  return {adGross:read(gross),adPoints:read(points),adBonuses:read(bonuses)};
+  const scope=advertiser&&campaign?[text(row[advertiser]),text(row[campaign])]:[];
+  return {...(scope.length&&scope.every(x=>/^[1-9]\d*$/.test(x))?{adScope:scope.join('/')} :{}),
+   adJointDiscount:read(joint),adGross:read(gross??paid),adPoints:read(points),adBonuses:read(bonuses)};
  };
 }
 function serviceColumns(rs:Cells[],sheet:string,col:string,label:string,sku:string,order:string,created:string,service:string):PlacementColumns{
@@ -254,7 +261,7 @@ export function parseWorkbooks(services:XLSX.WorkBook,orders:XLSX.WorkBook,onMis
     orderColumn=layout?.order??order,createdColumn=layout?.created??created,serviceColumn=layout?.service??service,
     nameColumn=layout?.name??(sku?XLSX.utils.encode_col(XLSX.utils.decode_col(sku)+1):'');
    const promotion=layout&&/^(Буст продаж, оплата за (показы|продажи)|Товарные баннеры|Полки)$/.test(sheet)
-    ?promotionColumns(sr[start]):null;
+    ?promotionColumns(sr[start],sheet):null;
    for(const r of sr.slice(start+1)){
     if(!numeric(r[business])||r[cost]===null||r[cost]===undefined||r[cost]==='')continue;
     const row=rowNumber(r),orderId=orderColumn?text(r[orderColumn]):'';

@@ -31,12 +31,12 @@ function AdvertisingDetails({review}:{review:Data['adReview']}){
    </div>
    <p>Режим по заказам учитывает буст продаж, когда обе даты входят в период. Расходы без номера заказа учитываются по дате услуги в обоих режимах.</p>
    {review.reasons.map(r=><p key={r.sheet+r.reason}>{r.sheet} · {r.reason} · операций {r.count} · {moneyExact(r.amount)}</p>)}
-   <p>Сверка по дате услуги. Разница равна сумме кампаний за вычетом стоимости услуги и известных баллов и бонусов. Прочерк означает отсутствие данных. В расходы включена только финансовая сумма.</p>
+   <p>Сверка по дате услуги. Из суммы кампаний вычитаем начисление, скидки, баллы и бонусы. Баннеры той же кампании показываем справочно, если они точно объясняют остаток. Прочерк означает отсутствие данных. В расходы включена только финансовая сумма.</p>
    <div className="ozf-scroll"><table className="ozf-table"><thead><tr>
-    {['Дата','Услуга','Кампании','До скидок','Баллы','Бонусы','По финансам','Разница'].map(v=><th key={v}>{v}</th>)}
+    {['Дата','Услуга','Кампании','До скидок','Баллы','Бонусы','Скидка за акции','Баннеры в кампании','По финансам','Разница'].map(v=><th key={v}>{v}</th>)}
    </tr></thead><tbody>{review.days.map(d=><tr key={d.day+d.sheet}>
     <td>{d.day.split('-').reverse().join('.')}</td><td>{d.sheet}</td>
-    {[d.campaign,d.gross,d.points,d.bonuses,d.amount,d.residual].map((v,i)=><td key={i} className={i===5&&v!==null&&Math.abs(v)>1?'ymf-ad-diff':''}>{moneyExact(v)}</td>)}
+    {[d.campaign,d.gross,d.points,d.bonuses,d.joint,d.banners,d.amount,d.residual].map((v,i)=><td key={i} className={i===7&&v!==null&&Math.abs(v)>1?'ymf-ad-diff':''}>{moneyExact(v)}</td>)}
    </tr>)}</tbody></table></div>
   </div>
  </details>;
