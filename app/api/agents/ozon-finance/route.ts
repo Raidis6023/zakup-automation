@@ -1,4 +1,4 @@
-import {promotionSplit,promotionTotals,validatePeriod,type PromotionPeriod} from "../../../../lib/ozon/promotion-period";
+import {promotionSplit,promotionTotals,validatePeriod} from "../../../../lib/ozon/promotion-period";
 import {realize,type Basis,type Movement} from '../../../../lib/ozon/realized';
 import {resolveFinanceSku,splitSellerClicks,reconciledDays} from '../../../../lib/ozon/finance-attribution';
 import {verifyPublishedDays} from "../../../../lib/finance-register";
@@ -128,7 +128,7 @@ function uniqSkus(row: Entry): string[] {
   ];
   return Array.from(new Set(candidates.map(x => String(x ?? "").trim()).filter(x => x && x !== "0")));
 }
-async function requireFinanceAccess(write=false,adminOnly=false) {
+async function requireFinanceAccess(write=false) {
   const session = await createClient();
   const { data: verified, error } = await session.auth.getClaims();
   const claims = verified?.claims;
@@ -139,7 +139,7 @@ async function requireFinanceAccess(write=false,adminOnly=false) {
   const admin = createAdminClient(user.id);
   const { data: rights, error: rightsError } = await admin
     .from("work_role_access").select("system_role,category_marketplace,admin_level,is_blocked,permissions").eq("user_id", user.id).maybeSingle();
-  if (rightsError || !rights || rights.is_blocked || (adminOnly&&!scopeFor(rights).admin) || !finance(scopeFor(rights), "ozon", write)) return null;
+  if (rightsError || !rights || rights.is_blocked || !finance(scopeFor(rights), "ozon", write)) return null;
   return admin;
 }
 async function ozonPost<T>(path: string, body: unknown): Promise<T> {
@@ -923,22 +923,6 @@ export async function POST(request: NextRequest) {
   if (!db) return fail("Доступ к финансовым данным разрешён только администраторам", 403);
   try {
     const payload = await request.json() as Record<string, unknown>;
-    if(payload.action==="importPromotion"){
-      if(!await requireFinanceAccess(true,true))return fail("Требуются права администратора",403);
-      const statement=validatePeriod(payload.statement as PromotionPeriod);
-      if(statement.to>=new Date(Date.now()+7*3600000).toISOString().slice(0,10))return fail("Выберите завершённый период",400);
-      const record={account_key:ACCOUNT,date_from:statement.from,date_to:statement.to,rows:statement.rows};
-      const {error}=await db.from("ozon_promotion_periods").insert(record);
-      if(error){
-        if(error.code!=="23505")throw error;
-        const prev=await db.from("ozon_promotion_periods").select("rows").eq("account_key",ACCOUNT)
-          .eq("date_from",statement.from).eq("date_to",statement.to).single();
-        if(prev.error)throw prev.error;
-        if(JSON.stringify(validatePeriod({...statement,rows:prev.data.rows}).rows)!==JSON.stringify(statement.rows))
-          return fail("Для этих дат уже сохранён другой отчёт. Данные сохранены без изменений.",409);
-      }
-      return NextResponse.json({ok:true});
-    }
     if (payload.action === "restoreEnot") {
       const code=String(payload.master_code??"");
       if(!/^[0-9A-Z]{6}$/.test(code))return fail("Некорректный ЕНОТ",400);

@@ -1,6 +1,5 @@
 "use client";
 import { displayNumber } from "@/lib/number-display";
-import PromotionImport from "./PromotionImport";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import PeriodPicker from "../ui/PeriodPicker";
 import type { FinanceMetric } from "../components/finance/finance-series";
@@ -11,7 +10,7 @@ import Chart, { metrics } from "./Chart";
 import Products from "./Products";
 import { readReportView, saveReportView, visibleReport, type Catalog, type Snapshot, type TableView } from "./report-session";
 
-type Props = { canImport?:boolean; scope: string; yesterday: string };
+type Props = { scope: string; yesterday: string };
 
 async function loadCatalog(signal: AbortSignal): Promise<Catalog> {
   const response = await fetch("/api/manager/catalog", { signal, cache: "no-store" }).catch(() => null);
@@ -108,7 +107,7 @@ function ReportDetails({reports}:{reports:MarketReport[]}) {
   </>;
 }
 
-export default function Manager({ scope, yesterday,canImport }: Props) {
+export default function Manager({ scope, yesterday }: Props) {
   const [initial] = useState(() => readReportView(scope));
   const resumed = initial?.snapshot;
   const [active, setActive] = useState<Market[]>(() => resumed?.reports.map(r => r.market) ?? [...markets]);
@@ -217,7 +216,6 @@ export default function Manager({ scope, yesterday,canImport }: Props) {
           <PeriodPicker label="Финансы руководителя" period={period} yesterday={yesterday} onChange={setPeriod} />
           {loading && current && <span className="mgr-loading" role="status">Обновляем данные…</span>}
         </div>
-        {canImport&&active.length===1&&active[0]==="ozon"&&<PromotionImport key={from+to} from={from} to={to} refresh={()=>setAttempt(v=>v+1)}/>}
         {current && <Download key={current.key} reports={current.reports} period={current.period} catalog={current.catalog.names} disabled={loading || !!current.partial}/>}
       </div>
       {invalid ? <p role="status">{invalid}</p> : error ? <p role="alert" className="ozf-error">

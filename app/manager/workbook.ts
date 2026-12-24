@@ -1,6 +1,6 @@
 import {profitFormulas} from "../../lib/ozon/profit-formulas";
 import ExcelJS from "exceljs";
-import { identity, labels, markets, products, ratio, sum, total, profitCoverage, type Figures, type MarketReport, type Period } from "./report";
+import { identity, labels, markets, products, ratio, sum, total, pendingOzonAdvertising, profitCoverage, type Figures, type MarketReport, type Period } from "./report";
 
 type Value = string | number | null | undefined;
 const rub = '#,##0;[Red](#,##0);0';
@@ -174,6 +174,10 @@ export function buildWorkbook(input: MarketReport[], period: Period, catalog: Re
       const line=(n:number,formula:string)=>set(summary.getCell(col+n),formula);
       for(const [n,c] of [[4,'G'],[7,'L'],[8,'K'],[13,'F'],[15,'H'],[16,'N'],[17,'P'],[22,'Z']] as const)
         line(n,'ROUND(SUM('+range(c)+'),2)');
+      const adCol=extraIndex(sheet,"Начисление · Реклама по отчёту Ozon за период, ₽")??
+        extraIndex(sheet,"Начисление · Оплата за клик (распределено из общих начислений Seller API), ₽");
+      const pending=pendingOzonAdvertising(report.items);
+      const correction=adCol?'SUMIF('+range('F')+',"",'+range(adCol)+')':String(pending);
       if(report.sharedExpenses?.length){
         const left=sheet.columnCount+2,right=left+1,letter=sheet.getColumn(right).letter;
         sheet.getColumn(left-1).width=3;
@@ -197,7 +201,9 @@ export function buildWorkbook(input: MarketReport[], period: Period, catalog: Re
         entries.forEach((e,k)=>panel(k+2,e.name,e.amount));
         panel(end+1,"Итог не по позициям",{formula:"ROUND(SUM("+letter+"2:"+letter+end+"),2)",result:report.adjustment},true);
         panel(end+2,partial?"Итог по рассчитанным позициям":"Итог по позициям",{formula:"ROUND(SUM(F2:F"+last+"),2)",result:direct},true);
-        panel(end+3,partial?"Общий итог (предварительно)":"Общий итог",{formula:"ROUND("+letter+(end+1)+"+"+letter+(end+2)+",2)",result:Math.round((direct+report.adjustment)*100)/100},true);
+        if(partial)panel(end+3,"Реклама по строкам без расчёта прибыли",{formula:correction.replaceAll(ref,""),result:pending});
+        const tail=partial?end+4:end+3;
+        panel(tail,partial?"Общий итог (предварительно)":"Общий итог",{formula:"ROUND(SUM("+letter+(end+1)+":"+letter+(tail-1)+"),2)",result:Math.round((direct+report.adjustment+pending)*100)/100},true);
         line(14,ref+letter+(end+1));
       }
       line(5,'ROUND('+col+'13+'+col+'14,2)');
@@ -205,7 +211,7 @@ export function buildWorkbook(input: MarketReport[], period: Period, catalog: Re
       line(10,'IF('+col+'4>0,'+col+'9/'+col+'4,"")');
       line(18,'COUNTBLANK('+range('A')+')');
       line(19,'COUNTBLANK('+range('F')+')');
-      line(20,'ROUND(SUM('+range('F')+')+'+col+'14,2)');
+      line(20,'ROUND(SUM('+range('F')+')+'+col+'14+('+correction+'),2)');
       for(const [n,c] of [[9,'H'],[11,'J']] as const){
         const cell=summary.getCell(col+n);
         const adjustment=Math.round((Number(cell.value)-report.items.reduce((s,r)=>s+Number(r[c==='H'?'advertising':'storage']),0))*100)/100;

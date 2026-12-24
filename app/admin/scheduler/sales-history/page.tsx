@@ -3,6 +3,7 @@ import PageHeader from "@/app/ui/PageHeader";
 import { canImportSalesHistory } from "@/lib/marketplace-sales/import-access";
 import { summarizeCoverage, type Coverage } from "@/lib/marketplace-sales/coverage";
 import { createAdminClient } from "@/lib/supabase/admin";
+import PromotionImport from "./PromotionImport";
 import SalesHistoryImport from "./SalesHistoryImport";
 import styles from "./sales-history.module.css";
 
@@ -91,6 +92,7 @@ export default async function SalesHistoryPage() {
         )}
       </section>
       <SalesHistoryImport />
+      <PromotionImport />
     </main>
   );
 }

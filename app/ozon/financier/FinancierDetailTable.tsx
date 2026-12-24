@@ -209,7 +209,8 @@ export default function FinancierDetailTable({
   const globalAdjustment=includeUnallocated?Number(data?.unallocated_amount??0):0;
   // This is the known subtotal, never a confirmed whole-company P&L when
   // any SKU has missing order coverage or acquisition cost.
-  const operatingProfit=sumProfit==null?null:round(sumProfit+globalAdjustment);
+  const pendingAds=round(rows.reduce((n,r)=>n+(r.estimated_result==null?Number(r.allocated_seller_ppc??0):0),0));
+  const operatingProfit=sumProfit==null?null:round(sumProfit+globalAdjustment+pendingAds);
   const sumRevenue=numericSum(rows,r=>r.revenue);
   const marketingBySku=numericSum(rows,advertising);
   const sellerAdGlobal=includeUnallocated && data?.advertising
@@ -244,7 +245,7 @@ export default function FinancierDetailTable({
           "ТК Маяк, ₽/шт":r.mayak_unit,"Чего не хватает":r.data_gaps.join("; ")};
       })},
       {name:"Итоги",formulas:rows.length?[{
-        C:"ROUND(SUM('Финансовый результат'!E2:E"+(rows.length+1)+")+("+globalAdjustment+"),2)",
+        C:"ROUND(SUM('Финансовый результат'!E2:E"+(rows.length+1)+")+("+globalAdjustment+")+("+pendingAds+"),2)",
         D:"SUM('Финансовый результат'!F2:F"+(rows.length+1)+")",
         F:"COUNTBLANK('Финансовый результат'!E2:E"+(rows.length+1)+")",
         J:"ROWS('Финансовый результат'!E2:E"+(rows.length+1)+")"
@@ -457,7 +458,7 @@ export default function FinancierDetailTable({
     <div className="ozf-reconcile-line">
       <b>Итого за период:</b> результат по артикулам {money(sumProfit)}
       {includeUnallocated?<>
-        {" "}+ нераспределённые начисления {money(globalAdjustment)}
+        {" "}+ нераспределённые начисления {money(globalAdjustment)}{pendingAds!==0&&<> + реклама по строкам без расчёта {money(pendingAds)}</>}
         {" "} = <strong className={moneyTone(operatingProfit)}>{money(operatingProfit)}</strong>.
       </>:<>. Общие начисления без привязки к КМ не включены в результат конкретного менеджера.</>}
     </div>

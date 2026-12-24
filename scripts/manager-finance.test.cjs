@@ -399,3 +399,42 @@ test("one period statement, two campaigns, direct debit and balancing adjustment
  assert.equal(sheet.getCell(4,sheet.columnCount).result,-1.05);
  assert.ok(cell.formula.includes("Озон"));
 });
+
+test("Ozon allocated expense remains in provisional profit even without a rate",()=>{
+ const {profitCoverage}=require('../app/manager/report');
+ const report=sample()[0], first=report.items[0];
+ report.items.push({...first,article:'missing',code:null,profit:null,ozonBasis:{allocated_seller_ppc:0}});
+ const before=profitCoverage([report]);
+ report.adjustment+=435.07;
+ report.items[1].ozonBasis.allocated_seller_ppc=-435.07;
+ report.items[1].details={"Начисление · Реклама по отчёту Ozon за период, ₽":-435.07};
+ assert.deepEqual(profitCoverage([report]),before);
+ assert.equal(before.known,1);
+ const book=buildWorkbook([report],period,{});
+ const cell=book.getWorksheet('Сводка').getCell('B20');
+ assert.match(cell.formula,/SUMIF/);
+ assert.equal(cell.result,before.partial);
+ report.items[1].profit=10-435.07;
+ assert.equal(profitCoverage([report]).partial,Math.round((before.partial+10)*100)/100);
+ report.items[0].profit=report.items[1].profit=null;
+ assert.equal(profitCoverage([report]).partial,null);
+});
+
+test("promotion import checks admin, retries safely and never replaces a different statement",async()=>{
+ const file="app/admin/scheduler/sales-history/promotion-action.ts";
+ const js=ts.transpileModule(fs.readFileSync(file,"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+ let admin=false,stored=null,calls=0;
+ const table={async insert(value){calls++;if(stored)return {error:{code:"23505"}};stored=value;return {error:null}},
+  select(){return this},eq(){return this},async single(){return {data:stored,error:null}}};
+ const mod={};
+ new Function("exports","require",js)(mod,path=>path.endsWith("/import-access")?{canImportSalesHistory:async()=>admin}:
+   path.endsWith("/admin")?{createAdminClient:()=>({from:()=>table})}:require("../lib/ozon/promotion-period"));
+ const statement={from:"2020-01-01",to:"2020-01-03",rows:[1,2].map(n=>({sku:"123456",kind:"click",campaign:String(n),expense:n}))};
+ assert.equal((await mod.importPromotion(statement)).ok,false);
+ assert.equal(calls,0);
+ admin=true;
+ assert.equal((await mod.importPromotion(statement)).ok,true);
+ assert.equal((await mod.importPromotion({...statement,rows:[...statement.rows].reverse()})).ok,true);
+ assert.equal((await mod.importPromotion({...statement,rows:statement.rows.slice(0,1)})).ok,false);
+ assert.equal(stored.rows.length,2);
+});
