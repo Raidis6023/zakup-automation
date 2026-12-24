@@ -454,3 +454,18 @@ async function verifyLiveOzonPolling(){
  console.log("PASS Ozon real worker: aged live UUID polled once, persisted cooldown, no regenerated report, manual cadence retained");
 }
 verifyLiveOzonPolling().catch(error=>{console.error(error);process.exitCode=1;});
+testMoney("daily CPC requires exact per-campaign SKU sums including sales-only campaigns",async()=>{
+ const src=fs.readFileSync('app/api/agents/ozon-finance-ads-daily/worker.ts','utf8');
+ const code=ts.transpileModule(src.slice(src.indexOf('export function matchesProductCosts'),src.indexOf('function normalize(')),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+ const mod={};new Function('exports',code)(mod);
+ const raw=[{campaignId:"10001",expense:"1,11",sales:0},{campaignId:"10002",expense:2,sales:1},{campaignId:"10003",expense:0,sales:5}];
+ const get=()=>dailyMoneySelection(scopedDay,async path=>Response.json({rows:path.includes("/expense/")?[]:raw}),{},true);
+ const report=await get();
+ const check=(values,r=report)=>mod.matchesProductCosts(r.costs,r.ids,values.map(([campaign_id,expense_rub])=>({campaign_id,expense_rub})));
+ const rows=[["10001",1],["10001",0.11],["10002",2],["10003",0]];
+ assert.equal(check(rows),true);
+ assert.equal(check(rows.slice(0,3)),false);
+ assert.equal(check([["10001",2],["10002",1.11],["10003",0]]),false);
+ assert.equal(check([...rows,["10004",0]]),false);
+ raw.push(raw[0]);assert.equal(check(rows,await get()),false);
+});

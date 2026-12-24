@@ -48,7 +48,7 @@ export function observedCampaignMetrics<T extends MetricTotals<number|null> & {a
 // Only the documented campaign-level product report, not arbitrary SKU
 // rows. If the provider shape is unknown, fail closed and keep discovery
 // pending (or use the existing campaign list fallback).
-export function productCampaignReportIds(input:unknown,day?:string,trace?:Record<string,string|number>,money?:{kind:"expense"|"product";paid?:Set<string>}):string[]{
+export function productCampaignReportIds(input:unknown,day?:string,trace?:Record<string,string|number>,money?:{kind:"expense"|"product";paid?:Set<string>;costs?:Map<string,number|null>}):string[]{
  const positive=new Set<string>(),unknownMoney=new Set<string>();
  const keep=new Set<string>(),active=new Set<string>(),missing=new Set<number>();
  let dateConflict=false;
@@ -61,6 +61,8 @@ export function productCampaignReportIds(input:unknown,day?:string,trace?:Record
  const observe=(id:string,fields:[string,unknown][])=>{
   if(!day){keep.add(id);return;}
   if(money){
+   const costs=money.costs;
+   let kopecks:number|null=null;
    let cost=false,sales=false,noOrders=false,paid=false,invalid=false;
    for(const [key,v] of fields){
     const k=norm(key);
@@ -77,9 +79,14 @@ export function productCampaignReportIds(input:unknown,day?:string,trace?:Record
      continue;
     }
     if(i===4){if(Number(raw)===0)noOrders=true;continue;}
-    if(i===0)cost=true;else sales=true;
+    if(i===0){
+     const amount=Number(raw)*100;
+     if(cost||amount<0||!Number.isSafeInteger(Math.round(amount))||Math.abs(amount-Math.round(amount))>1e-6)invalid=true;
+     cost=true;kopecks=Math.round(amount);
+    }else sales=true;
     if(Number(raw)>0)paid=true;
    }
+   if(costs)costs.set(id,invalid||costs.has(id)?null:kopecks);
    if(paid)positive.add(id);
    else if(invalid||(!cost&&money.kind==="expense")||
      (money.kind==="product"&&!sales&&!noOrders))unknownMoney.add(id);
@@ -199,12 +206,13 @@ export async function dailyMoneySelection(day:string,request:(path:string)=>Prom
  for(const suffix of ["/json",""]){
   const raw=await (await request("/api/client/statistics/campaign/product"+suffix+query)).text();
   const product:Record<string,string|number>={};
-  const active=productCampaignReportIds(raw,day,product,{kind:"product",paid:new Set(paid)});
+  const costs=new Map<string,number|null>();
+  const active=productCampaignReportIds(raw,day,product,{kind:"product",paid:new Set(paid),costs});
   trace.product_rows=product.product_total??0;
   trace.product_unresolved=product.money_unknown??0;
   if(!product.money_valid)continue;
   Object.assign(trace,product,{source:"money",product:product.product_total});
-  return {ids:[...new Set([...paid,...active])],product:active,paid,raw,provisional};
+  return {ids:[...new Set([...paid,...active])],product:active,paid,raw,provisional,costs};
  }
  return null;
 }
