@@ -14,6 +14,7 @@ export type Item = Figures & {
   gaps: string[]; details: Record<string, number | string | null>;
 };
 export type MarketReport = {
+  sharedExpenses?:{name:string;amount:number}[];
   market: Market; items: Item[]; totals: Figures; adjustment: number; warnings: string[];
   daily: FinancePoint[]; campaignSpend?: Amount; adBasis?: string; allocation?: string; pendingAds?: Amount;
   inTransit?: {units: Amount; value: Amount}; legacyDeliveries?:number;

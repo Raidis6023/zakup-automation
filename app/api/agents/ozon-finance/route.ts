@@ -1,3 +1,4 @@
+import {promotionSplit,promotionTotals,validatePeriod,type PromotionPeriod} from "../../../../lib/ozon/promotion-period";
 import {realize,type Basis,type Movement} from '../../../../lib/ozon/realized';
 import {resolveFinanceSku,splitSellerClicks,reconciledDays} from '../../../../lib/ozon/finance-attribution';
 import {verifyPublishedDays} from "../../../../lib/finance-register";
@@ -127,7 +128,7 @@ function uniqSkus(row: Entry): string[] {
   ];
   return Array.from(new Set(candidates.map(x => String(x ?? "").trim()).filter(x => x && x !== "0")));
 }
-async function requireFinanceAccess(write=false) {
+async function requireFinanceAccess(write=false,adminOnly=false) {
   const session = await createClient();
   const { data: verified, error } = await session.auth.getClaims();
   const claims = verified?.claims;
@@ -138,7 +139,7 @@ async function requireFinanceAccess(write=false) {
   const admin = createAdminClient(user.id);
   const { data: rights, error: rightsError } = await admin
     .from("work_role_access").select("system_role,category_marketplace,admin_level,is_blocked,permissions").eq("user_id", user.id).maybeSingle();
-  if (rightsError || !rights || rights.is_blocked || !finance(scopeFor(rights), "ozon", write)) return null;
+  if (rightsError || !rights || rights.is_blocked || (adminOnly&&!scopeFor(rights).admin) || !finance(scopeFor(rights), "ozon", write)) return null;
   return admin;
 }
 async function ozonPost<T>(path: string, body: unknown): Promise<T> {
@@ -328,7 +329,11 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
     if(sync.status==="complete")candidates.add(sync.day);
   }
   const adCoverage=reconciledDays(candidates,unallocatedDailyRes.data??[],register.campaign_days,mapBySku);
-  const adComplete=days.every(day=>adCoverage.has(day));
+  const period=await db.from("ozon_promotion_periods").select("rows").eq("account_key",ACCOUNT)
+    .eq("date_from",from).eq("date_to",to).maybeSingle();
+  if(period.error)throw period.error;
+  const statement=!missingDays.length&&period.data?validatePeriod({from,to,rows:period.data.rows}):null;
+  const adComplete=days.every(day=>adCoverage.has(day))&&!statement;
 
   const fbsPackingByOffer=new Map<string,{units:number;amount:number}>();
   for(const packed of (fbsPackingRes.data??[]) as FbsPacking[]){
@@ -337,7 +342,7 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
     fbsPackingByOffer.set(offer,{units:old.units+Number(packed.units),amount:old.amount+Number(packed.amount)});
   }
   const adByOffer=new Map<string,number>();
-  const performanceRows=(adRes.data as AdRow[]??[]);
+  const performanceRows=statement?promotionTotals(statement.rows):(adRes.data as AdRow[]??[]);
   let performanceTotal=0,unmappedPerformance=0;
   const unmappedAdvertisingSkus=new Set<string>();
   for(const item of performanceRows){
@@ -511,7 +516,8 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
     list.push(row);movements.set(offer,list);
   }
   const appliedDaily=new Map<string,number>();
-  const split=splitSellerClicks(unallocatedDailyRes.data??[],register.campaign_days,mapBySku,adCoverage,unallocatedSellerPpcCents,candidates,appliedDaily);
+  const periodApplied=!!statement&&accounting.advertisingUnallocatedKopecks<0;
+  const split=periodApplied?promotionSplit(adByOffer,new Map([...byOffer].map(([key,row])=>[key,row.advertising_amount]))):splitSellerClicks(unallocatedDailyRes.data??[],register.campaign_days,mapBySku,adCoverage,unallocatedSellerPpcCents,new Set(register.campaign_days.map(x=>x.day)),appliedDaily);
   for(const [sku,link] of mapBySku){
     const offer=link.offer_id||'SKU:'+sku;
     if(split.get(offer))ensureOffer(offer,link.master_code??productByOffer.get(offer)?.master_code??null);
@@ -564,7 +570,7 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
     g.transit_drr=g.transit_revenue!==null && g.transit_revenue>0 && matchedAd!==null
       ?matchedAd/g.transit_revenue:null;
     g.discontinued=!!(g.master_code && /выведен|выводится/i.test(articleStatus.get(g.master_code)||""));
-    if(!adComplete&&g.performance_ad_expense)g.data_gaps.push("Часть расходов CPC ожидает сверки");
+    if(!periodApplied&&!adComplete&&g.performance_ad_expense)g.data_gaps.push("Часть расходов CPC ожидает сверки");
     if(!g.master_code)g.data_gaps.push("Нет master_code");
     if(g.manager==="Не назначен")g.data_gaps.push("Не назначен КМ");
     // Missing rates are blockers only when at least one net FBO item
@@ -644,7 +650,7 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
     }
     if(row.allocated_seller_ppc!==0)
       row.details.push({type_id:"PPC_ALLOCATION",
-        name:"Оплата за клик (распределено из общих начислений Seller API)",
+        name:periodApplied?"Реклама по отчёту Ozon за период":"Оплата за клик (распределено из общих начислений Seller API)",
         amount:row.allocated_seller_ppc,count:0,is_advertising:true});
     row.details.sort((a,b)=>Math.abs(b.amount)-Math.abs(a.amount));
     // No fee-type completeness gate: Ozon books sale, commission and
@@ -672,6 +678,9 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
 
   // Invariant: the Seller finance ledger is partitioned, never augmented by
   // Performance statistics. Throw rather than publish silently doubled amounts.
+  const remainder=accounting.unallocatedKopecks-allocatedPpcCents;
+  if([...byOffer.values()].reduce((n,row)=>n+toKopecks(row.ozon_amount)+toKopecks(row.allocated_seller_ppc),0)+remainder!==signedTotal)
+    throw Error("Нарушен баланс распределения расходов Ozon");
   assertAdvertisingAccountingInvariant(accounting);
   if(accounting.ledgerKopecks!==signedTotal)throw Error("Расхождение с дневным реестром Seller");
   return {
@@ -680,18 +689,19 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
     operation_count: operationCount, total_mayak: round(totalMayak),
     total_fbs_packing: round([...fbsPackingByOffer.values()].reduce((sum,v)=>sum+v.amount,0)),
     ledger_amount: fromKopecks(accounting.ledgerKopecks),
-    allocated_amount: fromKopecks(accounting.directKopecks),
+    allocated_amount: fromKopecks(accounting.directKopecks+allocatedPpcCents),
+    promotion_statement:periodApplied,
     unallocated_amount: fromKopecks(accounting.unallocatedKopecks-allocatedPpcCents),
-    ppc_allocated_to_skus:fromKopecks(allocatedPpcCents),
-    ppc_still_unallocated:fromKopecks(unallocatedSellerPpcCents-allocatedPpcCents),
+    ppc_allocated_to_skus:periodApplied?null:fromKopecks(allocatedPpcCents),
+    ppc_still_unallocated:periodApplied?null:fromKopecks(unallocatedSellerPpcCents-allocatedPpcCents),
     advertising: {
       financial_source: "ozon_seller_accruals",
       performance_role: "analytics_and_allocation_only",
       expense_already_in_ledger: true,
       performance_added_to_profit: false,
       finance_total: fromKopecks(accounting.advertisingTotalKopecks),
-      finance_direct: fromKopecks(accounting.advertisingDirectKopecks),
-      finance_unallocated: fromKopecks(accounting.advertisingUnallocatedKopecks),
+      finance_direct: fromKopecks(accounting.advertisingDirectKopecks+allocatedPpcCents),
+      finance_unallocated: fromKopecks(accounting.advertisingUnallocatedKopecks-allocatedPpcCents),
       classified_operations: accounting.classifiedAdvertisingOperations,
       unknown_type_operations: accounting.unknownTypeOperations,
       performance_total: adComplete
@@ -743,12 +753,16 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
       return {type_id:item.type_id,
         name:types.get(item.type_id)||fallback[item.type_id]||
           "Статья Ozon №"+item.type_id,
-        amount:round(Number(item.amount)-(String(item.type_id)==="41"?fromKopecks(allocatedPpcCents):0)),count:Number(item.item_count),
+        amount:round(Number(item.amount)),count:Number(item.item_count),
         category:item.accrued_category,
         daily:(unallocatedDailyRes.data as UnallocatedDaily[]??[])
           .filter(day=>String(day.type_id)===String(item.type_id)&&day.accrued_category===item.accrued_category)
-          .map(day=>({date:String(day.day),amount:round(Number(day.amount)-(String(day.type_id)==="41"?fromKopecks(appliedDaily.get(day.day)??0):0)),count:Number(day.item_count)}))};
-    }).filter(x=>x.amount!==0||x.daily.some(d=>d.amount!==0)).sort((a,b)=>Math.abs(b.amount)-Math.abs(a.amount)),
+          .map(day=>({date:String(day.day),amount:round(Number(day.amount)),count:Number(day.item_count)}))};
+    }).concat(allocatedPpcCents?[{
+      type_id:"AD_TRANSFER",category:"ALLOCATION",name:"Реклама, перенесённая на артикулы",
+      amount:-fromKopecks(allocatedPpcCents),count:0,
+      daily:[...appliedDaily].map(([date,value])=>({date,amount:-fromKopecks(value),count:0}))
+    }]:[]).filter(x=>x.amount!==0||x.daily.some(d=>d.amount!==0)).sort((a,b)=>Math.abs(b.amount)-Math.abs(a.amount)),
   };
 }
 
@@ -909,6 +923,22 @@ export async function POST(request: NextRequest) {
   if (!db) return fail("Доступ к финансовым данным разрешён только администраторам", 403);
   try {
     const payload = await request.json() as Record<string, unknown>;
+    if(payload.action==="importPromotion"){
+      if(!await requireFinanceAccess(true,true))return fail("Требуются права администратора",403);
+      const statement=validatePeriod(payload.statement as PromotionPeriod);
+      if(statement.to>=new Date(Date.now()+7*3600000).toISOString().slice(0,10))return fail("Выберите завершённый период",400);
+      const record={account_key:ACCOUNT,date_from:statement.from,date_to:statement.to,rows:statement.rows};
+      const {error}=await db.from("ozon_promotion_periods").insert(record);
+      if(error){
+        if(error.code!=="23505")throw error;
+        const prev=await db.from("ozon_promotion_periods").select("rows").eq("account_key",ACCOUNT)
+          .eq("date_from",statement.from).eq("date_to",statement.to).single();
+        if(prev.error)throw prev.error;
+        if(JSON.stringify(validatePeriod({...statement,rows:prev.data.rows}).rows)!==JSON.stringify(statement.rows))
+          return fail("Для этих дат уже сохранён другой отчёт. Данные сохранены без изменений.",409);
+      }
+      return NextResponse.json({ok:true});
+    }
     if (payload.action === "restoreEnot") {
       const code=String(payload.master_code??"");
       if(!/^[0-9A-Z]{6}$/.test(code))return fail("Некорректный ЕНОТ",400);

@@ -4,7 +4,7 @@ import type { readFinance } from "../../lib/yandex/finance-cache";
 import { wbDailyPoints } from "../components/finance/finance-series";
 import { sum, total, type Amount, type Item, type MarketReport, type Market, type Period } from "./report";
 
-type Ozon = OzonFinanceReport & { rows: (FinancialRow & { packing_expense?: Amount })[] };
+type Ozon = OzonFinanceReport & { promotion_statement?:boolean; rows: (FinancialRow & { packing_expense?: Amount })[] };
 type Yandex = NonNullable<Awaited<ReturnType<typeof readFinance>>> & { coverage_warning?: string };
 const rubles = (amount: Amount) => amount == null ? null : amount / 100;
 const expense = (amount: Amount) => amount == null ? null : Math.abs(amount);
@@ -17,7 +17,8 @@ function storage(details: { name: string; amount: number }[]) {
 export function ozonReport(data: Ozon): MarketReport {
   const warnings: string[] = [];
   if (data.missing_days.length) warnings.push("Нет начислений за часть периода (" + data.missing_days.length + " дн.).");
-  if (!data.ads_covered) warnings.push("Не все расходы на рекламу подтверждены.");
+  if(data.promotion_statement)warnings.push("Реклама распределена по отчёту Ozon за период. Дневная детализация из API может отличаться.");
+  else if (!data.ads_covered) warnings.push("Не все расходы на рекламу подтверждены.");
   const items = data.rows.map((r): Item => {
     const details: Item["details"] = {
       "Начисления Ozon, ₽": r.ozon_amount, "Упаковка FBS, ₽": r.packing_expense ?? null,
@@ -50,7 +51,7 @@ export function ozonReport(data: Ozon): MarketReport {
   totals.advertising = data.missing_days.length ? null : expense(data.advertising?.finance_total ?? null);
   if (campaignSpend && !totals.advertising) warnings.push("Реклама ещё не отражена в начислениях Seller.");
   if (data.missing_days.length) totals.profit = null;
-  return { market: "ozon", items, totals, campaignSpend, adBasis:"Начисления Seller", incomparable:data.missing_days.length?["revenue","profit","advertising","buyouts"]:[], adjustment: data.unallocated_amount, warnings, daily: [] };
+  return { market: "ozon", sharedExpenses:data.unallocated_details, items, totals, campaignSpend, adBasis:"Начисления Seller", incomparable:data.missing_days.length?["revenue","profit","advertising","buyouts"]:[], adjustment: data.unallocated_amount, warnings, daily: [] };
 }
 
 export function wbReport(data: WbFinanceReport): MarketReport {

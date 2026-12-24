@@ -78,8 +78,11 @@ export function splitSellerClicks(charges:{day:string;type_id:string;amount:numb
    }
    if(invalid||!weights.size)continue;
    const known=[...weights.values()].reduce((sum,n)=>sum+n,0);
-   if(!covered.has(day)&&Math.round(total/100)>-cents)continue;
-   const applied=covered.has(day)?cents:-Math.round(known/100);
+   // Source rows may carry four decimal places, invoices only two.
+   // Permit no more than half a kopeck of rounding per mapped product.
+   const roundingOnly=known===total&&Math.abs(total+cents*100)<=weights.size*50;
+   if(!covered.has(day)&&!roundingOnly&&Math.round(total/100)>-cents)continue;
+   const applied=covered.has(day)||roundingOnly?cents:-Math.round(known/100);
    if(!applied)continue;
    allocated.set(day,applied);
    accumulateMoney(splits,allocateInvoice(applied/100,weights));

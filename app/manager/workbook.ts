@@ -155,13 +155,13 @@ export function buildWorkbook(input: MarketReport[], period: Period, catalog: Re
         const f=profitFormulas(item.ozonBasis,i,true);
         const detailCells=sheet.getRow(1).values as unknown[];
         const fees=detailCells.flatMap((key,n)=>typeof key==="string"&&key.startsWith("Начисление · ")&&
-          !key.startsWith("Начисление · Упаковка на складе FBS")&&!key.startsWith("Начисление · Оплата за клик (распределено")
+          !key.startsWith("Начисление · Упаковка на складе FBS")&&!key.startsWith("Начисление · Оплата за клик (распределено")&&!key.startsWith("Начисление · Реклама по отчёту Ozon за период")
           &&typeof sheet.getCell(i,n).value==="number"?[sheet.getColumn(n).letter+i]:[]);
         const detailTotal=fees.reduce((sum,address)=>sum+Math.round(Number(sheet.getCell(address).value)*100),0);
         if(fees.length&&detailTotal===Math.round(Number(item.details["Начисления Ozon, ₽"])*100))
           f.W='ROUND(SUM('+fees.join(',')+'),2)';
         f.E="IF('Сводка'!"+col+"4>0,G"+i+"/'Сводка'!"+col+'4,"")';
-        const click=extraIndex(sheet,"Начисление · Оплата за клик (распределено из общих начислений Seller API), ₽");
+        const click=extraIndex(sheet,"Начисление · Реклама по отчёту Ozon за период, ₽")??extraIndex(sheet,"Начисление · Оплата за клик (распределено из общих начислений Seller API), ₽");
         if(click&&typeof sheet.getCell(click+i).value==='number'){
           f.F='ROUND(W'+i+'-N'+i+'-P'+i+'-X'+i+'+'+click+i+',2)';
           const direct=Math.round((Number(item.details["Реклама Seller, ₽"])-Number(item.ozonBasis.allocated_seller_ppc??0))*100)/100;
@@ -174,6 +174,32 @@ export function buildWorkbook(input: MarketReport[], period: Period, catalog: Re
       const line=(n:number,formula:string)=>set(summary.getCell(col+n),formula);
       for(const [n,c] of [[4,'G'],[7,'L'],[8,'K'],[13,'F'],[15,'H'],[16,'N'],[17,'P'],[22,'Z']] as const)
         line(n,'ROUND(SUM('+range(c)+'),2)');
+      if(report.sharedExpenses?.length){
+        const left=sheet.columnCount+2,right=left+1,letter=sheet.getColumn(right).letter;
+        sheet.getColumn(left-1).width=3;
+        sheet.getColumn(left).width=65;
+        sheet.getColumn(right).width=22;
+        const entries=report.sharedExpenses.map(x=>({...x}));
+        const cents=entries.reduce((v,e)=>v+Math.round(e.amount*100),0);
+        const diff=Math.round(report.adjustment*100)-cents;
+        if(diff)entries.push({name:"Остаток без детализации",amount:diff/100});
+        const panel=(n:number,name:string,amount:ExcelJS.CellValue,strong=false)=>{
+          const a=sheet.getCell(n,left),b=sheet.getCell(n,right);
+          a.value=name;b.value=amount;
+          paint(a,strong?"summary":"regular",strong);paint(b,strong?"summary":"cost",strong,rub);
+          a.alignment={wrapText:true,vertical:"middle"};
+          if(name.length>56)sheet.getRow(n).height=Math.max(sheet.getRow(n).height||0,34);
+        };
+        const end=entries.length+1;
+        const partial=report.items.some(x=>x.profit==null);
+        const direct=Math.round(report.items.reduce((v,x)=>v+Math.round((x.profit??0)*100),0))/100;
+        panel(1,"Нераспределённые расходы Ozon","Сумма, ₽",true);
+        entries.forEach((e,k)=>panel(k+2,e.name,e.amount));
+        panel(end+1,"Итог не по позициям",{formula:"ROUND(SUM("+letter+"2:"+letter+end+"),2)",result:report.adjustment},true);
+        panel(end+2,partial?"Итог по рассчитанным позициям":"Итог по позициям",{formula:"ROUND(SUM(F2:F"+last+"),2)",result:direct},true);
+        panel(end+3,partial?"Общий итог (предварительно)":"Общий итог",{formula:"ROUND("+letter+(end+1)+"+"+letter+(end+2)+",2)",result:Math.round((direct+report.adjustment)*100)/100},true);
+        line(14,ref+letter+(end+1));
+      }
       line(5,'ROUND('+col+'13+'+col+'14,2)');
       line(6,'IF('+col+'4>0,'+col+'5/'+col+'4,"")');
       line(10,'IF('+col+'4>0,'+col+'9/'+col+'4,"")');
