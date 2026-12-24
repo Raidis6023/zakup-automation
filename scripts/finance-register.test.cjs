@@ -77,6 +77,18 @@ async function run(){
   await db.exec(sql('20261018_ozon_finance_actual_buyouts_cache').split('create or replace function')[0]);
   await db.exec(sql('20261224095500_ozon_realized_profit'));
   await db.exec(sql('20261224130500_ozon_posting_subtotals'));
+  const adSchema=sql('20261020_financier_ad_attribution');
+  await db.exec(adSchema.slice(adSchema.indexOf('create table if not exists public.ozon_finance_ad_sync_jobs'),adSchema.indexOf('alter table')));
+  await db.exec(sql('20261021_financier_historical_ad_campaigns').split('create index')[0]);
+  await db.exec(sql('20261224154000_ozon_promotion_period'));
+  await db.exec("update ozon_finance_accruals set type_id='41' where type_id='PPC'");
+  const gaps="select count(*)::int from ozon_requeue_missing_promotions('2026-11-29')";
+  assert.equal(await one(gaps),1);
+  await db.exec("update ozon_finance_ad_sync_jobs set status='complete'");
+  assert.equal(await one(gaps),1);
+  assert.equal(await one(gaps),1);
+  assert.equal(await one("select sum(replay_count)::int from ozon_finance_ad_sync_jobs"),1);
+  await db.exec("update ozon_finance_accruals set type_id='PPC' where type_id='41'");
   await db.exec(`update ozon_finance_accruals set raw=jsonb_set(raw,'{posting,products,0,commission}',case when day='2026-11-26'
    then '{"sale_amount":{"amount":"45.00"}}'::jsonb else '{"sale_amount":{"amount":"-45.00"}}'::jsonb end) where sku='4000'`);
   await db.exec(`insert into ozon_finance_accruals(run_id,day,row_index,amount,accrued_category,raw)

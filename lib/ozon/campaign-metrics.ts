@@ -81,7 +81,7 @@ export function productCampaignReportIds(input:unknown,day?:string,trace?:Record
     if(i===4){if(Number(raw)===0)noOrders=true;continue;}
     if(i===0){
      const amount=Number(raw)*100;
-     if(cost||amount<0||!Number.isSafeInteger(Math.round(amount))||Math.abs(amount-Math.round(amount))>1e-6)invalid=true;
+     if(cost||amount<0||!Number.isSafeInteger(Math.round(amount)))invalid=true;
      cost=true;kopecks=Math.round(amount);
     }else sales=true;
     if(Number(raw)>0)paid=true;

@@ -72,8 +72,17 @@ async function executeAdvance(request:NextRequest,manual=false){
    if(v8&&daily.ok){const verified=await readDaily();if(verified.error)throw verified.error;dailyEvidence=confirmedDailyCpc(verified.data,yesterday);}
   }
  }
+ let gaps:string[]=[];
  if(scheduled&&!dailyRan){
-  try{await seedOzonAdvertising(today);}
+  try{
+   await seedOzonAdvertising(today);
+   const db=createAdminClient();
+   if(typeof db.rpc==="function"){
+     const result=await db.rpc("ozon_requeue_missing_promotions",{p_today:today});
+     if(result.error)throw result.error;
+     gaps=(result.data??[]).map((x:{day:string})=>x.day);
+   }
+  }
   catch{return NextResponse.json({ok:false,scheduler_v2:true,daily_sku:daily,coverage_complete:false,diagnostic_code:"DATABASE",diagnostic_step:"advertising_plan",provider_http_status:null},{status:503});}
  }
  let processed=0,last:Record<string,unknown>=scheduled&&dailyRan?{ok:true,phase:'daily_sku_step',retry_scope:'history'}:{phase:'idle'},status=200;
@@ -94,7 +103,9 @@ async function executeAdvance(request:NextRequest,manual=false){
   if(error)throw error;
   const days=new Set((data??[]).map(x=>x.day));
   missingDates=Array.from({length:28},(_,i)=>new Date(Date.parse(from+'T00:00:00Z')+i*86400000).toISOString().slice(0,10)).filter(day=>!days.has(day));
-  historyMissing=missingDates.length;coverageComplete=historyMissing===0;yesterdayHistory=days.has(yesterday);
+  for(const day of gaps)if(!missingDates.includes(day))missingDates.push(day);
+  missingDates.sort();
+  historyMissing=missingDates.length;coverageComplete=historyMissing===0;yesterdayHistory=days.has(yesterday)&&!gaps.includes(yesterday);
  }
  if(scheduled&&dailyRan&&daily&&"retryAt" in daily&&typeof daily.retryAt==="string"&&Date.parse(daily.retryAt)>Date.now()){last.retryAt=daily.retryAt;last.retry_scope="provider";}
  const historyRetry=Date.parse(String(last.retryAt??""));

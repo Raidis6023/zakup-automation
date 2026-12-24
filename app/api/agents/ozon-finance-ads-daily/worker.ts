@@ -58,7 +58,7 @@ async function discoverCampaigns(access:string,day:string):Promise<Discovery>{
  const productIds=selected.raw.trim().startsWith("{")||selected.raw.trim().startsWith("[")?
   campaignIdsFromReport(JSON.parse(selected.raw)):selected.product;
  const money=new Set(selected.ids);
- return {ids:productIds.filter(id=>money.has(id)),authoritative:!selected.provisional,costs:selected.provisional?selected.costs:undefined,
+ return {ids:productIds.filter(id=>money.has(id)),authoritative:!selected.provisional,costs:selected.costs,
   note:selected.provisional?"Предварительные данные CPC за "+day+", ожидается отчёт расходов Ozon":"Расходы или продажи Ozon за "+day};
 }
 // This verifies product CPC only. Historical advertising still requires the ledger.
@@ -71,10 +71,10 @@ export function matchesProductCosts(costs:Map<string,number|null>,ids:string[],r
  }
  for(const row of rows){
   const cents=row.expense_rub*100;
-  if(!selected.has(row.campaign_id)||!Number.isSafeInteger(Math.round(cents))||cents<0||Math.abs(cents-Math.round(cents))>1e-6)return false;
-  totals.set(row.campaign_id,(totals.get(row.campaign_id)??0)+Math.round(cents));
+  if(!selected.has(row.campaign_id)||!Number.isSafeInteger(Math.round(cents))||cents<0)return false;
+  totals.set(row.campaign_id,(totals.get(row.campaign_id)??0)+cents);
  }
- return ids.every(id=>costs.has(id)&&costs.get(id)===totals.get(id))&&[...totals.values()].some(v=>v>0);
+ return ids.every(id=>costs.has(id)&&totals.has(id)&&costs.get(id)===Math.round(totals.get(id)!))&&[...totals.values()].some(v=>v>0);
 }
 function normalize(entry:SourceRow,day:string):StoredRow{
  if(!entry||typeof entry!=='object')throw Error('Ozon CPC: некорректная строка');
@@ -180,7 +180,8 @@ export async function runDailySkuAdvertising(requestedDay?:string){
    reconciled=!persisted.error&&persisted.count===saved;
    if(reconciled)discovery.note="Расходы CPC по SKU совпали с товарным отчётом каждой кампании за "+day+"; общая реклама сверяется отдельно";
   }
-  const partial=incomplete||(!discovery.authoritative&&!reconciled);
+  const partial=incomplete||!reconciled;
+  if(!incomplete&&!reconciled)discovery.note="Предварительные данные CPC: суммы кампаний по SKU не подтверждены за "+day;
   const reason=partial?discovery.note+(invalidIds.size?'; Ozon отклонил кампаний: '+invalidIds.size:'')+(batchErrors.length?'; ошибки: '+batchErrors.slice(0,2).join(' / '):''):'';
   await log(partial?'failed':saved?'complete':'empty',saved,cost,reason||undefined);
   return {ok:!partial,day,rows_saved:saved,expense_rub:Math.round(cost*100)/100,

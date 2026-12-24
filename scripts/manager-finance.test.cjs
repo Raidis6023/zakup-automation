@@ -378,3 +378,24 @@ test("Ozon partial CPC consumes only published linked spend, once",()=>{
  assert.deepEqual(partial(92),[]);
  assert.deepEqual(partial(25,false),[]);
 });
+
+test("one period statement, two campaigns, direct debit and balancing adjustment",()=>{
+ const {parsePromotion,promotionTotals,promotionSplit}=require("../lib/ozon/promotion-period");
+ const data=[["Период: 01.12.2026 - 02.12.2026"],["SKU","Инструмент","ID кампании","Расход, ₽"],
+   [123456,"Оплата за клик",12,15.004],[123456,"Оплата за клик",13,9.003]];
+ const parsed=parsePromotion(data);
+ assert.equal(parsed.to,"2026-12-02");
+ assert.throws(()=>parsePromotion([...data,data[2]]));
+ const amount=promotionTotals(parsed.rows)[0].expense;
+ const split=()=>promotionSplit(new Map([["O1",amount]]),new Map([["O1",-4]]));
+ assert.equal(split().get("O1"),-20.01);
+ assert.deepEqual(split(),split());
+ const report=sample()[0];
+ report.sharedExpenses=[{name:"Расходы",amount:-21.06},{name:"Перенос",amount:20.01}];
+ const book=buildWorkbook([report],period,{});
+ const sheet=book.getWorksheet("Озон");
+ const cell=book.getWorksheet("Сводка").getCell("B14");
+ assert.equal(cell.result,-1.05);
+ assert.equal(sheet.getCell(4,sheet.columnCount).result,-1.05);
+ assert.ok(cell.formula.includes("Озон"));
+});

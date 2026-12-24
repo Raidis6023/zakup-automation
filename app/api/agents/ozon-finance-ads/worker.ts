@@ -10,7 +10,7 @@ export const runtime="nodejs";
 export const dynamic="force-dynamic";
 export const maxDuration=300;
 
-type Job={id:number;date_from:string;date_to:string;status:string;last_error:string|null};
+type Job={rediscover?:boolean;id:number;date_from:string;date_to:string;status:string;last_error:string|null};
 type Task={id:number;job_id:number;campaign_id:string;day:string;date_to:string;
  status:string;report_uuid:string|null;last_error:string|null;updated_at?:string};
 type Db=ReturnType<typeof createAdminClient>;
@@ -279,6 +279,12 @@ async function storeTasks(db:Db,job:Job,auth:string,scheduled=false){
   const {error}=await db.from("ozon_finance_ad_campaign_tasks")
     .upsert(rows.slice(i,i+200),{onConflict:"job_id,campaign_id,day",ignoreDuplicates:true});
   if(error)throw new Error("Campaign queue: "+error.message);
+  if(job.rediscover){
+    const reset=await db.from("ozon_finance_ad_campaign_tasks")
+     .update({status:"pending",report_uuid:null,last_error:null,metrics_ready:false,updated_at:new Date().toISOString()})
+     .eq("job_id",job.id).eq("status","complete").in("campaign_id",rows.slice(i,i+200).map(x=>x.campaign_id));
+    if(reset.error)throw reset.error;
+  }
  }
  if(scheduled){
   try{
@@ -393,7 +399,7 @@ export async function runHistoricalAdvertising(request:NextRequest){
   const periodFrom=request.nextUrl.searchParams.get('from');
   const periodTo=request.nextUrl.searchParams.get('to');
   const scoped=!!periodFrom&&!!periodTo;
-  const columns="id,date_from,date_to,status,last_error";
+  const columns="id,date_from,date_to,status,last_error,rediscover";
   const queued=db.from("ozon_finance_ad_sync_jobs").select(columns)
     .eq("account_key","main").in("status",["running","pending","failed"]);
   let job:Job|null=null;
@@ -430,7 +436,7 @@ export async function runHistoricalAdvertising(request:NextRequest){
   // Coverage verified by a completed multi-day job also satisfies an older
   // daily job that has never requested any report. Never replay its campaigns.
   // Retain pending tasks when their own coverage remains unconfirmed.
-  if((covered.data?.length??0)>=requiredDays &&
+  if(!selected.rediscover&&(covered.data?.length??0)>=requiredDays &&
     (Number(taskCheck.count)===0 || pendingMetrics.count===0)){
     await db.from("ozon_finance_ad_sync_jobs")
       .update({status:"complete",last_error:null,updated_at:new Date().toISOString()})
@@ -440,7 +446,7 @@ export async function runHistoricalAdvertising(request:NextRequest){
   const {count,error:countError}=await db.from("ozon_finance_ad_campaign_tasks")
    .select("id",{head:true,count:"exact"}).eq("job_id",selected.id);
   if(countError)throw countError;
-  if(!count){
+  if(!count||selected.rediscover){
     const countCampaigns=await storeTasks(db,selected,await token(),scheduled);
     if(typeof countCampaigns==="string"){
       phase="history_cooldown";
@@ -449,7 +455,7 @@ export async function runHistoricalAdvertising(request:NextRequest){
        report_from:selected.date_from,report_to:selected.date_to});
     }
     await db.from("ozon_finance_ad_sync_jobs")
-      .update({status:"running",last_error:null,updated_at:new Date().toISOString()})
+      .update({status:"running",rediscover:false,last_error:null,updated_at:new Date().toISOString()})
       .eq("id",selected.id);
     phase="campaigns_queued";
     return json({ok:true,phase,campaigns:countCampaigns,

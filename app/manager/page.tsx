@@ -10,9 +10,10 @@ export const dynamic = "force-dynamic";
 
 async function ManagerReport() {
   // Use the same server-side access check as the three protected finance APIs.
-  let scope;
+  let scope,canImport=false;
   try {
-    const { userId, sessionId } = await financeSession();
+    const { userId, sessionId,canImportOzon } = await financeSession();
+    canImport=canImportOzon;
     scope = createHash("sha256").update(userId + ":" + sessionId).digest("hex");
   } catch (error) {
     const denied = error instanceof Error && /Недостаточно прав|Требуется авторизация/.test(error.message);
@@ -22,7 +23,7 @@ async function ManagerReport() {
   }
 
   const yesterday = new Date(new Date().getTime() + 7 * 3600000 - 86400000).toISOString().slice(0, 10);
-  return <Manager key={scope} scope={scope} yesterday={yesterday} />;
+  return <Manager key={scope} scope={scope} yesterday={yesterday} canImport={canImport} />;
 }
 
 export default function ManagerPage() {
