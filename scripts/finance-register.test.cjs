@@ -74,6 +74,21 @@ async function run(){
    from ozon_finance_page_jobs j;
    update ozon_finance_page_jobs set status='complete';
   `);
+  await db.exec(sql('20261018_ozon_finance_actual_buyouts_cache').split('create or replace function')[0]);
+  await db.exec(sql('20261224095500_ozon_realized_profit'));
+  await db.exec(`update ozon_finance_accruals set raw=jsonb_set(raw,'{posting,products,0,commission}',case when day='2026-11-26'
+   then '{"sale_amount":{"amount":"45.00"}}'::jsonb else '{"sale_amount":{"amount":"-45.00"}}'::jsonb end) where sku='4000'`);
+  await db.exec(`insert into ozon_finance_accruals(run_id,day,row_index,amount,accrued_category,raw)
+    select run_id,day,2000,10,'POSTING','{"posting":{"products":[{"sku":"501","quantity":1,"commission":{"sale_amount":{"amount":"6"}}},{"sku":"502","quantity":1,"commission":{"sale_amount":{"amount":"4"}}}]}}'
+    from ozon_finance_page_jobs where day='2026-11-25'`);
+  assert.equal(await one("select sum(amount)::int from ozon_finance_report_v3('2026-11-25','2026-11-25') where sku='501'"),6);
+  await db.exec("update ozon_finance_accruals set amount=11 where day='2026-11-25' and row_index=2000");
+  assert.equal(await one("select sum(amount)::int from ozon_finance_report_v3('2026-11-25','2026-11-25') where sku is null"),11);
+  await db.exec("delete from ozon_finance_accruals where day='2026-11-25' and row_index=2000");
+  const actual=()=>one("select panda_ozon_realized_register('2026-11-27','2026-11-27','main')");
+  assert.deepEqual((await actual()).movements,[{sku:'4000',rate_day:'2026-11-26',sold:0,returned:2}]);
+  await db.exec("insert into ozon_finance_buyout_coverage values('main','2026-11-27','verified_actual_buyouts',now()); insert into ozon_finance_buyouts_daily(account_key,sale_date,sku,buyout_units,source) values('main','2026-11-27','4000',3,'verified_actual_buyouts')");
+  assert.deepEqual((await actual()).movements,[{sku:'4000',rate_day:'2026-11-27',sold:3,returned:0}]);
   const read=(a,b)=>one("select panda_ozon_register($1,$2,'main')",['2026-11-'+a,'2026-11-'+b]);
   const report=await read(26,27);
   const period=(a,b)=>one("select panda_ozon_register($1,$2,'main')",[a,b]);

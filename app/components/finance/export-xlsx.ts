@@ -1,7 +1,7 @@
 'use client';
 
 export type ExcelCell=string|number|boolean|null|undefined;
-export type ExcelSheet={name:string;rows:Array<Record<string,ExcelCell>>};
+export type ExcelSheet={name:string;formulas?:Record<string,string>[];rows:Array<Record<string,ExcelCell>>};
 
 const safe=(value:ExcelCell):ExcelCell=>{
  if(typeof value!=='string')return value;
@@ -28,6 +28,12 @@ export async function downloadFinanceWorkbook(filename:string,sheets:ExcelSheet[
    for(let r=1;r<=normalized.length;r++){
     const cell=sheet[XLSX.utils.encode_cell({r,c})];
     if(cell?.t==="n")cell.z=format;
+   }
+  });
+  source.formulas?.forEach((row,index)=>{
+   for(const [column,formula] of Object.entries(row)){
+    const cell=sheet[column+(index+2)];
+    if(cell?.t==='n'&&Number.isFinite(cell.v))cell.f=formula;
    }
   });
   sheet['!cols']=headers.map(header=>({

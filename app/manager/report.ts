@@ -8,6 +8,7 @@ export type Amount = number | null;
 export type Rank = "A" | "B" | "C";
 export type Figures = Record<"profit" | "revenue" | "advertising" | "storage" | "orders" | "buyouts", Amount>;
 export type Item = Figures & {
+  ozonBasis?:import("../../lib/ozon/profit-formulas").ProfitInput;
   dailyProfit?: Amount; market: Market; modelCode?:string; code: string | null; article: string; name: string | null; manager: string;
   cancellations: Amount; cost: Amount; costUnit: Amount; mayak: Amount; mayakUnit: Amount;
   gaps: string[]; details: Record<string, number | string | null>;

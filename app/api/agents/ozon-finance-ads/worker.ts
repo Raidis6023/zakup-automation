@@ -315,32 +315,41 @@ async function splitTask(db:Db,task:Task){
  await markTask(db,task.id,{date_to:single,status:"pending",report_uuid:null,last_error:null});
 }
 async function finishedJob(db:Db,job:Job):Promise<object>{
- const {data:ledger,error:ledgerError}=await db.rpc("ozon_finance_unallocated_v3",{
+ const {data:ledger,error:ledgerError}=await db.rpc("ozon_finance_unallocated_daily_v1",{
   p_from:job.date_from,p_to:job.date_to,p_account:"main"
  });
  if(ledgerError)throw ledgerError;
  const charged=(ledger??[]).filter((x:{type_id:string})=>x.type_id==="41")
    .reduce((sum:number,x:{amount:number|string})=>sum+Math.max(0,-Number(x.amount)),0);
+ const spendByDay=new Map<string,number>();
  let spend=0;
  for(let offset=0;;offset+=1000){
-  const {data:rows,error:rowsError}=await db.from("ozon_finance_ad_sku_daily").select("expense_rub").eq("account_key","main")
+  const {data:rows,error:rowsError}=await db.from("ozon_finance_ad_sku_daily").select("day,expense_rub").eq("account_key","main")
    .gte("day",job.date_from).lte("day",job.date_to).order("day").order("sku").order("campaign_id").range(offset,offset+999);
   if(rowsError)throw rowsError;
+  for(const row of rows??[])spendByDay.set(row.day,(spendByDay.get(row.day)??0)+Number(row.expense_rub));
   spend+=(rows??[]).reduce((sum,x)=>sum+Number(x.expense_rub),0);
   if((rows?.length??0)<1000)break;
  }
  if(charged>0&&spend===0)
    throw new Error("Seller has PPC expense but Performance reported zero SKU spend");
- const days=[];for(let day=job.date_from;day<=job.date_to;day=following(day))
-   days.push({account_key:"main",day});
- const {error:coverageError}=await db.from("ozon_finance_ad_coverage")
-   .upsert(days,{onConflict:"account_key,day"});
- if(coverageError)throw coverageError;
+ const days=[],unmatched:string[]=[];
+ for(let day=job.date_from;day<=job.date_to;day=following(day)){
+   const booked=(ledger??[]).filter((r:{day:string;type_id:string})=>r.day===day&&String(r.type_id)==="41")
+     .reduce((sum:number,r:{amount:number|string})=>sum-Math.round(Number(r.amount)*100),0);
+   if(booked===Math.round((spendByDay.get(day)??0)*100))days.push({account_key:"main",day});
+   else unmatched.push(day);
+ }
+ if(days.length){
+   const {error:coverageError}=await db.from("ozon_finance_ad_coverage")
+     .upsert(days,{onConflict:"account_key,day"});
+   if(coverageError)throw coverageError;
+ }
  const {error:updateError}=await db.from("ozon_finance_ad_sync_jobs")
-  .update({status:"complete",last_error:null,updated_at:new Date().toISOString()})
+  .update({status:"complete",last_error:unmatched.length?"Требуется сверка CPC за "+unmatched.join(", "):null,updated_at:new Date().toISOString()})
   .eq("id",job.id);
  if(updateError)throw updateError;
- return {phase:"complete",days:days.length,sku_spend_rub:Math.round(spend*100)/100,
+ return {phase:"complete",unmatched,days:days.length,sku_spend_rub:Math.round(spend*100)/100,
   seller_ppc_reference_rub:Math.round(charged*100)/100,
   note:"Performance is an allocation weight, Seller PPC is charged only once."};
 }

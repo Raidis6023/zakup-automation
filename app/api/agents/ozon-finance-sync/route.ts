@@ -255,7 +255,7 @@ async function syncPage(db: AdminDB, day: string, restart: boolean) {
       .eq("pages_completed", job.pages_completed).select("*").maybeSingle();
     if (updateError) throw updateError;
     if (!updated) throw new Error("Страница сохранена, но контрольная запись устарела. Повторите запрос.");
-    if(completed) {
+    if(completed && day!=="2026-12-22" && day!=="2026-12-23") {
       // The previous version remains published until all new pages
       // are verified. Only then may obsolete generations be cleaned.
       const {error:cleanupError}=await db.rpc("ozon_finance_cleanup_generations",{

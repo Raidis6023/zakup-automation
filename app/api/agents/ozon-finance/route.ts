@@ -1,4 +1,5 @@
-import {resolveFinanceSku,splitSellerClicks} from '../../../../lib/ozon/finance-attribution';
+import {realize,type Basis,type Movement} from '../../../../lib/ozon/realized';
+import {resolveFinanceSku,splitSellerClicks,reconciledDays} from '../../../../lib/ozon/finance-attribution';
 import {verifyPublishedDays} from "../../../../lib/finance-register";
 import { finance,scopeFor } from "@/lib/workspace/policy";
 import {activeArchive} from "../../../../lib/enot-archive";
@@ -62,6 +63,7 @@ type Manager = { master_code: string; manager_name: string };
 type Realized = { offer_id: string | null; master_code: string | null; net_buyouts: number; covered_buyouts: number; cogs_total: string | number };
 type BuyoutCoverage = { day: string; source: string };
 type Group = {
+  basis?:Basis[];
   offer_id: string;
   master_code: string | null;
   name: string | null;
@@ -262,7 +264,7 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
   const days = dateRange(from, to);
   const [registerRes, costsRes, mayakRes, managersRes, expenseRes, adDaysRes, adJobsRes, adTasksRes, transitRes, crossdockRes, crossdockCurrentRes, stocksRes, vedOrdersRes, vedItemsRes, statusesRes, salesRunsRes, typesRes, productsRes, jobsRes, unallocatedRes, unallocatedDailyRes, incomeComponentsRes] =
     await Promise.all([
-      db.rpc("panda_ozon_register",{p_from:from,p_to:to,p_account:ACCOUNT}),
+      db.rpc("panda_ozon_realized_register",{p_from:from,p_to:to,p_account:ACCOUNT}),
       enotPrices(db,"ozon_finance_costs",to),
       enotPrices(db,"ozon_finance_mayak",to),
       db.from("ozon_finance_managers").select("master_code,manager_name"),
@@ -296,6 +298,7 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
     if (item.error) throw item.error;
   }
   const register=registerRes.data as {
+    movements:Movement[];invalid_days:string[];
     days:{day:string;record_count:number;actual:number;synced_at:string;amount:number}[];
     ledger:ReportLine[];packing:FbsPacking[];orders:OrderTotals[];mapping:MapRow[];
     revenue:RevenueRow[];items:Itemized[];campaigns:AdRow[];sku_links:MapRow[];campaign_days:(AdRow & {day:string})[];
@@ -313,8 +316,7 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
   const expenses = new Map((expenseRes.data as Expense[] ?? []).map(r => [r.offer_id, r]));
   const ordersByOffer = new Map((ordersRes.data as OrderTotals[] ?? []).map(r=>[r.offer_id,r]));
   const revenueBySku = new Map((revenueRes.data as RevenueRow[] ?? []).map(r=>[r.sku,Number(r.revenue)]));
-  const adCoverage=new Set((adDaysRes.data as AdDay[]??[]).map(x=>x.day));
-  const adComplete=days.every(day=>adCoverage.has(day));
+  const candidates=new Set((adDaysRes.data as AdDay[]??[]).map(x=>x.day));
   // Operational CPC SKU data is retained while historical UUID reports
   // are incomplete. Never count these analytics as an additional P&L charge.
   const {data:recentAdSync,error:recentAdError}=await db.from('ozon_finance_ad_sku_sync_status')
@@ -322,6 +324,11 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
    .eq('account_key',ACCOUNT).eq('source','cpc_sku_current')
    .gte('day',from).lte('day',to).order('day',{ascending:false});
   if(recentAdError)throw recentAdError;
+  for(const sync of recentAdSync??[]){
+    if(sync.status==="complete")candidates.add(sync.day);
+  }
+  const adCoverage=reconciledDays(candidates,unallocatedDailyRes.data??[],register.campaign_days,mapBySku);
+  const adComplete=days.every(day=>adCoverage.has(day));
 
   const fbsPackingByOffer=new Map<string,{units:number;amount:number}>();
   for(const packed of (fbsPackingRes.data??[]) as FbsPacking[]){
@@ -492,6 +499,17 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
     if(!o?.orders&&!o?.net_orders&&!revenueByOffer.get(offer)&&!fbsPackingByOffer.has(offer))continue;
     ensureOffer(offer,o?.master_code??productByOffer.get(offer)?.master_code??null);
   }
+  const actualCovered=!missingDays.length&&!register.invalid_days.length;
+  const movements=new Map<string,Movement[]>();
+  for(const row of register.movements){
+    if(!row.sku)continue;
+    const link=mapBySku.get(row.sku);
+    const offer=link?.offer_id||'SKU:'+row.sku;
+    const group=ensureOffer(offer,link?.master_code??productByOffer.get(offer)?.master_code??null);
+    if(link?.master_code&&!group.master_code)group.master_code=link.master_code;
+    const list=movements.get(offer)??[];
+    list.push(row);movements.set(offer,list);
+  }
   const split=splitSellerClicks(unallocatedDailyRes.data??[],register.campaign_days,mapBySku,adCoverage,unallocatedSellerPpcCents);
   for(const [sku,link] of mapBySku){
     const offer=link.offer_id||'SKU:'+sku;
@@ -520,21 +538,15 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
     const units = ordersByOffer.get(g.offer_id);
     g.order_count = salesWindowCovered ? Number(units?.orders ?? 0) : null;
     g.cancelled_units = salesWindowCovered ? Number(units?.cancelled ?? 0) : null;
-    // User-defined proxy: ordered minus cancelled. The sales_quantity source
-    // already excludes cancelled FBO postings. Never subtract twice.
-    g.sold_units = salesWindowCovered ? Number(units?.net_orders ?? 0) : null;
-    g.buyout_units = g.sold_units;
-    if (salesWindowCovered && units && Number(units.net_orders)===Number(units.covered_cogs_units))
-      g.cogs=round(Number(units.calculated_cogs));
-    if (salesWindowCovered && (!units || Number(units.net_orders)===0)) g.cogs=0;
-    if (salesWindowCovered && units && Number(units.net_orders)===Number(units.covered_mayak_units)){
-      g.mayak_expense=round(Number(units.mayak_total));
-      g.mayak_covered_units=Number(units.covered_mayak_units);
-      totalMayak+=g.mayak_expense;
-    }
-    if(salesWindowCovered && (!units || Number(units.net_orders)===0)){
-      g.mayak_expense=0;g.mayak_covered_units=0;
-    }
+    const actual=realize(movements.get(g.offer_id)??[],costH,mayakH);
+    g.basis=actual.basis;
+    g.sold_units=g.buyout_units=actualCovered?actual.net:null;
+    g.cogs=actualCovered?actual.cogs:null;
+    g.mayak_expense=actualCovered?actual.mayak:null;
+    g.mayak_covered_units=g.mayak_expense===null?null:actual.net;
+    totalMayak+=g.mayak_expense??0;
+    if(!actualCovered)g.data_gaps.push("Неполные данные о реализациях и возвратах");
+    if(actual.basis.some(x=>!x.date))g.data_gaps.push("Не установлена дата продажи возврата");
     g.revenue=round(revenueByOffer.get(g.offer_id)??0);
     const product=productByOffer.get(g.offer_id);
     const stock=product ? stocksByProduct.get(product.id) : null;
@@ -556,6 +568,7 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
     g.transit_drr=g.transit_revenue!==null && g.transit_revenue>0 && matchedAd!==null
       ?matchedAd/g.transit_revenue:null;
     g.discontinued=!!(g.master_code && /выведен|выводится/i.test(articleStatus.get(g.master_code)||""));
+    if(!adComplete&&g.performance_ad_expense)g.data_gaps.push("Часть расходов CPC ожидает сверки");
     if(!g.master_code)g.data_gaps.push("Нет master_code");
     if(g.manager==="Не назначен")g.data_gaps.push("Не назначен КМ");
     // Missing rates are blockers only when at least one net FBO item
@@ -563,12 +576,12 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
     if(g.unit_cost===null && (g.buyout_units??0)>0)g.data_gaps.push("Нет цены закупа");
     if(g.mayak_unit===null && (g.buyout_units??0)>0)g.data_gaps.push("Нет ТК Маяк");
     if(!salesWindowCovered)g.data_gaps.push("Не подтверждена полнота заказов и отмен");
-    if(g.cogs===null && salesWindowCovered)g.data_gaps.push("Не вся цена закупа известна");
+    if(g.cogs===null && actualCovered)g.data_gaps.push("Не вся цена закупа известна");
     if(g.mayak_expense===null)g.data_gaps.push("Нет полного расчёта ТК Маяк");
     // Seller ledger + COGS + Mayak are the source of profit. Fee-detail
     // labels are descriptive, not required inputs to this calculation.
     g.estimated_result=calculateProvisionalSkuProfit(
-      g.ozon_amount,g.cogs,g.mayak_expense,salesWindowCovered);
+      g.ozon_amount,g.cogs,g.mayak_expense,actualCovered);
     if(g.estimated_result!==null)g.estimated_result=round(g.estimated_result-g.packing_expense);
     g.details = g.details.sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount));
   }
@@ -605,7 +618,13 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
   }
   for(const [offer,map] of drillByOffer){
     const row=byOffer.get(offer);
-    if(row)row.details=[...map.values()].sort((a,b)=>Math.abs(b.amount)-Math.abs(a.amount));
+    if(row){
+      const parts=[...map.values()];
+      const difference=toKopecks(row.ozon_amount)-parts.reduce((n,x)=>n+toKopecks(x.amount),0);
+      if(difference)parts.push({type_id:'LEDGER_BALANCE',name:'Остальные начисления Seller по SKU',
+        amount:fromKopecks(difference),count:0,is_advertising:false});
+      row.details=parts.sort((a,b)=>Math.abs(b.amount)-Math.abs(a.amount));
+    }
   }
   for(const component of incomeComponentsRes.data as Array<{sku:string;sale_amount:number;bonus:number;coinvestment:number}>??[]){
     const offer=mapBySku.get(component.sku)?.offer_id||'SKU:'+component.sku;
@@ -683,7 +702,7 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
         ?round([...adByOffer.values()].reduce((a,b)=>a+b,0)):null,
       partial_performance_total:performanceTotal,
       performance_complete:adComplete,
-      discrepancy: null,
+      discrepancy:round(Math.abs(fromKopecks(unallocatedSellerPpcCents))-performanceTotal),
       reconciliation_status: accounting.unknownTypeOperations > 0
         ? "requires_type_review" : "not_checked_against_performance",
     },
@@ -694,9 +713,9 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
     ads_unmapped_skus:unmappedAdvertisingSkus.size,
     ads_partial_skus:adByOffer.size,
     sales_window_covered: salesWindowCovered,
-    actual_buyout_days: 0,
-    actual_buyouts_covered: false,
-    unit_method:"orders_minus_cancellations_returns_not_covered",
+    actual_buyout_days: loaded.size-register.invalid_days.length,
+    actual_buyouts_covered: actualCovered,
+    unit_method:"realizations_minus_returns",
     stock_as_of:(stocksRes.data as StockRow[]??[])[0] ?? null,
     transit_as_of:transitAsOf,
     transit_snapshot_ready:transitSnapshotReady,
@@ -709,8 +728,8 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
     ads_performance_total:adComplete?performanceTotal:null,
     background_jobs: jobsRes.data ?? [],
     calculation_includes_api_calls: false,
-    profit_status: salesWindowCovered ? "provisional_missing_return_order_dates" : "missing_sales_coverage",
-    warning: "Расчётные выкупы Ozon пока = заказы − отмены. Возвраты покупателей НЕ подтверждены на дату исходного заказа: количество и себестоимость предварительные. Реклама Seller уже учтена в начислениях и не списывается дважды. Отсутствующие отчёты Performance не означают нулевую рекламу.",
+    profit_status: actualCovered&&[...byOffer.values()].every(g=>g.estimated_result!==null)?"realized":"incomplete",
+    warning: "Выкупы Ozon — реализации за вычетом возвратов. Общие расходы Seller учтены один раз. Неподтверждённая реклама остаётся в общих начислениях.",
     rows: Array.from(byOffer.values()).sort((a, b) => a.ozon_amount - b.ozon_amount),
     reference_gaps: referenceGaps.sort((a,b)=>a.offer_id.localeCompare(b.offer_id,"ru")),
     unallocated_details: (unallocatedRes.data as Array<{

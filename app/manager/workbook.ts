@@ -1,3 +1,4 @@
+import {profitFormulas} from "../../lib/ozon/profit-formulas";
 import ExcelJS from "exceljs";
 import { identity, labels, markets, products, ratio, sum, total, profitCoverage, type Figures, type MarketReport, type Period } from "./report";
 
@@ -17,7 +18,7 @@ type Column = [string, Tone, string?, number?];
 const finance: Column[] = [
   ["Прибыль от продаж, ₽", "regular", rub], ["Выручка, ₽", "amount", rub],
   ["Реклама, ₽", "ads", rub], ["ДРР", "ads", pct], ["Хранение, ₽", "storage", rub],
-  ["Расч. выкупы, шт.", "units", qty],
+  ["Выкупы, шт.", "units", qty],
 ];
 const figures = (r: Figures) => [r.profit, r.revenue, r.advertising, ratio(r.advertising, r.revenue), r.storage, r.buyouts];
 
@@ -49,6 +50,11 @@ function extraColumn(name: string): Column {
   return [name, tone, name.endsWith("₽") ? rub : undefined, Math.min(45, Math.max(18, name.length / 2))];
 }
 
+function extraIndex(sheet:ExcelJS.Worksheet,name:string){
+  const header=sheet.getRow(1).values as unknown[];
+  const i=header.indexOf(name);
+  return i>0?sheet.getColumn(i).letter:null;
+}
 export function buildWorkbook(input: MarketReport[], period: Period, catalog: Record<string, string>) {
   const reports = markets.flatMap(m => input.filter(r => r.market === m));
   if (!reports.length) throw Error("Не выбраны площадки");
@@ -79,7 +85,7 @@ export function buildWorkbook(input: MarketReport[], period: Period, catalog: Re
   line("Прибыль от продаж, ₽", g => g.totals.profit, "regular", rub, true);
   line("Рентабельность", g => ratio(g.totals.profit, g.totals.revenue), "regular", profitability);
   line("Заказы, шт.", g => g.totals.orders, "units", qty);
-  line("Расчётные выкупы, шт.", g => g.totals.buyouts, "units", qty);
+  line("Выкупы, шт.", g => g.totals.buyouts, "units", qty);
   line("Реклама по начислениям, ₽", g => g.totals.advertising, "ads", rub);
   line("ДРР", g => ratio(g.totals.advertising, g.totals.revenue), "ads", pct);
   line("Хранение, ₽", g => g.totals.storage, "storage", rub);
@@ -130,6 +136,71 @@ export function buildWorkbook(input: MarketReport[], period: Period, catalog: Re
     ["Дата заказа","regular",undefined,18],["Номер заказа","regular",undefined,22],["Артикул","regular",undefined,28],
     ["Причина","regular",undefined,40],["Статус в отчёте Яндекса","regular",undefined,40],
   ],gaps.map(g=>[g.day,g.orderId,g.article,g.reason,g.status]),2);
+  if(reports.some(r=>r.market==='ozon'&&r.items.some(x=>x.ozonBasis))){
+    book.calcProperties.fullCalcOnLoad=true;
+    const set=(cell:ExcelJS.Cell,formula:string)=>{
+      if(typeof cell.value==='number'&&Number.isFinite(cell.value))cell.value={formula,result:cell.value};
+    };
+    const combined=new Map<string,string[]>();
+    reports.forEach((report,j)=>{
+      const name=labels[report.market],sheet=book.getWorksheet(name)!;
+      const col=summary.getColumn(j+2).letter;
+      const ref="'"+name+"'!";
+      const last=report.items.length+1;
+      report.items.forEach((item,index)=>{
+        const i=index+2,id=identity(item);
+        const refs=combined.get(id)??[];
+        refs.push(ref+'#'+i);combined.set(id,refs);
+        if(!item.ozonBasis)return;
+        const f=profitFormulas(item.ozonBasis,i,true);
+        const detailCells=sheet.getRow(1).values as unknown[];
+        const fees=detailCells.flatMap((key,n)=>typeof key==="string"&&key.startsWith("Начисление · ")&&
+          !key.startsWith("Начисление · Упаковка на складе FBS")&&!key.startsWith("Начисление · Оплата за клик (распределено")
+          &&typeof sheet.getCell(i,n).value==="number"?[sheet.getColumn(n).letter+i]:[]);
+        const detailTotal=fees.reduce((sum,address)=>sum+Math.round(Number(sheet.getCell(address).value)*100),0);
+        if(fees.length&&detailTotal===Math.round(Number(item.details["Начисления Ozon, ₽"])*100))
+          f.W='ROUND(SUM('+fees.join(',')+'),2)';
+        f.E="IF('Сводка'!"+col+"4>0,G"+i+"/'Сводка'!"+col+'4,"")';
+        const click=extraIndex(sheet,"Начисление · Оплата за клик (распределено из общих начислений Seller API), ₽");
+        if(click&&typeof sheet.getCell(click+i).value==='number'){
+          f.F='ROUND(W'+i+'-N'+i+'-P'+i+'-X'+i+'+'+click+i+',2)';
+          const direct=Math.round((Number(item.details["Реклама Seller, ₽"])-Number(item.ozonBasis.allocated_seller_ppc??0))*100)/100;
+          f.Y='ROUND('+click+i+'+('+direct+'),2)';
+        }
+        for(const [key,formula] of Object.entries(f))set(sheet.getCell(key+i),formula);
+      });
+      if(report.market!=='ozon'||!report.items.length)return;
+      const range=(c:string)=>ref+c+'2:'+c+last;
+      const line=(n:number,formula:string)=>set(summary.getCell(col+n),formula);
+      for(const [n,c] of [[4,'G'],[7,'L'],[8,'K'],[13,'F'],[15,'H'],[16,'N'],[17,'P'],[22,'Z']] as const)
+        line(n,'ROUND(SUM('+range(c)+'),2)');
+      line(5,'ROUND('+col+'13+'+col+'14,2)');
+      line(6,'IF('+col+'4>0,'+col+'5/'+col+'4,"")');
+      line(10,'IF('+col+'4>0,'+col+'9/'+col+'4,"")');
+      line(18,'COUNTBLANK('+range('A')+')');
+      line(19,'COUNTBLANK('+range('F')+')');
+      line(20,'ROUND(SUM('+range('F')+')+'+col+'14,2)');
+      for(const [n,c] of [[9,'H'],[11,'J']] as const){
+        const cell=summary.getCell(col+n);
+        const adjustment=Math.round((Number(cell.value)-report.items.reduce((s,r)=>s+Number(r[c==='H'?'advertising':'storage']),0))*100)/100;
+        set(cell,'ROUND(SUM('+range(c)+')+('+adjustment+'),2)');
+      }
+    });
+    const end=summary.getColumn(reports.length+1).letter,tot=summary.getColumn(reports.length+2).letter;
+    for(const n of [4,5,6,7,8,9,10,11,13,14,15,16,17,18,19,20]){
+      set(summary.getCell(tot+n),n===6||n===10?'IF('+tot+'4>0,'+tot+(n===6?5:9)+'/'+tot+'4,"")':'ROUND(SUM(B'+n+':'+end+n+'),2)');
+    }
+    const productSheet=book.getWorksheet("Товары")!;
+    rows.forEach((r,i)=>{
+      const refs=combined.get(r.id)!;
+      ['F','G','H','I','J','K'].forEach((c,k)=>{
+        const cell=productSheet.getCell(i+2,reports.length+3+k);
+        const a=productSheet.getColumn(reports.length+5).letter+(i+2);
+        const b=productSheet.getColumn(reports.length+4).letter+(i+2);
+        set(cell,c==='I'?'IF('+b+'>0,'+a+'/'+b+',"")':'ROUND('+refs.map(ref=>ref.replace('#',c)).join('+')+',2)');
+      });
+    });
+  }
   return book;
 }
 
