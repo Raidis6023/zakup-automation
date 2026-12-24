@@ -186,3 +186,18 @@ test("background work requires a published target and stops when no dates are du
  assert.equal((await f.run(true,true)).body.history_done,true);
  assert.equal(f.calls.length,0);
 });
+test("pending older finance poll gives one turn to yesterday and retains the finance checkpoint",async()=>{
+ for(const date_to of [from,day]){
+  const seen=[];
+  const f=fixture({initial:{date_to},hasToday:true,ads:[{kind:"shows",status:"pending"}],
+   replies:[Response.json({status:"OK",result:{status:"PENDING"}})],
+   onPromotion:async scope=>{seen.push(scope);return {ok:true,phase:"requested"};}});
+  const result=await f.run(true,true);
+  assert.equal(result.body.provider_sub_status,"PENDING");
+  assert.equal(result.body.report_id,remote);
+  assert.deepEqual(seen,date_to===day?[]:[{from:day,to:day,waitingFinanceId:id}]);
+  await f.run(true,true);
+  assert.equal(f.calls.length,1);
+  assert.equal(seen.length,date_to===day?0:1);
+ }
+});

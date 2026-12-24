@@ -24,7 +24,7 @@ async function bookedBoost(day:string,kind:PromotionKind){
   return null;
  }catch{return null;}
 }
-export async function advancePromotion(scope?:{recheckFrom?:string;from?:string;to?:string;priority?:'oldest'|'newest'}, scheduled=false){
+export async function advancePromotion(scope?:{waitingFinanceId?:string;recheckFrom?:string;from?:string;to?:string;priority?:'oldest'|'newest'}, scheduled=false){
  const db=createAdminClient(),now=new Date().toISOString();let locked=false;type Task={day:string;kind:PromotionKind;status:string;report_id:string|null;error?:string|null;warning?:unknown};let task:Task|null=null;let phase='queue';
  // A repair owns only the missing offers. The published job and its
  // original report stay readable while the provider prepares a new file.
@@ -109,13 +109,17 @@ export async function advancePromotion(scope?:{recheckFrom?:string;from?:string;
   // plan. A stale *local* loading flag must not block advertising forever.
   // A report that still runs at the provider will be rejected and retried.
   const finance=await db.from('yandex_finance_reports')
-   .select('id,phase,created_at,locked_until,next_request_at')
+   .select('id,phase,created_at,locked_until,next_request_at,date_to')
    .eq('status','loading').order('created_at',{ascending:false}).limit(1);
   if(finance.error)throw finance.error;
   const financeBusy=(finance.data??[]).some(x=>{
    const lease=x.locked_until?Date.parse(x.locked_until):0;
    if(lease>Date.now())return true;
    const age=Date.now()-Date.parse(x.created_at);
+   // Only after a successful poll, outside the finance lease and generation interval.
+   if(scheduled&&task&&scope?.waitingFinanceId&&scope.waitingFinanceId===x.id&&scope.from===task.day&&scope.to===task.day&&
+    x.date_to<task.day&&['services_poll','orders_poll'].includes(x.phase)&&
+    age>=15*60000&&Date.parse(x.next_request_at??'')>Date.now()+125000)return false;
    // Financial income/expense collection has priority across the *entire*
    // report-generation workflow. Otherwise every next promotion job creates
    // another provider UUID and the finance job remains at services_request

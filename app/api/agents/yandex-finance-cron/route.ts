@@ -155,6 +155,15 @@ async function executeSchedulerGet(req:NextRequest){
     continue;
    }
    const phase=job.phase;diagnosticStep='finance_provider';job=await step(req,{action:'advance',id:job.id});steps++;
+   // A successful poll of an older correction leaves a provider wait window.
+   // Keep its UUID and deadline intact, and give yesterday one bounded turn.
+   if(background&&job.date_to<rollingTo&&job.diagnostic_step==="finance_report_poll"&&
+    job.diagnostic_code==="REPORT_NOT_READY"&&["PENDING","PROCESSING"].includes(String(job.provider_sub_status))){
+    const ads=await db.from("yandex_promotion_jobs").select("kind,status")
+     .eq("day",rollingTo).in("status",["pending","requested"]).limit(2);
+    if(ads.error)throw ads.error;
+    if(ads.data?.length)await advancePromotion({from:rollingTo,to:rollingTo,waitingFinanceId:job.id},true);
+   }
    // v8 advances one bounded worker step at a time. Never chain two
    // long order pulls or poll the provider in a synchronous tight loop.
    if(scheduled)break;
