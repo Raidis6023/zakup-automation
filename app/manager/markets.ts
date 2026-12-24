@@ -32,6 +32,7 @@ export function ozonReport(data: Ozon): MarketReport {
       details[key] = Number(details[key] ?? 0) + d.amount;
     }
     return {
+      ozonBasis:{unit_cost:r.unit_cost,mayak_unit:r.mayak_unit,basis:r.basis,allocated_seller_ppc:r.allocated_seller_ppc,packing_expense:r.packing_expense},
       market: "ozon", code: r.master_code, manager: r.manager, name: r.name, article: r.offer_id,
       revenue: r.revenue, profit: r.estimated_result, orders: r.order_count, buyouts: r.buyout_units,
       advertising: data.missing_days.length ? null : expense(r.advertising_amount),
@@ -40,6 +41,7 @@ export function ozonReport(data: Ozon): MarketReport {
       mayakUnit: r.mayak_unit, gaps: r.data_gaps, details,
     };
   });
+  if(items.some(i=>i.profit===null))warnings.push("Часть реализаций или ставок не подтверждена. Доступна предварительная прибыль.");
   const totals = total(items);
   totals.profit = sum([totals.profit, data.unallocated_amount]);
   totals.storage = sum([totals.storage, storage(data.unallocated_details ?? [])]);

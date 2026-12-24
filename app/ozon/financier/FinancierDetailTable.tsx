@@ -14,10 +14,12 @@ import dynamic from 'next/dynamic';
 import {knownSum,ratioTotal,uniqueStock} from '../../../lib/finance-totals';
 import {advertisingDisplay} from '../../../lib/ozon/advertising-presentation';
 import OzonRowRates from './OzonRowRates';
+import {profitFormulas} from '../../../lib/ozon/profit-formulas';
 import {downloadFinanceWorkbook} from '../../components/finance/export-xlsx';
 const CampaignCharts=dynamic(()=>import('./CampaignCharts'),{ssr:false});
 
 export type FinancialRow = {
+  basis?:import("../../../lib/ozon/realized").Basis[];packing_expense?:number;
   offer_id:string;master_code:string|null;manager:string;name:string|null;
   estimated_result:number|null;revenue:number|null;advertising_amount:number;
   performance_ad_expense:number|null;allocated_seller_ppc?:number;ozon_amount:number;
@@ -98,7 +100,7 @@ function valueFor(r:FinancialRow,key:SortKey):number|string|null{
     case "crossdock":return r.in_crossdock;case "main":return r.main_stock;
     case "ox":return r.ox_stock;case "stock":return stock;
     case "margin":return r.buyout_units&&r.estimated_result!=null?r.estimated_result/r.buyout_units:null;
-    case "mayak":return r.mayak_expense==null?null:-Math.abs(r.mayak_expense);
+    case "mayak":return r.mayak_expense==null?null:-r.mayak_expense;
     case "china":return r.in_china;case "abc":return null;
     case "discontinued":return r.discontinued?1:0;
   }
@@ -121,8 +123,8 @@ function ozonBreakdownLines(r:FinancialRow):FinanceBreakdownLine[]{
    item.type_id==='SERVICE'?'Услуга Ozon':'Начисление Ozon',
   amount:item.amount,count:item.count,reference:!!item.is_reference
  }));
- if(r.cogs!==null)entries.push({id:'cogs',name:'Цена закупа × расчётные выкупы',category:'Цена закупа',amount:-Math.abs(r.cogs),count:r.buyout_units});
- if(r.mayak_expense!==null)entries.push({id:'mayak',name:'ТК Маяк × заказанные единицы',category:'Внешний расход',amount:-Math.abs(r.mayak_expense),count:r.order_count});
+ if(r.cogs!==null)entries.push({id:'cogs',name:'Себестоимость реализаций за вычетом возвратов',category:'Цена закупа',amount:-r.cogs,count:r.buyout_units});
+ if(r.mayak_expense!==null)entries.push({id:'mayak',name:'ТК Маяк по реализациям и возвратам',category:'Внешний расход',amount:-r.mayak_expense,count:r.buyout_units});
  if(r.performance_ad_expense!==null){
   const {operations}=ozonExpenseAndAdCount(r);
   entries.push({id:'performance-reference',name:'Реклама',
@@ -232,7 +234,7 @@ export default function FinancierDetailTable({
     r.data_gaps.some(g=>/master_code|км|себестоим|цена закуп|тк маяк/i.test(g)));
   function exportFinancialResult(){
     return downloadFinanceWorkbook(`Ozon_финрез_${data?.from??"период"}_${data?.to??""}.xlsx`,[
-      {name:"Финансовый результат",rows:rows.map(r=>{
+      {name:"Финансовый результат",formulas:rows.map((r,i)=>profitFormulas(r,i+2,false)),rows:rows.map(r=>{
         const ad=advertising(r),hold=storage(r),share=adShare(r);
         return {"Код товара":r.master_code,"КМ":r.manager,"Артикул":r.offer_id,"Товар":r.name,
           "Прибыль от продаж, ₽":r.estimated_result,"Выручка, ₽":r.revenue,"Начисления Ozon, ₽":r.ozon_amount,
@@ -241,7 +243,12 @@ export default function FinancierDetailTable({
           "Себестоимость, ₽":r.cogs,"Себестоимость, ₽/шт":r.unit_cost,"ТК Маяк, ₽":r.mayak_expense,
           "ТК Маяк, ₽/шт":r.mayak_unit,"Чего не хватает":r.data_gaps.join("; ")};
       })},
-      {name:"Итоги",rows:[{"Период с":data?.from,"Период по":data?.to,"Прибыль от продаж, ₽":operatingProfit,
+      {name:"Итоги",formulas:rows.length?[{
+        C:"ROUND(SUM('Финансовый результат'!E2:E"+(rows.length+1)+")+("+globalAdjustment+"),2)",
+        D:"SUM('Финансовый результат'!F2:F"+(rows.length+1)+")",
+        F:"COUNTBLANK('Финансовый результат'!E2:E"+(rows.length+1)+")",
+        J:"ROWS('Финансовый результат'!E2:E"+(rows.length+1)+")"
+      }]:[],rows:[{"Период с":data?.from,"Период по":data?.to,"Прибыль от продаж, ₽":operatingProfit,
         "Выручка, ₽":sumRevenue,"Статус прибыли":profitIsPartial?"Неполный расчёт":"Расчёт по всем артикулам","Артикулов без прибыли":missingProfitCount,"Реклама по начислениям Seller, ₽":sellerAdGlobal??numericSum(rows,r=>r.advertising_amount),"Реклама по SKU Performance (справочно), ₽":referenceBySku,"Хранение, ₽":storageAmount,"Артикулов":rows.length}]}
     ]);
   }
@@ -277,7 +284,7 @@ export default function FinancierDetailTable({
     ["master_code","Код товара"],["manager","КМ"],["offer_id","Артикул"],
     ["estimated_result","Прибыль от продаж"],["revenue","Выручка"],
     ["ad","Реклама, ₽"],["drr","ДРР"],["storage","Хранение, ₽"],
-    ["orders","Заказы"],["cancelled","Отмены"],["buyout","Расч. выкупы*"],
+    ["orders","Заказы"],["cancelled","Отмены"],["buyout","Выкупы"],
     ["roas","ROAS"],["transit","Товары в пути"],["transit_revenue","Выручка с товарами в пути"],
     ["transit_drr","ДРР с товарами в пути"],["ozon_stock","Остатки Ozon"],
     ["crossdock","В пути на склады"],["main","Аведэкс основной"],
@@ -375,7 +382,7 @@ export default function FinancierDetailTable({
             <td>{qty(r.main_stock)}</td><td>{qty(r.ox_stock)}</td><td>{qty(stockTotal)}</td>
             <td title={exactNumber(margin)} className={moneyTone(margin)}>{displayNumber(margin,"unitExpense","₽")}</td>
             <td>
-              {r.mayak_expense==null?"—":displayNumber(-Math.abs(r.mayak_expense),"amount")}</td>
+              {r.mayak_expense==null?"—":displayNumber(-r.mayak_expense,"amount")}</td>
             <td>{qty(r.in_china)}</td>
             {showAbc && <td className="finance-abc-cell"><AbcRank value={abc.get(r.offer_id)} /></td>}
             <td className="ozf-checkbox-cell"><label className="ozf-inline-checkbox">
@@ -406,7 +413,7 @@ export default function FinancierDetailTable({
           <td>{qty(totalMain)}</td>
           <td>{qty(totalOx)}</td>
           <td>{qty(totalBalance)}</td><td>{displayNumber(profitPerUnit,"unitExpense","₽")}</td>
-          <td>{displayNumber(numericSum(rows,r=>r.mayak_expense==null?null:-Math.abs(r.mayak_expense)),"amount")}</td>
+          <td>{displayNumber(numericSum(rows,r=>r.mayak_expense==null?null:-r.mayak_expense),"amount")}</td>
           <td>{qty(totalChina)}</td>{showAbc && <td className="finance-abc-cell">—</td>}<td>{qty(rows.filter(r=>r.discontinued).length)}</td>
         </tr></tfoot>
       </table>

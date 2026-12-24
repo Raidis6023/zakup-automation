@@ -150,9 +150,9 @@ test("Все семь выборок XLSX, порядок листов, числ
     const bytes=await buildWorkbook(subset,period,{}).xlsx.writeBuffer();
     const book=await new ExcelJS.Workbook().xlsx.load(bytes);
     assert.deepEqual(book.worksheets.map(s=>s.name),["Сводка",...subset.map(s=>labels[s.market]),"Товары"]);
-    assert.equal(book.getWorksheet("Сводка").getCell(5,subset.length+2).value,total(subset.map(r=>r.totals)).profit);
+    assert.equal(book.getWorksheet("Сводка").getCell(5,subset.length+2).value?.result??book.getWorksheet("Сводка").getCell(5,subset.length+2).value,total(subset.map(r=>r.totals)).profit);
     assert.equal(book.getWorksheet("Товары").getCell("A2").value,"00123");
-    assert.equal(book.getWorksheet("Товары").getCell(2,4+subset.length).value,products(subset,{})[0].revenue);
+    assert.equal(book.getWorksheet("Товары").getCell(2,4+subset.length).value?.result??book.getWorksheet("Товары").getCell(2,4+subset.length).value,products(subset,{})[0].revenue);
     for(const market of markets){
       const sheet=book.getWorksheet(labels[market]);
       if(!sheet)continue;
@@ -341,4 +341,26 @@ test("ЯМ · HTTP 403 из одного магазина не блокируе�
   assert.deepEqual((await run()).denied,["заказы бизнеса 5"]);
   global.fetch=async()=>new Response(null,{status:500});
   await assert.rejects(run,/HTTP 500/);
+});
+test('Ozon: quantities, dated cost, refund-only day, daily advertising and xlsx',async()=>{
+ const {realize}=require('../lib/ozon/realized');
+ const {reconciledDays}=require('../lib/ozon/finance-attribution');
+ const cost=[{valid_from:'2026-10-01',unit_cost_rub:105},{valid_from:'2026-11-01',unit_cost_rub:125}];
+ const actual=realize([{rate_day:'2026-10-15',sold:0,returned:1}],cost,[{valid_from:'2026-10-01',unit_cost_rub:2}]);
+ assert.equal(actual.net,-1);assert.equal(actual.cogs,-105);assert.equal(actual.mayak,-2);
+ assert.equal(realize([{rate_day:null,sold:0,returned:1}],cost,[]).cogs,null);
+ const days=new Set(['a','b']),links=new Map([['1',{offer_id:'OK'}]]);
+ const checked=reconciledDays(days,[...days].map(day=>({day,type_id:'41',amount:-250})),
+   [{day:'a',sku:'1',expense:100},{day:'b',sku:'1',expense:250}],links);
+ assert.deepEqual([...checked],['b']);
+ const r=sample()[0];const x=r.items[0];
+ Object.assign(x,{cost:90,mayak:6,costUnit:15,mayakUnit:1,ozonBasis:{basis:[{sold:7,returned:1,cost:15,freight:1}],allocated_seller_ppc:-10}});
+ x.details["Начисления Ozon, ₽"]=178;x.details["Упаковка FBS, ₽"]=0;
+ const book=await new ExcelJS.Workbook().xlsx.load(await buildWorkbook([r],period,{}).xlsx.writeBuffer());
+ const sheet=book.getWorksheet("Озон");
+ assert.equal(sheet.getCell("K2").formula,"7-1");
+ assert.equal(sheet.getCell("N2").formula,"ROUND(K2*O2,2)");
+ assert.equal(sheet.getCell("F2").formula,"ROUND(W2-N2-P2-X2+(-10),2)");
+ assert.equal(sheet.getCell("F2").result,72);
+ assert.equal(book.getWorksheet("Сводка").getCell("B5").formula,"ROUND(B13+B14,2)");
 });
