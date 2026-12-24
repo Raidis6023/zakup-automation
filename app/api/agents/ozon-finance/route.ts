@@ -510,7 +510,8 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
     const list=movements.get(offer)??[];
     list.push(row);movements.set(offer,list);
   }
-  const split=splitSellerClicks(unallocatedDailyRes.data??[],register.campaign_days,mapBySku,adCoverage,unallocatedSellerPpcCents);
+  const appliedDaily=new Map<string,number>();
+  const split=splitSellerClicks(unallocatedDailyRes.data??[],register.campaign_days,mapBySku,adCoverage,unallocatedSellerPpcCents,candidates,appliedDaily);
   for(const [sku,link] of mapBySku){
     const offer=link.offer_id||'SKU:'+sku;
     if(split.get(offer))ensureOffer(offer,link.master_code??productByOffer.get(offer)?.master_code??null);
@@ -522,12 +523,7 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
     g.packing_units=packed?.units??0;
     g.ozon_amount = round(g.ozon_amount);
     g.advertising_amount = round(g.advertising_amount);
-    // Performance SKU allocation is analytic ONLY. Financial Seller postings
-    // and per-SKU profit are unchanged; no duplicate booking.
-    // Show already-cached expenses immediately while the remaining campaigns
-    // download. A missing SKU is unknown until EVERY campaign is finished.
-    // This is analytics only: unallocated Seller PPC stays in the full P&L
-    // until adComplete; partial Performance spending never changes profit.
+    // Only reclassify published SKU amounts against the actual Seller invoice below.
     g.performance_ad_expense=adByOffer.has(g.offer_id)
       ?round(adByOffer.get(g.offer_id)??0):(adComplete?0:null);
     const costH = costHistory.get(g.master_code!) ?? [];
@@ -747,12 +743,12 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
       return {type_id:item.type_id,
         name:types.get(item.type_id)||fallback[item.type_id]||
           "Статья Ozon №"+item.type_id,
-        amount:round(Number(item.amount)),count:Number(item.item_count),
+        amount:round(Number(item.amount)-(String(item.type_id)==="41"?fromKopecks(allocatedPpcCents):0)),count:Number(item.item_count),
         category:item.accrued_category,
         daily:(unallocatedDailyRes.data as UnallocatedDaily[]??[])
           .filter(day=>String(day.type_id)===String(item.type_id)&&day.accrued_category===item.accrued_category)
-          .map(day=>({date:String(day.day),amount:round(Number(day.amount)),count:Number(day.item_count)}))};
-    }).sort((a,b)=>Math.abs(b.amount)-Math.abs(a.amount)),
+          .map(day=>({date:String(day.day),amount:round(Number(day.amount)-(String(day.type_id)==="41"?fromKopecks(appliedDaily.get(day.day)??0):0)),count:Number(day.item_count)}))};
+    }).filter(x=>x.amount!==0||x.daily.some(d=>d.amount!==0)).sort((a,b)=>Math.abs(b.amount)-Math.abs(a.amount)),
   };
 }
 

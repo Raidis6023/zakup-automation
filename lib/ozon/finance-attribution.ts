@@ -55,22 +55,34 @@ export function reconciledDays(days:Set<string>,charges:{day:string;type_id:stri
 // Only verified campaign days can move a Seller charge out of the common pool.
 export function splitSellerClicks(charges:{day:string;type_id:string;amount:number|string}[],
  campaigns:{day:string;sku:string;expense:number|string}[],links:Map<string,Link>,
- covered:Set<string>,expectedCents:number){
+ covered:Set<string>,expectedCents:number, published=covered, allocated=new Map<string,number>()){
  const splits=new Map<string,number>();
  const invoices=new Map<string,number>();
  for(const c of charges)if(String(c.type_id)==='41')
    invoices.set(c.day,(invoices.get(c.day)??0)+Math.round(Number(c.amount)*100));
  if([...invoices.values()].reduce((s,v)=>s+v,0)!==expectedCents)return splits;
  for(const [day,cents] of invoices){
-   if(!covered.has(day)||!cents)continue;
+   if(!published.has(day)||cents>=0)continue;
+   // A mixed invoice or reversal must remain intact for reconciliation.
+   if(charges.filter(c=>String(c.type_id)==='41'&&c.day===day).length!==1)continue;
+   let total=0,invalid=false;
    const weights=new Map<string,number>();
    for(const row of campaigns){
      if(row.day!==day)continue;
      const sku=String(row.sku);
-     const key=links.get(sku)?.offer_id||'SKU:'+sku;
-     weights.set(key,(weights.get(key)??0)+Math.round(Number(row.expense)*10000));
+     const amount=Math.round(Number(row.expense)*10000);
+     if(!Number.isSafeInteger(amount)||amount<0){invalid=true;break}
+     total+=amount;
+     const key=links.get(sku)?.offer_id;
+     if(key)weights.set(key,(weights.get(key)??0)+amount);
    }
-   accumulateMoney(splits,allocateInvoice(cents/100,weights));
+   if(invalid||!weights.size)continue;
+   const known=[...weights.values()].reduce((sum,n)=>sum+n,0);
+   if(!covered.has(day)&&Math.round(total/100)>-cents)continue;
+   const applied=covered.has(day)?cents:-Math.round(known/100);
+   if(!applied)continue;
+   allocated.set(day,applied);
+   accumulateMoney(splits,allocateInvoice(applied/100,weights));
  }
  return splits;
 }

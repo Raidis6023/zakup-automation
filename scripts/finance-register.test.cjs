@@ -76,6 +76,7 @@ async function run(){
   `);
   await db.exec(sql('20261018_ozon_finance_actual_buyouts_cache').split('create or replace function')[0]);
   await db.exec(sql('20261224095500_ozon_realized_profit'));
+  await db.exec(sql('20261224130500_ozon_posting_subtotals'));
   await db.exec(`update ozon_finance_accruals set raw=jsonb_set(raw,'{posting,products,0,commission}',case when day='2026-11-26'
    then '{"sale_amount":{"amount":"45.00"}}'::jsonb else '{"sale_amount":{"amount":"-45.00"}}'::jsonb end) where sku='4000'`);
   await db.exec(`insert into ozon_finance_accruals(run_id,day,row_index,amount,accrued_category,raw)
@@ -83,6 +84,16 @@ async function run(){
     from ozon_finance_page_jobs where day='2026-11-25'`);
   assert.equal(await one("select sum(amount)::int from ozon_finance_report_v3('2026-11-25','2026-11-25') where sku='501'"),6);
   await db.exec("update ozon_finance_accruals set amount=11 where day='2026-11-25' and row_index=2000");
+  assert.equal(await one("select sum(amount)::int from ozon_finance_report_v3('2026-11-25','2026-11-25') where sku is null"),11);
+  await db.exec(`update ozon_finance_accruals set raw='{"posting":{"products":[
+    {"sku":"501","commission":{"sale_price":{"amount":"10"},"sale_commission":{"amount":"-3"}}},
+    {"sku":"502","commission":{"sale_price":{"amount":"5"},"sale_commission":{"amount":"-1"}}}]}}'
+    where day='2026-11-25' and row_index=2000`);
+  assert.equal(await one("select sum(amount)::int from ozon_finance_report_v3('2026-11-25','2026-11-25') where sku='501'"),7);
+  await db.exec(`update ozon_finance_accruals set raw=jsonb_set(jsonb_set(raw,
+   '{posting,products,0,commission,sale_amount}','{"amount":"6"}'),
+   '{posting,products,1,commission,sale_amount}','{"amount":"5"}')
+   where day='2026-11-25' and row_index=2000`);
   assert.equal(await one("select sum(amount)::int from ozon_finance_report_v3('2026-11-25','2026-11-25') where sku is null"),11);
   await db.exec("delete from ozon_finance_accruals where day='2026-11-25' and row_index=2000");
   const actual=()=>one("select panda_ozon_realized_register('2026-11-27','2026-11-27','main')");

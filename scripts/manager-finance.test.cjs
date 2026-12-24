@@ -347,6 +347,8 @@ test('Ozon: quantities, dated cost, refund-only day, daily advertising and xlsx'
  const {reconciledDays}=require('../lib/ozon/finance-attribution');
  const cost=[{valid_from:'2026-10-01',unit_cost_rub:105},{valid_from:'2026-11-01',unit_cost_rub:125}];
  const actual=realize([{rate_day:'2026-10-15',sold:0,returned:1}],cost,[{valid_from:'2026-10-01',unit_cost_rub:2}]);
+ const pair=realize([{rate_day:'2026-10-15',sold:1,returned:0},{rate_day:'2026-10-15',sold:0,returned:1}],cost,[{valid_from:'2026-10-01',unit_cost_rub:2}]);
+ assert.deepEqual([pair.net,pair.cogs,pair.mayak],[0,0,0]);
  assert.equal(actual.net,-1);assert.equal(actual.cogs,-105);assert.equal(actual.mayak,-2);
  assert.equal(realize([{rate_day:null,sold:0,returned:1}],cost,[]).cogs,null);
  const days=new Set(['a','b']),links=new Map([['1',{offer_id:'OK'}]]);
@@ -363,4 +365,16 @@ test('Ozon: quantities, dated cost, refund-only day, daily advertising and xlsx'
  assert.equal(sheet.getCell("F2").formula,"ROUND(W2-N2-P2-X2+(-10),2)");
  assert.equal(sheet.getCell("F2").result,72);
  assert.equal(book.getWorksheet("Сводка").getCell("B5").formula,"ROUND(B13+B14,2)");
+});
+
+test("Ozon partial CPC consumes only published linked spend, once",()=>{
+ const {splitSellerClicks}=require('../lib/ozon/finance-attribution');
+ const charges=[{day:"d",type_id:"41",amount:-100}];
+ const links=new Map([["a",{offer_id:"item"}]]);
+ const partial=(value,published=true)=>[...splitSellerClicks(charges,
+   [{day:"d",sku:"a",expense:value},{day:"d",sku:"unknown",expense:10}],
+   links,new Set(),-10000,new Set(published?["d"]:[]))];
+ assert.deepEqual(partial(32.45),[["item",-32.45]]);
+ assert.deepEqual(partial(92),[]);
+ assert.deepEqual(partial(25,false),[]);
 });
