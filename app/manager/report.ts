@@ -52,6 +52,12 @@ export function total(rows: Figures[]): Figures {
   };
 }
 
+// A transfer out of the common Seller pool still counts when a SKU's
+// profit is unknown. Do not turn missing COGS into a zero-price sale.
+export function pendingOzonAdvertising(items:Item[]){
+  return items.reduce((n,i)=>n+(i.market==="ozon"&&i.profit==null
+    ?Math.round((i.ozonBasis?.allocated_seller_ppc??0)*100):0),0)/100;
+}
 export function profitCoverage(reports:MarketReport[]) {
   const items=reports.flatMap(r=>r.items);
   const known=items.filter(x=>x.profit!=null);
@@ -59,7 +65,7 @@ export function profitCoverage(reports:MarketReport[]) {
   // results for markets with no calculable lines or missing financial dates.
   const value=(i:Item)=>i.profit??(i.market==="yandex"?i.dailyProfit??null:null);
   const partial=reports.some(r=>!r.items.some(i=>value(i)!=null) || r.incomparable?.includes("revenue"))
-    ? null : sum([...items.map(value).filter(v=>v!=null),...reports.map(r=>r.adjustment)]);
+    ? null : sum([...items.map(value).filter(v=>v!=null),...reports.map(r=>r.adjustment),pendingOzonAdvertising(items)]);
   return {known:known.length,count:items.length,partial};
 }
 export function reportSummary(reports: MarketReport[]) {
