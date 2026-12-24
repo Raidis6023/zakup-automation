@@ -9,9 +9,9 @@ const day="2026-12-09",from="2026-11-12",id="a1111111-2222-4333-8444-55555555555
 const secret="fixture-ym-cron",at=Date.parse("2026-12-10T01:24:07Z");
 const warning="Предупреждение: ЯМ не включил листы услуг: Платное хранение. Их суммы не подтверждены; проверьте источник.";
 const dateDays=(from,to)=>Array.from({length:Math.max(0,Math.round((Date.parse(to)-Date.parse(from))/86400000)+1)},(_,i)=>new Date(Date.parse(from)+i*86400000).toISOString().slice(0,10));
-function fixture({initial={},replies=[],dbError=null,publishFails=0,coverage=true,parseError=false}={}){
+function fixture({initial={},replies=[],dbError=null,publishFails=0,coverage=true,parseError=false,ads=[],onPromotion=null,hasToday=false}={}){
  let now=at,job={id,status:"loading",phase:"services_poll",date_from:from,date_to:day,report_id:remote,next_request_at:null,locked_until:null,error:warning,order_state:{pages:7},business_id:54321,services_base64:"c2VydmljZXM=",order_units_complete:false,...initial};
- let snapshots=false;
+ let snapshots=hasToday;
  const calls=[],writes=[],queries=[],published=[],headers=[];
  class Clock extends Date{constructor(...a){super(...(a.length?a:[now]));}static now(){return now;}}
  const db={from(table){
@@ -37,9 +37,9 @@ function fixture({initial={},replies=[],dbError=null,publishFails=0,coverage=tru
      }
      if(table==="yandex_finance_daily_snapshots"){
       if(single)return {data:snapshots&&coverage?{source_report_id:job.id}:null,error:null};
-      return {data:snapshots&&coverage?dateDays(from,day).map(snapshot_day=>({snapshot_day})):[],error:null};
+      return {data:snapshots&&coverage?dateDays(from,day).map(snapshot_day=>({snapshot_day,captured_at:hasToday?"2026-12-09T01:00:00Z":undefined})):[],error:null};
      }
-     if(table==="yandex_promotion_jobs")return {data:[],error:null};
+     if(table==="yandex_promotion_jobs")return {data:filters.day===day?ads:[],error:null};
      if(table==="yandex_promotion_control")return {data:{next_request_at:null},error:null};
      if(table==="yandex_finance_lines"||table==="yandex_finance_order_quantities"){writes.push({table,action,patch});return {data:[],count:1,error:null};}
      assert.fail("Unexpected table "+table);
@@ -62,7 +62,7 @@ function fixture({initial={},replies=[],dbError=null,publishFails=0,coverage=tru
    if(name==="@/infra/scheduler/diagnostics.mjs")return diagnostics;
    if(name.endsWith("/finance-sync-diagnostics"))return load(helperPath);
    if(name.endsWith("/yandex-finance-sync/route"))return {POST:async req=>{headers.push(req.headers.get("X-Panda-Scheduler-Engine"));return load(workerPath).POST(req);}};
-   if(name.endsWith("/yandex-finance-campaigns/worker"))return {advancePromotion:async()=>assert.fail("Unexpected promotion generation")};
+   if(name.endsWith("/yandex-finance-campaigns/worker"))return {advancePromotion:onPromotion??(async()=>assert.fail("Unexpected promotion generation"))};
    if(name.endsWith("/scheduler-v8-receipt"))return {withSchedulerV8Receipt:async(_route,_req,work)=>work()};
    if(name.endsWith("/november-finance-recovery"))return {recoveryStart:from,earlierRecoveryEnd:()=>new Date(Date.parse(from)-86400000).toISOString().slice(0,10),financeDays:dateDays};
    if(name.endsWith("/supabase/admin"))return {createAdminClient:()=>db};
@@ -166,6 +166,18 @@ test("a new scheduled finance job requests yesterday only",async()=>{
  const start=f.writes.find(x=>x.patch.phase==="services_request");
  assert.equal(start.patch.date_from,day);
  assert.equal(start.patch.date_to,day);
+});
+test("yesterday's pending promotion gets a slot before another historical correction",async()=>{
+ const seen=[];
+ const f=fixture({initial:{phase:"done",status:"ready",order_units_complete:true,date_from:day},
+  hasToday:true,ads:[{kind:"shows",status:"pending"}],onPromotion:async(scope,scheduled)=>{
+   seen.push({...scope,scheduled});return {ok:true,phase:"requested"};
+  }});
+ const result=await f.run(true,true);
+ assert.equal(result.body.phase,"promotion_turn");
+ assert.equal(result.body.coverage_complete,false);
+ assert.deepEqual(seen,[{from:day,to:day,scheduled:true}]);
+ assert.equal(f.calls.length,0);
 });
 test("background work requires a published target and stops when no dates are due",async()=>{
  const f=fixture({initial:{phase:"done",status:"ready",order_units_complete:true}});
