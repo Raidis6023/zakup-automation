@@ -4484,6 +4484,7 @@ async function executeDailySync(
     Date.now();
 
 
+  let dailyStep="orders_read";
   let writeAttempted =
     false;
 
@@ -4663,22 +4664,60 @@ async function executeDailySync(
 
     // A rolling calculation is not a rolling download. Use one calendar
     // day per request, with separate reads only for unpublished days.
-    const previous=await supabaseRpc<SalesWriteRow[]>("panda_sales_prefix",{p_to:addDays(salesDateTo,-1)});
+    let previous:SalesWriteRow[]=[];
+    try {
+      const prefix=await supabaseRpc<SalesWriteRow[]>("panda_sales_prefix",{p_to:addDays(salesDateTo,-1)});
+      if(Array.isArray(prefix)&&prefix.every(row=>row.sale_date>=salesDateFrom&&row.sale_date<salesDateTo))
+        previous=prefix;
+    } catch {
+      // The optional prefix is only a cache. Rebuild from the provider on a miss.
+      console.warn("Ozon sales prefix unavailable, fetching the entire sales window");
+    }
     const reused=new Set(previous.map(row=>row.sale_date));
-    if(previous.some(row=>row.sale_date<salesDateFrom||row.sale_date>=salesDateTo))
-      throw Error("Не подтверждены границы истории продаж Ozon");
-    const requested=[salesDateTo];
-    for(let day=salesDateFrom;day<salesDateTo;day=addDays(day,1)){
-      if(!reused.has(day))requested.push(day);
-    }
+    const windowDays:string[]=[];
+    for(let day=salesDateFrom;day<=salesDateTo;day=addDays(day,1))windowDays.push(day);
+    let requested=windowDays.filter(day=>!reused.has(day)).reverse();
     const salesResult={postings:[] as FboPosting[],requestsMade:0};
-    for(const day of requested){
-      const part=await getFboPostingsForRange(day,day);
-      if(!part.postings.length||part.postings.some(row=>isoToMoscowDate(row.created_at)!==day))
-        throw Error("Ozon не подтвердил продажи за "+day+". Предыдущие данные сохранены.");
-      salesResult.requestsMade+=part.requestsMade;
-      salesResult.postings=salesResult.postings.concat(part.postings);
+    let rebuild=!reused.size;
+    if(!rebuild){
+      for(const day of requested){
+        dailyStep="orders_provider";
+        const part=await getFboPostingsForRange(day,day);
+        salesResult.requestsMade+=part.requestsMade;
+        if(!part.postings.length||part.postings.some(row=>isoToMoscowDate(row.created_at)!==day)){
+          rebuild=true;
+          break;
+        }
+        salesResult.postings.push(...part.postings);
+      }
     }
+    // Retry inconsistent daily slices using the original bounded window.
+    // Never combine this response with the cached days or partial slices.
+    if(rebuild){
+      dailyStep="orders_provider";
+      const full=await getFboPostingsForRange(salesDateFrom,salesDateTo);
+      salesResult.requestsMade+=full.requestsMade;
+      dailyStep="orders_parse";
+      salesResult.postings=full.postings.filter(row=>{
+        const date=isoToMoscowDate(row.created_at);
+        if(!date)throw Error("Ozon: отсутствует дата отправления");
+        return date>=salesDateFrom&&date<=salesDateTo;
+      });
+      previous=[];
+      reused.clear();
+      requested=windowDays;
+    }
+    dailyStep="orders_parse";
+    const unique=new Map<string,FboPosting>();
+    for(const item of salesResult.postings){
+      const id=item.posting_number?.trim();
+      if(!id)throw Error("Ozon: нет номера отправления");
+      const prior=unique.get(id);
+      if(prior&&JSON.stringify(prior)!==JSON.stringify(item))
+        throw Error("Ozon: противоречивые данные одного отправления");
+      unique.set(id,item);
+    }
+    salesResult.postings=Array.from(unique.values());
 
     if (
       salesResult
@@ -4863,6 +4902,7 @@ async function executeDailySync(
     // 8. CATALOG
     // ========================================================
 
+    dailyStep="storage_provider";
     const ozonCatalog =
       await getOzonProductCatalog();
 
@@ -5351,16 +5391,12 @@ async function executeDailySync(
     // 16. ATOMIC DATABASE WRITE
     // ========================================================
 
-    const postings=new Set<string>();
-    for(const item of salesResult.postings){
-      if(!item.posting_number||postings.has(item.posting_number))
-        throw Error("Ozon вернул отправление без номера или повторил его. Продажи не заменены.");
-      postings.add(item.posting_number);
-    }
+    dailyStep="orders_parse";
     const covered=new Set(salesData.rows.map(r=>r.sale_date));
     if(requested.some(day=>!covered.has(day))||[...covered].some(day=>reused.has(day)))
       throw Error("Дни продаж Ozon неполны или повторяются. Предыдущие данные сохранены.");
     salesData.rows=previous.concat(salesData.rows);
+    dailyStep="orders_write";
 
     writeAttempted =
       true;
@@ -5842,6 +5878,7 @@ async function executeDailySync(
         mode:
           "write_sync",
 
+        diagnostic_step:dailyStep,
         write_attempted:
           writeAttempted,
 

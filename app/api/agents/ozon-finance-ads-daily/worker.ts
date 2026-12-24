@@ -51,14 +51,15 @@ async function discoverCampaigns(access:string,day:string):Promise<Discovery>{
    headers:{Authorization:"Bearer "+access},signal:AbortSignal.timeout(22000)});
   if(!response.ok)throw Error("Ozon selection HTTP "+response.status);
   return response;
- });
+ },{},true);
  if(!selected)return {ids:[],authoritative:false,note:"Нужны полные отчёты расходов и продаж за "+day};
  // CPC accepts only product campaign IDs. The historical worker handles
  // expense-only campaigns from other ad types.
  const productIds=selected.raw.trim().startsWith("{")||selected.raw.trim().startsWith("[")?
   campaignIdsFromReport(JSON.parse(selected.raw)):selected.product;
  const money=new Set(selected.ids);
- return {ids:productIds.filter(id=>money.has(id)),authoritative:true,note:"Расходы или продажи Ozon за "+day};
+ return {ids:productIds.filter(id=>money.has(id)),authoritative:!selected.provisional,
+  note:selected.provisional?"Предварительные данные CPC за "+day+", ожидается отчёт расходов Ozon":"Расходы или продажи Ozon за "+day};
 }
 function normalize(entry:SourceRow,day:string):StoredRow{
  if(!entry||typeof entry!=='object')throw Error('Ozon CPC: некорректная строка');

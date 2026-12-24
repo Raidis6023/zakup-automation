@@ -57,16 +57,17 @@ async function executeAdvance(request:NextRequest,manual=false){
  if(!manual){
   const db=createAdminClient();
   const readDaily=()=>db.from('ozon_finance_ad_sku_sync_status')
-   .select('status,rows_saved,checked_at').eq('account_key','main')
+   .select('status,rows_saved,checked_at,last_error').eq('account_key','main')
    .eq('source','cpc_sku_current').eq('day',yesterday).maybeSingle();
   const {data:state,error}=await readDaily();
   if(error)throw error;
   const checked=state?.checked_at?Date.parse(state.checked_at):0;
+  const cooldown=/Предварительные данные CPC|Нужны полные отчёты расходов и продаж/.test(state?.last_error??"")?15*60000:2*3600000;
   if(v8)dailyEvidence=confirmedDailyCpc(state,yesterday);
   if(state&&['complete','empty'].includes(state.status)&&(!v8||dailyEvidence))
    daily={ok:true,day:yesterday,rows_saved:state.rows_saved??0,state:'cached'};
-  else if(state?.status==='failed'&&Date.now()-checked<2*3600000&&(Date.parse((await getIntegrationStatuses()).ozonPerformance.updatedAt??'')||0)<=checked)
-   {daily={ok:false,day:yesterday,rows_saved:state.rows_saved??0,state:'retry_cooldown'};dailyRetryAt=checked+2*3600000;}
+  else if(state?.status==='failed'&&Date.now()-checked<cooldown&&(Date.parse((await getIntegrationStatuses()).ozonPerformance.updatedAt??'')||0)<=checked)
+   {daily={ok:false,day:yesterday,rows_saved:state.rows_saved??0,state:'retry_cooldown'};dailyRetryAt=checked+cooldown;}
   else {dailyRan=true;daily=await runDailySkuAdvertising();
    if(v8&&daily.ok){const verified=await readDaily();if(verified.error)throw verified.error;dailyEvidence=confirmedDailyCpc(verified.data,yesterday);}
   }

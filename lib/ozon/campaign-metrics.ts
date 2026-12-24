@@ -184,14 +184,17 @@ export function productCampaignReportIds(input:unknown,day?:string,trace?:Record
 
 // Both expensive paths consume the same day-scoped money filter.
 // A failed aggregate report is retried, never replaced by a catalog scan.
-export async function dailyMoneySelection(day:string,request:(path:string)=>Promise<Response>,trace:Record<string,string|number>={}){
+export async function dailyMoneySelection(day:string,request:(path:string)=>Promise<Response>,trace:Record<string,string|number>={},allowPartial=false){
  const query="?dateFrom="+day+"&dateTo="+day;
  const expense=await (await request("/api/client/statistics/expense/json"+query)).json();
  const check:Record<string,string|number>={};
  const paid=productCampaignReportIds(expense,day,check,{kind:"expense"});
  trace.expense_rows=check.product_total??0;
  trace.expense_unknown=check.money_unknown??0;
- if(!check.money_valid)return null;
+ // Only the CPC importer can save provisional rows. UUID jobs still wait for
+ // the expense ledger so a later publication cannot strand expense-only IDs.
+ const provisional=!check.money_valid;
+ if(provisional&&(!allowPartial||check.product_total||check.money_unknown))return null;
  trace.expense=paid.length;
  for(const suffix of ["/json",""]){
   const raw=await (await request("/api/client/statistics/campaign/product"+suffix+query)).text();
@@ -201,7 +204,7 @@ export async function dailyMoneySelection(day:string,request:(path:string)=>Prom
   trace.product_unresolved=product.money_unknown??0;
   if(!product.money_valid)continue;
   Object.assign(trace,product,{source:"money",product:product.product_total});
-  return {ids:[...new Set([...paid,...active])],product:active,paid,raw};
+  return {ids:[...new Set([...paid,...active])],product:active,paid,raw,provisional};
  }
  return null;
 }

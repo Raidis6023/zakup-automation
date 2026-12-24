@@ -675,8 +675,8 @@ export async function runHistoricalAdvertising(request:NextRequest){
 
 export async function previewDailyMoney(day:string){
  const auth=await token(),trace:Record<string,string|number>={};
- const report=await dailyMoneySelection(day,path=>api(auth,path),trace);
- return {day,selected:report?.ids.length??null,paid:trace.expense??null,extra:report?report.ids.length-report.paid.length:null,
+ const report=await dailyMoneySelection(day,path=>api(auth,path),trace,true);
+ return {day,provisional:report?.provisional,selected:report?.ids.length??null,paid:trace.expense??null,extra:report?report.ids.length-report.paid.length:null,
   expenseRows:trace.expense_rows,productRows:trace.product_rows??null,unknown:Number(trace.expense_unknown||trace.product_unresolved||0)};
 }
 

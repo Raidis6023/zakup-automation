@@ -184,6 +184,19 @@ testMoney("Ozon daily filter keeps revenue without spend and spend without sales
  assert.equal(await dailyMoneySelection(scopedDay,async()=>Response.json({rows:expenses,hasNext:true})),null);
  assert.equal(await dailyMoneySelection(scopedDay,async()=>Response.json({rows:[{id:"10001",moneySpent:"???"}]})),null);
 });
+testMoney("CPC imports positive products before the ledger, UUID discovery waits and then includes late expenses",async()=>{
+ const rows=Array.from({length:1000},(_,i)=>({campaignId:String(10000+i),expense:i<9?1:0,sales:i===9?9:0}));
+ let ledger=[];
+ const request=async path=>Response.json({rows:path.includes("/expense/")?ledger:rows});
+ assert.equal(await dailyMoneySelection(scopedDay,request),null);
+ const first=await dailyMoneySelection(scopedDay,request,{},true);
+ assert.equal(first.provisional,true);
+ assert.deepEqual(first.ids,rows.slice(0,10).map(r=>r.campaignId));
+ ledger=[{campaignId:"20000",moneySpent:11}];
+ const last=await dailyMoneySelection(scopedDay,request);
+ assert.equal(last.provisional,false);
+ assert.deepEqual(last.ids,["20000",...first.ids]);
+});
 testMoney("Ozon all-zero confirmation never schedules a full list",async()=>{
  const response=await dailyMoneySelection(scopedDay,async()=>Response.json({rows:[{campaignId:"10001",expense:0,sales:0}]}));
  assert.deepEqual(response.ids,[]);

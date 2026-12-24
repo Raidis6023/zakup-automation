@@ -78,7 +78,8 @@ function OzonMoneyCheck(){
    const res=await fetch(endpoint+"?ozonMoney=1",{cache:"no-store"});
    const {money:m}=await res.json();
    if(!res.ok||!m)throw Error();
-   setMessage(day(m.day)+" · "+(m.selected?
+   setMessage(day(m.day)+" · "+(m.provisional?
+    "По товарному отчёту предварительно отобрано "+m.selected+". Ожидается сводка расходов для окончательной сверки.":m.selected?
     "Утренний отбор — "+m.selected+". По отчёту расходов — "+m.paid+", дополнительно по товарному отчёту — "+m.extra+".":
     "Отбор не подтверждён. Нужен повторный запрос. Строк расходов — "+m.expenseRows+", товарных кампаний — "+(m.productRows??"—")+", без подтверждения — "+m.unknown+"."));
   }catch{setMessage("Не удалось получить сводные отчёты Ozon.");}
