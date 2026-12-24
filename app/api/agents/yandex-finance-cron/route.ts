@@ -101,6 +101,20 @@ async function executeSchedulerGet(req:NextRequest){
     if(scheduled&&!covered)return reply({...financeWait(job,'REPORT_RECONCILIATION','finance_coverage',financeRetryTime(15)),phase:'cached',from,to,coverage_complete:false,missing_report_days:missingDays});
     return reply({ok:true,phase:'cached',from,to,report_id:ready.data.id,coverage_complete:covered});
    }
+   // A background correction must not occupy the provider's single slot
+   // between every pair of daily advertising attempts. Never preempt finance.
+   if(background){
+    const ads=await db.from("yandex_promotion_jobs").select("kind,status")
+     .eq("day",rollingTo).in("status",["pending","requested"]).limit(2);
+    if(ads.error)throw ads.error;
+    if(ads.data?.length){
+     const result=await advancePromotion({from:rollingTo,to:rollingTo},true);
+     if(result.ok&&["requested","waiting","saved","busy","cooldown"].includes(String(result.phase))){
+      return reply({ok:true,phase:"promotion_turn",from,to,coverage_complete:false,
+       retryAt:financeRetryTime(3)});
+     }
+    }
+   }
    diagnosticStep='finance_job_create';
    job=await step(req,{action:'start',from,to});
   }
