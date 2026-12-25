@@ -299,6 +299,7 @@ export default function SchedulerClient(){
         {warnings.length>0&&<><h3>Предупреждения по данным</h3>
           {warnings.map(stage=><p key={stage.route}>{warningText(stage.warning!,data.targetDay)}</p>)}</>}
         <OzonSelection/>
+        <OzonRecovery key={data.targetDay} to={data.targetDay}/>
         {adHealth&&<AdvertisingHealth value={adHealth}/>}
         <h3>Фактическое покрытие данных</h3><p className="scheduler-muted">Проверяются сохранённые отметки покрытия. Это не заменяет подтверждение всех операций этапа. Отсутствие записи не означает нулевые продажи.</p>
         {diagnosticBusy&&<p role="status">Читаем сведения из БД…</p>}
@@ -335,4 +336,35 @@ export default function SchedulerClient(){
       <YandexHistory />
     </>}
   </section>;
+}
+
+function OzonRecovery({to}:{to:string}){
+ const [summary,setSummary]=useState("");
+ const [busy,setBusy]=useState(false);
+ async function refresh(){
+  setBusy(true);
+  const from=to.slice(0,8)+"01";
+  const query="?from="+from+"&to="+to;
+  const base="/api/agents/ozon-finance";
+  try{
+   const status=await fetch(base+"-ads/status"+query,{cache:"no-store"});
+   if(status.status===403){setSummary("Для детализации нужен доступ к финансам Ozon.");return;}
+   const progress=await status.json();
+   if(!progress.ok)throw Error();
+   const finance=await (await fetch(base+query+"&compact=1",{cache:"no-store"})).json();
+   const ad=finance.advertising;
+   if(!finance.ok||!ad||![ad.finance_total,ad.finance_direct,ad.finance_unallocated].every(Number.isFinite))throw Error();
+   const money=(value:number)=>(-value).toLocaleString("ru-RU",{style:"currency",currency:"RUB"});
+   setSummary(from+" — "+to+". Начислено "+money(ad.finance_total)+", распределено "+money(ad.finance_direct)+
+    ", осталось "+money(ad.finance_unallocated)+". Подтверждено дней "+progress.complete_days+" из "+progress.expected_days+
+    ". Осталось заданий "+progress.campaigns_pending+" из "+progress.campaigns_total+
+    (finance.missing_days?.length?". Есть пропуски в начислениях.":""));
+  }catch{setSummary("Не удалось проверить распределение рекламы.");}
+  finally{setBusy(false);}
+ }
+ return <section aria-label="Восстановление рекламы Ozon">
+  <div className="scheduler-group-head"><h3>Реклама Ozon · с начала месяца по {to}</h3>
+   <button type="button" disabled={busy} onClick={refresh}>{busy?"Проверяем…":"Проверить распределение"}</button></div>
+  <p role="status">{summary}</p>
+ </section>;
 }
