@@ -21,7 +21,7 @@ export async function GET(request:NextRequest){
    db.from('ozon_finance_ad_sku_daily').select('synced_at')
     .eq('account_key','main').gte('day',from).lte('day',to)
     .order('synced_at',{ascending:false}).limit(1).maybeSingle(),
-   db.from('ozon_finance_ad_coverage').select('day')
+   db.from('ozon_seller_ad_coverage').select('day')
     .eq('account_key','main').gte('day',from).lte('day',to),
    db.from('ozon_finance_ad_sync_jobs').select('id,status,date_from,date_to')
     .eq('account_key','main').lte('date_from',to).gte('date_to',from)

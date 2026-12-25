@@ -1,0 +1,71 @@
+const assert=require("node:assert/strict"),fs=require("node:fs"),ts=require("typescript");
+const {PGlite}=require("@electric-sql/pglite");
+require.extensions[".ts"]=(m,file)=>m._compile(ts.transpileModule(fs.readFileSync(file,"utf8"),{
+ compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}
+}).outputText,file);
+const {sellerPlan,settleSeller}=require("../lib/ozon/seller-campaigns");
+const sql=name=>fs.readFileSync("supabase/migrations/"+name+".sql","utf8");
+async function main(){
+ const db=new PGlite();
+ const one=async q=>Object.values((await db.query(q)).rows[0])[0];
+ try{
+ await db.exec('create role anon;create role authenticated;create role service_role;');
+ await db.exec(sql("20261018_ozon_financier_agent").split("create table if not exists public.ozon_finance_sku_map")[0]);
+ await db.exec(sql("20261020_financier_ad_attribution").split("alter table")[0]);
+ await db.exec(sql("20261021_financier_historical_ad_campaigns"));
+ await db.exec(`alter table ozon_finance_ad_campaign_tasks drop constraint ozon_finance_ad_campaign_tasks_job_id_campaign_id_key,
+ add column day date,add column date_to date,add column metrics_ready boolean default false,add unique(job_id,campaign_id,day);
+ alter table ozon_finance_ad_sync_jobs add column rediscover boolean default false;
+ create table ozon_finance_sku_map(account_key text,sku text,offer_id text,master_code text);
+ create table products(id int,offer_id text,master_code text);
+ create table ozon_sales_daily(product_id int,raw_payload jsonb);
+ create table ozon_cpo_snapshots(account_key text,day date,items jsonb,report_id uuid,received_at timestamptz);
+ insert into ozon_finance_sync_days(day,active_run_id,record_count) values ('2026-12-08',gen_random_uuid(),4);
+ insert into ozon_finance_accruals(run_id,day,row_index,amount,type_id,unit_number,raw)
+ select active_run_id,day,n,cost,kind,campaign,jsonb_build_object('accrual_id',n)
+ from ozon_finance_sync_days cross join (values (1,-100.01,'41','41047414'),(2,10,'41','41047414'),
+ (3,-80,'41','23018681'),(4,-5,'54','8814954')) a(n,cost,kind,campaign);
+ insert into ozon_finance_accruals(run_id,day,row_index,amount,type_id,unit_number,raw)
+ values(gen_random_uuid(),'2026-12-08',1,-500,'41','12345','{}');
+ insert into ozon_finance_ad_sku_daily(day,campaign_id,sku,expense_rub) values ('2026-12-08','23018681','1',80);
+ insert into ozon_finance_ad_coverage(day) values('2026-12-08');`);
+ await db.exec(sql("20261225140000_ozon_seller_campaigns"));
+ const day='2026-12-08',get=()=>one("select ozon_seller_campaigns('2026-12-08','2026-12-08')");
+ const charges=[{day,type_id:'41',amount:-170.01},{day,type_id:'54',amount:-5}];
+ const links=new Map([['1',{offer_id:'A'}],['2',{offer_id:'B'}]]);
+ const report=(data,orders=[])=>settleSeller(data,charges,links,orders);
+ const first=await get();
+ assert.deepEqual(sellerPlan(first,day).missing,['41047414']);
+ assert.equal(await one("select count(*)::int from ozon_seller_ad_coverage"),0);
+ assert.deepEqual([...report(first).split],[['A',-80]]);
+ const rerun="select * from ozon_requeue_missing_promotions('2026-12-09')";
+ await db.exec("update ozon_finance_ad_campaign_tasks set status='requested',report_uuid='active'");
+ await db.exec(rerun);
+ assert.equal(await one("select count(*)::int from ozon_finance_ad_campaign_tasks where report_uuid='active'"),2);
+ await db.exec(`insert into ozon_finance_ad_sku_daily(day,campaign_id,sku,expense_rub)
+ values ('2026-12-08','41047414','1',60),('2026-12-08','41047414','2',40);
+ insert into ozon_cpo_snapshots values('main','2026-12-08','[{"sku":"2","expense":5}]',gen_random_uuid(),now());`);
+ assert.equal(await one("select count(*)::int from ozon_seller_ad_coverage"),1);
+ const orders=[{day,rows:[{sku:"2",expense:5}]}];
+ const result=report(await get(),orders);
+ assert.equal(result.appliedDaily.get(day),-17501);
+ assert.deepEqual(Object.fromEntries(result.split),{A:-134.01,B:-41});
+ await db.exec(rerun);
+ assert.deepEqual(report(await get(),orders),result);
+ await db.exec("update ozon_finance_ad_sku_daily set expense_rub=0 where campaign_id='41047414'");
+ assert.deepEqual(report(await get(),orders),result);
+ await db.exec("update ozon_finance_ad_sku_daily set expense_rub=79 where campaign_id='23018681'");
+ assert.equal(await one("select count(*)::int from ozon_ad_sku_revisions"),1);
+ assert.deepEqual(report(await get(),orders),result);
+ await db.exec("insert into ozon_finance_ad_sku_daily(day,campaign_id,sku,expense_rub) values ('2026-12-08','99999999','2',123)");
+ const awaiting=report(await get(),orders);
+ assert.equal(awaiting.coverage.size,0);
+ assert.deepEqual(awaiting.split,result.split,"Performance without Seller must not add a debit");
+ assert.equal(await one("select count(*)::int from ozon_seller_ad_coverage"),0);
+ links.delete("2");
+ assert.equal(report(await get(),orders).coverage.size,0);
+ assert.deepEqual([...report(await get(),orders).split],[['A',-80]]);
+ console.log("PASS Seller campaign replay, old snapshot, credit, CPC/CPO, cent conservation and unknown SKU");
+ }finally{await db.close()}
+}
+main().catch(e=>{console.error(e.message,e.detail,e.position,e.stack?.slice(0,500));process.exitCode=1});
