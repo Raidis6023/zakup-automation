@@ -24,3 +24,16 @@ assert(w.includes('Number(taskCheck.count)===0 || pendingMetrics.count===0'));
 assert(w.includes('groupBy:"DATE"'));
 assert(w.includes('splitTask(db,original)'));
 console.log('PASS Ozon multi-day: 6-day DATE report attribution, out-of-range guard, daily fallback, redundant job skip');
+
+const series={};
+new Function('exports',ts.transpileModule(fs.readFileSync('app/components/finance/finance-series.ts','utf8'),
+ {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(series);
+const day='2026-12-10';
+const known={estimated_result:100,allocated_seller_ppc:-7,revenue:150,cogs:30,mayak_expense:5};
+const unknown={estimated_result:null,allocated_seller_ppc:-12.34,revenue:50};
+const point=(rows,missing_days=[])=>series.dailyChanges([{day,report:{rows,missing_days,unallocated_amount:-10}}],'ozon')[0];
+assert.equal(point([known,unknown]).v.profit,77.66);
+assert.equal(point([known,unknown]).partialProfit,true);
+assert.equal(point([unknown]).v.profit,null);
+assert.equal(point([known,unknown],[day]).v.profit,null);
+assert.equal(point([known]).v.profit,90);

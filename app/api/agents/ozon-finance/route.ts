@@ -312,10 +312,26 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
   const loaded = new Set((syncRes.data ?? []).map(r => r.day));
   const missingDays = days.filter(d => !loaded.has(d));
   const mapBySku = resolveFinanceSku(mappingsRes.data,register.sku_links,productsRes.data??[]);
+  // One physical kit. Keep original postings and their identifiers immutable.
+  const oldKit="арт. AVA-1945 + AVD-330HM", kit="арт. AVA-1945 + AVD-360HM";
+  for(const [sku,row] of mapBySku){
+    if((sku==="6382691253"||row.offer_id===oldKit||row.offer_id===kit)&&
+       (!row.master_code||row.master_code==="0360HM"))
+      mapBySku.set(sku,{...row,offer_id:kit,master_code:"0360HM"});
+  }
   const productByOffer = new Map((productsRes.data as Product[] ?? []).filter(p => p.offer_id).map(p => [p.offer_id!, p]));
   const managers = new Map((managersRes.data as Manager[] ?? []).map(r => [r.master_code, r.manager_name]));
   const expenses = new Map((expenseRes.data as Expense[] ?? []).map(r => [r.offer_id, r]));
   const ordersByOffer = new Map((ordersRes.data as OrderTotals[] ?? []).map(r=>[r.offer_id,r]));
+  const previousKit=ordersByOffer.get(oldKit);
+  if(previousKit){
+    const current=ordersByOffer.get(kit);
+    ordersByOffer.delete(oldKit);
+    ordersByOffer.set(kit,{...previousKit,offer_id:kit,master_code:"0360HM",
+      orders:Number(previousKit.orders)+Number(current?.orders??0),
+      net_orders:Number(previousKit.net_orders)+Number(current?.net_orders??0),
+      cancelled:Number(previousKit.cancelled)+Number(current?.cancelled??0)});
+  }
   const revenueBySku = new Map((revenueRes.data as RevenueRow[] ?? []).map(r=>[r.sku,Number(r.revenue)]));
   const candidates=new Set((adDaysRes.data as AdDay[]??[]).map(x=>x.day));
   // Operational CPC SKU data is retained while historical UUID reports
@@ -432,8 +448,9 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
   function ensureOffer(offer:string,master:string|null) {
     let g = byOffer.get(offer);
     if (!g) {
+      if(offer===kit)master="0360HM";
       g = { offer_id: offer, master_code: master,
-        name: productByOffer.get(offer)?.name ?? null,
+        name: offer===kit?"Набор топор AVA-1945 и молоток-гвоздодёр AVD-360HM":productByOffer.get(offer)?.name ?? null,
         manager: (master ? managers.get(master) : null) || "Не назначен",
         ozon_amount: 0, sold_units: null, buyout_units: null, data_gaps: [], unit_cost: null, cogs: null,
         mayak_unit: null, mayak_expense: null, mayak_covered_units: null,
@@ -930,7 +947,7 @@ export async function GET(request: NextRequest) {
     const from = url.searchParams.get("from") ?? "";
     const to = url.searchParams.get("to") ?? "";
     const report=await buildReport(db,from,to);
-    if(url.searchParams.get('compact')==='1')return NextResponse.json({ok:true,rows:report.rows.map(r=>({offer_id:r.offer_id,revenue:r.revenue,cogs:r.cogs,mayak_expense:r.mayak_expense,packing_expense:r.packing_expense,estimated_result:r.estimated_result,advertising_amount:r.advertising_amount,performance_ad_expense:r.performance_ad_expense,order_count:r.order_count,buyout_units:r.buyout_units})),unallocated_amount:report.unallocated_amount,advertising:report.advertising,ads_covered:report.ads_covered,missing_days:report.missing_days});
+    if(url.searchParams.get('compact')==='1')return NextResponse.json({ok:true,rows:report.rows.map(r=>({offer_id:r.offer_id,revenue:r.revenue,cogs:r.cogs,mayak_expense:r.mayak_expense,packing_expense:r.packing_expense,allocated_seller_ppc:r.allocated_seller_ppc,estimated_result:r.estimated_result,advertising_amount:r.advertising_amount,performance_ad_expense:r.performance_ad_expense,order_count:r.order_count,buyout_units:r.buyout_units})),unallocated_amount:report.unallocated_amount,advertising:report.advertising,ads_covered:report.ads_covered,missing_days:report.missing_days});
     return NextResponse.json({ok:true,...report});
   } catch (e) { return fail(e, 400); }
 }

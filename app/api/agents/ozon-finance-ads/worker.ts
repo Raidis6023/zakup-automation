@@ -388,6 +388,8 @@ export async function runHistoricalAdvertising(request:NextRequest){
       ...(quota?{diagnostic_code:"RATE_LIMIT",provider_http_status:null,provider_path:path??null}:{diagnostic_code:"BUSY",provider_http_status:null})
     }:{}),message:"Account-level Performance report is already running or rate-limited"});
   }
+ let active:Task|undefined;
+ let stage="select";
  let phase="starting",failure:string|null=null,delay=0;
  let reportFrom:string|undefined,reportTo:string|undefined,reportId:string|undefined;
  try{
@@ -409,7 +411,7 @@ export async function runHistoricalAdvertising(request:NextRequest){
     .eq("account_key","main").in("status",["running","pending","failed"]);
   let job:Job|null=null;
   if(inflight.data?.job_id){
-   const chosen=await queued.eq("id",inflight.data.job_id).limit(1).maybeSingle();
+   const chosen=await db.from("ozon_finance_ad_sync_jobs").select(columns).eq("account_key","main").eq("id",inflight.data.job_id).limit(1).maybeSingle();
    if(chosen.error)throw chosen.error;
    job=chosen.data as Job|null;
    if(!job)throw Error("Requested Ozon report has no active job");
@@ -441,7 +443,7 @@ export async function runHistoricalAdvertising(request:NextRequest){
   // Coverage verified by a completed multi-day job also satisfies an older
   // daily job that has never requested any report. Never replay its campaigns.
   // Retain pending tasks when their own coverage remains unconfirmed.
-  if(!selected.rediscover&&(covered.data?.length??0)>=requiredDays &&
+  if(!inflight.data&&!selected.rediscover&&(covered.data?.length??0)>=requiredDays &&
     (Number(taskCheck.count)===0 || pendingMetrics.count===0)){
     await db.from("ozon_finance_ad_sync_jobs")
       .update({status:"complete",last_error:null,updated_at:new Date().toISOString()})
@@ -451,7 +453,7 @@ export async function runHistoricalAdvertising(request:NextRequest){
   const {count,error:countError}=await db.from("ozon_finance_ad_campaign_tasks")
    .select("id",{head:true,count:"exact"}).eq("job_id",selected.id);
   if(countError)throw countError;
-  if(!count||selected.rediscover){
+  if(!inflight.data&&(!count||selected.rediscover)){
     const countCampaigns=await storeTasks(db,selected,await token(),scheduled);
     if(typeof countCampaigns==="string"){
       phase="history_cooldown";
@@ -469,16 +471,21 @@ export async function runHistoricalAdvertising(request:NextRequest){
   // Re-read existing completed reports to backfill metrics without charging another import.
   const legacy=await db.from('ozon_finance_ad_campaign_tasks').select('id,report_uuid').eq('job_id',selected.id).eq('status','complete').eq('metrics_ready',false).limit(10);
   if(legacy.error)throw legacy.error;
-  if(legacy.data?.length){for(const item of legacy.data)await markTask(db,item.id,{status:item.report_uuid?'requested':'pending',last_error:null});}
+  if(!inflight.data&&legacy.data?.length){for(const item of legacy.data)await markTask(db,item.id,{status:item.report_uuid?'requested':'pending',last_error:null});}
   // Only one UUID may be live for this account. Poll it before creating
   // another request, including after a Vercel function restart.
   // Failed tasks are distinct from live UUIDs; restore only their own
   // cooled-down retry, leaving good campaigns and saved SKU rows untouched.
   if(!inflight.data?.job_id){
-   const failed=await db.from("ozon_finance_ad_campaign_tasks").select("id,last_error,updated_at").eq("job_id",selected.id).eq("status","failed").order("updated_at",{ascending:true}).limit(1000);
+   const failed=await db.from("ozon_finance_ad_campaign_tasks").select("id,last_error,updated_at,report_uuid").eq("job_id",selected.id).eq("status","failed").order("updated_at",{ascending:true}).limit(1000);
    if(failed.error)throw failed.error;
    const ready=(failed.data??[]).filter(x=>Date.parse(reportRetry(x.last_error)?.retryAt??new Date(Date.parse(x.updated_at)+900000).toISOString())<=Date.now());
-   for(const item of ready)await markTask(db,item.id,{status:"pending",report_uuid:null});
+   const resume=ready.find(x=>x.report_uuid)?.report_uuid;
+   if(resume){
+     const restored=await db.from("ozon_finance_ad_campaign_tasks").update({status:"requested"})
+       .eq("job_id",selected.id).eq("status","failed").eq("report_uuid",resume);
+     if(restored.error)throw restored.error;
+   }else for(const item of ready)await markTask(db,item.id,{status:"pending",report_uuid:null});
   }
   const q=await db.from("ozon_finance_ad_campaign_tasks")
    .select("id,job_id,campaign_id,day,date_to,status,report_uuid,last_error,updated_at")
@@ -503,6 +510,8 @@ export async function runHistoricalAdvertising(request:NextRequest){
     phase="checking_coverage";return json({ok:true,...await finishedJob(db,selected)});
   }
   const task=q.data[0] as Task;
+  active=task;
+  stage="token";
   reportFrom=task.day;reportTo=task.date_to;reportId=task.report_uuid??undefined;
   const access=await token();
   if(task.status==="pending"){
@@ -597,8 +606,9 @@ export async function runHistoricalAdvertising(request:NextRequest){
     latest=Math.max(latest,Date.parse(retry.retryAt));
    }
    phase="report_terminal_error";
-   return json({ok:true,phase,diagnostic_code:"REPORT_GENERATION_FAILED",provider_path:"/api/client/statistics/{UUID}",provider_http_status:reason==="NOT_FOUND"?404:200,report_id:task.report_uuid,failed_reports:affected.data.length,report_retry_at:new Date(latest).toISOString(),report_from:task.day,report_to:task.date_to});
+   return json({ok:true,phase,diagnostic_code:"REPORT_GENERATION_FAILED",provider_path:"/api/client/statistics/{UUID}",provider_http_status:reason==="NOT_FOUND"?404:200,report_id:task.report_uuid,parse_reason:reason,diagnostic_step:stage,failed_reports:affected.data.length,report_retry_at:new Date(latest).toISOString(),report_from:task.day,report_to:task.date_to});
   };
+  stage="status";
   let ready:Response;
   try{ready=await api(access,"/api/client/statistics/"+encodeURIComponent(task.report_uuid));}
   catch(error){if(message(error).includes("HTTP 404"))return await terminalFailure("NOT_FOUND");throw error;}
@@ -623,9 +633,11 @@ export async function runHistoricalAdvertising(request:NextRequest){
   if(!batch.length||batch.length>10)throw new Error("Missing or oversized UUID batch");
   if(batch.some(x=>x.day!==task.day||x.date_to!==task.date_to))
     throw new Error("Mixed date windows in campaign batch");
+  stage="download";
   const csvResponse=await api(access,"/api/client/statistics/report?UUID="+
     encodeURIComponent(task.report_uuid));
   const archive=Buffer.from(await csvResponse.arrayBuffer());
+  stage="archive";
   if(task.campaign_id==="CPO_SELECTED"){
     if(batch.length!==1||task.day!==task.date_to)throw Error("Invalid CPO window");
     let items:ReturnType<typeof orderSpend>;
@@ -643,7 +655,10 @@ export async function runHistoricalAdvertising(request:NextRequest){
   // Ozon may omit individual CSVs from an otherwise valid ZIP. Preserve
   // every verified campaign instead of discarding the whole ten-campaign
   // request. Missing files remain UNKNOWN and are retried individually.
-  const files=reportCsvFiles(archive,batch.map(x=>x.campaign_id),batch.length>1);
+  let files:Map<string,string>;
+  try{files=reportCsvFiles(archive,batch.map(x=>x.campaign_id),batch.length>1);}
+  catch(error){return await terminalFailure(message(error).includes("ZIP")?"ZIP_INVALID":"ARCHIVE_INVALID");}
+  stage="csv";
   const present=batch.filter(x=>files.has(x.campaign_id));
   const absent=batch.filter(x=>!files.has(x.campaign_id));
   const allLines:Array<{account_key:string;day:string;sku:string;
@@ -662,12 +677,14 @@ export async function runHistoricalAdvertising(request:NextRequest){
         return json({ok:true,phase,batch_size:batch.length,
           period:item.day+".."+item.date_to});
       }
-      throw error;
+      // No writes yet. Keep the previous register, retry each campaign separately.
+      return await terminalFailure(message(error).includes("Non-SKU")?"CSV_NO_SKU":"CSV_INVALID");
     }
     perCampaign.set(item.id,parsed.length);
     allLines.push(...parsed.map(x=>({account_key:"main",day:x.day,sku:x.sku,
       campaign_id:item.campaign_id,expense_rub:x.expense,views:x.views,clicks:x.clicks,carts:x.carts,orders:x.orders,revenue_rub:x.revenue,metrics_version:1})));
   }
+  stage="save";
   for(let i=0;i<allLines.length;i+=200){
     const {error}=await db.from("ozon_finance_ad_sku_daily")
       .upsert(allLines.slice(i,i+200),{onConflict:"account_key,day,sku,campaign_id"});
@@ -700,9 +717,28 @@ export async function runHistoricalAdvertising(request:NextRequest){
   if(auth)phase="auth_failed";
   else if(/HTTP 429/.test(failure))phase="ozon_global_quota";
   else phase="sync_error";
-  console.warn("Ozon Performance finance worker",phase,failure);
+  const http=Number(failure.match(/HTTP (\d{3})\b/)?.[1])||null;
+  const dbCode=String((error as {code?:unknown})?.code??"");
+  const code=/^[0-9A-Z]{5}$/.test(dbCode)?dbCode:null;
+  const diagnosis="AD_"+stage.toUpperCase()+(code?"_"+code:http?"_HTTP_"+http:"");
+  if(phase==="sync_error"&&active?.report_uuid&&stage!=="token"&&
+     Date.parse(active.updated_at??"")<=Date.now()-3600000){
+    // Retain the UUID for a status check, not a new generation. No loss on a
+    // failed download or partial DB write. The account lease is still held.
+    const retry=nextReportRetry(active.last_error,active.report_uuid,diagnosis);
+    const parked=await db.from("ozon_finance_ad_campaign_tasks")
+      .update({status:"failed",last_error:retry.value})
+      .eq("job_id",active.job_id).eq("report_uuid",active.report_uuid).eq("status","requested").select("id");
+    if(!parked.error&&parked.data?.length){
+      phase="job_deferred";delay=60000;failure=diagnosis;
+      return json({ok:true,phase,diagnostic_code:"REPORT_NOT_READY",diagnostic_step:stage,
+        parse_reason:diagnosis,provider_http_status:http,db_error_code:code,
+        report_id:reportId,report_from:reportFrom,report_to:reportTo,report_retry_at:retry.retryAt});
+    }
+  }
+  console.warn("Ozon Performance finance worker",phase,diagnosis);
   // Preserve pending tasks and UUID across failures. No parallel resend.
-  return json({ok:false,phase,retry_minutes:delay/60000,retryAt:auth?null:new Date(Date.now()+delay).toISOString(),report_retry_at:auth?new Date(Date.now()+delay).toISOString():null,...(scheduled&&(error instanceof PerformanceLimit||error instanceof PerformanceTokenFailure&&error.status===429)?{diagnostic_code:"RATE_LIMIT",provider_path:error.path,retry_scope:error.path==="/api/client/statistics"?"history":"provider"}:auth?{diagnostic_code:"AUTH",provider_path:failure.startsWith("Performance token:")?"/api/client/token":null}:{}),provider_http_status:auth?Number(failure.match(/HTTP (401|403)\b/)?.[1]??401):phase==="ozon_global_quota"?429:null,...(scheduled?{report_from:reportFrom,report_to:reportTo,report_id:reportId}:{}),error:failure},phase==="ozon_global_quota"?429:502);
+  return json({ok:false,phase,diagnostic_step:stage,db_error_code:code,parse_reason:diagnosis,retry_minutes:delay/60000,retryAt:auth?null:new Date(Date.now()+delay).toISOString(),report_retry_at:auth?new Date(Date.now()+delay).toISOString():null,...(scheduled&&(error instanceof PerformanceLimit||error instanceof PerformanceTokenFailure&&error.status===429)?{diagnostic_code:"RATE_LIMIT",provider_path:error.path,retry_scope:error.path==="/api/client/statistics"?"history":"provider"}:auth?{diagnostic_code:"AUTH",provider_path:failure.startsWith("Performance token:")?"/api/client/token":null}:{}),provider_http_status:auth?Number(failure.match(/HTTP (401|403)\b/)?.[1]??401):phase==="ozon_global_quota"?429:http,...(scheduled?{report_from:reportFrom,report_to:reportTo,report_id:reportId}:{}),error:failure},phase==="ozon_global_quota"?429:502);
  }finally{
   await db.from("ozon_finance_ad_worker_control").update({
     lease_until:new Date().toISOString(),

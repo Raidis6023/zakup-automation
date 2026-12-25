@@ -42,6 +42,8 @@ export default function Chart({ points, period, selected, loadLong, busy, stack,
         <span key={s.key}><i style={{ background: s.color }} aria-hidden="true"/>{s.label}</span>
       )}</div>
     </div>
+    {!stack && selected.includes("profit") && points?.some(p=>p.partialProfit&&p.v.profit!=null) &&
+      <small>Предварительная прибыль по рассчитанным позициям за {points.filter(p=>p.partialProfit&&p.v.profit!=null).map(p=>p.day.split("-").reverse().join(".")).join(", ")}. Общие расходы учтены.</small>}
     {points === null ? <button className="ozf-btn" disabled={busy} onClick={loadLong}>Загрузить график за {dayCount(period)} дн.</button>
       : !series.length ? <p>Выберите показатели на плашках выше.</p>
       : !available ? <p>Недостаточно данных для графика по выбранным площадкам.</p>
