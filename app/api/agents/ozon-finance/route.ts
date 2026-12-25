@@ -1,4 +1,5 @@
-import {promotionSplit,promotionTotals,validatePeriod} from "../../../../lib/ozon/promotion-period";
+import {allocateInvoice} from "../../../../lib/wb/invoice-allocation";
+
 import {realize,type Basis,type Movement} from '../../../../lib/ozon/realized';
 import {resolveFinanceSku,splitSellerClicks,reconciledDays} from '../../../../lib/ozon/finance-attribution';
 import {verifyPublishedDays} from "../../../../lib/finance-register";
@@ -275,8 +276,7 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
       db.from("ozon_finance_ad_sync_jobs").select("id,status,last_error,date_from,date_to,updated_at")
         .eq("account_key",ACCOUNT).lte("date_from",to).gte("date_to",from)
         .order("updated_at",{ascending:false}).limit(3),
-      db.from("ozon_finance_ad_campaign_tasks").select("job_id,status,day,date_to")
-        .lte("day",to).gte("date_to",from).limit(3000),
+      db.rpc("ozon_auto_ad_stats",{p_from:from,p_to:to}),
       db.rpc("ozon_finance_transit_totals",{p_account:ACCOUNT}),
       db.rpc("ozon_finance_crossdock_totals",{p_account:ACCOUNT}),
       db.from("ozon_finance_crossdock_current").select("published_at").eq("account_key",ACCOUNT).maybeSingle(),
@@ -329,12 +329,16 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
     if(sync.status==="complete")candidates.add(sync.day);
   }
   const adCoverage=reconciledDays(candidates,unallocatedDailyRes.data??[],register.campaign_days,mapBySku);
-  const period=await db.from("ozon_promotion_periods").select("rows").eq("account_key",ACCOUNT)
-    .eq("date_from",from).eq("date_to",to).maybeSingle();
-  if(period.error)throw period.error;
-  const statement=!missingDays.length&&period.data?validatePeriod({from,to,rows:period.data.rows}):null;
-  const adComplete=days.every(day=>adCoverage.has(day))&&!statement;
-
+  // Server-side aggregates avoid row caps. Only immutable API reports qualify.
+  const stats=adTasksRes.data as {total:number;ready:number;orders:{day:string;billed:number;rows:{sku:string;expense:number}[]}[]};
+  const orderDays=stats.orders??[];
+  const ordersReady=orderDays.filter(d=>{
+    const valid=loaded.has(d.day)&&d.rows.length>0&&d.rows.every(x=>Number.isFinite(x.expense)&&x.expense>=0&&mapBySku.get(x.sku)?.offer_id);
+    const matches=valid&&d.billed>0&&Math.round(d.rows.reduce((n,x)=>n+x.expense,0)*100)===Math.round(d.billed*100);
+    if(!matches)adCoverage.delete(d.day);
+    return matches;
+  });
+  const adComplete=days.every(day=>adCoverage.has(day))&&!missingDays.length;
   const fbsPackingByOffer=new Map<string,{units:number;amount:number}>();
   for(const packed of (fbsPackingRes.data??[]) as FbsPacking[]){
     const offer=mapBySku.get(String(packed.sku))?.offer_id||"SKU:"+packed.sku;
@@ -342,7 +346,7 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
     fbsPackingByOffer.set(offer,{units:old.units+Number(packed.units),amount:old.amount+Number(packed.amount)});
   }
   const adByOffer=new Map<string,number>();
-  const performanceRows=statement?promotionTotals(statement.rows):(adRes.data as AdRow[]??[]);
+  const performanceRows=[...(adRes.data as AdRow[]??[]),...ordersReady.flatMap(d=>d.rows)];
   let performanceTotal=0,unmappedPerformance=0;
   const unmappedAdvertisingSkus=new Set<string>();
   for(const item of performanceRows){
@@ -516,8 +520,20 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
     list.push(row);movements.set(offer,list);
   }
   const appliedDaily=new Map<string,number>();
-  const periodApplied=!!statement&&accounting.advertisingUnallocatedKopecks<0;
-  const split=periodApplied?promotionSplit(adByOffer,new Map([...byOffer].map(([key,row])=>[key,row.advertising_amount]))):splitSellerClicks(unallocatedDailyRes.data??[],register.campaign_days,mapBySku,adCoverage,unallocatedSellerPpcCents,new Set(register.campaign_days.map(x=>x.day)),appliedDaily);
+  const split=splitSellerClicks(unallocatedDailyRes.data??[],register.campaign_days,mapBySku,adCoverage,unallocatedSellerPpcCents,new Set(register.campaign_days.filter(x=>loaded.has(x.day)).map(x=>x.day)),appliedDaily);
+  let orderCents=0;
+  for(const d of ordersReady){
+    const weights=new Map<string,number>();
+    for(const x of d.rows){
+      const key=mapBySku.get(x.sku)!.offer_id!;
+      weights.set(key,(weights.get(key)??0)+x.expense);
+    }
+    const cents=-Math.round(d.billed*100);
+    for(const [key,value] of allocateInvoice(cents/100,weights))
+      split.set(key,round((split.get(key)??0)+value));
+    orderCents+=cents;
+    appliedDaily.set(d.day,(appliedDaily.get(d.day)??0)+cents);
+  }
   for(const [sku,link] of mapBySku){
     const offer=link.offer_id||'SKU:'+sku;
     if(split.get(offer))ensureOffer(offer,link.master_code??productByOffer.get(offer)?.master_code??null);
@@ -570,7 +586,7 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
     g.transit_drr=g.transit_revenue!==null && g.transit_revenue>0 && matchedAd!==null
       ?matchedAd/g.transit_revenue:null;
     g.discontinued=!!(g.master_code && /выведен|выводится/i.test(articleStatus.get(g.master_code)||""));
-    if(!periodApplied&&!adComplete&&g.performance_ad_expense)g.data_gaps.push("Часть расходов CPC ожидает сверки");
+    if(!adComplete&&g.performance_ad_expense)g.data_gaps.push("Часть расходов CPC ожидает сверки");
     if(!g.master_code)g.data_gaps.push("Нет master_code");
     if(g.manager==="Не назначен")g.data_gaps.push("Не назначен КМ");
     // Missing rates are blockers only when at least one net FBO item
@@ -650,7 +666,7 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
     }
     if(row.allocated_seller_ppc!==0)
       row.details.push({type_id:"PPC_ALLOCATION",
-        name:periodApplied?"Реклама по отчёту Ozon за период":"Оплата за клик (распределено из общих начислений Seller API)",
+        name:"Реклама по SKU из API Ozon (перенос из общих начислений)",
         amount:row.allocated_seller_ppc,count:0,is_advertising:true});
     row.details.sort((a,b)=>Math.abs(b.amount)-Math.abs(a.amount));
     // No fee-type completeness gate: Ozon books sale, commission and
@@ -690,10 +706,10 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
     total_fbs_packing: round([...fbsPackingByOffer.values()].reduce((sum,v)=>sum+v.amount,0)),
     ledger_amount: fromKopecks(accounting.ledgerKopecks),
     allocated_amount: fromKopecks(accounting.directKopecks+allocatedPpcCents),
-    promotion_statement:periodApplied,
+    promotion_statement:false,
     unallocated_amount: fromKopecks(accounting.unallocatedKopecks-allocatedPpcCents),
-    ppc_allocated_to_skus:periodApplied?null:fromKopecks(allocatedPpcCents),
-    ppc_still_unallocated:periodApplied?null:fromKopecks(unallocatedSellerPpcCents-allocatedPpcCents),
+    ppc_allocated_to_skus:fromKopecks(allocatedPpcCents-orderCents),
+    ppc_still_unallocated:fromKopecks(unallocatedSellerPpcCents-allocatedPpcCents+orderCents),
     advertising: {
       financial_source: "ozon_seller_accruals",
       performance_role: "analytics_and_allocation_only",
@@ -708,12 +724,12 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
         ?round([...adByOffer.values()].reduce((a,b)=>a+b,0)):null,
       partial_performance_total:performanceTotal,
       performance_complete:adComplete,
-      discrepancy:round(Math.abs(fromKopecks(unallocatedSellerPpcCents))-performanceTotal),
+      discrepancy:round(Math.abs(fromKopecks(accounting.advertisingUnallocatedKopecks))-performanceTotal),
       reconciliation_status: accounting.unknownTypeOperations > 0
         ? "requires_type_review" : "not_checked_against_performance",
     },
-    ads_campaigns_total:(adTasksRes.data??[]).length,
-    ads_campaigns_complete:(adTasksRes.data??[]).filter(x=>x.status==="complete").length,
+    ads_campaigns_total:stats.total,
+    ads_campaigns_complete:stats.ready,
     ads_partial_spend:performanceTotal,
     ads_unmapped_spend:unmappedPerformance,
     ads_unmapped_skus:unmappedAdvertisingSkus.size,

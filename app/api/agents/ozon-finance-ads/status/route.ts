@@ -35,11 +35,15 @@ export async function GET(request:NextRequest){
   if(jobs.error)throw jobs.error;
   if(control.error)throw control.error;
   const ids=(jobs.data??[]).map(j=>j.id);
-  const stats=ids.length?await db.from('ozon_finance_ad_campaign_tasks')
-   .select('job_id,status,metrics_ready').in('job_id',ids).lte('day',to).gte('date_to',from).limit(5000):
-   {data:[],error:null};
-  if(stats.error)throw stats.error;
-  const tasks=stats.data??[];
+  const tasks:{job_id:number;status:string;metrics_ready:boolean}[]=[];
+  for(let start=0;ids.length;start+=1000){
+   const stats=await db.from('ozon_finance_ad_campaign_tasks')
+    .select('job_id,status,metrics_ready').in('job_id',ids).lte('day',to).gte('date_to',from)
+    .order('id').range(start,start+999);
+   if(stats.error)throw stats.error;
+   tasks.push(...stats.data);
+   if(stats.data.length<1000)break;
+  }
   const loaded=tasks.filter(t=>t.status==='complete'&&t.metrics_ready).length;
   const total=tasks.length;
   const pendingDays=(jobs.data??[]).filter(j=>j.status!=='complete'&&

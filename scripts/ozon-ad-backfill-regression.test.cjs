@@ -469,3 +469,15 @@ testMoney("daily CPC requires exact per-campaign SKU sums including sales-only c
  assert.equal(check([...rows,["10004",0]]),false);
  raw.push(raw[0]);assert.equal(check(rows,await get()),false);
 });
+
+testMoney("Ozon CPC reads archived campaigns beyond first page and rejects repeated cursors",async()=>{
+ const src=fs.readFileSync('app/api/agents/ozon-finance-ads-daily/worker.ts','utf8');
+ const code=ts.transpileModule(src.slice(src.indexOf('const isId='),src.indexOf('async function discoverCampaigns(')),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+ const mod={};new Function('exports',code)(mod);
+ const rows=Array.from({length:1505},(_,i)=>({campaignId:String(10000+i),state:'ARCHIVED',paymentType:'CPC',advObjectType:'SKU'}));
+ assert.equal(mod.campaignIdsFromReport({rows}).length,1505);
+ const callback=async path=>Response.json(path.includes('pageToken=')?{rows:[{campaignId:'12346',expense:4,sales:0}]}:{nextPageToken:'two',rows:[{campaignId:'12345',expense:1,sales:0}]});
+ const full=await dailyMoneySelection(scopedDay,callback);
+ assert.deepEqual(full.ids,['12345','12346']);
+ assert.equal(await dailyMoneySelection(scopedDay,()=>callback('')),null);
+});
