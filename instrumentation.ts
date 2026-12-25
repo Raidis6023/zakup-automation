@@ -2,6 +2,10 @@ import type { Instrumentation } from "next";
 import { usageDirectory } from "./lib/usage/directory";
 
 export async function register() {
+  if(process.env.NEXT_RUNTIME==="nodejs" && process.env.NODE_ENV==="production" && process.env.PANDA_SCHEDULER_STATUS_FILE){
+    const refresh=()=>void import("./lib/procurement/refresh").then(m=>m.refreshDemand()).catch(()=>console.warn("Demand refresh failed"));
+    setInterval(refresh,60000).unref();
+  }
   if (process.env.NEXT_RUNTIME !== "nodejs" || process.env.NODE_ENV !== "production" ||
       process.env.PANDA_USAGE_DISABLED === "1" ||
       (!process.env.PANDA_SCHEDULER_STATUS_FILE && !usageDirectory())) return;

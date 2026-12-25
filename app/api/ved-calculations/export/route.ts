@@ -13,7 +13,7 @@ type Stored={
 };
 export async function POST(request:Request){
  try{
-  const {admin}=await requireVedAccess();
+  const {admin}=await requireVedAccess(true);
   const body=await request.json() as {ids?:unknown};
   if(!Array.isArray(body.ids)||body.ids.length<1||body.ids.length>30||
    body.ids.some(id=>typeof id!=="string"||!UUID.test(id))||

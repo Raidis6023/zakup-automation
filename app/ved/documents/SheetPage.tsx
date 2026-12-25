@@ -1,14 +1,16 @@
 "use client";
 
-import { useEffect, useRef, useMemo } from "react";
+import type {Point} from "./Spreadsheet";
+import { useState,useEffect, useRef, useMemo } from "react";
 import type { Sheet, Layout } from "./workbook-layout";
 import s from "./drive.module.css";
 
-function column(index: number): string {
+export function column(index: number): string {
   return (index >= 26 ? column(Math.floor(index / 26) - 1) : "") + String.fromCharCode(65 + (index % 26));
 }
 
-function Photo({ photo, offset }: { photo: Layout["pictures"][number]; offset: number }) {
+export function Photo({ photo, offset,card }: {card?:boolean; photo: Layout["pictures"][number]; offset: number }) {
+  const modal=useRef<HTMLDialogElement>(null);
   const ref = useRef<HTMLImageElement>(null);
   const { blob, left, top, width, height } = photo;
   useEffect(() => {
@@ -19,15 +21,20 @@ function Photo({ photo, offset }: { photo: Layout["pictures"][number]; offset: n
   }, [blob]);
   // Embedded workbook images stay local and never pass through Next's image proxy.
   return (
-    // eslint-disable-next-line @next/next/no-img-element
+    <>
+    {/* eslint-disable-next-line @next/next/no-img-element */}
     <img
       ref={ref}
       alt="Изображение на листе"
       loading="lazy"
       decoding="async"
       className={s.photo}
-      style={{ left, top: top - offset, width, height }}
+      onClick={()=>{const img=modal.current!.querySelector("img")!;img.src=ref.current!.src;modal.current!.showModal()}}
+      style={card?{width:"100%",height:180,objectFit:"contain",cursor:"zoom-in"}:{ left, top: top - offset, width, height,pointerEvents:"auto",cursor:"zoom-in" }}
     />
+    <dialog className={s.photoZoom} ref={modal} onClick={()=>modal.current?.close()} onCancel={e=>e.stopPropagation()}>
+      <img alt="Увеличенная фотография"/>
+    </dialog></>
   );
 }
 
@@ -49,8 +56,19 @@ function plainLayout(rows: string[][]): Layout {
 
 // Use a separate drawing plane and div-based grid. Shared PANDA table selectors
 // must not recolor cells, override their heights or add padding to the sheet.
-export default function SheetPage({ sheet, start, zoom }: { sheet: Sheet; start: number; zoom: number }) {
-  const { x, y, pictures, styles, merges } = useMemo(() => sheet.layout ?? plainLayout(sheet.rows), [sheet]);
+export default function SheetPage({ sheet, start, zoom,a,b,choose,freeze }: { a:Point;b:Point;freeze:Point;choose:(p:Point,extend:boolean)=>void;sheet: Sheet; start: number; zoom: number }) {
+  const scroller=useRef<HTMLDivElement>(null);
+  const [size,resize]=useState([0,0]);
+  useEffect(()=>{const o=new ResizeObserver(([e])=>resize([e.contentRect.width,e.contentRect.height]));o.observe(scroller.current!);return ()=>o.disconnect()},[]);
+  useEffect(()=>{scroller.current?.querySelector<HTMLElement>('[data-point="'+a.join("-")+'"]')?.scrollIntoView({block:"nearest",inline:"nearest"})},[a]);
+  const { x, y, pictures, styles, merges } = useMemo(()=>{
+    const layout=sheet.layout??plainLayout(sheet.rows),x=[...layout.x],y=[...layout.y];
+    while(x.at(-1)!<size[0]/zoom-40)x.push(x.at(-1)!+76);
+    while(y.at(-1)!<size[1]/zoom-23)y.push(y.at(-1)!+22);
+    return {...layout,x,y};
+  },[sheet,size,zoom]);
+  const originalCols=(sheet.layout?.x.length??1)-1;
+  const between=(n:number,k:number)=>n>=Math.min(a[k],b[k])&&n<=Math.max(a[k],b[k]);
   const cols = x.length - 1,
     rows = y.length - 1,
     end = Math.min(start + 100, rows);
@@ -58,7 +76,8 @@ export default function SheetPage({ sheet, start, zoom }: { sheet: Sheet; start:
   const width = Math.max(x[cols], ...pictures.map((p) => p.left + p.width));
   const height = (end === rows ? Math.max(y[end], ...pictures.map((p) => p.top + p.height)) : y[end]) - top;
   const columns = Array.from({ length: cols }, (_, j) => j).filter((j) => x[j + 1] > x[j]);
-  const visibleRows = Array.from({ length: end - start }, (_, i) => i + start).filter((i) => y[i + 1] > y[i]);
+  const pinned=Math.min(start,freeze[0]);
+  const visibleRows = [...Array.from({length:pinned},(_,i)=>i),...Array.from({ length: end - start }, (_, i) => i + start)].filter((i) => y[i + 1] > y[i]);
   const covered = new Set<number>();
   const spans = new Map<number, { w: number; h: number; source: number }>();
   for (const merge of merges) {
@@ -74,25 +93,31 @@ export default function SheetPage({ sheet, start, zoom }: { sheet: Sheet; start:
     }
   }
   return (
-    <div className={s.sheet} tabIndex={0} aria-label={sheet.name}>
+    <div ref={scroller} className={s.sheet}
+      onScroll={e=>{const el=e.currentTarget;el.style.setProperty("--dx",el.scrollLeft/zoom+"px");el.style.setProperty("--dy",el.scrollTop/zoom+"px")}}
+      onKeyDown={e=>{
+        if(!["ArrowUp","ArrowDown","ArrowRight","ArrowLeft"].includes(e.key))return;
+        e.preventDefault();
+        choose([Math.max(start,Math.min(end-1,b[0]+Number(e.key==="ArrowDown")-Number(e.key==="ArrowUp"))),Math.max(0,Math.min(cols-1,b[1]+Number(e.key==="ArrowRight")-Number(e.key==="ArrowLeft")))],e.shiftKey)
+      }} tabIndex={0} aria-label={sheet.name}>
       <div className={s.plane} role="table" aria-label={sheet.name} style={{ width: width + 40, zoom }}>
         <div className={s.letters} role="row">
           <div role="columnheader" className={s.corner} />
           {columns.map((j) => (
-            <div role="columnheader" key={j} style={{ width: x[j + 1] - x[j] }}>
+            <div role="columnheader" key={j} data-selected={between(j,1)} style={{ width: x[j + 1] - x[j],...(j<freeze[1]?{transform:"translateX(var(--dx,0px))",zIndex:1}:{}) }}>
               {column(j)}
             </div>
           ))}
         </div>
-        <div className={s.surface} style={{ height }}>
+        <div className={s.surface} style={{ height:height+y[pinned] }}>
           <div className={s.numbers}>
             {visibleRows.map((i) => (
-              <div role="rowheader" key={i} style={{ height: y[i + 1] - y[i] }}>
+              <div role="rowheader" key={i} data-selected={between(i,0)} style={{ height: y[i + 1] - y[i],...(i<freeze[0]?{position:"relative",transform:"translateY(var(--dy,0px))",zIndex:1}:{}) }}>
                 {i + 1}
               </div>
             ))}
           </div>
-          <div className={s.cells} style={{ width, height }}>
+          <div className={s.cells} style={{ width, height:height+y[pinned] }}>
             {visibleRows.map((i) => (
               <div role="row" key={i}>
                 {columns.map((j) => {
@@ -105,12 +130,16 @@ export default function SheetPage({ sheet, start, zoom }: { sheet: Sheet; start:
                       key={j}
                       role="cell"
                       className={s.cell}
+                      data-point={i+"-"+j} data-selected={between(i,0)&&between(j,1)}
+                      onMouseDown={e=>{if(e.button===0){e.preventDefault();scroller.current?.focus({preventScroll:true});choose([i,j],e.shiftKey)}}}
+                      onMouseEnter={e=>{if(e.buttons===1)choose([i,j],true)}}
                       style={{
                         left: x[j],
-                        top: y[i] - top,
+                        top:i<start?y[i]:y[i]-top+y[pinned],
                         width: span?.w ?? x[j + 1] - x[j],
                         height: span?.h ?? y[i + 1] - y[i],
-                        ...styles[source * cols + j],
+                        ...(j<originalCols?styles[source * originalCols + j]:{}),
+                        ...(i<freeze[0]||j<freeze[1]?{zIndex:1+Number(i<freeze[0]&&j<freeze[1]),transform:"translate("+(j<freeze[1]?"var(--dx,0px)":"0px")+","+(i<freeze[0]?"var(--dy,0px)":"0px")+")"}:{}),
                       }}
                     >
                       {sheet.rows[source]?.[j]}
@@ -121,7 +150,7 @@ export default function SheetPage({ sheet, start, zoom }: { sheet: Sheet; start:
             ))}
             {pictures.map(
               (p, i) =>
-                p.top < top + height && p.top + p.height > top && <Photo key={i} photo={p} offset={top} />,
+                p.top < top + height && p.top + p.height > top && <Photo key={i} photo={p} offset={top-y[pinned]} />,
             )}
           </div>
         </div>

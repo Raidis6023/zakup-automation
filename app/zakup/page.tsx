@@ -6,7 +6,9 @@ import { ChinaPlanningUnavailable, procurementDay, readChinaPlanProducts } from 
 import { recommendDispatch } from "@/lib/procurement/china-plan";
 import ZakupLegacyPage from "./ZakupLegacyPage";
 import ChinaTransportPlanClient from "./ChinaTransportPlanClient";
-import ZakupCalculateButton from "./ZakupCalculateButton";
+import { refreshDemand } from "@/lib/procurement/refresh";
+import { readProcurementStockSources } from "@/lib/procurement/reference-data";
+import {notFound} from "next/navigation";
 import ZakupCalculationInfo from "./ZakupCalculationInfo";
 import ZakupProductsSectionClient from "./ZakupProductsSectionClient";
 import ZakupProductsTableClient, { type ZakupTableItem } from "./ZakupProductsTableClient";
@@ -33,31 +35,48 @@ function stamp(value?: string) {
 
 export default async function ZakupPage() {
   const purchase=level(await workScope(),"purchase");
+  if(!purchase)notFound();
+  const refresh=await refreshDemand();
+  const {sources}=await readProcurementStockSources();
   const { data, error } = await createAdminClient().rpc("get_china_dashboard");
   const dashboard = data as { run: Run | null; items: ZakupTableItem[] } | null;
   const run = dashboard?.run;
-  const items = dashboard?.items ?? [];
+  let items = dashboard?.items ?? [];
   const today = procurementDay();
   let plans: ReturnType<typeof recommendDispatch> = { best: null, current: [], future: [], split: null };
   let products: Awaited<ReturnType<typeof readChinaPlanProducts>> = [];
   let problem = error ? "Не удалось загрузить расчёт закупа" : "";
-  if (!run && !problem) {
-    const probe = await createAdminClient().rpc("get_china_transport_plan_inputs", { p_run_id: null });
-    if (probe.error?.code === "PGRST202" || probe.error?.code === "42883") return <ZakupLegacyPage />;
+  const yesterday=new Date(Date.parse(today)-86400000).toISOString().slice(0,10);
+  let live=!run||refresh==="failed"||refresh==="busy"||!run.sales_date_to||run.sales_date_to<yesterday;
+  if(run&&!live){
+    try{
+      products=await readChinaPlanProducts(run.id,items);
+      plans=recommendDispatch(today,products);
+    }catch{live=true}
   }
-  if (run && !problem) {
-    try {
-      products = await readChinaPlanProducts(run.id, items);
-      plans = recommendDispatch(today, products);
-    } catch (issue) {
-      if (issue instanceof ChinaPlanningUnavailable) return <ZakupLegacyPage />;
-      console.error("[ZAKUP_TRANSPORT_INPUTS]", issue);
-      problem = run.sales_date_to && run.sales_date_to.slice(0,10) < new Date(Date.parse(today) - 4*86400000).toISOString().slice(0,10)
-        ? "Сохранённый расчёт устарел. Обновите потребность после выгрузки продаж."
-        : "Транспортный прогноз недоступен. Проверьте источники продаж и пересчитайте потребность.";
+  if(live){
+    try{
+      const result=await createAdminClient().rpc("proc_available_plan_inputs",{p_run_id:run?.id??null});
+      if(result.error||!result.data)throw Error("Нет оперативных данных");
+      const current=Object.values(result.data) as ZakupTableItem[];
+      products=await readChinaPlanProducts(run?.id??null,current,true,result.data);
+      plans=recommendDispatch(today,products);
+      const included=new Set(products.map(p=>p.id));
+      items=current.filter(row=>included.has(row.calculation_item_id)).map(row=>({...row,avg_sales_per_day:Number(row.sales_28_days??0)/28}));
+      problem="Расчёт по доступным источникам. Проверьте полноту продаж за 28 дней.";
+    }catch{
+      if(run){
+        try{products=await readChinaPlanProducts(run.id,items);plans=recommendDispatch(today,products);live=false}
+        catch(issue){if(issue instanceof ChinaPlanningUnavailable)return <ZakupLegacyPage/>}
+      }
+      problem="Не удалось проверить актуальность источников";
     }
   }
+  if(live)for(const source of sources)source.used=source.date;
+  const notes=sources.flatMap(v=>v.error||!v.used?[v.name+" · нет подтверждённых остатков"]:v.used.slice(0,10)<yesterday||v.date!==v.used?[v.name+" · учтены остатки на "+stamp(v.used)]:[]);
 
+  if(!live&&(!run?.sales_date_to||run.sales_date_to<yesterday))notes.push("Продажи доступны по "+stamp(run?.sales_date_to));
+  if(problem)notes.push(problem);
   const productsById = new Map(products.map(product => [product.id, product]));
   const stockItems = items.map(item => {
     const current = productsById.get(item.calculation_item_id);
@@ -71,17 +90,21 @@ export default async function ZakupPage() {
   return <main className="page zakup-reference-page china-transport-page">
     <div className="container">
       <PageHeader variant="zakup" title="Китай — расчёт потребности" />
-      {problem && <p role="alert" className="china-plan-panel">{problem}</p>}
+
       <div className="china-plan-workspace">
-        <ChinaTransportPlanClient key={run?.id ?? "new"} today={today} runId={run?.id ?? null} plans={plans}
+        <ChinaTransportPlanClient notes={notes} key={run?.id ?? "new"} today={today} runId={run?.id ?? null} plans={plans}
         calculation={<>
           <div className="zakup-v2-action-controls">
             <ZakupCalculationInfo />
-            {purchase>=2 && <ZakupCalculateButton />}
+
           </div>
           <div className="china-plan-freshness">
-            <strong>Последний расчёт: {stamp(run?.calculated_at)}</strong>
-            <span>Продажи: {stamp(run?.sales_date_from)} – {stamp(run?.sales_date_to)}</span>
+            <strong>Последний расчёт: {stamp(live?new Date().toISOString():run?.calculated_at)}</strong>
+            <span>Продажи: {stamp(live?new Date(Date.parse(today)-28*86400000).toISOString().slice(0,10):run?.sales_date_from)} – {stamp(live?yesterday:run?.sales_date_to)}</span>
+            <details><summary style={{cursor:"pointer"}}>Источники данных{notes.length?" · замечаний "+notes.length:""}</summary>
+              {sources.map(v=><div key={v.name}>{v.name} · {stamp(v.used)}</div>)}
+              {notes.map(n=><div key={n}>{n}</div>)}
+            </details>
           </div>
         </>}
         />

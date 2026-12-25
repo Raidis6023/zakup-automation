@@ -6,7 +6,7 @@ import ButtonLink from "@/app/ui/ButtonLink";
 import { extension, sizeLabel, type Item } from "@/lib/ved-documents/model";
 import type { Parsed, Sheet } from "./office.worker";
 import { PawIcon, Icon, type Glyph } from "./Icons";
-import SheetPage from "./SheetPage";
+import Spreadsheet from "./Spreadsheet";
 import s from "./drive.module.css";
 
 function Tool({
@@ -48,21 +48,38 @@ function PdfPage({
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [error, setError] = useState(false);
-  const [ready, setReady] = useState(!mini);
+  const [ready,setReady]=useState(false);
+  const layer=useRef<HTMLDivElement>(null);
+  const [aspect,setAspect]=useState(1/1.414);
+  useEffect(()=>{
+    if(mini||!layer.current)return;
+    const node=layer.current;
+    let live=true,task:import("pdfjs-dist").TextLayer|undefined;
+    void pdf.getPage(num).then(async p=>{
+      if(!live)return;
+      const base=p.getViewport({scale:1});
+      setAspect(base.width/base.height);
+      const viewport=p.getViewport({scale:width/base.width});
+      const {TextLayer}=await import("pdfjs-dist");
+      if(!live)return;
+      node.style.setProperty("--total-scale-factor",String(viewport.scale));
+      task=new TextLayer({container:node,viewport,textContentSource:p.streamTextContent()});
+      await task.render();
+    }).catch(()=>{if(live)node.replaceChildren()});
+    return ()=>{live=false;task?.cancel();node.replaceChildren()};
+  },[pdf,num,width,mini]);
   useEffect(() => {
-    if (!mini || !canvas.current) return;
+    if (!canvas.current) return;
     const obs = new IntersectionObserver((entries) => {
-      if (entries.some((e) => e.isIntersecting)) {
-        setReady(true);
-        obs.disconnect();
-      }
-    });
+      setReady(entries.some(e=>e.isIntersecting));
+    },{rootMargin:"700px"});
     obs.observe(canvas.current);
     return () => obs.disconnect();
   }, [mini]);
   useEffect(() => {
     const node = canvas.current;
-    if (!node || !width || !ready) return;
+    if (!node || !width) return;
+    if(!ready){node.width=0;node.height=0;return;}
     let live = true;
     let task: RenderTask | undefined;
     pdf
@@ -70,6 +87,7 @@ function PdfPage({
       .then(async (page) => {
         if (!live) return;
         const base = page.getViewport({ scale: 1 });
+        setAspect(base.width/base.height);
         const scale = Math.min(
           (width * (mini ? 1.25 : Math.min(2, window.devicePixelRatio || 1.5))) / base.width,
           Math.sqrt(14_000_000 / (base.width * base.height)),
@@ -91,58 +109,9 @@ function PdfPage({
   return error ? (
     <span>Не удалось показать страницу {num}</span>
   ) : (
-    <canvas ref={canvas} aria-label={"Страница " + num} style={{ width, height: "auto" }} />
-  );
-}
-
-function Spreadsheet({ sheets, zoom }: { sheets: Sheet[]; zoom: number }) {
-  const [tab, setTab] = useState(0);
-  const [start, setStart] = useState(0);
-  const sheet = sheets[tab],
-    total = sheet.layout ? sheet.layout.y.length - 1 : sheet.rows.length;
-  return (
-    <div className={s.book}>
-      <div className={s.tabs}>
-        {sheets.map((v, i) => (
-          <button
-            key={v.name}
-            aria-pressed={tab === i}
-            onClick={() => {
-              setTab(i);
-              setStart(0);
-            }}
-          >
-            {v.name}
-          </button>
-        ))}
-      </div>
-      {total > 100 && (
-        <div className={s.controls}>
-          <Tool
-            icon="prev"
-            label="Предыдущие строки"
-            disabled={!start}
-            onClick={() => setStart(start - 100)}
-          />
-          {start + 1}–{Math.min(total, start + 100)} из {total}
-          <Tool
-            icon="next"
-            label="Следующие строки"
-            disabled={start + 100 >= total}
-            onClick={() => setStart(start + 100)}
-          />
-        </div>
-      )}
-      {sheet.simplified && (
-        <small role="status">
-          Упрощённый просмотр. Для просмотра исходного оформления и рисунков скачайте файл.
-        </small>
-      )}
-      {total ? (
-        <SheetPage key={tab + "-" + start} sheet={sheet} start={start} zoom={zoom} />
-      ) : (
-        <p>Лист пуст</p>
-      )}
+    <div className={s.pdfPage} data-page={mini?undefined:num} style={{width,aspectRatio:aspect}}>
+      <canvas ref={canvas} aria-label={"Страница "+num} style={{width:"100%",height:"100%"}}/>
+      {!mini&&<div ref={layer} className={s.pdfText}/>}
     </div>
   );
 }
@@ -222,13 +191,16 @@ export default function Viewer({ item, path, files, open, go, close, fileUrl }: 
   const ext = extension(item.name),
     url = fileUrl(item.id);
   const total = pdf?.numPages ?? 1;
-  const naturalWidth = word?.width ?? 780;
+  const [pdfWidth,setPdfWidth]=useState(780);
+  const naturalWidth=word?.width??(pdf?pdfWidth:780);
+  const memory="panda.pdf."+item.id;
+  const drag=useRef<{x:number;y:number;left:number;top:number}|null>(null);
   const width =
     typeof zoom === "number"
       ? zoom * naturalWidth
       : zoom === "fit"
         ? Math.min(area.w, area.h / ratio)
-        : word
+        : word||pdf
           ? area.w
           : Math.min(area.w, 1220);
   const scale = width / naturalWidth;
@@ -256,13 +228,13 @@ export default function Viewer({ item, path, files, open, go, close, fileUrl }: 
   }, []);
   useEffect(() => {
     let live = true;
-    stage.current?.scrollTo(0, 0);
+    if(!pdf)stage.current?.scrollTo(0,0);
     if (pdf)
       void pdf
         .getPage(page)
         .then((p) => {
           const v = p.getViewport({ scale: 1 });
-          if (live) setRatio(v.height / v.width);
+          if(live){setRatio(v.height/v.width);setPdfWidth(v.width*96/72)}
         })
         .catch(() => {});
     return () => {
@@ -329,7 +301,18 @@ export default function Viewer({ item, path, files, open, go, close, fileUrl }: 
               timer = window.setTimeout(failed, 30000);
             }),
           ]).finally(() => window.clearTimeout(timer));
-          if (!ctl.signal.aborted) setPdf(result);
+          if (!ctl.signal.aborted){
+            const v=(await result.getPage(1)).getViewport({scale:1});
+            if(ctl.signal.aborted)return;
+            setPdfWidth(v.width*96/72);setRatio(v.height/v.width);
+            if(v.width>v.height)setSide(false);
+            try{
+              const saved=JSON.parse(localStorage.getItem(memory)??"null");
+              if(saved?.zoom==="width"||saved?.zoom==="fit"||Number.isFinite(saved?.zoom)&&saved.zoom>=.25&&saved.zoom<=5)setZoom(saved.zoom);
+              if(Number.isInteger(saved?.page)&&saved.page>0&&saved.page<=result.numPages)setPage(saved.page);
+            }catch{}
+            setPdf(result);
+          }
         } catch {
           stopPdf?.();
           stopPdf = undefined;
@@ -377,7 +360,41 @@ export default function Viewer({ item, path, files, open, go, close, fileUrl }: 
       if (tmp) URL.revokeObjectURL(tmp);
     };
   }, [ext, item.size, url]);
+  useEffect(()=>{
+    if(!pdf)return;
+    try{if(!item.id.startsWith("preview-"))localStorage.setItem(memory,JSON.stringify({page,zoom}))}catch{}
+  },[pdf,page,zoom,memory]);
+  useEffect(()=>{
+    if(!pdf||!stage.current)return;
+    const el=stage.current;
+    const pages=Array.from(el.querySelectorAll<HTMLElement>("[data-page]"));
+    const scroll=()=>{
+      const y=el.getBoundingClientRect().top+el.clientHeight*.35;
+      const active=pages.find(p=>p.getBoundingClientRect().bottom>=y);
+      if(active)setPage(Number(active.dataset.page));
+    };
+    const wheel=(e:WheelEvent)=>{
+      if(!e.ctrlKey)return;
+      e.preventDefault();
+      const before=el.scrollTop+e.clientY-el.getBoundingClientRect().top;
+      const next=Math.min(5,Math.max(.25,scale*(e.deltaY<0?1.12:1/1.12)));
+      setZoom(next);
+      requestAnimationFrame(()=>{el.scrollTop+=before*(next/scale-1)});
+    };
+    el.addEventListener("scroll",scroll);
+    el.addEventListener("wheel",wheel,{passive:false});
+    return ()=>{el.removeEventListener("scroll",scroll);el.removeEventListener("wheel",wheel)};
+  },[pdf,scale]);
+  useEffect(()=>{
+    if(!pdf)return;
+    const el=stage.current!;
+    const target=el.querySelector<HTMLElement>('[data-page="'+page+'"]');
+    if(target&&page>1)el.scrollTop+=target.getBoundingClientRect().top-el.getBoundingClientRect().top-12;
+  },[pdf]);
   function turn(n: number) {
+    const el=stage.current!;
+    const target=el.querySelector<HTMLElement>('[data-page="'+n+'"]');
+    if(target)el.scrollTop+=target.getBoundingClientRect().top-el.getBoundingClientRect().top-12;
     setPage(Math.min(Math.max(1, n), total));
     if (window.innerWidth < 700) setSide(false);
   }
@@ -402,6 +419,7 @@ export default function Viewer({ item, path, files, open, go, close, fileUrl }: 
         close();
       }}
       onKeyDown={(e) => {
+        if(!pdf||e.target instanceof HTMLInputElement)return;
         if (e.key === "ArrowLeft") turn(page - 1);
         if (e.key === "ArrowRight") turn(page + 1);
       }}
@@ -469,8 +487,8 @@ export default function Viewer({ item, path, files, open, go, close, fileUrl }: 
                 <Tool
                   icon="plus"
                   label="Увеличить"
-                  disabled={(sheets ? sheetZoom : scale) >= 3}
-                  onClick={() => setZoom(Math.min(3, (sheets ? sheetZoom : scale) + 0.15))}
+                  disabled={(sheets ? sheetZoom : scale) >= (pdf?5:3)}
+                  onClick={() => setZoom(Math.min(pdf?5:3, (sheets ? sheetZoom : scale) + 0.15))}
                 />
                 <Tool
                   icon="width"
@@ -478,6 +496,7 @@ export default function Viewer({ item, path, files, open, go, close, fileUrl }: 
                   active={zoom === "width"}
                   onClick={() => setZoom("width")}
                 />
+                {pdf&&<button type="button" title="Фактический размер" onClick={()=>setZoom(1)}>100%</button>}
                 {(pdf || image) && (
                   <Tool icon="fit" label="Целиком" active={zoom === "fit"} onClick={() => setZoom("fit")} />
                 )}
@@ -525,7 +544,14 @@ export default function Viewer({ item, path, files, open, go, close, fileUrl }: 
               ))}
             </div>
           )}
-          <div className={s.stage} ref={stage}>
+          <div className={s.stage} ref={stage}
+            onPointerDown={e=>{
+              if(!pdf||e.pointerType!=="mouse"||e.button!==0||((e.target as HTMLElement).closest("span")&&!e.altKey))return;
+              const el=e.currentTarget;drag.current={x:e.clientX,y:e.clientY,left:el.scrollLeft,top:el.scrollTop};
+              el.setPointerCapture(e.pointerId);
+            }}
+            onPointerMove={e=>{const d=drag.current;if(d&&e.buttons===1)e.currentTarget.scrollTo(d.left+d.x-e.clientX,d.top+d.y-e.clientY)}}
+            onLostPointerCapture={()=>{drag.current=null}}>
             {problem ? (
               <div role="alert" className={s.blank}>
                 <PawIcon item={item} size={54} />
@@ -538,11 +564,13 @@ export default function Viewer({ item, path, files, open, go, close, fileUrl }: 
               <p role="status">Открываем документ…</p>
             ) : native ? (
               <iframe title={item.name} src={native} />
+            ) : pdf ? (
+              <div style={{width,margin:"auto"}}>{Array.from({length:total},(_,i)=><PdfPage key={i} pdf={pdf} num={i+1} width={width}/>)}</div>
             ) : sheets ? (
-              <Spreadsheet sheets={sheets} zoom={sheetZoom} />
+              <Spreadsheet fileId={item.id} sheets={sheets} zoom={sheetZoom} />
             ) : (
               <div className={s.paper} style={{ width, height: word ? area.h : undefined }}>
-                {pdf && <PdfPage key={page} pdf={pdf} num={page} width={width} />}
+
                 {image && (
                   // Local object URLs must stay in this browser.
                   // eslint-disable-next-line @next/next/no-img-element

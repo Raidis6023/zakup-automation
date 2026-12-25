@@ -1,5 +1,7 @@
 "use client";
 
+import {useRouter} from "next/navigation";
+import {useConfirmAction} from "../ui/ConfirmAction";
 import { level } from "@/lib/workspace/policy";
 import { useWork } from "../WorkAccess";
 import { displayNumber, exactNumber, exactSurplus } from "@/lib/number-display";
@@ -16,13 +18,16 @@ const volume = (value: number) => displayNumber(value, "shipmentVolume", "", { c
 const number = (value: number) => displayNumber(value, "count");
 const dateLabel = (today: string, day: number) => dateAt(today, day).split("-").reverse().join(".");
 
-export default function ChinaTransportPlanClient({ today, runId, plans, calculation }: {
-  calculation: ReactNode;
+export default function ChinaTransportPlanClient({ today, runId, plans, calculation, notes=[] }: {
+  notes?: string[]; calculation: ReactNode;
   today: string;
   runId: string | null;
   plans: { best: Dispatch | null; current: Dispatch[]; future: Dispatch[]; split: Dispatch | null };
 }) {
-  const canOrder=level(useWork(),"purchase")===3;
+  const ask=useConfirmAction();
+  const scope=useWork(),router=useRouter();
+  const canOrder=scope.role==="analyst"&&level(scope,"purchase")===3;
+  useEffect(()=>{const tick=()=>{if(!document.hidden)router.refresh()};const timer=setInterval(tick,90000);window.addEventListener("focus",tick);return ()=>{clearInterval(timer);window.removeEventListener("focus",tick)}},[router]);
   const [picked, setPicked] = useState(plans.best?.vehicle.id ?? vehicles[0].id);
   const [only, setOnly] = useState("open");
   const [query, setQuery] = useState("");
@@ -73,12 +78,12 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
   return <>
     <div className="china-plan-actions">
       {calculation}
-      <Button type="button" data-usage="proc.draft" disabled={!canOrder || pending || blocked} onClick={() => openDraft({
+      {canOrder&&<Button type="button" data-usage="proc.draft" disabled={!canOrder || pending || blocked || (!runId&&selectedLines.length>0)} onClick={async() => {if(!notes.length||await ask("Проверить источники",notes.join("\n")+"\nСформировать заказ по доступным данным?"))openDraft({
         runId, vehicleId: picked,
         items: selectedLines.map(line => ({ calculationItemId: line.product.id, cartons: getCartons(line) })),
-      })}>
+      })}}>
         {pending ? "Открываем черновик…" : "Сформировать заказ по расчёту"}
-      </Button>
+      </Button>}
     </div>
     {error && <p role="alert" className="china-plan-notice">{error}</p>}
     <section className="china-plan-panel china-plan-transport">
@@ -144,7 +149,7 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
           </div>
         </div>
       </div>
-      {!selected ? <p>Для отображения потребности нужен актуальный расчёт.</p> :
+      {!selected ? <p>Ожидаем исходные данные для первого расчёта.</p> :
         visible.length === 0 ? <p>Нет позиций по выбранному фильтру</p> :
         <div className="china-plan-scroll china-plan-demand-scroll" tabIndex={0} role="region" aria-label="Таблица потребности в закупке">
         <table className="china-plan-table china-plan-demand" aria-label="Потребность в закупке">
@@ -154,7 +159,8 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
           <tbody>{visible.map(line => {
             const { product, firstGap, dueDay } = line;
             const key = picked + ":" + product.id;
-            const canEdit = canOrder && product.cartonM3 > 0 && product.cartonUnits > 0 && product.cartonKg > 0 && line.need > 0;
+            const complete = product.cartonM3 > 0 && product.cartonUnits > 0 && product.cartonKg > 0 && line.need > 0;
+            const canEdit=canOrder&&complete;
             const cartons = getCartons(line);
             const recentChange = line.recentRate - line.rate;
             const showRecentChange = line.rate > 0 && Math.abs(recentChange) >= Math.max(3 / 7, line.rate * 0.3);
@@ -173,7 +179,7 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
                     {displayNumber(change,"change","%",{ratio:true,signed:true})}
                   </small>}
                 </td>
-                <td>{number(product.stock)} / {number(product.arrivals.reduce((sum, entry) => sum + entry.units, 0))}
+                <td>{notes.length>0&&<small title={notes.join(" · ")}>ⓘ По доступным данным</small>}{number(product.stock)} / {number(product.arrivals.reduce((sum, entry) => sum + entry.units, 0))}
                   {product.arrivals.map((entry, index) => <small key={index}>
                     {number(entry.units)} шт.{entry.orderId && <> (<Link className="china-plan-arrival-link" href={"/ved/orders/" + entry.orderId}>{entry.orderNumber?.trim() || "Заказ"}</Link>)</>}
                   </small>)}
@@ -189,12 +195,12 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
                     const value = Number(event.target.value);
                     if (Number.isInteger(value) && value >= 0 && value <= Math.ceil(line.need / product.cartonUnits))
                       setQuantities(current => ({ ...current, [key]: value }));
-                  }} /> : (line.need
+                  }} /> : complete?number(cartons):(line.need
                     ? <Link className="china-plan-carton-link"
                         href={"/zakup/reference?edit=" + encodeURIComponent(product.enot)}
                         aria-label={missingCarton + " для " + product.article + ". Открыть карточку упаковки"}>{missingCarton}</Link>
                     : "—")}</td>
-                <td title={canEdit ? exactNumber(cartons * product.cartonM3) : undefined}>{canEdit ? displayNumber(cartons * product.cartonM3, "shipmentVolume") : "—"}</td>
+                <td title={complete ? exactNumber(cartons * product.cartonM3) : undefined}>{complete ? displayNumber(cartons * product.cartonM3, "shipmentVolume") : "—"}</td>
               </tr>;
           })}</tbody>
         </table>

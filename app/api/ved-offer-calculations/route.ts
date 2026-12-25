@@ -20,7 +20,7 @@ const failure=(e:unknown)=>{
 };
 export async function GET(request:Request){
  try{
-  const {admin}=await requireVedAccess();
+  const {admin}=await requireVedAccess(true);
   const offerId=new URL(request.url).searchParams.get("offerId")||"";
   if(!uuid.test(offerId))return bad("Неверный идентификатор КП");
   const versionId=new URL(request.url).searchParams.get("versionId");

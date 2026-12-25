@@ -20,7 +20,7 @@ import ZakupDemandTableClient from "./ZakupDemandTableClient";
 import "./zakup-reference.css";
 import CreateVedDraftSubmitButton from "./CreateVedDraftSubmitButton";
 import ZakupCalculationInfo from "./ZakupLegacyCalculationInfo";
-import ZakupCalculateButton from "./ZakupCalculateButton";
+
 
 import "./zakup-layout-v2.css";
 
@@ -525,6 +525,7 @@ function getSelectedSkuCount(
 // ============================================================
 
 export default async function Home() {
+ const access=await (await import("@/lib/procurement/access")).readProcurementAccess();
 
   let dashboard:
     ChinaDashboard;
@@ -710,12 +711,11 @@ export default async function Home() {
               </div>
             </div>
             <div className="zakup-v2-action-controls">
-              <ZakupCalculateButton />
               <ZakupCalculationInfo rules={run} />
             </div>
           </section>
 
-          <section
+          {access?.canEdit&&<section
             className=
               "zakup-v2-order-strip"
           >
@@ -766,7 +766,7 @@ export default async function Home() {
               />
             </form>
 
-          </section>
+          </section>}
           </div>
 
           <section className="zakup-v2-result-grid zakup-v2-result-grid--single-row">

@@ -138,9 +138,9 @@ export default function VedRegistryTable({rows:initialRows,limited,canEdit}:{
        <strong>{latest?latest.date:"—"}</strong>
 
       </td>
-      <td><div className="ved-registry-row-actions"><Link className="ved-registry-open" href={linkTo(row,computed||latest)}>
+      <td><div className="ved-registry-row-actions">{canEdit||computed?<Link className="ved-registry-open" href={linkTo(row,computed||latest)}>
        {latest?"Открыть расчёт":"Рассчитать"}
-      </Link>
+      </Link>:<small>Ожидает расчёта ВЭД</small>}
       {canEdit&&<button className="ved-registry-trash" type="button" disabled={removing!==null} aria-label={"Убрать из реестра: "+(row.article||row.title)}
        onClick={()=>void hideRow(row)}><TrashIcon/></button>}
       </div></td>

@@ -6,7 +6,7 @@ import Button from "@/app/ui/Button";
 import ButtonLink from "@/app/ui/ButtonLink";
 import ProductDetailsDialog from "@/app/ui/ProductDetailsDialog";
 import { cartonVolume, packagingGaps, type Packaging, type PackagingProduct } from "@/lib/procurement/packaging";
-import { saveProcurementPackaging } from "./actions";
+import { packagingHistory, saveProcurementPackaging } from "./actions";
 
 const formatDate = new Intl.DateTimeFormat("ru-RU", {
   timeZone: "Asia/Krasnoyarsk", dateStyle: "short", timeStyle: "short",
@@ -29,6 +29,7 @@ function PackagingEditor({ row, canEdit, close, saved }: {
   close: () => void;
   saved: (product: PackagingProduct) => void;
 }) {
+  const [history,setHistory]=useState<Awaited<ReturnType<typeof packagingHistory>>>();
   const [input, setInput] = useState(() => Object.fromEntries(fields.map(([key]) => {
     const value = row[key];
     return [key, value && value > 0 ? String(key.endsWith("_mm") ? value / 10 : value) : ""];
@@ -73,6 +74,13 @@ function PackagingEditor({ row, canEdit, close, saved }: {
       {error && <p className="ws-notice ws-notice--warning" role="alert">{error}</p>}
       {canEdit && <Button disabled={pending} type="submit">{pending ? "Сохраняем…" : "Сохранить"}</Button>}
     </form>
+    {canEdit&&<details onToggle={e=>{if(e.currentTarget.open&&!history)void packagingHistory(row.id).then(setHistory).catch(()=>setError("История недоступна"))}}>
+      <summary>История упаковки</summary>
+      {history?.length===0&&"Изменений пока нет"}
+      {history?.map(h=><p key={h.id}><strong>{h.author} · {formatDate.format(new Date(h.changed_at))}</strong>
+      {fields.map(([k,label])=>{const show=(v:number|null)=>v==null?"—":(k.endsWith("_mm")?v/10:v).toLocaleString("ru",{maximumFractionDigits:9});
+      return h.previous[k]!==h.current_values[k]&&<span key={k} style={{display:"block"}}>{label} · {show(h.previous[k])} → {show(h.current_values[k])}</span>})}</p>)}
+    </details>}
   </ProductDetailsDialog>;
 }
 
@@ -95,8 +103,22 @@ export default function PackagingCatalog({ rows, canEdit, hasUpdateDate, initial
   const [notice, setNotice] = useState(false);
   const catalog = useMemo(() => rows.map(row => updated[row.id] ?? row), [rows, updated]);
   const term = query.trim().toLocaleLowerCase("ru");
+  const [sort,setSort]=useState<{field:keyof PackagingProduct,dir:number}>({field:"master_code",dir:1});
+  const heading=(field:keyof PackagingProduct,label:string)=><th aria-sort={sort.field===field?(sort.dir===1?"ascending":"descending"):"none"}><button className="packaging-sort" onClick={()=>setSort({field,dir:sort.field===field?-sort.dir:1})}>{label}{sort.field===field?(sort.dir===1?" ↑":" ↓"):""}</button></th>;
   const visible = catalog.filter(row => (!missing || packagingGaps(row).length > 0) &&
-    (!term || [row.master_code, row.offer_id, row.name ?? ""].some(value => value.toLocaleLowerCase("ru").includes(term))));
+    (!term || [row.master_code, row.offer_id, row.name ?? ""].some(value => value.toLocaleLowerCase("ru").includes(term)))).sort((a,b)=>{
+    const x=a[sort.field],y=b[sort.field];
+    return sort.dir*(typeof x==="number"&&typeof y==="number"?x-y:String(x??"").localeCompare(String(y??""),"ru",{numeric:true}));
+  });
+  async function download(){
+    try{
+      const lib=await import("xlsx");
+      const book=lib.utils.book_new();
+      const grid=lib.utils.aoa_to_sheet([["ЕНОТ","Артикул","Товар",...fields.map(f=>f[1]),"Что заполнить"],...visible.map(row=>[row.master_code,row.offer_id,row.name,...fields.map(([k])=>k.endsWith("_mm")&&row[k]!=null?row[k]/10:row[k]),packagingGaps(row).join(", ")])]);
+      lib.utils.book_append_sheet(book,grid,"Упаковка");lib.writeFile(book,"Справочник закупа.xlsx");
+    }catch{setExportError(true)}
+  }
+  const [exportError,setExportError]=useState(false);
   const selected = catalog.find(row => row.id === selectedId);
   const missingCount = catalog.filter(row => packagingGaps(row).length > 0).length;
 
@@ -110,28 +132,29 @@ export default function PackagingCatalog({ rows, canEdit, hasUpdateDate, initial
         <Button variant={missing ? "primary" : "secondary"} aria-pressed={missing}
           onClick={() => { setMissing(true); setLimit(50); }}>Мешает расчёту ({missingCount})</Button>
       </div>
+      <Button variant="secondary" onClick={download}>Скачать Excel</Button>{exportError&&<span role="alert">Не удалось скачать справочник</span>}
       {canEdit && <ButtonLink className="procurement-toolbar-end" href="/logistics-import" variant="secondary">Импорт логистики</ButtonLink>}
     </div>
     {canEdit && !hasUpdateDate && <p className="ws-notice ws-notice--warning">Редактирование карточек появится после обновления базы.</p>}
-    {notice && <p role="status" className="ws-notice ws-notice--success">Упаковка сохранена. Обновите расчёт потребности, чтобы применить данные. <ButtonLink href="/zakup" variant="secondary">К расчёту</ButtonLink></p>}
+    {notice && <p role="status" className="ws-notice ws-notice--success">Упаковка сохранена. Потребность пересчитывается автоматически. <ButtonLink href="/zakup" variant="secondary">К расчёту</ButtonLink></p>}
     {visible.length ? <>
       <div className="procurement-scroll workspace-scrollport" tabIndex={0} role="region" aria-label="Справочник упаковки">
         <table className="procurement-table procurement-packaging-table">
-          <thead><tr><th>ЕНОТ</th><th>Артикул / товар</th><th>Шт. в коробе</th><th>Габариты, см</th>
-            <th>Объём, м³</th><th>Вес, кг</th><th>Что заполнить</th><th>Действие</th></tr></thead>
+          <thead><tr>{heading("master_code","ЕНОТ")}{heading("offer_id","Артикул / товар")}{heading("units_per_carton","Шт. в коробе")}<th>Габариты, см</th>
+            {heading("transport_carton_volume_m3","Объём, м³")}{heading("carton_weight_kg","Вес, кг")}<th>Что заполнить</th>{canEdit&&<th>Действие</th>}</tr></thead>
           <tbody>{visible.slice(0, limit).map(row => {
             const size = dimensions.map(key => row[key]);
             const gaps = packagingGaps(row);
             return <tr key={row.id}>
               <td>{row.master_code}</td>
-              <td><strong>{row.name || row.offer_id}</strong><small>{row.offer_id}</small></td>
+              <td><button type="button" style={{background:"none",border:0,color:"inherit",padding:0,textAlign:"left",cursor:"pointer"}} onClick={()=>setSelectedId(row.id)}><strong>{row.name || row.offer_id}</strong></button><small>{row.offer_id}</small></td>
               <td>{number(row.units_per_carton)}</td>
               <td>{size.some(value => value && value > 0) ? size.map(value => number(value && value / 10, "dimension")).join(" × ") : "—"}</td>
               <td>{number(row.transport_carton_volume_m3, "cartonVolume")}</td><td>{number(row.carton_weight_kg, "weight")}</td>
               <td>{gaps.length ? <span className="procurement-gap">{gaps.join(" · ")}</span> : "—"}</td>
-              <td><Button variant="secondary" aria-haspopup="dialog" onClick={() => setSelectedId(row.id)}>
+              {canEdit&&<td><Button variant="secondary" aria-haspopup="dialog" onClick={() => setSelectedId(row.id)}>
                 {canEdit && hasUpdateDate ? "Редактировать" : "Открыть"}
-              </Button></td>
+              </Button></td>}
             </tr>;
           })}</tbody>
         </table>

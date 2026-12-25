@@ -11,7 +11,7 @@ export const maxDuration=60;
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export async function POST(request:Request){
  try{
-  const {admin}=await requireVedAccess();
+  const {admin}=await requireVedAccess(true);
   const payload=await request.json() as {versionId?:unknown};
   if(typeof payload.versionId!=="string"||!uuid.test(payload.versionId))
    return NextResponse.json({ok:false,error:"Укажите сохранённую версию КП"},{status:400});

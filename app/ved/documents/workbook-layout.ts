@@ -13,6 +13,7 @@ export type Layout = {
 export type Sheet = {
   name: string;
   rows: string[][];
+  formulas?: Record<string,string>; numeric?:Record<string,number>;
   layout?: Layout;
   simplified?: boolean;
 };

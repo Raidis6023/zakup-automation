@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { readProcurementAccess } from "@/lib/procurement/access";
 import {
-  packagingFields, packagingProductColumns, packagingUpdated, cartonVolume, type Packaging, type PackagingProduct,
+  packagingFields, cartonVolume, type Packaging, type PackagingProduct,
 } from "@/lib/procurement/packaging";
 
 function readPackaging(form: FormData): Packaging {
@@ -48,15 +48,23 @@ export async function saveProcurementPackaging(id: string, version: string | nul
   } catch (error) {
     return { error: error instanceof Error ? error.message : "Проверьте данные короба." };
   }
-  const write = createAdminClient().from("products").update(values).eq("id", id)
-    .eq("is_active", true).eq("supply_origin", "own_import").not("master_code", "is", null);
-  const { data, error } = await (version === null ? write.is(packagingUpdated, null) : write.eq(packagingUpdated, version))
-    .select(packagingProductColumns + "," + packagingUpdated).maybeSingle();
+  const {data,error}=await createAdminClient().rpc("proc_save_packaging",{
+    p_id:id,p_version:version,p_actor:access.user.id,p_author:access.displayName||"Аналитик",p_values:values
+  });
   if (error) {
     console.error("[PROCUREMENT_PACKAGING_SAVE]", error.message);
     return { error: "Не удалось сохранить упаковку. Попробуйте ещё раз." };
   }
   if (!data) return { error: "Карточку уже изменили. Обновите страницу и откройте её снова." };
+  revalidatePath("/zakup");
   revalidatePath("/zakup/reference");
   return { product: data as unknown as PackagingProduct };
+}
+
+export async function packagingHistory(id:string){
+ const access=await readProcurementAccess();
+ if(!access?.canEdit)throw Error("Недостаточно прав");
+ const {data,error}=await createAdminClient().from("proc_packaging_history").select("id,author,changed_at,previous,current_values").eq("product_id",id).order("changed_at",{ascending:false}).limit(100);
+ if(error)throw Error("История недоступна");
+ return data??[];
 }

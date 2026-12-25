@@ -709,3 +709,25 @@
     min-height: 44px;
   }
 }
+
+.pdfPage{position:relative;background:white;margin:0 auto 12px;cursor:grab;box-shadow:0 3px 14px #0002}
+.pdfPage canvas{display:block}
+.pdfText{position:absolute;inset:0;overflow:clip;line-height:1;text-align:initial;user-select:text;forced-color-adjust:none;--min-font-size:1;--text-scale-factor:calc(var(--total-scale-factor)*var(--min-font-size))}
+.pdfText :is(span,br){position:absolute;white-space:pre;color:transparent;cursor:text;transform-origin:0 0;font-size:calc(var(--text-scale-factor)*var(--font-height,0px));transform:rotate(var(--rotate,0deg)) scaleX(var(--scale-x,1)) scale(calc(1 / var(--min-font-size)))}
+.pdfText :global(.markedContent){display:contents}
+.pdfText span::selection{background:#498ffc66}
+
+.formula{display:flex;flex:none;align-items:center;gap:8px;overflow:auto;white-space:nowrap}
+.formula input{background:var(--panel);border:1px solid var(--line);border-radius:7px;color:var(--ink);padding:0 8px;height:32px;min-width:130px}
+.formula input:first-of-type{flex:1}
+.formula button{flex:none}
+.sheet [data-selected=true]{background-color:#ffe4ce;color:#222}
+.sheet .cell[data-selected=true]{outline:2px solid #d76923;outline-offset:-2px}
+.sheet .cell{user-select:none;cursor:cell}
+.sheet .letters{z-index:6}
+.sheet .numbers{z-index:5}
+.photoZoom{border:none;padding:0;background:transparent;cursor:zoom-out;max-height:92vh;max-width:92vw}
+.photoZoom img{display:block;max-width:90vw;max-height:90vh;object-fit:contain}
+.photoZoom::backdrop{background:#000a}
+.gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;margin-top:12px}
+.gallery article{display:grid;align-content:start;gap:6px;border:1px solid #ddd;padding:12px;border-radius:10px;overflow-wrap:anywhere}

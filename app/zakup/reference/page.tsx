@@ -69,19 +69,19 @@ async function TransportReferences() {
   }
 }
 
-async function StockSources() {
+async function StockSources({canEdit}:{canEdit:boolean}) {
   const { sources, runError } = await readProcurementStockSources();
   return <section className="section procurement-panel">
     <div className="procurement-toolbar">
       <h2>Снимки остатков</h2>
-      <ButtonLink href="/stocks" variant="secondary">Остатки и история изменений</ButtonLink>
+      {canEdit&&<ButtonLink href="/stocks" variant="secondary">Остатки и история изменений</ButtonLink>}
     </div>
     {runError && <p role="alert">Не удалось прочитать даты снимков из последнего расчёта.</p>}
     <div className="procurement-scroll workspace-scrollport" tabIndex={0} role="region" aria-label="Источники остатков">
       <table className="procurement-table">
         <thead><tr><th>Источник</th><th>Последний доступный снимок</th><th>В последнем расчёте</th><th>Состояние</th></tr></thead>
         <tbody>{sources.map(source => <tr key={source.name}>
-          <td><Link href={source.href}>{source.name}</Link></td>
+          <td>{canEdit?<Link href={source.href}>{source.name}</Link>:source.name}</td>
           <td>{date(source.date)}</td><td>{date(source.used)}</td>
           <td>{source.error ? "Не удалось проверить" : !source.date ? "Нет снимка" : !source.used ? "Снимок доступен" :
             sameDate(source.date, source.used) ? "Использован" :
@@ -121,6 +121,6 @@ export default async function ProcurementReferencePage({ searchParams }: {
     {tab === "packaging" && <PackagingPanel canEdit={access.canEdit} edit={edit} missing={params.filter === "missing"} />}
     {tab === "rules" && <CalculationRules />}
     {tab === "transport" && <TransportReferences />}
-    {tab === "stock" && <StockSources />}
+    {tab === "stock" && <StockSources canEdit={access.canEdit}/>}
   </div></main>;
 }

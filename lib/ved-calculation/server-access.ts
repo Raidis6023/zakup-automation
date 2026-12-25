@@ -23,7 +23,7 @@ export async function requireVedAccess(write = false, key:VedKey="registry") {
   if (error || !access || access.is_blocked) throw new VedAccessError(403, "Нет доступа к разделу ВЭД");
   const permission=level(scopeFor(access),key);
   const canView = permission>0;
-  const canEdit=permission===2;
+  const canEdit=permission===2&&(key!=="registry"||scopeFor(access).role==="ved");
   if (!canView || (write && !canEdit)) {
     throw new VedAccessError(403, "Недостаточно полномочий для справочников и расчётов ВЭД");
   }

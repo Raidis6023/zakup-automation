@@ -19,6 +19,6 @@ export async function readProcurementAccess() {
   }
   const displayName = [profile.first_name, profile.last_name]
     .map(value => String(value ?? "").trim()).filter(Boolean).join(" ");
-  const purchase=level(await workScope(),"purchase");
-  return { user, canEdit: purchase===3, canCalculate:purchase>=2, displayName };
+  const scope=await workScope();const purchase=level(scope,"purchase");
+  return { user, canEdit: scope.role==="analyst"&&purchase===3, canCalculate:scope.role==="analyst"&&purchase===3, displayName };
 }

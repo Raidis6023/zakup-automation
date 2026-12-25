@@ -18,7 +18,7 @@ function respondError(error: unknown) {
 const uuidRe=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export async function GET(request:Request) {
   try{
-    const {admin}=await requireVedAccess();
+    const {admin}=await requireVedAccess(true);
     const snapshotId=new URL(request.url).searchParams.get("snapshotId");
     if(snapshotId&&!uuidRe.test(snapshotId))
      return NextResponse.json({ok:false,error:"Неверный идентификатор версии"},{status:400});

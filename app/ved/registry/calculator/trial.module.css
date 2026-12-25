@@ -1,0 +1,32 @@
+.trial {
+  display: grid;
+  gap: 16px;
+  max-width: 1080px;
+  overflow: auto;
+}
+.trial > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.trial input {
+  max-width: 210px;
+  height: 32px;
+}
+.trial table {
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+.trial th,
+.trial td {
+  padding: 10px;
+  text-align: right;
+  border-bottom: 1px solid var(--ws-border, #8884);
+}
+.trial :is(th, td):first-child {
+  text-align: left;
+}
+.trial summary {
+  cursor: pointer;
+}
