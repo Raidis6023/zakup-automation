@@ -117,7 +117,7 @@ async function api(tokenValue:string,path:string,init?:RequestInit):Promise<Resp
  if(r.status===429)throw new PerformanceLimit(path,r);
  if(!r.ok){
   const body=(await r.text()).slice(0,200);
-  throw new Error("Performance "+path.split("?")[0]+" HTTP "+r.status+": "+body);
+  throw Object.assign(new Error("Performance "+path.split("?")[0]+" HTTP "+r.status+": "+body),{providerStatus:r.status});
  }
  return r;
 }
@@ -611,12 +611,36 @@ export async function runHistoricalAdvertising(request:NextRequest){
     let uuid:string;
     if(reused)uuid=reused.uuid;
     else{
-     const created=task.campaign_id==="CPO_SELECTED"?await api(access,"/api/client/statistic/products/generate",{
+     let created:Response;
+     try{
+      created=task.campaign_id==="CPO_SELECTED"?await api(access,"/api/client/statistic/products/generate",{
       method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify({from:task.day+"T00:00:00+03:00",to:task.day+"T23:59:59+03:00"})
      }):await api(access,"/api/client/statistics",{
       method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify({campaigns,dateFrom:task.day,dateTo:task.date_to,groupBy:"DATE"})});
+     }catch(error){
+      // Only a definite rejection of this POST can be isolated without a UUID.
+      // Timeouts, account limits and auth failures retain the global guard.
+      if((error as {providerStatus?:number})?.providerStatus!==400)throw error;
+      const split=batch.length>1;
+      const retry=nextReportRetry(task.last_error,null,"CREATE_HTTP_400");
+      // A bad campaign can reject the whole ZIP. Leave its members pending
+      // with a marker so each is requested separately before blaming any one.
+      const patch=split?{last_error:"PANDA_OZON_SPLIT_HTTP_400"}:
+       {status:"failed",last_error:retry.value};
+      const parked=await db.from("ozon_finance_ad_campaign_tasks")
+       .update({...patch,updated_at:new Date().toISOString()})
+       .eq("job_id",selected.id).eq("status","pending").is("report_uuid",null)
+       .in("id",batch.map(x=>x.id)).select("id");
+      if(parked.error)throw parked.error;
+      if(parked.data?.length!==batch.length)throw Error("Rejected report task set changed");
+      phase="report_terminal_error";
+      return json({ok:true,phase,diagnostic_code:"REPORT_GENERATION_FAILED",
+       provider_path:task.campaign_id==="CPO_SELECTED"?"/api/client/statistic/products/generate":"/api/client/statistics",
+       provider_http_status:400,diagnostic_step:"create",report_from:task.day,report_to:task.date_to,
+       failed_reports:split?0:1,campaigns,...(split?{}:{report_retry_at:retry.retryAt})});
+     }
      const raw=await created.json() as {UUID?:string;uuid?:string};
      uuid=String(raw.UUID??raw.uuid??"");
     }
