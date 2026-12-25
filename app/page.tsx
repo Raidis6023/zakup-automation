@@ -19,13 +19,9 @@ export default async function Home() {
 
   return (
     <section aria-label="Главная страница">
-      <div className="home-title-row">
-        <div>
-          <h1>Главная страница</h1>
-          {pending ? <Link href="/analytics/new-products">Предложения к проверке · {pending}</Link> : null}
-          <p>Основные рабочие пространства и быстрый доступ к разделам системы</p>
-        </div>
-      </div>
+      {pending ? <div className="home-title-row">
+        <div><Link href="/analytics/new-products">Предложения к проверке · {pending}</Link></div>
+      </div> : null}
       {widgets.length>0 && <HomeMarketplaceCards key={scope} scope={scope} yesterday={yesterday} accessError="" widgets={widgets} />}
     </section>
   );
