@@ -1,3 +1,4 @@
+import {nextBatch} from "../../../../lib/ozon/queue-priority";
 import {getPerformanceToken,PerformanceTokenFailure} from "@/lib/server/ozon-performance-token";
 import {reportRetry,nextReportRetry,reportState,jobWait,readJobWait,reusableStatisticsReport,liveReportPolling} from "@/lib/ozon/report-retry.mjs";
 import { getOzonCredentials } from "../../../../lib/integrations/secrets";
@@ -423,6 +424,7 @@ export async function runHistoricalAdvertising(request:NextRequest){
   const queued=db.from("ozon_finance_ad_sync_jobs").select(columns)
     .eq("account_key","main").in("status",["running","pending","failed"]);
   let job:Job|null=null;
+  let preferred:string[]=[];
   if(inflight.data?.job_id){
    const chosen=await db.from("ozon_finance_ad_sync_jobs").select(columns).eq("account_key","main").eq("id",inflight.data.job_id).limit(1).maybeSingle();
    if(chosen.error)throw chosen.error;
@@ -438,6 +440,28 @@ export async function runHistoricalAdvertising(request:NextRequest){
    const all=(candidates.data??[]) as Job[];
    const ready=all.filter(x=>x.date_to<=lastHistorical&&!(Date.parse(readJobWait(x.last_error)??"")>Date.now()));
    job=(scoped?ready.find(x=>x.date_from>=periodFrom!&&x.date_to<=periodTo!):null)??ready[0]??null;
+   const discoverFresh=job?.date_to===lastHistorical&&(job.rediscover||job.status==='pending');
+   if(scheduled&&!scoped&&!discoverFresh&&ready.length){
+    const ids=ready.filter(x=>x.date_from===x.date_to&&!x.rediscover).map(x=>x.id);
+    if(ids.length){
+     const pending=[];
+     for(let offset=0;;offset+=1000){
+      const page=await db.from("ozon_finance_ad_campaign_tasks").select("job_id,day,date_to,campaign_id")
+       .in("job_id",ids).eq("status","pending").is("last_error",null).order("id").range(offset,offset+999);
+      if(page.error)throw page.error;
+      pending.push(...page.data);
+      if(page.data.length<1000)break;
+     }
+     if(pending.length){
+      const previous=await db.from("ozon_finance_ad_campaign_tasks").select("day").in("status",["complete","failed"])
+       .order("updated_at",{ascending:false}).limit(1).maybeSingle();
+      const bills=await db.rpc("ozon_seller_campaigns",{p_from:pending.map(t=>t.day).sort()[0],p_to:lastHistorical});
+      if(bills.error)throw bills.error;
+      const pick=nextBatch(ready,pending,bills.data.charges,lastHistorical,previous.data?.day);
+      if(pick){job=ready.find(x=>x.id===pick.job)!;preferred=pick.ids;}
+     }
+    }
+   }
    if(!job){
     const due=all.map(x=>Date.parse(readJobWait(x.last_error)??"")).filter(t=>t>Date.now());
     phase=due.length?"history_cooldown":"idle";
@@ -487,7 +511,7 @@ export async function runHistoricalAdvertising(request:NextRequest){
   // Re-read existing completed reports to backfill metrics without charging another import.
   const legacy=await db.from('ozon_finance_ad_campaign_tasks').select('id,report_uuid').eq('job_id',selected.id).eq('status','complete').eq('metrics_ready',false).limit(10);
   if(legacy.error)throw legacy.error;
-  if(!inflight.data&&legacy.data?.length){for(const item of legacy.data)await markTask(db,item.id,{status:item.report_uuid?'requested':'pending',last_error:null});}
+  if(!preferred.length&&!inflight.data&&legacy.data?.length){for(const item of legacy.data)await markTask(db,item.id,{status:item.report_uuid?'requested':'pending',last_error:null});}
   // Only one UUID may be live for this account. Poll it before creating
   // another request, including after a Vercel function restart.
   // Failed tasks are distinct from live UUIDs; restore only their own
@@ -496,16 +520,18 @@ export async function runHistoricalAdvertising(request:NextRequest){
    const failed=await db.from("ozon_finance_ad_campaign_tasks").select("id,last_error,updated_at,report_uuid").eq("job_id",selected.id).eq("status","failed").order("updated_at",{ascending:true}).limit(1000);
    if(failed.error)throw failed.error;
    const ready=(failed.data??[]).filter(x=>Date.parse(reportRetry(x.last_error)?.retryAt??new Date(Date.parse(x.updated_at)+900000).toISOString())<=Date.now());
-   const resume=ready.find(x=>x.report_uuid)?.report_uuid;
+   const resume=preferred.length?undefined:ready.find(x=>x.report_uuid)?.report_uuid;
    if(resume){
      const restored=await db.from("ozon_finance_ad_campaign_tasks").update({status:"requested"})
        .eq("job_id",selected.id).eq("status","failed").eq("report_uuid",resume);
      if(restored.error)throw restored.error;
-   }else for(const item of ready)await markTask(db,item.id,{status:"pending",report_uuid:null});
+   }else if(!preferred.length)for(const item of ready)await markTask(db,item.id,{status:"pending",report_uuid:null});
   }
-  const q=await db.from("ozon_finance_ad_campaign_tasks")
+  let lookup=db.from("ozon_finance_ad_campaign_tasks")
    .select("id,job_id,campaign_id,day,date_to,status,report_uuid,last_error,updated_at")
-   .eq("job_id",selected.id).in("status",["requested","pending"])
+   .eq("job_id",selected.id).in("status",["requested","pending"]);
+  if(preferred.length)lookup=lookup.in("campaign_id",preferred).is("last_error",null);
+  const q=await lookup
    .order("status",{ascending:false})
    .order("day",{ascending:true}).order("campaign_id",{ascending:true})
    .limit(1);
@@ -542,11 +568,12 @@ export async function runHistoricalAdvertising(request:NextRequest){
       .eq("day",task.day).eq("date_to",task.date_to);
     batchQuery=forceSingle?batchQuery.eq("id",task.id):
       batchQuery.is("last_error",null);
+    if(preferred.length&&!forceSingle)batchQuery=batchQuery.in("campaign_id",preferred);
     const batchResult=await batchQuery.order("campaign_id",{ascending:true})
       .limit(forceSingle?1:10);
     if(batchResult.error)throw batchResult.error;
     let batch=(batchResult.data??[]) as Task[];
-    if(scheduled&&!forceSingle&&task.day===task.date_to&&batch.length===10){
+    if(!preferred.length&&scheduled&&!forceSingle&&task.day===task.date_to&&batch.length===10){
       // CPC is only a priority hint. It never confirms a missing report,
       // replaces an in-flight UUID or removes pending campaigns.
       const facts=await db.from("ozon_finance_ad_sku_daily").select("campaign_id")

@@ -9,7 +9,7 @@ const day="2026-12-22";
 function fixture(ids){
  const tasks=Array.from({length:1000},(_,i)=>({id:i+1,job_id:4,day,date_to:day,campaign_id:String(10000+i),
   status:i<710?"complete":i<720?"requested":"pending",metrics_ready:i<710,rows_saved:0,last_error:null,report_uuid:i<720?"uuid":null}));
- const db={locked:false,log:[],tasks,from(name){
+ const db={rpc:async()=>({data:{days:[],charges:[]}}),locked:false,log:[],tasks,from(name){
   const query={select(){return this},eq(){return this},lte(){return this},is(){return this},order(){return this},
    update(change){this.change=change;return this},
    maybeSingle(){return {data:name.endsWith("control")?(db.locked?null:{last_phase:"waiting"}):{id:4}}},

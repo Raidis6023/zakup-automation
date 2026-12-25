@@ -90,6 +90,12 @@ async function executeAdvance(request:NextRequest,manual=false){
   const response=await runHistoricalAdvertising(request),result=await response.json() as Record<string,unknown>;
   last=result;status=response.status;
   if(result.phase==='report_saved')processed+=Number(result.batch_size??1);
+  // A single UUID failure has its own retry in the task register.
+  // Never export it as the deadline for the entire advertising lane.
+  if(scheduled&&response.ok&&['report_terminal_error','job_deferred'].includes(String(result.phase))){
+    delete last.report_retry_at;
+    continue;
+  }
   if(!response.ok||['idle','lease_or_cooldown','report_processing','sync_error','ozon_global_quota','cooldown','history_cooldown','report_terminal_error'].includes(String(result.phase)))break;
   // The protected database scheduler runs frequently. Never park a
   // Vercel function for 125s waiting for Ozon to generate a CSV. Poll the

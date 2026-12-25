@@ -218,7 +218,7 @@ assert.deepEqual(productCampaignReportIds({rows:[productRows[0],productRows[1],{
 assert.deepEqual(productCampaignReportIds("ID кампании;Расход;Показы;Клики;В корзину;Заказы;Выручка\n12345;0;0;0;0;0;0\n12346;0;0;0;0;1;0",scopedDay),["12346"]);
 assert.deepEqual(productCampaignReportIds("ID кампании;Расход, Р, с НДС;Показы;Клики;В корзину;Продано товаров;Продажи в продвижении, ₽\n12345;0;0;0;0;0;0\n12346;0;0;0;0;0;90",scopedDay),["12346"]);
 const prioritySource=src.slice(src.indexOf('let batch=(batchResult.data'),src.indexOf('if(!batch.length)throw new Error("Pending batch disappeared")'));
-const priorityCode=ts.transpileModule('async function prioritize(db,batchResult,scheduled,forceSingle,task,selected){'+prioritySource+'return batch}',{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
+const priorityCode=ts.transpileModule('async function prioritize(db,batchResult,scheduled,forceSingle,task,selected,preferred=[]){'+prioritySource+'return batch}',{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
 const prioritize=new Function(priorityCode+';return prioritize')();
 async function testPriority(){
  const original=Array.from({length:10},(_,id)=>({id,campaign_id:String(10000+id)}));
@@ -378,7 +378,7 @@ function ozRouteFixture({dailyRow=statusRow,dailyResult={ok:false,day:ozDay,stat
   if(name.endsWith("/integrations/secrets"))return {getIntegrationStatuses:async()=>({ozonPerformance:{updatedAt:null}})};
   if(name.endsWith("/supabase/admin"))return {createAdminClient:()=>db};
   if(name.endsWith("/ozon-finance-ads-daily/worker"))return {runDailySkuAdvertising:async()=>{dailyCalls++;if(dailyResult.ok)dailyRow=statusRow;return dailyResult;}};
-  if(name==="./worker")return {runHistoricalAdvertising:async()=>{historicalCalls++;return Response.json(history,{status:http});}};
+  if(name==="./worker")return {runHistoricalAdvertising:async()=>{historicalCalls++;return Response.json(Array.isArray(history)?history.shift():history,{status:http});}};
   if(name.endsWith("/report-retry.mjs"))return require("../lib/ozon/report-retry.mjs");
   if(name.endsWith("/diagnostics.mjs"))return require("../infra/scheduler/diagnostics.mjs");
   if(name.endsWith("/scheduler-v8-receipt"))return {withSchedulerV8Receipt:async(_route,_req,fn)=>fn()};
@@ -392,6 +392,15 @@ function ozRouteFixture({dailyRow=statusRow,dailyResult={ok:false,day:ozDay,stat
  };
 }
 async function verifyOzonOperationalCompletion(){
+ const isolated=ozRouteFixture({history:[
+  {ok:true,phase:"report_terminal_error",report_retry_at:new Date(ozTime+900000).toISOString()},
+  {ok:true,phase:"job_deferred",report_retry_at:new Date(ozTime+900000).toISOString()},
+  {ok:true,phase:"report_requested",report_from:"2026-12-08",report_to:"2026-12-08"}
+ ]});
+ const resumed=await isolated.run();
+ assert.equal(isolated.historicalCalls,3);
+ assert.equal(resumed.body.phase,"report_requested");
+ assert.equal(resumed.body.report_retry_at,undefined);
  const f=ozRouteFixture(),{body,http}=await f.run();
  assert.equal(http,200);assert.equal(body.ozon_daily_accepted,true);assert.equal(body.coverage_complete,false);assert.equal(body.history_missing_days,1);
  assert.equal(body.report_warning.kind,"OZON_ADVERTISING_PARTIAL");assert.equal(body.report_warning.cpc_rows,83);
@@ -445,6 +454,7 @@ async function verifyLiveOzonPolling(){
    if(name.endsWith("/ozon-performance-token"))return {getPerformanceToken:async()=>"fixture",PerformanceTokenFailure:class extends Error{}};
    if(name.endsWith("/report-retry.mjs"))return require("../lib/ozon/report-retry.mjs");
    if(name.endsWith("/integrations/secrets"))return {getOzonCredentials:async()=>({performanceClientId:"id",performanceClientSecret:"secret"})};
+   if(name.endsWith("/queue-priority"))return {nextBatch(){assert.fail("Live UUID must bypass priority selection")}};
    if(name.endsWith("/campaign-metrics"))return productModule.exports;
    if(name.endsWith("/supabase/admin"))return {createAdminClient:()=>db};
    return require(name);
