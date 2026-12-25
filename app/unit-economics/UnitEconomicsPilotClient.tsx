@@ -16,6 +16,7 @@ import {compareLogisticsReference} from "@/lib/unit-economics/logistics/referenc
 import VedUnitEconomicsLive from "./VedUnitEconomicsLive";
 import { UnitEconomicsFilters } from "./UnitEconomicsControls";
 import CloseButton from "@/app/ui/CloseButton";
+import ProductPhotoPreview, { type PhotoPreview } from "@/app/ui/ProductPhotoPreview";
 import type {UnitFinalModel} from "@/lib/unit-economics/financial-results";
 
 type Entry={tab:string;row:number;values:(string|number|null)[];display:string[];formulas:Record<string,string>;calculated?:boolean;notes?:string[];auditStatus?:string;
@@ -51,7 +52,6 @@ const PHOTOS:Record<string,string>={
  "RCAB-AVD26803-28":"/unit-pilot-photos/RCAB-AVD26803-28.png",
  "RCAB-AVD26923-1":"/unit-pilot-photos/RCAB-AVD26923-1.png"
 };
-type PhotoPreview={src:string;alt:string;left:number;top:number;anchorLeft:number;anchorRight:number;anchorTop:number};
 const HEADERS=pilot.headers as Record<string,string[]>;
 const COLS:Record<string,Cols>={
  "ozon-fbo":{roi:50,margin:49,profit:48,cost:11,volume:9,price:13,buyer:15,category:5,vat:38,output:39,input:40},
@@ -495,29 +495,11 @@ export default function UnitEconomicsPilotClient(){
  const recommended=item&&(model==="ozon-fbs"||model==="ym-fbs")?pilotFbsMinPrice(item,model):null;
  const activeVed=vedSelected?vedProducts.find(p=>p.id===vedSelected):null;
  const activeVedPhoto=activeVed?.source_item_id?vedPhotoUrls[activeVed.source_item_id]||null:null;
- function openImagePreview(e:MouseEvent<HTMLDivElement>,src:string,alt:string){
-  if(!src)return;
-  const rect=e.currentTarget.getBoundingClientRect();
-  const maxWidth=Math.min(374,window.innerWidth-24);
-  const maxHeight=Math.min(374,window.innerHeight-24);
-  const left=rect.right+12+maxWidth<=window.innerWidth-8?
-   rect.right+12:Math.max(8,rect.left-maxWidth-12);
-  const top=Math.max(8,Math.min(window.innerHeight-maxHeight-8,rect.top-8));
-  setPhotoPreview({src,alt,left,top,anchorLeft:rect.left,anchorRight:rect.right,anchorTop:rect.top});
- }
- function fitImagePreview(image:HTMLImageElement){
-  const bounds=image.parentElement?.getBoundingClientRect();
-  if(!bounds)return;
-  setPhotoPreview(prev=>{
-   if(!prev||prev.src!==image.getAttribute("src"))return prev;
-   const left=prev.anchorRight+12+bounds.width<=window.innerWidth-8?
-    prev.anchorRight+12:Math.max(8,prev.anchorLeft-bounds.width-12);
-   const top=Math.max(8,Math.min(window.innerHeight-bounds.height-8,prev.anchorTop-8));
-   return prev.left===left&&prev.top===top?prev:{...prev,left,top};
-  });
+ function openImagePreview(e:MouseEvent<HTMLDivElement>,src:string){
+  setPhotoPreview({src,anchor:e.currentTarget});
  }
  function openPhoto(e:MouseEvent<HTMLDivElement>,p:Product){
-  const src=PHOTOS[p.sku];if(src)openImagePreview(e,src,displayNewProductName(p.name,p.sku));
+  const src=PHOTOS[p.sku];if(src)openImagePreview(e,src);
  }
  function changeModel(k:ModelKey){setSelected(x=>({...x,[market]:k}));setView("summary");}
  function changeMarket(k:Marketplace){setMarket(k);setView("summary");}
@@ -597,7 +579,7 @@ export default function UnitEconomicsPilotClient(){
      onClick={()=>{selectProduct(null);setVedSelected(p.id);}}
      onKeyDown={e=>{if(e.key==="Enter")setVedSelected(p.id)}}>
      <td><div className="unit-pilot-thumb"
-      onMouseEnter={e=>{if(photoSrc)openImagePreview(e,photoSrc,displayNewProductName(p.name,p.article))}}
+      onMouseEnter={e=>{if(photoSrc)openImagePreview(e,photoSrc)}}
       onMouseLeave={()=>setPhotoPreview(null)}>
       {photoSrc?<Image src={photoSrc} width={46} height={46}
        alt={displayNewProductName(p.name,p.article)} unoptimized/>:<span>Нет фото</span>}
@@ -629,7 +611,7 @@ export default function UnitEconomicsPilotClient(){
      }:p));
     }}
     onSaved={()=>setVedRevision(x=>x+1)}/>}
-  {photoPreview&&<div className="unit-pilot-photo-popover" style={{left:photoPreview.left,top:photoPreview.top}} role="presentation"><Image src={photoPreview.src} alt={photoPreview.alt} width={360} height={360} unoptimized onLoad={e=>fitImagePreview(e.currentTarget)}/></div>}
+  {photoPreview&&<ProductPhotoPreview photo={photoPreview} onClose={()=>setPhotoPreview(null)}/>}
   {item&&<div className="unit-pilot-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)selectProduct(null)}}><div className="unit-pilot-modal" role="dialog" aria-modal="true" aria-labelledby="unit-pilot-modal-title">
    <header className="unit-pilot-modal-head"><div className="unit-pilot-heading"><div className="unit-pilot-thumb" onMouseEnter={e=>openPhoto(e,item)} onMouseLeave={()=>setPhotoPreview(null)}>{PHOTOS[item.sku]?<Image src={PHOTOS[item.sku]} width={59} height={59} alt={displayNewProductName(item.name,item.sku)} unoptimized/>:<span>Нет фото</span>}</div><div><h2 id="unit-pilot-modal-title">{displayNewProductName(item.name,item.sku)}</h2><p>Артикул: {item.sku}</p></div></div><CloseButton onClick={()=>selectProduct(null)} aria-label="Закрыть карточку"/></header>
    <div className="unit-pilot-modal-tabs">{filters}<div className="unit-pilot-view-actions">

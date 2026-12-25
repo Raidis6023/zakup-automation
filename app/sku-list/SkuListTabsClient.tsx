@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Button from "@/app/ui/Button";
 import CloseButton from "@/app/ui/CloseButton";
 import ProductDetailsDialog from "@/app/ui/ProductDetailsDialog";
+import ProductPhotoPreview, { type PhotoPreview } from "@/app/ui/ProductPhotoPreview";
 import MetricsStrip from "@/app/ui/MetricsStrip";
 import PeriodPicker from "@/app/ui/PeriodPicker";
 import SkuProductPhoto, { useSkuCatalogPhotos } from "./SkuProductPhoto";
@@ -55,6 +56,7 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo, mar
   const [saving, setSaving] = useState<string | null>(null);
   const savingRef = useRef(false);
   const [preview, setPreview] = useState<DisplayRow | null>(null);
+  const [photoPreview, setPhotoPreview] = useState<PhotoPreview | null>(null);
   const [statusProduct, setStatusProduct] = useState<DisplayRow | null>(null);
   const statusDialog = useRef<HTMLDialogElement>(null);
   const statusEnot = statusProduct?.enot;
@@ -87,7 +89,8 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo, mar
     ])].filter(url => !catalogPhotos.failed.has(url));
     const requests = keys.every(key => catalogPhotos.finished.has(key)) ? fallback : keys;
     return <SkuProductPhoto large={large} urls={urls} pending={requests.some(key => !catalogPhotos.finished.has(key))}
-      onExhausted={() => catalogPhotos.requestPhotos(requests)} onFail={catalogPhotos.markFailed} />;
+      onExhausted={() => catalogPhotos.requestPhotos(requests)} onFail={catalogPhotos.markFailed}
+      onPreview={large ? undefined : setPhotoPreview} />;
   }
 
   useEffect(() => {
@@ -317,7 +320,8 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo, mar
                   <td className="sku-wide">{row.enot ?? "—"}</td>
                   <td className="sku-list-status-cell sku-wide">{statusButton(row)}</td>
                   {activeTab !== "all" && <><td className="sku-wide">{row.cards[0].sku ?? "—"}</td><td className="sku-wide">{row.article}</td></>}
-                  <td><button type="button" className="sku-product-open" aria-haspopup="dialog" data-usage="sku.preview" onClick={() => setPreview(row)}>
+                  <td><button type="button" className="sku-product-open" aria-haspopup="dialog" data-usage="sku.preview"
+                    onClick={() => { setPhotoPreview(null); setPreview(row); }}>
                     {productPhoto(row)}<span>{row.name ?? row.article}</span>
                   </button>
                     <div className="sku-compact sku-meta">
@@ -333,6 +337,7 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo, mar
           </div>
         </div>
       </div>
+      {photoPreview && <ProductPhotoPreview photo={photoPreview} onClose={() => setPhotoPreview(null)}/>}
       <dialog ref={statusDialog} className="sku-list-status-dialog" aria-labelledby="sku-list-status-title"
         onCancel={event => { event.preventDefault(); closeStatuses(); }}
         onClick={event => { if (event.target === event.currentTarget) closeStatuses(); }}>

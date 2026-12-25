@@ -170,15 +170,17 @@ test("Цена товара: PATCH возвращает финансовые п�
  assert.ok(modal.includes("refreshing&&<p"),"При обновлении тело карточки остаётся видимым");
 });
 
-test("Фото КП в предпросмотре: рамка подстраивается под реальный размер без пустых полей",()=>{
- const css=read("app/unit-economics/unit-economics-pilot.css");
- const ui=read("app/unit-economics/UnitEconomicsPilotClient.tsx");
- assert.match(css,/\.unit-pilot-photo-popover\{[^}]*width:max-content;height:max-content;/);
- assert.match(css,/\.unit-pilot-photo-popover img\{[^}]*width:auto;height:auto;/);
- assert.doesNotMatch(css,/\.unit-pilot-photo-popover\{[^}]*width:300px;height:350px;/);
- assert.match(ui,/fitImagePreview\(image:HTMLImageElement\)/);
- assert.match(ui,/onLoad=\{e=>fitImagePreview\(e\.currentTarget\)\}/);
- assert.ok(ui.includes("image.parentElement?.getBoundingClientRect()"));
+test("Фото товара увеличивается без рамки в новых товарах и списке артикулов",()=>{
+ const css=read("app/ui/ProductPhotoPreview.module.css");
+ const preview=read("app/ui/ProductPhotoPreview.tsx");
+ assert.match(css,/width: auto;\s*height: auto;/);
+ assert.match(css,/pointer-events: none;/);
+ assert.doesNotMatch(css,/\b(?:border|background|padding):/);
+ assert.match(preview,/image\.getBoundingClientRect\(\)/);
+ assert.match(preview,/createPortal\([\s\S]*document\.body/);
+ for (const file of ["app/unit-economics/UnitEconomicsPilotClient.tsx", "app/sku-list/SkuListTabsClient.tsx"]) {
+  assert.match(read(file),/<ProductPhotoPreview photo=\{photoPreview\}/);
+ }
 });
 
 test("Система хранит краткое название, полное название и исходное КП раздельно",()=>{
