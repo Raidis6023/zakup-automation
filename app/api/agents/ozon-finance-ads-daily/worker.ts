@@ -26,15 +26,14 @@ export function campaignIdsFromReport(data:unknown):string[]{
  const ids=new Set<string>();
  function walk(node:unknown,depth=0){
   if(depth>8||!node)return;
-  if(Array.isArray(node)){for(const item of node.slice(0,1500))walk(item,depth+1);return;}
+  if(Array.isArray(node)){for(const item of node)walk(item,depth+1);return;}
   if(typeof node!=='object')return;
   const object=node as Record<string,unknown>;
   const mode=String(object.advObjectType??object.objectType??'').toUpperCase();
   const payment=String(object.paymentType??'').toUpperCase();
-  const state=String(object.state??object.campaignState??'').toUpperCase();
   if(mode&&mode!=='SKU')return;
   if(payment&&payment!=='CPC')return;
-  if(state.includes('ARCHIVED'))return;
+  // The selected day's spend matters even after archival.
   const candidate=object.campaignId??object.campaign_id??object.campaignID;
   // Some campaign-list responses use id instead of campaignId.
   const derived=candidate??(object.title!==undefined||object.campaignName!==undefined?object.id:undefined);
@@ -139,8 +138,12 @@ export async function runDailySkuAdvertising(requestedDay?:string){
    }
    const parsed=await result.json() as {rows?:unknown;hasNext?:boolean;nextPageToken?:string;totalCount?:number};
    if(!Array.isArray(parsed.rows))throw Error('Ozon CPC: нет массива rows в ответе');
-   if(parsed.hasNext||parsed.nextPageToken||Number(parsed.totalCount)>parsed.rows.length)
-    throw Error('Ozon CPC: неполный пакет SKU');
+   const meta=parsed as Record<string,unknown>;
+   if(parsed.hasNext||parsed.nextPageToken||meta.hasMore||meta.has_next||meta.nextCursor||Number(parsed.totalCount??meta.total_count)>parsed.rows.length){
+    if(batch.length===1)throw Error('Ozon CPC: неполный пакет SKU');
+    const mid=Math.floor(batch.length/2);
+    await fetchBatch(batch.slice(0,mid));await fetchBatch(batch.slice(mid));return;
+   }
    for(const raw of parsed.rows){
     const line=normalize(raw as SourceRow,day),key=line.campaign_id+'|'+line.sku;
     if(!batch.includes(line.campaign_id))throw Error("Ozon CPC: незапрошенная кампания");

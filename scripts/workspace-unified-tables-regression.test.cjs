@@ -667,7 +667,11 @@ const partial={...full,synced_days:8,missing_days:[ct],ads_covered:false,ads_cov
 assert.equal(flags(partial).finance.tone,"warning");assert.equal(flags(partial).advertising.tone,"warning");
 assert.equal(flags({...partial,background_jobs:[{day:ct,status:"failed",last_error:"429"}]}).finance.tone,"bad");
 assert.equal(flags(partial,{from:cf,to:ct,complete_days:4,expected_days:9,worker_phase:"ozon_global_quota"}).advertising.text,"Ограничение Ozon");
-assert.equal(flags(partial,{from:cf,to:ct,complete_days:9,expected_days:9}).advertising.tone,"good");
+const received=flags(partial,{from:cf,to:ct,complete_days:9,expected_days:9}).advertising;
+assert.equal(received.tone,"warning");
+assert.equal(received.text,"Отчёты получены");
+assert.match(received.detail,/4 \/ 9/);
+assert.equal(flags(full,{from:cf,to:ct,complete_days:9,expected_days:9}).advertising.tone,"good");
 assert.equal(flags(partial,{from:"2026-11-01",to:ct,complete_days:9,expected_days:9}).advertising.tone,"warning");
 assert.equal(flags(undefined,null,false,false,"network","network").finance.tone,"bad");
 assert.equal(flags(partial,null,false,false,undefined,"network").advertising.tone,"bad");

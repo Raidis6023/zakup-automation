@@ -438,3 +438,23 @@ test("promotion import checks admin, retries safely and never replaces a differe
  assert.equal((await mod.importPromotion({...statement,rows:statement.rows.slice(0,1)})).ok,false);
  assert.equal(stored.rows.length,2);
 });
+
+test("Ozon: превышение CPC переносится один раз, разница остаётся в общих расходах",()=>{
+ const {splitSellerClicks}=require('../lib/ozon/finance-attribution');
+ const links=new Map([['12345',{offer_id:'one'}],['22222',{offer_id:'two'}]]);
+ const day='2026-12-01',ledger=[{day,type_id:'41',amount:-100}];
+ const rows=[{day,sku:'12345',expense:76},{day,sku:'22222',expense:25.01}];
+ const calc=()=>splitSellerClicks(ledger,rows,links,new Set(),-10000,new Set([day]));
+ const sum=[...calc().values()].reduce((a,b)=>a+b,0);
+ assert.equal(sum,-101.01);
+ assert.equal(Math.round((-100-sum)*100),101);
+ assert.deepEqual([...calc()],[...calc()]);
+ assert.equal(splitSellerClicks([],rows,links,new Set(),0,new Set([day])).size,0);
+});
+test("Ozon: отчёт оплаты за заказ не добавляет столбец оплаты за клик",()=>{
+ const {orderSpend}=require('../lib/ozon/campaign-metrics');
+ assert.deepEqual(orderSpend('SKU;Расход («Оплата за клик»), ₽;Расход, ₽\n12345;123;45,25\n12345;10;0,75'),[{sku:'12345',expense:46}]);
+ assert.throws(()=>orderSpend('SKU;Расход («Оплата за клик»), ₽\n12345;10'));
+ assert.throws(()=>orderSpend('SKU;Расход, ₽\n;10'));
+ assert.doesNotMatch(require('node:fs').readFileSync('app/api/agents/ozon-finance/route.ts','utf8'),/ozon_promotion_periods|promotionSplit/);
+});

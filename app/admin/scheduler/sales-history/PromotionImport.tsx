@@ -34,14 +34,14 @@ export default function PromotionImport(){
  }
  return <section className="section" aria-label="Импорт рекламы Ozon">
    <h2 className="section-title">Реклама Ozon</h2>
-   <p>Выберите Excel с листом «Реклама СЮДА» или Statistics. Для расчёта в «Руководстве» выберите те же даты, что в файле.</p>
+   <p>Выберите Excel с листом «Реклама СЮДА» или Statistics. Файл нужен только для сверки. Прибыль рассчитывается по данным API.</p>
    <input type="file" ref={input} hidden accept=".xlsx" onChange={e=>{const f=e.target.files?.[0];e.target.value="";if(f)void read(f);}}/>
    <button className="primary-button" disabled={busy} onClick={()=>input.current?.click()}>Загрузить рекламу Ozon</button>
    {preview&&<div role="group" aria-label="Сверка рекламы">
      <p>{preview.from} — {preview.to} · {preview.rows.length} строк · {preview.rows.reduce((s,r)=>s+r.expense,0).toLocaleString("ru-RU",{style:"currency",currency:"RUB"})}</p>
-     <p>Распределить рекламу по SKU за выбранный период. Дневные данные и итог начислений Seller сохранятся.</p>
+     <p>Сохранение отчёта не меняет начисления и распределение по товарам.</p>
      <button className="primary-button" disabled={busy} onClick={()=>setPreview(null)}>Отмена</button>{" "}
-     <button className="primary-button" disabled={busy} onClick={save}>Применить расходы</button>
+     <button className="primary-button" disabled={busy} onClick={save}>Сохранить для сверки</button>
    </div>}
    {message&&<p role="status">{message}</p>}
  </section>;

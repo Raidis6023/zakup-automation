@@ -17,15 +17,17 @@ export function ozonSyncIndicators(from:string,to:string,report:OzonCoverage|und
     current&&current.total_days>0&&current.missing_days.length===0&&current.synced_days===current.total_days?state("good","Синхронизация завершена",financeCount):
     failed?state("bad","Есть ошибки загрузки",financeCount+" · "+(failed.last_error??failed.status)):
     current?state("warning","Данные неполные",financeCount):state("neutral","Период не проверен","Сформируйте отчёт за выбранные даты");
-  const adDays=progress?.complete_days??current?.ads_covered_days;
+  const adDays=current?.ads_covered_days??progress?.complete_days;
   const adTotal=progress?.expected_days??current?.total_days;
   const adCount=adDays!==undefined&&adTotal!==undefined?adDays+" / "+adTotal+" дн.":"";
-  const adComplete=progress?progress.expected_days>0&&progress.complete_days===progress.expected_days:current?.ads_covered===true&&current.total_days>0;
+  const adComplete=current?current.ads_covered&&current.total_days>0:progress?progress.expected_days>0&&progress.complete_days===progress.expected_days:false;
   const advertising=adsBusy?state("neutral","Загрузка рекламы",adCount):
-    adComplete?state("good","Синхронизация завершена",adCount):
+    adComplete?state("good","Финансовая сверка завершена",adCount):
+    current&&progress&&progress.expected_days>0&&progress.complete_days===progress.expected_days?
+      state("warning","Отчёты получены","Финансовая сверка · "+adCount):
     adsFailure?state("bad","Ошибка проверки / загрузки",adsFailure):
     progress?.worker_phase==="ozon_global_quota"?state("warning","Ограничение Ozon",adCount):
-    adTotal!==undefined&&adTotal>0?state("warning","Данные неполные",adCount):
+    adTotal!==undefined&&adTotal>0?state("warning","Данные неполные","Финансовая сверка · "+adCount):
     state("neutral","Период не проверен","Сформируйте отчёт за выбранные даты");
   return {finance,advertising};
 }

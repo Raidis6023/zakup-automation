@@ -2,7 +2,7 @@ import {getPerformanceToken,PerformanceTokenFailure} from "@/lib/server/ozon-per
 import {reportRetry,nextReportRetry,reportState,jobWait,readJobWait,reusableStatisticsReport,liveReportPolling} from "@/lib/ozon/report-retry.mjs";
 import { getOzonCredentials } from "../../../../lib/integrations/secrets";
 import { NextRequest, NextResponse } from "next/server";
-import {dailyMoneySelection,parseCampaignCSV,campaignHeaders,productCampaignReportIds,type CampaignLine} from "../../../../lib/ozon/campaign-metrics";
+import {orderSpend,dailyMoneySelection,parseCampaignCSV,campaignHeaders,productCampaignReportIds,type CampaignLine} from "../../../../lib/ozon/campaign-metrics";
 import { inflateRawSync } from "node:zlib";
 import { createAdminClient } from "../../../../lib/supabase/admin";
 
@@ -67,7 +67,7 @@ export function reportCsvFiles(binary:Buffer,expectedCampaigns:string[],allowMis
    const filename=binary.subarray(p+46,p+46+nameLength).toString("utf8");
    seenFilenames.push(filename.slice(0,100));
    p+=46+nameLength+extra+comment;
-   const campaignId=filename.match(/(?:^|\/)(\d{4,20})(?:_\d{2}\.\d{2}\.\d{4}-\d{2}\.\d{2}\.\d{4})?\.csv$/i)?.[1];
+   const campaignId=expected.has("CPO_SELECTED")&&total===1&&/\.csv$/i.test(filename)?"CPO_SELECTED":filename.match(/(?:^|\/)(\d{4,20})(?:_\d{2}\.\d{2}\.\d{4}-\d{2}\.\d{2}\.\d{4})?\.csv$/i)?.[1];
    if(!campaignId||!expected.has(campaignId))continue;
    if(out.has(campaignId))throw new Error("Duplicate campaign in ZIP: "+campaignId);
    if(flags&1||![0,8].includes(method)||compressed>20*1024*1024||
@@ -222,6 +222,11 @@ async function discoverCampaigns(auth:string,job:Job,scheduled=false,trace:Recor
     const type=String(c.advObjectType??"");
     if(/MEDIA|BANNER|VIDEO/.test(type))continue;
     ids.add(String(id));
+  }
+  const meta=data as Record<string,unknown>;
+  if(list.length<100&&(meta.hasNext||meta.hasMore||meta.nextPageToken||Number(meta.totalCount??meta.total_count)>scanned)){
+   if(!list.length||meta.nextPageToken)throw Error("Incomplete Ozon campaign catalog");
+   continue;
   }
   if(list.length<100){trace.scanned=scanned;trace.selected=ids.size;return [...ids];}
  }
@@ -504,7 +509,8 @@ export async function runHistoricalAdvertising(request:NextRequest){
     // Account-level concurrency stays ONE report. Inside it Ozon supports
     // up to ten campaign CSVs packed into a single verified ZIP archive.
     // Group only identical report periods so day attribution remains valid.
-    const forceSingle=!!task.last_error;
+    const cpo=task.campaign_id==="CPO_SELECTED";
+    const forceSingle=cpo||!!task.last_error;
     let batchQuery=db.from("ozon_finance_ad_campaign_tasks")
       .select("id,job_id,campaign_id,day,date_to,status,report_uuid,last_error")
       .eq("job_id",selected.id).eq("status","pending")
@@ -533,6 +539,7 @@ export async function runHistoricalAdvertising(request:NextRequest){
         }
       }
     }
+    if(task.campaign_id!=="CPO_SELECTED")batch=batch.filter(item=>item.campaign_id!=="CPO_SELECTED");
     if(!batch.length)throw new Error("Pending batch disappeared");
     const campaigns=batch.map(x=>x.campaign_id);
     // Recover an exact recent external report before consuming another
@@ -552,7 +559,10 @@ export async function runHistoricalAdvertising(request:NextRequest){
     let uuid:string;
     if(reused)uuid=reused.uuid;
     else{
-     const created=await api(access,"/api/client/statistics",{
+     const created=task.campaign_id==="CPO_SELECTED"?await api(access,"/api/client/statistic/products/generate",{
+      method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({from:task.day+"T00:00:00+03:00",to:task.day+"T23:59:59+03:00"})
+     }):await api(access,"/api/client/statistics",{
       method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify({campaigns,dateFrom:task.day,dateTo:task.date_to,groupBy:"DATE"})});
      const raw=await created.json() as {UUID?:string;uuid?:string};
@@ -616,6 +626,20 @@ export async function runHistoricalAdvertising(request:NextRequest){
   const csvResponse=await api(access,"/api/client/statistics/report?UUID="+
     encodeURIComponent(task.report_uuid));
   const archive=Buffer.from(await csvResponse.arrayBuffer());
+  if(task.campaign_id==="CPO_SELECTED"){
+    if(batch.length!==1||task.day!==task.date_to)throw Error("Invalid CPO window");
+    let items:ReturnType<typeof orderSpend>;
+    try{items=orderSpend(reportCsvFiles(archive,[task.campaign_id]).get(task.campaign_id)!);}
+    catch{return terminalFailure("CPO_INVALID_CSV");}
+    const saved=await db.from("ozon_cpo_snapshots").upsert({
+      account_key:"main",day:task.day,report_id:task.report_uuid,items
+    },{onConflict:"account_key,day,report_id",ignoreDuplicates:true});
+    if(saved.error)throw saved.error;
+    if(!items.length)return terminalFailure("CPO_EMPTY");
+    await markTask(db,task.id,{status:"complete",rows_saved:items.length,metrics_ready:true,last_error:null});
+    phase="report_saved";
+    return json({ok:true,phase,batch_size:1,sku_day_rows:items.length,report_from:task.day,report_to:task.day});
+  }
   // Ozon may omit individual CSVs from an otherwise valid ZIP. Preserve
   // every verified campaign instead of discarding the whole ten-campaign
   // request. Missing files remain UNKNOWN and are retried individually.

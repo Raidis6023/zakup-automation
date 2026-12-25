@@ -193,7 +193,29 @@ export function productCampaignReportIds(input:unknown,day?:string,trace?:Record
 // A failed aggregate report is retried, never replaced by a catalog scan.
 export async function dailyMoneySelection(day:string,request:(path:string)=>Promise<Response>,trace:Record<string,string|number>={},allowPartial=false){
  const query="?dateFrom="+day+"&dateTo="+day;
- const expense=await (await request("/api/client/statistics/expense/json"+query)).json();
+ // Follow only explicit continuation tokens, never arbitrary provider URLs.
+ // Reject repeated pages and incomplete envelopes rather than publish a prefix.
+ async function readPages(path:string){
+  let raw=await (await request(path)).text();
+  if(!raw.trim().startsWith("{"))return raw;
+  const first=JSON.parse(raw);
+  if(!first.nextPageToken&&!first.nextCursor)return raw;
+  const key=["rows","list","campaigns","items","expenses","data"].find(k=>Array.isArray(first[k]));
+  if(!key)return raw;
+  const seen=new Set<string>(),rows=[...first[key]];
+  let page=first;
+  while(page.nextPageToken||page.nextCursor){
+   const token=page.nextPageToken||page.nextCursor;
+   if(typeof token!=="string"||seen.has(token)||seen.size>=100||rows.length>10000)return "";
+   seen.add(token);
+   page=await (await request(path+"&"+(page.nextPageToken?"pageToken":"cursor")+"="+encodeURIComponent(token))).json();
+   if(!page||page.error||page.errors||!Array.isArray(page[key]))return "";
+   rows.push(...page[key]);
+  }
+  if(page.hasNext||page.has_next||page.hasMore||Number(first.totalCount??first.total_count)>rows.length)return "";
+  return JSON.stringify({[key]:rows});
+ }
+ const expense=await readPages("/api/client/statistics/expense/json"+query);
  const check:Record<string,string|number>={};
  const paid=productCampaignReportIds(expense,day,check,{kind:"expense"});
  trace.expense_rows=check.product_total??0;
@@ -204,7 +226,7 @@ export async function dailyMoneySelection(day:string,request:(path:string)=>Prom
  if(provisional&&(!allowPartial||check.product_total||check.money_unknown))return null;
  trace.expense=paid.length;
  for(const suffix of ["/json",""]){
-  const raw=await (await request("/api/client/statistics/campaign/product"+suffix+query)).text();
+  const raw=await readPages("/api/client/statistics/campaign/product"+suffix+query);
   const product:Record<string,string|number>={};
   const costs=new Map<string,number|null>();
   const active=productCampaignReportIds(raw,day,product,{kind:"product",paid:new Set(paid),costs});
@@ -215,4 +237,23 @@ export async function dailyMoneySelection(day:string,request:(path:string)=>Prom
   return {ids:[...new Set([...paid,...active])],product:active,paid,raw,provisional,costs};
  }
  return null;
+}
+
+// The order report also contains a separate CPC column. Never count it as CPO.
+export function orderSpend(text:string){
+ const lines=csv(text.replace(/^\uFEFF/,''));
+ const head=lines.findIndex(row=>row.some(x=>norm(x)==='sku')&&row.some(x=>['расход','расход руб','расход р','expense'].includes(norm(x))));
+ if(head<0)throw Error('CPO: отсутствуют SKU или расход');
+ const keys=lines[head].map(norm),sku=keys.indexOf('sku');
+ const cost=keys.findIndex(x=>['расход','расход руб','расход р','expense'].includes(x));
+ const items=new Map<string,number>();
+ for(const row of lines.slice(head+1)){
+   const id=row[sku]??'';
+   if(/^(итого|всего|total)$/i.test(id))continue;
+   const expense=number(row[cost]??'');
+   if(!expense)continue;
+   if(!/^\d{5,25}$/.test(id)||!Number.isFinite(expense))throw Error('CPO: расход без SKU');
+   items.set(id,(items.get(id)??0)+expense);
+ }
+ return [...items].map(([sku,expense])=>({sku,expense}));
 }
