@@ -99,7 +99,7 @@ async function executeAdvance(request:NextRequest,manual=false){
  let coverageComplete=false,historyMissing=28,yesterdayHistory=false,missingDates:string[]=[];
  if(!manual){
   const from=new Date(Date.parse(yesterday+'T00:00:00Z')-27*86400000).toISOString().slice(0,10);
-  const {data,error}=await createAdminClient().from('ozon_finance_ad_coverage').select('day').eq('account_key','main').gte('day',from).lte('day',yesterday);
+  const {data,error}=await createAdminClient().from('ozon_seller_ad_coverage').select('day').eq('account_key','main').gte('day',from).lte('day',yesterday);
   if(error)throw error;
   const days=new Set((data??[]).map(x=>x.day));
   missingDates=Array.from({length:28},(_,i)=>new Date(Date.parse(from+'T00:00:00Z')+i*86400000).toISOString().slice(0,10)).filter(day=>!days.has(day));

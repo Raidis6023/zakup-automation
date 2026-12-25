@@ -266,7 +266,18 @@ export async function previewOzonSelection(day:string){
 
 async function storeTasks(db:Db,job:Job,auth:string,scheduled=false){
  const trace:Record<string,string|number>={};
- const campaigns=await discoverCampaigns(auth,job,scheduled,trace);
+ const seller=await db.rpc("ozon_seller_campaigns",{p_from:job.date_from,p_to:job.date_to});
+ if(seller.error)throw seller.error;
+ const published=seller.data.days.length>0;
+ const wanted=new Set<string>();
+ for(const row of seller.data.charges){
+   if(!row.valid||!row.cents||!/^\d{4,20}$/.test(row.campaign??""))continue;
+   if(row.type_id==="54")wanted.add("CPO_SELECTED");
+   else if(!row.items.length)wanted.add(row.campaign);
+ }
+ if(published)trace.source="seller_unit_number";
+ const campaigns=published?[...wanted]:await discoverCampaigns(auth,job,scheduled,trace);
+ if(published&&!campaigns.length)return 0;
  if(!campaigns.length&&scheduled&&job.date_from===job.date_to){
   const retryAt=new Date(Date.now()+(readJobWait(job.last_error)?15:5)*60000).toISOString();
   const save=await db.from("ozon_finance_ad_sync_jobs").update({
@@ -284,7 +295,7 @@ async function storeTasks(db:Db,job:Job,auth:string,scheduled=false){
   const {error}=await db.from("ozon_finance_ad_campaign_tasks")
     .upsert(rows.slice(i,i+200),{onConflict:"job_id,campaign_id,day",ignoreDuplicates:true});
   if(error)throw new Error("Campaign queue: "+error.message);
-  if(job.rediscover){
+  if(job.rediscover&&!published){
     const reset=await db.from("ozon_finance_ad_campaign_tasks")
      .update({status:"pending",report_uuid:null,last_error:null,metrics_ready:false,updated_at:new Date().toISOString()})
      .eq("job_id",job.id).eq("status","complete").in("campaign_id",rows.slice(i,i+200).map(x=>x.campaign_id));
@@ -342,13 +353,15 @@ async function finishedJob(db:Db,job:Job):Promise<object>{
   spend+=(rows??[]).reduce((sum,x)=>sum+Number(x.expense_rub),0);
   if((rows?.length??0)<1000)break;
  }
- if(charged>0&&spend===0)
+ if(charged>0&&spend===0&&job.date_from!==job.date_to)
    throw new Error("Seller has PPC expense but Performance reported zero SKU spend");
+ const proof=await db.from("ozon_seller_ad_coverage").select("day").eq("account_key","main")
+  .gte("day",job.date_from).lte("day",job.date_to);
+ if(proof.error)throw proof.error;
+ const verified=new Set((proof.data??[]).map(r=>r.day));
  const days=[],unmatched:string[]=[];
  for(let day=job.date_from;day<=job.date_to;day=following(day)){
-   const booked=(ledger??[]).filter((r:{day:string;type_id:string})=>r.day===day&&String(r.type_id)==="41")
-     .reduce((sum:number,r:{amount:number|string})=>sum-Math.round(Number(r.amount)*100),0);
-   if(booked===Math.round((spendByDay.get(day)??0)*100))days.push({account_key:"main",day});
+   if(verified.has(day))days.push({account_key:"main",day});
    else unmatched.push(day);
  }
  if(days.length){
@@ -433,7 +446,7 @@ export async function runHistoricalAdvertising(request:NextRequest){
   }
   const selected=job as Job;
   reportFrom=selected.date_from;reportTo=selected.date_to;
-  const covered=await db.from("ozon_finance_ad_coverage").select("day")
+  const covered=await db.from("ozon_seller_ad_coverage").select("day")
    .eq("account_key","main").gte("day",selected.date_from).lte("day",selected.date_to);
   if(covered.error)throw covered.error;
   const requiredDays=(Date.parse(selected.date_to)-Date.parse(selected.date_from))/86400000+1;
@@ -455,6 +468,9 @@ export async function runHistoricalAdvertising(request:NextRequest){
   if(countError)throw countError;
   if(!inflight.data&&(!count||selected.rediscover)){
     const countCampaigns=await storeTasks(db,selected,await token(),scheduled);
+    if(countCampaigns===0){
+      phase="checking_coverage";return json({ok:true,...await finishedJob(db,selected)});
+    }
     if(typeof countCampaigns==="string"){
       phase="history_cooldown";
       return json({ok:true,phase,retryAt:countCampaigns,retry_scope:"history",
@@ -827,10 +843,16 @@ export async function rebuildOzonQueue(day:string,actor:string,expected:string){
    for(const row of r.data)facts.add(String(row.campaign_id));
    if(r.data.length<1000)break;
   }
-  const {add,drop}=expenseQueuePlan(day,selected,tasks,[...facts]);
+  const current=await db.rpc("ozon_seller_campaigns",{p_from:day,p_to:day});
+  if(current.error)throw current.error;
+  const confirmed=current.data.days.includes(day);
+  const required:string[]=confirmed?current.data.charges.filter((x:{type_id:string;valid:boolean;campaign:string;cents:number})=>
+    x.type_id==="41"&&x.valid&&x.cents&&/^\d{4,20}$/.test(x.campaign)).map((x:{campaign:string})=>x.campaign):selected;
+  if(!required.length)return {ok:false,error:"Нет подтверждённых кампаний Seller"};
+  const {add,drop}=expenseQueuePlan(day,required,tasks.filter(t=>t.campaign_id!=="CPO_SELECTED"),[...facts]);
   const audit=await db.from("app_audit_events").insert({module:"system",action:"ozon_ad_rebuild_plan",
    result:"success",object_type:"system_route",object_id:"/api/agents/ozon-finance-ads",actor_id:actor,
-   title:"План пересборки очереди Ozon",details:{day,job_id:id,selected,add,remove:drop.map(t=>t.campaign_id)}});
+   title:"План пересборки очереди Ozon",details:{day,job_id:id,selected:required,add,remove:drop.map(t=>t.campaign_id)}});
   if(audit.error)throw audit.error;
   for(let i=0;i<add.length;i+=200){
    const saved=await db.from(table).upsert(add.slice(i,i+200).map(campaign_id=>({
@@ -848,11 +870,11 @@ export async function rebuildOzonQueue(day:string,actor:string,expected:string){
    if(result.error||result.data.length!==batch.length)throw Error("Queue changed");
    removed+=result.data.length;
   }
-  const summary={selected:selected.length,removed,added:add.length,total:tasks.length+add.length-removed,
+  const summary={selected:required.length,removed,added:add.length,total:tasks.length+add.length-removed,
    completed:tasks.filter(t=>t.status==="complete"&&t.metrics_ready).length};
   await db.from("app_audit_events").insert({module:"system",action:"ozon_ad_discovery",result:"success",
    object_type:"system_route",object_id:"/api/agents/ozon-finance-ads",actor_id:actor,title:"Очередь Ozon пересобрана",
-   details:{...summary,selected:summary.total,expense:selected.length,source:"expense",report_from:day,report_to:day}});
+   details:{...summary,selected:summary.total,expense:required.length,source:confirmed?"seller_unit_number":"expense",report_from:day,report_to:day}});
   return {ok:true,...summary};
  }finally{
   await db.from(control).update({lease_until:new Date().toISOString()}).eq("account_key","main").eq("lease_until",until);

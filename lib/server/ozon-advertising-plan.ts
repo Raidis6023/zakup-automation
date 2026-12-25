@@ -4,7 +4,7 @@ import {createAdminClient} from "@/lib/supabase/admin";
 
 // Idempotent ad planning; scheduled Seller finances never call this helper.
 export async function seedOzonAdvertising(krasnoyarskToday:string,db=createAdminClient()){
-    // Advertising is independent of the Seller accrual ledger.
+    // Only days verified against Seller can skip scheduling.
     // NEVER postpone fresh days because an old 28-day campaign report is
     // unfinished: that was the cause of the October 28–November gaps.
     const yesterday=new Date(Date.parse(krasnoyarskToday+'T00:00:00Z')-86400000);
@@ -13,7 +13,7 @@ export async function seedOzonAdvertising(krasnoyarskToday:string,db=createAdmin
     const recentFrom=new Date(yesterday.getTime()-27*86400000).toISOString().slice(0,10);
     const olderDays = financeDays(recoveryStart, earlierRecoveryEnd(recentFrom));
     const days = [...olderDays, ...financeDays(recentFrom, currentTo)];
-    const {data:alreadyCovered,error:coverageError}=await db.from('ozon_finance_ad_coverage')
+    const {data:alreadyCovered,error:coverageError}=await db.from('ozon_seller_ad_coverage')
       .select('day').eq('account_key','main').in('day',days);
     if(coverageError)throw coverageError;
     const covered=new Set((alreadyCovered??[]).map(x=>x.day));

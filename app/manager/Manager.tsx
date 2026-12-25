@@ -229,7 +229,7 @@ export default function Manager({ scope, yesterday }: Props) {
       {current && !current.partial && <div className="mgr-kpis" role="group" aria-label="Показатели на графике">
         {metrics.map(m => {
           const campaigns=m.key==="advertising"&&current.reports.some(r=>r.market!=="yandex");
-          if(campaigns){
+          if(campaigns&&!current.reports.some(r=>r.market==="ozon")){
             const spend=sum(current.reports.map(r=>r.market==="yandex"?r.totals.advertising:r.campaignSpend??null));
             const partial=current.reports.some(r=>r.warnings.some(w=>/реклам|распредел/i.test(w)));
             return <button className="mgr-choice" key={m.key} aria-pressed={selected.includes(m.key)}
@@ -250,7 +250,9 @@ export default function Manager({ scope, yesterday }: Props) {
             <small>{coverage.partial==null?"Неполные данные":"Предварительно"} · {coverage.known} из {coverage.count} строк</small></>:<>
           <strong>{figures[m.key] == null ? "—" :
             displayNumber(figures[m.key], m.unit === "шт." ? "count" : "amount", m.unit, { card: true })}</strong>
-            {comparison && <small>{comparison}</small>}
+            {m.key==="advertising"&&current.reports.some(r=>r.market==="ozon"&&r.warnings.some(w=>/расходы на рекламу/.test(w)))
+              ?<small>Сверка рекламы Ozon продолжается</small>
+              :comparison && <small>{comparison}</small>}
             {m.key==="revenue"&&transit?.units!=null&&transit.units>0&&<small>ЯМ в пути · {transit.units} шт. · {rub(transit.value)}</small>}
             {(m.key==="profit"||m.key==="revenue")&&!!marketY?.legacyDeliveries&&<small>ЯМ предварительно · уточняются даты доставки</small>}</>}
             {m.key==="advertising"&&(figures.advertising==null

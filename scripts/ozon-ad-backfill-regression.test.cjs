@@ -260,7 +260,8 @@ async function verifyExpenseRetry(){
  const code=ts.transpileModule(src.slice(discoveryBegin,src.indexOf("async function markTask",discoveryEnd)).replace("export async function","async function"),{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
  const build=new Function("dailyMoneySelection","api","PerformanceLimit","productCampaignReportIds","readJobWait","jobWait",code+"\nreturn storeTasks;").bind(null,dailyMoneySelection);
  const job={id:1,date_from:scopedDay,date_to:scopedDay},queued=[],paths=[];
- const db={from(table){
+ const seller={days:[],charges:[]};
+ const db={rpc(name){assert.equal(name,"ozon_seller_campaigns");return {data:seller}},from(table){
   if(table==="ozon_finance_ad_sync_jobs")return {update(patch){return {eq(){Object.assign(job,patch);return {error:null}}}}};
   if(table==="app_audit_events")return {insert(){return {error:null}}};
   assert.equal(table,"ozon_finance_ad_campaign_tasks");
@@ -282,6 +283,12 @@ async function verifyExpenseRetry(){
  ready=true;
  assert.equal(await run(),36);assert.equal(queued.length,36);assert.equal(queued[35].campaign_id,"10999");
  assert.equal(paths.filter(x=>x.includes("expense/json")).length,3);
+ seller.days=[scopedDay];
+ seller.charges=["41047414","23018681"].map((campaign,i)=>({campaign,valid:true,cents:-100,type_id:"41",items:i?[{sku:"123"}]:[]}));
+ const before=paths.length;
+ assert.equal(await run(),1);
+ assert.equal(queued.at(-1).campaign_id,"41047414");
+ assert.equal(paths.length,before,"published Seller IDs bypass catalog discovery");
 }
 verifyExpenseRetry().catch(error=>{console.error(error);process.exitCode=1;});
 async function verifyDiscovery(){
@@ -354,7 +361,7 @@ function ozRouteFixture({dailyRow=statusRow,dailyResult={ok:false,day:ozDay,stat
    },
    then(resolve,reject){
     queries.push({table,fields,filters:{...filters}});
-    if(table==="ozon_finance_ad_coverage"){
+    if(table==="ozon_seller_ad_coverage"){
      const rows=Array.from({length:28},(_,i)=>({day:new Date(Date.parse(ozDay)-i*86400000).toISOString().slice(0,10)}));
      return Promise.resolve({data:full?rows:rows.slice(1),error:null}).then(resolve,reject);
     }
@@ -421,7 +428,7 @@ async function verifyLiveOzonPolling(){
      const result=(()=>{
       if(action==="update"){writes.push({table,patch});assert.equal(table,"ozon_finance_ad_worker_control","a live UUID must not be reset or replaced");return {data:single?{account_key:"main"}:null,error:null};}
       if(table==="ozon_finance_ad_sync_jobs")return {data:job,error:null};
-      if(table==="ozon_finance_ad_coverage")return {data:[],error:null};
+      if(table==="ozon_seller_ad_coverage")return {data:[],error:null};
       if(table==="ozon_finance_ad_campaign_tasks"){
        if(count)return {count:1,error:null};
        if(filters.status==="complete")return {data:[],error:null};

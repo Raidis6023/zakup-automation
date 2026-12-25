@@ -36,7 +36,7 @@ export function ozonReport(data: Ozon): MarketReport {
       ozonBasis:{unit_cost:r.unit_cost,mayak_unit:r.mayak_unit,basis:r.basis,allocated_seller_ppc:r.allocated_seller_ppc,packing_expense:r.packing_expense},
       market: "ozon", code: r.master_code, manager: r.manager, name: r.name, article: r.offer_id,
       revenue: r.revenue, profit: r.estimated_result, orders: r.order_count, buyouts: r.buyout_units,
-      advertising: data.missing_days.length ? null : expense(r.advertising_amount),
+      advertising: data.missing_days.length ? null : r.advertising_amount==null?null:-r.advertising_amount,
       storage: data.missing_days.length ? null : storage(r.details),
       cancellations: r.cancelled_units, cost: r.cogs, costUnit: r.unit_cost, mayak: r.mayak_expense,
       mayakUnit: r.mayak_unit, gaps: r.data_gaps, details,
@@ -48,7 +48,7 @@ export function ozonReport(data: Ozon): MarketReport {
   totals.storage = sum([totals.storage, storage(data.unallocated_details ?? [])]);
   const rawSpend=expense(data.advertising?.partial_performance_total ?? data.ads_partial_spend ?? null);
   const campaignSpend=rawSpend||data.ads_covered?rawSpend:null;
-  totals.advertising = data.missing_days.length ? null : expense(data.advertising?.finance_total ?? null);
+  totals.advertising = data.missing_days.length ? null : data.advertising?.finance_total==null?null:-data.advertising.finance_total;
   if (campaignSpend && !totals.advertising) warnings.push("Реклама ещё не отражена в начислениях Seller.");
   if (data.missing_days.length) totals.profit = null;
   return { market: "ozon", sharedExpenses:data.unallocated_details, items, totals, campaignSpend, adBasis:"Начисления Seller", incomparable:data.missing_days.length?["revenue","profit","advertising","buyouts"]:[], adjustment: data.unallocated_amount, warnings, daily: [] };

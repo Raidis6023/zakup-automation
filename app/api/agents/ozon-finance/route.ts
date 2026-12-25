@@ -1,7 +1,8 @@
-import {allocateInvoice} from "../../../../lib/wb/invoice-allocation";
+import {settleSeller,type SellerCampaigns} from "../../../../lib/ozon/seller-campaigns";
+
 
 import {realize,type Basis,type Movement} from '../../../../lib/ozon/realized';
-import {resolveFinanceSku,splitSellerClicks,reconciledDays} from '../../../../lib/ozon/finance-attribution';
+import {resolveFinanceSku} from '../../../../lib/ozon/finance-attribution';
 import {verifyPublishedDays} from "../../../../lib/finance-register";
 import { finance,scopeFor } from "@/lib/workspace/policy";
 import {activeArchive} from "../../../../lib/enot-archive";
@@ -264,15 +265,14 @@ async function syncOneDay(db: ReturnType<typeof createAdminClient>, day: string)
 }
 async function buildReport(db: ReturnType<typeof createAdminClient>, from: string, to: string) {
   const days = dateRange(from, to);
-  const [registerRes, costsRes, mayakRes, managersRes, expenseRes, adDaysRes, adJobsRes, adTasksRes, transitRes, crossdockRes, crossdockCurrentRes, stocksRes, vedOrdersRes, vedItemsRes, statusesRes, salesRunsRes, typesRes, productsRes, jobsRes, unallocatedRes, unallocatedDailyRes, incomeComponentsRes] =
+  const [registerRes, costsRes, mayakRes, managersRes, expenseRes, sellerRes, adJobsRes, adTasksRes, transitRes, crossdockRes, crossdockCurrentRes, stocksRes, vedOrdersRes, vedItemsRes, statusesRes, salesRunsRes, typesRes, productsRes, jobsRes, unallocatedRes, unallocatedDailyRes, incomeComponentsRes] =
     await Promise.all([
       db.rpc("panda_ozon_realized_register",{p_from:from,p_to:to,p_account:ACCOUNT}),
       enotPrices(db,"ozon_finance_costs",to),
       enotPrices(db,"ozon_finance_mayak",to),
       db.from("ozon_finance_managers").select("master_code,manager_name"),
       db.rpc("ozon_finance_cost_breakdown", { p_from: from, p_to: to }),
-      db.from("ozon_finance_ad_coverage").select("day")
-        .eq("account_key",ACCOUNT).gte("day",from).lte("day",to),
+      db.rpc("ozon_seller_campaigns",{p_from:from,p_to:to}),
       db.from("ozon_finance_ad_sync_jobs").select("id,status,last_error,date_from,date_to,updated_at")
         .eq("account_key",ACCOUNT).lte("date_from",to).gte("date_to",from)
         .order("updated_at",{ascending:false}).limit(3),
@@ -295,7 +295,7 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
       db.rpc("ozon_finance_unallocated_daily_v1",{p_from:from,p_to:to,p_account:ACCOUNT}),
        db.rpc("ozon_finance_posting_income_components_v1",{p_from:from,p_to:to,p_account:ACCOUNT}),
     ]);
-  for (const item of [registerRes, costsRes, mayakRes, managersRes, expenseRes, adDaysRes, adJobsRes, adTasksRes, transitRes, crossdockRes, crossdockCurrentRes, stocksRes, vedOrdersRes, vedItemsRes, statusesRes, salesRunsRes, typesRes, productsRes, jobsRes, unallocatedRes, unallocatedDailyRes, incomeComponentsRes]) {
+  for (const item of [registerRes, costsRes, mayakRes, managersRes, expenseRes, sellerRes, adJobsRes, adTasksRes, transitRes, crossdockRes, crossdockCurrentRes, stocksRes, vedOrdersRes, vedItemsRes, statusesRes, salesRunsRes, typesRes, productsRes, jobsRes, unallocatedRes, unallocatedDailyRes, incomeComponentsRes]) {
     if (item.error) throw item.error;
   }
   const register=registerRes.data as {
@@ -333,7 +333,6 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
       cancelled:Number(previousKit.cancelled)+Number(current?.cancelled??0)});
   }
   const revenueBySku = new Map((revenueRes.data as RevenueRow[] ?? []).map(r=>[r.sku,Number(r.revenue)]));
-  const candidates=new Set((adDaysRes.data as AdDay[]??[]).map(x=>x.day));
   // Operational CPC SKU data is retained while historical UUID reports
   // are incomplete. Never count these analytics as an additional P&L charge.
   const {data:recentAdSync,error:recentAdError}=await db.from('ozon_finance_ad_sku_sync_status')
@@ -341,19 +340,17 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
    .eq('account_key',ACCOUNT).eq('source','cpc_sku_current')
    .gte('day',from).lte('day',to).order('day',{ascending:false});
   if(recentAdError)throw recentAdError;
-  for(const sync of recentAdSync??[]){
-    if(sync.status==="complete")candidates.add(sync.day);
-  }
-  const adCoverage=reconciledDays(candidates,unallocatedDailyRes.data??[],register.campaign_days,mapBySku);
   // Server-side aggregates avoid row caps. Only immutable API reports qualify.
   const stats=adTasksRes.data as {total:number;ready:number;orders:{day:string;billed:number;rows:{sku:string;expense:number}[]}[]};
   const orderDays=stats.orders??[];
   const ordersReady=orderDays.filter(d=>{
     const valid=loaded.has(d.day)&&d.rows.length>0&&d.rows.every(x=>Number.isFinite(x.expense)&&x.expense>=0&&mapBySku.get(x.sku)?.offer_id);
     const matches=valid&&d.billed>0&&Math.round(d.rows.reduce((n,x)=>n+x.expense,0)*100)===Math.round(d.billed*100);
-    if(!matches)adCoverage.delete(d.day);
+
     return matches;
   });
+  const {coverage:adCoverage,split,orderCents,appliedDaily}=settleSeller(
+    sellerRes.data as SellerCampaigns,unallocatedDailyRes.data??[],mapBySku,ordersReady);
   const adComplete=days.every(day=>adCoverage.has(day))&&!missingDays.length;
   const fbsPackingByOffer=new Map<string,{units:number;amount:number}>();
   for(const packed of (fbsPackingRes.data??[]) as FbsPacking[]){
@@ -480,6 +477,7 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
       "1":"Эквайринг","12":"Кросс-докинг","15":"Утилизация",
       "25":"Товарная компенсация","29":"Доставка до места выдачи",
       "32":"Логистика","41":"Оплата за клик",
+      "54":"Продвижение товара",
       "46":"Размещение на складах Ozon",
       "77":"Приёмка поставки на склад Ozon"
     };
@@ -535,21 +533,6 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
     if(link?.master_code&&!group.master_code)group.master_code=link.master_code;
     const list=movements.get(offer)??[];
     list.push(row);movements.set(offer,list);
-  }
-  const appliedDaily=new Map<string,number>();
-  const split=splitSellerClicks(unallocatedDailyRes.data??[],register.campaign_days,mapBySku,adCoverage,unallocatedSellerPpcCents,new Set(register.campaign_days.filter(x=>loaded.has(x.day)).map(x=>x.day)),appliedDaily);
-  let orderCents=0;
-  for(const d of ordersReady){
-    const weights=new Map<string,number>();
-    for(const x of d.rows){
-      const key=mapBySku.get(x.sku)!.offer_id!;
-      weights.set(key,(weights.get(key)??0)+x.expense);
-    }
-    const cents=-Math.round(d.billed*100);
-    for(const [key,value] of allocateInvoice(cents/100,weights))
-      split.set(key,round((split.get(key)??0)+value));
-    orderCents+=cents;
-    appliedDaily.set(d.day,(appliedDaily.get(d.day)??0)+cents);
   }
   for(const [sku,link] of mapBySku){
     const offer=link.offer_id||'SKU:'+sku;
@@ -633,6 +616,7 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
     row.advertising_amount=round(row.advertising_amount+row.allocated_seller_ppc);
     if(row.estimated_result!==null)
       row.estimated_result=round(row.estimated_result+row.allocated_seller_ppc);
+    row.transit_drr=row.transit_revenue!=null&&row.transit_revenue>0?-row.advertising_amount/row.transit_revenue:null;
     allocatedPpcCents+=signed;
   }
   // Build per-article Ozon service lines from RAW nested finance operations.
@@ -711,6 +695,8 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
 
   // Invariant: the Seller finance ledger is partitioned, never augmented by
   // Performance statistics. Throw rather than publish silently doubled amounts.
+  if(allocatedPpcCents!==[...appliedDaily.values()].reduce((a,b)=>a+b,0))
+    throw Error("Нарушен баланс дневных переносов рекламы Seller");
   const remainder=accounting.unallocatedKopecks-allocatedPpcCents;
   if([...byOffer.values()].reduce((n,row)=>n+toKopecks(row.ozon_amount)+toKopecks(row.allocated_seller_ppc),0)+remainder!==signedTotal)
     throw Error("Нарушен баланс распределения расходов Ozon");
@@ -741,7 +727,7 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
         ?round([...adByOffer.values()].reduce((a,b)=>a+b,0)):null,
       partial_performance_total:performanceTotal,
       performance_complete:adComplete,
-      discrepancy:round(Math.abs(fromKopecks(accounting.advertisingUnallocatedKopecks))-performanceTotal),
+      discrepancy:fromKopecks(allocatedPpcCents-accounting.advertisingUnallocatedKopecks),
       reconciliation_status: accounting.unknownTypeOperations > 0
         ? "requires_type_review" : "not_checked_against_performance",
     },
@@ -985,7 +971,7 @@ export async function POST(request: NextRequest) {
       const pending=eligible.filter(day=>!done.has(day));
       // A completed Seller import does not mean Performance SKU data exists.
       // Queue missing ad dates for background processing independently.
-      const {data:adCoverage,error:adCovErr}=await db.from("ozon_finance_ad_coverage")
+      const {data:adCoverage,error:adCovErr}=await db.from("ozon_seller_ad_coverage")
         .select("day").eq("account_key",ACCOUNT).gte("day",from).lte("day",to);
       if(adCovErr)throw adCovErr;
       const adCompleted=new Set((adCoverage??[]).map(x=>x.day));

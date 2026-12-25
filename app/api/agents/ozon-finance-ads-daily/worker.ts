@@ -1,3 +1,4 @@
+import {sellerPlan} from "../../../../lib/ozon/seller-campaigns";
 import {dailyMoneySelection} from "../../../../lib/ozon/campaign-metrics";
 import {getPerformanceToken,PerformanceTokenFailure} from "@/lib/server/ozon-performance-token";
 import {createAdminClient} from '../../../../lib/supabase/admin';
@@ -111,7 +112,12 @@ export async function runDailySkuAdvertising(requestedDay?:string){
   const {performanceClientId:id,performanceClientSecret:secret}=await getOzonCredentials();
   if(!id||!secret)throw Error('Не заданы Performance Client ID/Secret');
   const access=await getPerformanceToken(id,secret);
-  const discovery=await discoverCampaigns(access,day);
+  const seller=await db.rpc("ozon_seller_campaigns",{p_from:day,p_to:day});
+  if(seller.error)throw seller.error;
+  const plan=sellerPlan(seller.data,day);
+  const discovery:Discovery=plan.published&&plan.ids.length?
+   {ids:plan.ids,authoritative:!plan.invalid,costs:plan.costs,note:"Кампании из начислений Seller"}:
+   await discoverCampaigns(access,day);
   if(!discovery.ids.length)throw Error('Ozon CPC: не удалось определить ни одной кампании. '+discovery.note);
   const rows=new Map<string,StoredRow>(),invalidIds=new Set<string>();
   let requests=0,exhausted=false;
@@ -174,7 +180,7 @@ export async function runDailySkuAdvertising(requestedDay?:string){
    if(insert.error)throw Error('Ozon CPC: запись в Supabase: '+insert.error.message);
   }
   saved=rows.size;cost=[...rows.values()].reduce((v,row)=>v+row.expense_rub,0);
-  const incomplete=invalidIds.size>0||exhausted||batchErrors.length>0;
+  const incomplete=!discovery.authoritative||invalidIds.size>0||exhausted||batchErrors.length>0;
   let reconciled=false;
   if(!incomplete&&discovery.costs&&matchesProductCosts(discovery.costs,discovery.ids,rows.values())){
    // Upserts cannot remove stale SKU rows from an earlier attempt.
