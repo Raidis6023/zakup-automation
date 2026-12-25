@@ -10,3 +10,13 @@
 .row input {color:inherit;min-height:32px;border-radius:var(--ui-control-radius);background:var(--ws-page);border:1px solid var(--ui-theme-border);padding-inline:8px}
 .prices p,.row>div>div {color:var(--ui-theme-muted)}
 .row span {font-variant-numeric:tabular-nums}
+
+
+.prices summary {margin:calc(-1 * var(--ui-space-3));padding:var(--ui-space-3)}
+.scroll {overflow:auto;max-height:45vh;margin-block:12px}
+.scroll table {width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.scroll :is(th,td) {text-align:left;padding:10px 12px;border-bottom:1px solid var(--ui-theme-border);white-space:nowrap}
+.scroll td:first-child {min-width:220px;max-width:460px;white-space:normal;overflow-wrap:anywhere}
+.scroll small {display:block;color:var(--ui-theme-muted)}
+.trash {display:grid;place-items:center;width:34px;height:34px;background:transparent;border:1px solid var(--ws-border);border-radius:8px;color:inherit;cursor:pointer}
+.trash:hover {background:#dc354516;color:var(--ws-danger,#d74848)}

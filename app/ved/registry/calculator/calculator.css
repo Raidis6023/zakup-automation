@@ -59,3 +59,10 @@
 .ved-calc-snapshots button:disabled{cursor:wait;opacity:.6}
 .ved-calc-fields-hint{grid-column:1/-1;padding:2px 0!important}
 @media(max-width:570px){.ved-calc-snapshot-row{flex-direction:column}}
+
+
+.home-shell .ved-calc-section > summary:is(:hover,:focus-visible),
+.home-shell .ved-calc-section[open] > summary {
+  color:var(--ws-text) !important;
+  background:color-mix(in srgb,var(--ws-text) 7%,var(--ws-surface)) !important;
+}

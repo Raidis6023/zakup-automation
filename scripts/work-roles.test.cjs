@@ -44,6 +44,8 @@ test("category managers see heatmap and repricer in the sandbox sidebar only",()
   const empty=()=>null;
   let work, sandbox;
   const Shell=compile("app/WorkspaceShell.tsx",{
+    "./ui/TableColumns":{default:empty},
+    "./QuickAccess":compile("app/QuickAccess.tsx",{react:React,"react/jsx-runtime":require("react/jsx-runtime"),"next/link":{default:"a"}}),
     react:React, "react/jsx-runtime":require("react/jsx-runtime"),
     "next/link":{default:"a"}, "next/navigation":{usePathname:()=>sandbox?"/sandbox":"/"},
     "./WorkAccess":{useWork:()=>work}, "@/lib/workspace/policy":{pageAllowed},
@@ -58,6 +60,7 @@ test("category managers see heatmap and repricer in the sandbox sidebar only",()
     work=user;
     sandbox=role?{role}:null;
     const html=renderToStaticMarkup(React.createElement(Shell));
+    assert.equal(html.includes("Быстрый доступ"),Boolean(role));
     assert.equal(html.includes("environment-switch"),user.admin,"switch visibility on first render");
     return [...html.matchAll(/<nav id="workspace-market-[^"]+"[^>]*>([\s\S]*?)<\/nav>/g)]
       .flatMap(m=>[...m[1].matchAll(/href="([^"]+)"/g)].map(link=>link[1]));

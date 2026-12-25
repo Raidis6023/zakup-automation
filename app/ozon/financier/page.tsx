@@ -11,8 +11,8 @@ export const dynamic = "force-dynamic";
 
 export default function OzonFinancierPage() {
   return (
-    <main className="ozf-page ozf-workspace-finance ozf-ozon-finance">
-      <PageHeader variant="financier" title="ИИ-финансист Ozon" description="Финансовая аналитика, доходы и расходы по артикулам Ozon."
+    <main className="ozf-page ozf-workspace-finance market-report ozf-ozon-finance">
+      <PageHeader variant="financier" title="Финансы · Ozon" description="Финансовая аналитика, доходы и расходы по артикулам Ozon."
         actions={<MarketplaceCabinets market="ozon" />} />
       <FinanceWorkspace market="ozon"><FinancierClient /></FinanceWorkspace>
     </main>

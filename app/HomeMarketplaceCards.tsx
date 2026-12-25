@@ -12,7 +12,6 @@ import { initialPeriods, restorePeriods, useHomeReports } from "./home-finance";
 import { periodError, shift, type Period } from "./manager/report";
 import WorkspaceMarketplaceLogo from "./WorkspaceMarketplaceLogos";
 import HomeFinanceChart from "./HomeFinanceChart";
-import HomeIdlePanda from "./HomeIdlePanda";
 import { observeWorkspaceGeometry } from "./ui/sidebar-motion";
 import {
   METRIC_IDS, DEFAULT_SLOTS, DEFAULT_SIZES,
@@ -222,7 +221,11 @@ export default function HomeMarketplaceCards({ yesterday: serverYesterday, acces
 
   function changePeriod(id: MetricId, range: Period) {
     if (periodError(range, yesterday)) return;
-    const next = { yesterday, periods: { ...periods, [id]: range } };
+    const nextPeriods = { ...periods, [id]: range };
+    if (id === "all") {
+      for (const metric of metrics) nextPeriods[metric.id] = range;
+    }
+    const next = { yesterday, periods: nextPeriods };
     setSelection({ ...next, ready: true });
     store(PERIOD_STORAGE_KEY, next);
   }
@@ -496,7 +499,6 @@ export default function HomeMarketplaceCards({ yesterday: serverYesterday, acces
           </div>
         );
       })}
-      <HomeIdlePanda />
     </div>
   );
 }

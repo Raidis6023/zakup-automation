@@ -9,11 +9,11 @@ export const dynamic = "force-dynamic";
 
 export default function WildberriesFinancierPage() {
   return (
-    <main className="ozf-page ozf-workspace-finance">
+    <main className="ozf-page ozf-workspace-finance market-report">
       <PageHeader
         variant="financier"
         actions={<MarketplaceCabinets market="wildberries" />}
-        title="ИИ-финансист Wildberries"
+        title="Финансы · Wildberries"
         description="Доходы, расходы и детализация по артикулам. Прибыль появится после загрузки справочников."
       />
       <div className="ozf-toolbar">

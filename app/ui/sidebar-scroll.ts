@@ -18,7 +18,7 @@ export function bindSidebarScroll(sidebar: HTMLElement): () => void {
   function groupFor(target: EventTarget | null): HTMLElement | null {
     if (!(target instanceof Element)) return null;
     const group = target.closest<HTMLElement>(".home-ved-nav-group");
-    return group && nav!.contains(group) ? group : null;
+    return group && sidebar.contains(group) ? group : null;
   }
   function parentLink(group: HTMLElement) {
     return group.querySelector<HTMLElement>(".home-ved-nav-parent > .home-workspace-link");
@@ -60,7 +60,7 @@ export function bindSidebarScroll(sidebar: HTMLElement): () => void {
   function positionFlyouts() {
     if (!collapsed() || !nav || !activeGroup) return;
     const group = activeGroup;
-    const bounds = nav.getBoundingClientRect();
+    const bounds = (group.closest(".home-workspaces-secondary") ? sidebar : nav).getBoundingClientRect();
     const flyout = group.querySelector<HTMLElement>(".home-ved-subnav");
     if (!flyout || !flyout.offsetHeight) return;
     const anchor = group.getBoundingClientRect();
@@ -125,7 +125,7 @@ export function bindSidebarScroll(sidebar: HTMLElement): () => void {
     if (previousCollapsed === narrow) return;
     setFlyout(null);
     previousCollapsed = narrow;
-    for (const group of nav!.querySelectorAll<HTMLElement>(".home-ved-nav-group")) restoreDisclosure(group,narrow);
+    for (const group of sidebar.querySelectorAll<HTMLElement>(".home-ved-nav-group")) restoreDisclosure(group,narrow);
   }
   function wheel(event: WheelEvent) {
     if (!desktop.matches || event.ctrlKey || !event.deltaY || !nav) return;
@@ -168,14 +168,14 @@ export function bindSidebarScroll(sidebar: HTMLElement): () => void {
   if (shell) modeObserver.observe(shell, { attributes: true, attributeFilter: ["class", "data-sidebar-moving"] });
   // React can update the wide disclosure state on deep links or selections.
   const disclosureObserver=new MutationObserver(()=>{
-    for(const group of nav.querySelectorAll<HTMLElement>(".home-ved-nav-group")){
+    for(const group of sidebar.querySelectorAll<HTMLElement>(".home-ved-nav-group")){
       restoreDisclosure(group, collapsed());
     }
   });
-  disclosureObserver.observe(nav,{subtree:true,attributes:true,attributeFilter:["data-sidebar-disclosure"]});
+  disclosureObserver.observe(sidebar,{subtree:true,attributes:true,attributeFilter:["data-sidebar-disclosure"]});
   syncMode();
   shell?.addEventListener(SIDEBAR_MOTION_END, schedulePosition);
-  nav.addEventListener("scroll", schedulePosition, { passive: true });
+  sidebar.addEventListener("scroll", schedulePosition, { passive: true, capture:true });
   window.addEventListener("resize", schedulePosition);
   return () => {
     sidebar.removeEventListener("wheel", wheel);
@@ -190,9 +190,9 @@ export function bindSidebarScroll(sidebar: HTMLElement): () => void {
     modeObserver.disconnect();
     disclosureObserver.disconnect();
     setFlyout(null);
-    for (const group of nav.querySelectorAll<HTMLElement>(".home-ved-nav-group")) restoreDisclosure(group,false);
+    for (const group of sidebar.querySelectorAll<HTMLElement>(".home-ved-nav-group")) restoreDisclosure(group,false);
     shell?.removeEventListener(SIDEBAR_MOTION_END, schedulePosition);
-    nav.removeEventListener("scroll", schedulePosition);
+    sidebar.removeEventListener("scroll", schedulePosition,true);
     window.removeEventListener("resize", schedulePosition);
     if (frame) window.cancelAnimationFrame(frame);
   };

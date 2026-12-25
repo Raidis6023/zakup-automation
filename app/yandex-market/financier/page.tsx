@@ -7,7 +7,7 @@ import '../../ozon/financier/campaigns.css';
 import "../../components/finance/finance-workspace.css";
 export const dynamic='force-dynamic';
 export default function Page(){
- return <main className="ozf-page ymf ozf-workspace-finance"><PageHeader variant="financier" title="ИИ-финансист Яндекс Маркета" description="Финансовая аналитика, доходы и расходы по артикулам Яндекс Маркета." />
+ return <main className="ozf-page ymf ozf-workspace-finance market-report"><PageHeader variant="financier" title="Финансы · Яндекс Маркета" description="Финансовая аналитика, доходы и расходы по артикулам Яндекс Маркета." />
   <FinanceWorkspace market="yandex"><YandexFinancierClient /></FinanceWorkspace>
  </main>;
 }
