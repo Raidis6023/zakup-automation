@@ -16,8 +16,14 @@ export function visibleReport(snapshot: Snapshot | undefined, key: string, perio
 }
 export type TableView = { abc: boolean; query: string; sort: { col: number; dir: number } };
 export type ReportView = {
-  snapshot: Snapshot; selected: FinanceMetric[]; stack: boolean; table: TableView;
+  snapshot: Snapshot; chartDay: string; selected: FinanceMetric[]; stack: boolean; table: TableView;
 };
+
+export function reportChartForDay(view: ReportView | undefined, day: string): Pick<ReportView, "selected" | "stack"> {
+  return view?.chartDay === day
+    ? { selected: view.selected, stack: view.stack }
+    : { selected: ["revenue", "profit"], stack: false };
+}
 
 // One completed report in the client runtime. Do not serialize financial
 // records into storage, server caches or a cross-tab channel.

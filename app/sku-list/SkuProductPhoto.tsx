@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { addPhotoUrls, type CatalogPhotoMap } from "@/lib/products/catalog-photo-urls";
+import type { PhotoPreview } from "@/app/ui/ProductPhotoPreview";
 
 export function useSkuCatalogPhotos() {
   const [extra, setExtra] = useState<CatalogPhotoMap>({});
@@ -87,12 +88,13 @@ export function useSkuCatalogPhotos() {
   };
 }
 
-export default function SkuProductPhoto({ urls, pending, large = false, onExhausted, onFail }: {
+export default function SkuProductPhoto({ urls, pending, large = false, onExhausted, onFail, onPreview }: {
   urls: string[];
   pending: boolean;
   large?: boolean;
   onExhausted: () => void;
   onFail: (url: string) => void;
+  onPreview?: (photo: PhotoPreview | null) => void;
 }) {
   const slot = useRef<HTMLSpanElement>(null);
   const [loaded, setLoaded] = useState<string | null>(null);
@@ -115,7 +117,11 @@ export default function SkuProductPhoto({ urls, pending, large = false, onExhaus
 
   const ready = Boolean(url && loaded === url);
   const status = url || pending ? "Загрузка фотографии" : "Фото отсутствует в доступных источниках";
-  return <span ref={slot} className={"sku-product-photo" + (large ? " sku-product-photo--large" : "")} aria-label={ready ? undefined : status}>
+  return <span ref={slot} className={"sku-product-photo" + (large ? " sku-product-photo--large" : "")} aria-label={ready ? undefined : status}
+    onPointerEnter={onPreview && (event => {
+      if (ready && event.pointerType !== "touch") onPreview({ anchor: event.currentTarget, src: url });
+    })}
+    onPointerLeave={onPreview && (() => onPreview(null))}>
     {!ready && <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
       <rect x="3" y="4" width="18" height="16" rx="3" /><circle cx="9" cy="10" r="2" />
       <path d="m5 17 5-5 3 3 3-3 3 4" strokeLinecap="round" strokeLinejoin="round" />

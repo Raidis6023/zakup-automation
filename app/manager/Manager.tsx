@@ -1,5 +1,6 @@
 "use client";
 import { displayNumber } from "@/lib/number-display";
+import { krasnoyarskToday } from "@/lib/sku-list/model";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import PeriodPicker from "../ui/PeriodPicker";
 import type { FinanceMetric } from "../components/finance/finance-series";
@@ -8,7 +9,7 @@ import { loadReport } from "./markets";
 import { sum, markets, labels, byDay, dayCount, shift, previous, periodError, reportSummary, comparable, products, type Market, type MarketReport, type Period } from "./report";
 import Chart, { metrics } from "./Chart";
 import Products from "./Products";
-import { readReportView, saveReportView, visibleReport, type Catalog, type Snapshot, type TableView } from "./report-session";
+import { readReportView, reportChartForDay, saveReportView, visibleReport, type Catalog, type Snapshot, type TableView } from "./report-session";
 
 type Props = { scope: string; yesterday: string };
 
@@ -108,13 +109,15 @@ function ReportDetails({reports}:{reports:MarketReport[]}) {
 }
 
 export default function Manager({ scope, yesterday }: Props) {
+  const [chartDay] = useState(krasnoyarskToday);
   const [initial] = useState(() => readReportView(scope));
+  const [initialChart] = useState(() => reportChartForDay(initial, chartDay));
   const resumed = initial?.snapshot;
   const [active, setActive] = useState<Market[]>(() => resumed?.reports.map(r => r.market) ?? [...markets]);
   const [period, setPeriod] = useState<Period>(() => resumed?.period ?? { from: shift(yesterday, -6), to: yesterday });
   const { from, to } = period;
-  const [selected, setSelected] = useState<FinanceMetric[]>(initial?.selected ?? ["orders", "buyouts"]);
-  const [stack, setStack] = useState(initial?.stack ?? false);
+  const [selected, setSelected] = useState<FinanceMetric[]>(initialChart.selected);
+  const [stack, setStack] = useState(initialChart.stack);
   const [table, setTable] = useState<TableView>(initial?.table ?? { abc: false, query: "", sort: { col: 5, dir: -1 } });
   const [attempt, setAttempt] = useState(resumed?.attempt ?? 0);
   const [longRange, setLongRange] = useState(resumed?.points ? [from, to, ...active].join(":") : "");
@@ -132,9 +135,9 @@ export default function Manager({ scope, yesterday }: Props) {
 
   useEffect(() => {
     if (current && !loading && !error) {
-      saveReportView(scope, { snapshot: current, selected, stack, table });
+      saveReportView(scope, { snapshot: current, chartDay, selected, stack, table });
     }
-  }, [current, loading, error, scope, selected, stack, table]);
+  }, [current, loading, error, scope, chartDay, selected, stack, table]);
 
   // Updating the optional comparison must not restart or cancel the request.
   const getCurrent = useEffectEvent(() => snapshot);

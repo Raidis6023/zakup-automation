@@ -54,14 +54,19 @@ test("ЕНОТ, перевод копеек, ДРР от общей выручк
 });
 
 test("Возврат в Руководство сохраняет только готовую сводку текущего сеанса", () => {
-  const { readReportView, saveReportView, clearReportView } = require("../app/manager/report-session");
+  const { readReportView, reportChartForDay, saveReportView, clearReportView } = require("../app/manager/report-session");
+  const today = "2026-12-24";
   const view = {
     snapshot: { reports: sample(), period, points: [], catalog: { names: {}, catalogIncomplete: false } },
     table: { abc: true, query: "Товар", sort: { col: 7, dir: 1 } },
-    selected: ["revenue", "orders"], stack: true,
+    chartDay: today, selected: ["orders", "buyouts"], stack: true,
   };
+  const defaults = { selected: ["revenue", "profit"], stack: false };
+  assert.deepEqual(reportChartForDay(undefined, today), defaults);
   saveReportView("a", view);
   assert.equal(readReportView("a"), view);
+  assert.deepEqual(reportChartForDay(readReportView("a"), today), { selected: view.selected, stack: true });
+  assert.deepEqual(reportChartForDay(readReportView("a"), "2026-12-25"), defaults);
   assert.equal(readReportView("b"), undefined);
   saveReportView("a", { ...view, snapshot: { ...view.snapshot, partial: true } });
   saveReportView("a", { ...view, snapshot: { ...view.snapshot, chartUnavailable: true } });
