@@ -128,7 +128,6 @@ export default function YandexFinancierClient(){
  <AdvertisingDetails review={data.adReview}/>
  {data.coverage_warning&&<p className="ymf-warning" role="alert">{data.coverage_warning}</p>}
  {data.report.error&&!optionalSheetsWarning&&<p className="ymf-warning" role="status">{data.report.error}</p>}
- <p className="ozf-report-period">Показан период: <b>{data.from} — {data.to}</b> включительно. Кэш: {data.report.completed_at?new Date(data.report.completed_at).toLocaleString('ru-RU',{timeZone:'Asia/Krasnoyarsk'}):'—'} (Красноярск).</p>
 
  
  <details className="ozf-panel ozf-collapsible-register">

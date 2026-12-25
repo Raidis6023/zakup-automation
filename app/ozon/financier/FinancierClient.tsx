@@ -396,25 +396,6 @@ if(daily?.ok||['report_saved','complete','already_cached'].includes(String(j.pha
         </div>
       </div>
       {adsStatus&&<p className="ozf-progress" role="status">{adsStatus}</p>}
-      {data&&<p className="ozf-report-period">Показан период: <b>{data.from} — {data.to}</b> включительно. Финансовые начисления Seller обновлены: {data.cache_updated_at?new Date(data.cache_updated_at).toLocaleString('ru-RU',{timeZone:'Asia/Krasnoyarsk'}):'—'} (Красноярск). Рекламные отчёты имеют собственное время обновления.</p>}
-      {data?.ads_daily_sync?.length?(()=>{const yesterday=new Date(Date.now()+7*3600000-86400000).toISOString().slice(0,10);
-       const latest=data.ads_daily_sync!.find(s=>s.status==='complete'||s.day===yesterday);
-       if(!latest)return null;
-       return <p className="ozf-progress" role="status">
-        Оперативная реклама Ozon по SKU: {latest.day}. {latest.status==='complete'?
-         'Загружено '+latest.rows_saved+' строк, '+displayNumber(Number(latest.expense_rub),"amount")+' ₽.':
-         'Оперативный отчёт недоступен, используем историческую выгрузку. '}
-        {latest.status==='complete'?'':'Расходы не приравниваются к нулю.'}
-       </p>})():null}
-      {adsProgress&&data&&adsProgress.from===data.from&&adsProgress.to===data.to&&!data.ads_covered&&<p className="ozf-progress" role="status">
-        Историческая реклама: проверено {adsProgress.campaigns_confirmed} из {adsProgress.campaigns_total} поставленных в очередь кампаний;
-        полностью подтверждено дней {adsProgress.complete_days} из {adsProgress.expected_days}.
-        {adsProgress.unstarted_job_windows>0?' Ожидают создания очереди ещё '+adsProgress.unstarted_job_windows+' периодов.':''}
-        {adsProgress.worker_phase==='ozon_global_quota'?
-          ' Ozon ограничил одновременные запросы к рекламе.'+
-          (adsProgress.worker_retry_after?' Повторная попытка после '+new Date(adsProgress.worker_retry_after).toLocaleString('ru-RU',{timeZone:'Asia/Krasnoyarsk'})+' (Красноярск).':''):''}
-        {' '}Данные по SKU обновляются по мере загрузки. Неподтверждённые расходы не считаются нулём.
-      </p>}
        {connectionStatus && <p className="ozf-progress" role="status">{connectionStatus}</p>}
       {error && <p className="ozf-error" role="alert">{error}</p>}
       {progress && <p className="ozf-progress" role="status">{progress}</p>}
