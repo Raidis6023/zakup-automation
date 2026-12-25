@@ -1,7 +1,7 @@
 export type FinanceMetric='orders'|'buyouts'|'revenue'|'profit'|'advertising';
 export type Values=Record<FinanceMetric|'marketplace'|'inbound',number|null>;
 export type Report={rows:Array<Record<string,unknown>>;totals?:Record<string,number|null>;unallocated_amount?:number;ads_covered?:boolean;advertising?:{finance_total:number;partial_performance_total?:number|null};missing_days?:string[];advertisingPartial?:{total:boolean;article:boolean}};
-export type FinancePoint={day:string;v:Values;composition?:Values;provisional?:boolean;adUnconfirmed?:boolean};
+export type FinancePoint={day:string;v:Values;composition?:Values;partialProfit?:boolean;provisional?:boolean;adUnconfirmed?:boolean};
 
 // Derive both slices from the same gross amount. Some reports already supply
 // a net marketplace residual. Subtracting advertising from that field again
@@ -133,11 +133,19 @@ export function dailyChanges(reports:Array<{day:string;report:Report}>,market:st
    const key=k as keyof Values;return [key,invalid?null:values[key]];
   })) as Values;
   const metrics=mask(cur);
+  const partialProfit=market==='ozon'&&!invalid&&!offer&&!offers&&metrics.profit==null&&
+    report.rows.some(row=>row.estimated_result!=null)&&report.unallocated_amount!=null;
+  if(partialProfit){
+    // Include each common adjustment once, even for PPC moved to an unpriced kit.
+    metrics.profit=report.rows.reduce((cents,row)=>cents+
+      Math.round(Number(row.estimated_result??row.allocated_seller_ppc??0)*100),
+      Math.round(Number(report.unallocated_amount)*100))/100;
+  }
   if(invalid&&market==='ozon'){
    const rows=report.rows.filter(row=>offer?row.offer_id===offer:offers?.includes(String(row.offer_id)));
    metrics.advertising=ozonCampaignSpend(report,rows,!offer&&!offers);
   }
-  return {day,v:metrics,composition:mask(comp.v),
+  return {day,v:metrics,composition:mask(comp.v),...(partialProfit?{partialProfit:true}:{}),
    provisional:comp.provisional||invalid,adUnconfirmed:comp.adUnconfirmed};
  });
 }

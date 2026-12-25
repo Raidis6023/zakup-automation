@@ -142,7 +142,7 @@ export function byDay(series: FinancePoint[][], period: Period): FinancePoint[] 
     const day = shift(period.from, index);
     const points = maps.map(map => map.get(day));
     return {
-      day, v: combine(points, false), composition: combine(points, true),
+      day, partialProfit: points.some(p=>p?.partialProfit), v: combine(points, false), composition: combine(points, true),
       provisional: points.some(p => !p || p.provisional || p.adUnconfirmed),
     };
   });
