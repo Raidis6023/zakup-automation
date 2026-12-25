@@ -592,7 +592,7 @@ export default function MarketplaceSuppliesPanel({
     contentId,
     toggle: togglePanel,
     onHeaderKeyDown,
-  } = useWorkspaceDisclosure();
+  } = useWorkspaceDisclosure(true);
 
 
   const [

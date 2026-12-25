@@ -1,5 +1,7 @@
 "use client";
 
+import QuickAccess from "./QuickAccess";
+import TableColumns from "./ui/TableColumns";
 import Link
   from "next/link";
 
@@ -1201,6 +1203,7 @@ export default function WorkspaceShell({
                 className="home-workspaces home-workspaces-secondary"
                 aria-label="Дополнительные рабочие разделы"
               >
+                {sandbox && <QuickAccess />}
                 {messengerLink}
                 <Link
                   href={linkTo("/tasks")}
@@ -1231,6 +1234,7 @@ export default function WorkspaceShell({
         }
 
       </aside>
+      <TableColumns key={pathname} />
       {!sandbox && <MessengerToast sidebarRef={sidebarRef} toast={messengerNotifications.toast} dismiss={messengerNotifications.dismiss} />}
 
       {mobileMenuOpen && (

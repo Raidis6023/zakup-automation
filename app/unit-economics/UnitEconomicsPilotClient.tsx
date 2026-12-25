@@ -3,7 +3,6 @@
 import PriceInbox from "../analytics/new-products/PriceInbox";
 import {useUnitMarket} from "../WorkAccess";
 import { displayNumber, exactNumber } from "@/lib/number-display";
-import SettingsIcon from "../ui/SettingsIcon";
 import {useEffect,useMemo,useRef,useState,type MouseEvent} from "react";
 import Image from "next/image";
 import Link from "next/link";
@@ -269,8 +268,6 @@ const metricColumns = [
 ] as const;
 
 export default function UnitEconomicsPilotClient(){
- const [settingsOpen, setSettingsOpen] = useState(false);
- const [hiddenColumns, setHiddenColumns] = useState<string[]>([]);
  const own=useUnitMarket();
  const [market,setMarket]=useState<Marketplace>(own??"ozon");
  const [selected,setSelected]=useState<Record<Marketplace,ModelKey>>({ozon:"ozon-fbo",wb:"wb-fbw",ym:"ym-fby"});
@@ -538,33 +535,13 @@ export default function UnitEconomicsPilotClient(){
    <div className="unit-table-title">Расчётная таблица <span>{list.length+vedList.length} строк{vedLoading?" · обновление…":""}</span></div>
    <div className="unit-toolbar-right">
     <input className="workspace-search-field" aria-label="Поиск товара" value={search} onChange={e=>setSearch(e.target.value)}/>
-    <button className={`unit-gear${settingsOpen ? " active" : ""}`} type="button" aria-label="Настройки столбцов" aria-expanded={settingsOpen} aria-controls={settingsOpen ? "unit-pilot-columns" : undefined}
-     onClick={()=>setSettingsOpen(open=>!open)}>
-     <SettingsIcon />
-    </button>
    </div>
   </div>
-  {settingsOpen && <section id="unit-pilot-columns" className="unit-settings-panel" aria-label="Видимость столбцов">
-   <div className="unit-settings-title">
-    <strong>Видимость столбцов</strong>
-    <button type="button" onClick={()=>setHiddenColumns([])}>Показать все</button>
-   </div>
-   <ul className="unit-columns-list">
-    {visibleModelColumns.map(column=><li key={column}><label>
-     <input type="checkbox" checked={!hiddenColumns.includes(column)}
-      onChange={event=>{
-       const checked=event.target.checked;
-       setHiddenColumns(current=>checked?current.filter(hidden=>hidden!==column):[...current,column]);
-      }}/>
-     <span>{column}</span>
-    </label></li>)}
-   </ul>
-  </section>}
   <div className="unit-pilot-scroller"><table className="unit-pilot-table"><thead><tr>
    <th>Фото</th><th>Наименование</th>
-   {visibleModelColumns.map(column=><th key={column} hidden={hiddenColumns.includes(column)}>{column}</th>)}
+   {visibleModelColumns.map(column=><th key={column}>{column}</th>)}
   </tr></thead><tbody>{list.map(p=>{const r=entryFor(p,model);return <tr key={p.sku} className={r?"clickable":""} tabIndex={r?0:-1} onClick={()=>r&&selectProduct(p.sku)} onKeyDown={e=>{if(r&&e.key==="Enter")selectProduct(p.sku)}}>
-   <td><div className="unit-pilot-thumb" onMouseEnter={e=>openPhoto(e,p)} onMouseLeave={()=>setPhotoPreview(null)}>{PHOTOS[p.sku]?<Image src={PHOTOS[p.sku]} width={46} height={46} alt={displayNewProductName(p.name,p.sku)} unoptimized/>:<span>Нет фото</span>}</div></td><td className="unit-pilot-name">{displayNewProductName(p.name,p.sku)}<small>{p.sku}</small></td><td hidden={hiddenColumns.includes(metricColumns[0])} className={r&&numeric(r,c.roi)<0?"unit-pilot-red":"unit-pilot-green"}>{summaryProfitability(r,c.roi)}</td><td hidden={hiddenColumns.includes(metricColumns[1])}>{fmt(r,c.margin)}</td><td hidden={hiddenColumns.includes(metricColumns[2])} className={r&&numeric(r,c.profit)<0?"unit-pilot-red":""}>{fmt(r,c.profit)}</td><td hidden={hiddenColumns.includes(metricColumns[3])}>{fmt(r,c.cost)}</td><td hidden={hiddenColumns.includes(metricColumns[4])}>{fmt(r,c.volume)}</td><td title={c.price==null?undefined:exactNumber(r?.values[c.price] as number)} hidden={hiddenColumns.includes(metricColumns[5])}>{fmt(r,c.price)}</td><td title={c.buyer==null?undefined:exactNumber(r?.values[c.buyer] as number)} hidden={hiddenColumns.includes(metricColumns[6])}>{fmt(r,c.buyer)}</td>{model==="ozon-fbo"&&<td hidden={hiddenColumns.includes(metricColumns[7])}>Не определена</td>}
+   <td><div className="unit-pilot-thumb" onMouseEnter={e=>openPhoto(e,p)} onMouseLeave={()=>setPhotoPreview(null)}>{PHOTOS[p.sku]?<Image src={PHOTOS[p.sku]} width={46} height={46} alt={displayNewProductName(p.name,p.sku)} unoptimized/>:<span>Нет фото</span>}</div></td><td className="unit-pilot-name">{displayNewProductName(p.name,p.sku)}<small>{p.sku}</small></td><td className={r&&numeric(r,c.roi)<0?"unit-pilot-red":"unit-pilot-green"}>{summaryProfitability(r,c.roi)}</td><td>{fmt(r,c.margin)}</td><td className={r&&numeric(r,c.profit)<0?"unit-pilot-red":""}>{fmt(r,c.profit)}</td><td>{fmt(r,c.cost)}</td><td>{fmt(r,c.volume)}</td><td title={c.price==null?undefined:exactNumber(r?.values[c.price] as number)}>{fmt(r,c.price)}</td><td title={c.buyer==null?undefined:exactNumber(r?.values[c.buyer] as number)}>{fmt(r,c.buyer)}</td>{model==="ozon-fbo"&&<td>Не определена</td>}
   </tr>})}
   {vedList.map(p=>{
    const calc=p.schemes[model];
@@ -588,14 +565,14 @@ export default function UnitEconomicsPilotClient(){
       <small>{p.article} <span className="unit-pilot-status">· {status}</span></small>
       <small>{calc?.settings?.categoryId?(calc.settings.categorySource==="panda-auto"?"Авто · ":"")+(calc.settings.categoryType||calc.settings.categoryId):"Уточнить категорию"}</small>
      </td>
-     <td hidden={hiddenColumns.includes(metricColumns[0])} className={calc?.roi!==null&&calc?.roi!==undefined&&calc.roi<0?"unit-pilot-red":"unit-pilot-green"}>{displayNumber(calc?.roi,"profitability","%",{ratio:true})}</td>
-     <td hidden={hiddenColumns.includes(metricColumns[1])}>{ratio(calc?.margin)}</td>
-     <td hidden={hiddenColumns.includes(metricColumns[2])} className={calc?.profitRub!==null&&calc?.profitRub!==undefined&&calc.profitRub<0?"unit-pilot-red":""}>{money(calc?.profitRub)}</td>
-     <td hidden={hiddenColumns.includes(metricColumns[3])}>{money(calc?.costGrossRub??p.cost_gross_rub)}</td>
-     <td hidden={hiddenColumns.includes(metricColumns[4])}>{calc?.volumeLiters===null||calc?.volumeLiters===undefined?"—":formatUnitNumber(calc.volumeLiters)}</td>
-     <td title={exactNumber(calc?.priceRub)} hidden={hiddenColumns.includes(metricColumns[5])}>{displayNumber(calc?.priceRub,"price","₽")}</td>
-     <td title={exactNumber(calc?.priceAfterSppRub)} hidden={hiddenColumns.includes(metricColumns[6])}>{displayNumber(calc?.priceAfterSppRub,"price","₽")}</td>
-     {model==="ozon-fbo"&&<td hidden={hiddenColumns.includes(metricColumns[7])}>Требует уточнения</td>}
+     <td className={calc?.roi!==null&&calc?.roi!==undefined&&calc.roi<0?"unit-pilot-red":"unit-pilot-green"}>{displayNumber(calc?.roi,"profitability","%",{ratio:true})}</td>
+     <td>{ratio(calc?.margin)}</td>
+     <td className={calc?.profitRub!==null&&calc?.profitRub!==undefined&&calc.profitRub<0?"unit-pilot-red":""}>{money(calc?.profitRub)}</td>
+     <td>{money(calc?.costGrossRub??p.cost_gross_rub)}</td>
+     <td>{calc?.volumeLiters===null||calc?.volumeLiters===undefined?"—":formatUnitNumber(calc.volumeLiters)}</td>
+     <td title={exactNumber(calc?.priceRub)}>{displayNumber(calc?.priceRub,"price","₽")}</td>
+     <td title={exactNumber(calc?.priceAfterSppRub)}>{displayNumber(calc?.priceAfterSppRub,"price","₽")}</td>
+     {model==="ozon-fbo"&&<td>Требует уточнения</td>}
     </tr>;
   })}
   </tbody></table></div>
