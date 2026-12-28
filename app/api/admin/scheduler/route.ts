@@ -6,7 +6,7 @@ import {exclusiveOperation} from "@/lib/server/operation-guard";
 import {CONTROL_PROTOCOL,CONTROL_ACTION,commandId,controlCommand,readSchedulerCommand} from "@/lib/server/scheduler-commands";
 import {STAGES,MARKETPLACES,reportDay,promotionWarning} from "@/infra/scheduler/status.mjs";
 import {STAGE_STATES,QUEUE_STATES,validDay,validTime,shiftDay,journalHealth,priorityWindow,queueAcceptanceWindow,commandRoutes} from "@/app/admin/scheduler/model.mjs";
-import {workerLane,LANES} from "@/infra/scheduler/schedule.mjs";
+import {workerLane,LANES,ozonAdSlot} from "@/infra/scheduler/schedule.mjs";
 import {recoveryInterval} from "@/infra/scheduler/status.mjs";
 import {readSchedulerCoverage} from "./coverage";
 
@@ -105,6 +105,7 @@ async function snapshot(includeEvidence=true){
     id:m.id,label:m.id==="wildberries"?"Wildberries":m.label,isolated:engineVersion===8?STAGES.filter(([market])=>market===m.id).every(([,route])=>isolatedRoutes.includes(route)):quarantined.includes(m.id),
     stages:STAGES.filter(([market])=>market===m.id).map(([,route,label])=>{
       const row=report?.stages?.[route];
+      const deadline=currentReport?[row?.retryAt,row?.retryPolicy?.nextAt].filter((v):v is string=>validTime(v)).sort().at(-1)??null:null;
       const lastState=row&&STAGE_STATES.includes(row.state??"")?row.state!:"unknown";
       const state=currentReport?lastState:"unknown";
       const attempts=Number.isSafeInteger(row?.attempts)&&Number(row?.attempts)>=0?Number(row?.attempts):null;
@@ -115,7 +116,7 @@ async function snapshot(includeEvidence=true){
         adProgressAt:currentReport&&validTime(row?.adProgressAt)?row?.adProgressAt:null,
         adObservedAt:currentReport&&validTime(row?.adObservedAt)?row?.adObservedAt:null,
         updatedAt:validTime(row?.updatedAt)?row!.updatedAt!:null,
-        retryAt:currentReport?[row?.retryAt,row?.retryPolicy?.nextAt].filter((v):v is string=>validTime(v)).sort().at(-1)??null:null,
+        retryAt:route==="/api/agents/ozon-finance-ads"&&deadline?ozonAdSlot(deadline):deadline,
         deferred:currentReport&&row?.retryPolicy?.deferred===true&&validTime(row.retryPolicy.nextAt)&&Date.parse(row.retryPolicy.nextAt!)>now.getTime(),
         recoveryIntervalMs:recoveryInterval(route,row,now.getTime()),
         attempts,queued:queue.routes.has(route),canQueue,

@@ -76,7 +76,10 @@ async function main(){
  assert.deepEqual(orderSpend('SKU,SKU продвигаемого товара,"Расход, ₽"\n111111,222222,5'),[{sku:"222222",expense:5}]);
  assert.throws(()=>orderSpend(hdr+"\n111111;;5;5;0"));
  assert.throws(()=>orderSpend("SKU;Расход;Расход\n123456;100;100"));
- const {sellerSlotOpen}=await import("../infra/scheduler/schedule.mjs");
+ const {sellerSlotOpen,ozonAdSlot}=await import("../infra/scheduler/schedule.mjs");
+ assert.equal(ozonAdSlot("2026-12-29T04:46:15+07:00"),"2026-12-29T04:10:00.000Z");
+ assert.equal(ozonAdSlot("2026-12-29T23:55:55+07:00"),"2026-12-30T04:10:00.000Z");
+ assert.equal(ozonAdSlot("2026-12-29T12:15:25+07:00"),"2026-12-29T05:16:00.000Z");
  for(const [path,start] of [["cron",640],["retry",640],["ads",670],["ads-retry-morning",670]]){
    const when=m=>new Date(Date.UTC(2026,11,28,0,m-420));
    assert.equal(sellerSlotOpen("/api/agents/ozon-finance-"+path,when(start-1)),false);
@@ -118,6 +121,45 @@ async function main(){
  await db.exec(replay);
  assert.equal(await one("select count(*)::int from ozon_finance_ad_campaign_tasks where report_uuid='active'"),1);
  assert.deepEqual(await get(),before);
+ // Reproduce a pending CPO sibling behind a failed numeric report.
+ await db.exec(`create table app_audit_events(module text,action text,result text,object_type text,object_id text,title text,details jsonb);
+ update ozon_finance_ad_campaign_tasks set status='pending',report_uuid=null where campaign_id='CPO_SELECTED';
+ insert into ozon_finance_ad_campaign_tasks(job_id,campaign_id,day,date_to,status,last_error)
+ select id,'8814954',date_from,date_to,'failed','PANDA_OZON_REPORT_RETRY_V1:{"reason":"CREATE_HTTP_400","count":5}'
+ from ozon_finance_ad_sync_jobs where date_from='2026-12-08';
+ update ozon_finance_ad_sync_jobs set status='failed',last_error='PANDA_OZON_REPORT_WAIT:2099-12-31T12:00:00Z' where date_from='2026-12-08';`);
+ const migrate=sql("20261228170000_ozon_independent_reports");
+ await db.exec(migrate);
+ await db.exec(rerun);
+ assert.equal(await one("select status from ozon_finance_ad_campaign_tasks where campaign_id='8814954'"),"archived");
+ assert.equal(await one("select count(*)::int from ozon_ad_replay_history where snapshot->>'campaign_id'='8814954'"),1);
+ assert.equal(await one("select status from ozon_finance_ad_sync_jobs where date_from='2026-12-08'"),"pending");
+ assert.equal(await one("select count(*)::int from ozon_finance_ad_campaign_tasks where report_uuid='active'"),1);
+ assert.equal(await one(query),"pending");
+ assert.equal(await one("select details->>'reason' from app_audit_events limit 1"),"CREATE_HTTP_400");
+ assert.deepEqual(await get(),before);
+ await db.exec(`update ozon_finance_ad_campaign_tasks set status='failed',last_error='PANDA_OZON_REPORT_RETRY_V1:{"reason":"CPO_HEADER","retryAt":"2026-12-29T04:00:00Z"}' where campaign_id='CPO_SELECTED';
+ update ozon_finance_ad_sync_jobs set status='failed',last_error='PANDA_OZON_REPORT_WAIT:2099-12-31T12:00:00Z';
+ insert into ozon_finance_ad_campaign_tasks(job_id,campaign_id,day,date_to) select id,'999991',date_from,date_to from ozon_finance_ad_sync_jobs where date_from='2026-12-08';`);
+ assert.equal(await one(query),"failed");
+ assert.equal(await one("select details->'campaign_ids'->>0 from app_audit_events where details->>'reason'='CPO_HEADER'"),"8814954");
+ assert.equal(await one("select last_error from ozon_finance_ad_sync_jobs where date_from='2026-12-08'"),null);
+ const input={days:[day],awaiting:[],charges:[{day,type_id:"54",campaign:"8814954",cents:-46000,valid:true,items:[]}]};
+ const daily=[{day,type_id:"54",amount:-460}];
+ const promoted=new Map([["1850633902",{offer_id:"AVA-1945"}]]);
+ const snapshot={day,rows:[{sku:"1850633902",expense:460}]};
+ const partial=settleSeller(input,daily,promoted,[{day,rows:[{sku:"1850633902",expense:459.99}]}]);
+ assert.equal(partial.split.size,0);
+ assert.equal(partial.coverage.size,0);
+ const priority=require("../lib/ozon/queue-priority");
+ const job={id:1,date_from:day,date_to:day};
+ assert.deepEqual(priority.nextBatch([job],[{job_id:1,day,date_to:day,campaign_id:"CPO_SELECTED"}],
+   input.charges,"2026-12-27"),{job:1,ids:["CPO_SELECTED"]});
+ for(const copies of [1,2]){
+   const result=settleSeller(input,daily,promoted,Array(copies).fill(snapshot));
+   assert.deepEqual([...result.split],[["AVA-1945",-460]]);
+   assert.equal(result.orderCents,-46000);
+ }
  console.log("PASS Seller campaign replay, old snapshot, credit, CPC/CPO, cent conservation and unknown SKU");
  }finally{await db.close()}
 }

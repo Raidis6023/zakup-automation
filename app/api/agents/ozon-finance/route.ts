@@ -698,6 +698,10 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
   // Performance statistics. Throw rather than publish silently doubled amounts.
   if(allocatedPpcCents!==[...appliedDaily.values()].reduce((a,b)=>a+b,0))
     throw Error("Нарушен баланс дневных переносов рекламы Seller");
+  const directAd=accounting.advertisingDirectKopecks+allocatedPpcCents;
+  const openAd=accounting.advertisingUnallocatedKopecks-allocatedPpcCents;
+  if(![directAd,openAd].every(Number.isSafeInteger)||directAd+openAd!==accounting.advertisingTotalKopecks)
+    throw Error("Расхождение распределения рекламы Seller");
   const remainder=accounting.unallocatedKopecks-allocatedPpcCents;
   if([...byOffer.values()].reduce((n,row)=>n+toKopecks(row.ozon_amount)+toKopecks(row.allocated_seller_ppc),0)+remainder!==signedTotal)
     throw Error("Нарушен баланс распределения расходов Ozon");
@@ -716,6 +720,11 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
     ppc_still_unallocated:fromKopecks(unallocatedSellerPpcCents-allocatedPpcCents+orderCents),
     advertising: {
       financial_source: "ozon_seller_accruals",
+      allocation_complete:openAd===0&&!missingDays.length&&days.every(day=>{
+        const bill=(sellerRes.data as SellerCampaigns).charges.filter(c=>c.day===day);
+        return bill.reduce((sum,c)=>sum+c.cents,0)===(appliedDaily.get(day)??0);
+      }),
+      statistics_complete:adComplete&&stats.ready===stats.total,
       performance_role: "analytics_and_allocation_only",
       expense_already_in_ledger: true,
       performance_added_to_profit: false,

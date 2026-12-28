@@ -85,10 +85,20 @@ export function marketWindow(path) {
   throw new Error("No marketplace window for " + path);
 }
 // Includes retry aliases and v8 background recovery.
+// The scheduler checks on minute boundaries, in Krasnoyarsk (UTC+7).
+export function ozonAdSlot(iso){
+ if(!iso||!Number.isFinite(Date.parse(iso)))return null;
+ const at=new Date(Math.ceil(Date.parse(iso)/60000)*60000);
+ const minute=localMinute(at);
+ const start=OZON_AD_START;
+ const offset=minute>=1430?1440-minute+start:Math.max(0,start-minute);
+ return new Date(at.getTime()+offset*60000).toISOString();
+}
+const OZON_AD_START=670;
 export function sellerSlotOpen(path,date){
   const route=workerKey(path);
   const start=route==="/api/agents/ozon-finance-cron"?640:
-    route==="/api/agents/ozon-finance-ads"?670:0;
+    route==="/api/agents/ozon-finance-ads"?OZON_AD_START:0;
   return localMinute(date)>=start;
 }
 export function localMinute(date) {

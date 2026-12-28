@@ -36,10 +36,10 @@ const day=(v:string|null)=>v?v.split("-").reverse().join("."):"—";
 function warningText(warning:Warning,target?:string){
   if(warning.kind==="OZON_ADVERTISING_PARTIAL"){
     const counts=warning.campaigns_total!=null&&warning.campaigns_total>0
-      ?"; кампании за "+day(warning.progress_day??null)+": "+warning.campaigns_confirmed+"/"+warning.campaigns_total+", осталось "+warning.campaigns_pending+(warning.campaigns_failed? " (с ошибкой "+warning.campaigns_failed+")":"")
+      ?"; задания за "+day(warning.progress_day??null)+": "+warning.campaigns_confirmed+"/"+warning.campaigns_total+", осталось "+warning.campaigns_pending+(warning.campaigns_failed? " (с ошибкой "+warning.campaigns_failed+")":"")
       :"; список исторических кампаний "+(warning.campaigns_total===0?"ещё не сформирован":"не подтверждён");
     const report=warning.report_id?"; UUID "+warning.report_id+" ("+day(warning.report_from??null)+(warning.report_from!==warning.report_to?"–"+day(warning.report_to??null):"")+")"+(warning.report_wait_minutes!=null?", ожидание "+warning.report_wait_minutes+" мин.":""):"";
-    return "CPC за "+day(warning.report_day)+" подтверждён ("+warning.cpc_rows+" строк); неполное покрытие истории — "+warning.reports+" дн."+counts+report+". Фоновая дозагрузка; финансовое покрытие не подтверждено.";
+    return "CPC за "+day(warning.report_day)+" подтверждён ("+warning.cpc_rows+" строк); неполное покрытие истории — "+warning.reports+" дн."+counts+report+". Финансовую сверку смотрите в диагностике Ozon.";
   }
   if(warning.kind==="WB_ADVERTISING_PARTIAL"){
     const billing=warning.daily_coverage==="billing_verified"?"Списания за "+day(warning.report_day)+": кампании "+warning.billed_confirmed+"/"+warning.billed_campaigns+"; ":"Статистика за "+day(warning.report_day)+" подтверждена; ";
@@ -340,9 +340,11 @@ export default function SchedulerClient(){
 
 function OzonRecovery({to}:{to:string}){
  const [summary,setSummary]=useState("");
+ const [details,setDetails]=useState<{day:string;campaign_id:string;ids:string[];status:string;reason:string|null;retry_at:string|null}[]>([]);
  const [busy,setBusy]=useState(false);
  async function refresh(){
   setBusy(true);
+  setDetails([]);
   const from=to.slice(0,8)+"01";
   const query="?from="+from+"&to="+to;
   const base="/api/agents/ozon-finance";
@@ -356,9 +358,11 @@ function OzonRecovery({to}:{to:string}){
    if(!finance.ok||!ad||![ad.finance_total,ad.finance_direct,ad.finance_unallocated].every(Number.isFinite))throw Error();
    const money=(value:number)=>(-value).toLocaleString("ru-RU",{style:"currency",currency:"RUB"});
    setSummary(from+" — "+to+". Начислено "+money(ad.finance_total)+", распределено "+money(ad.finance_direct)+
-    ", осталось "+money(ad.finance_unallocated)+". Подтверждено дней "+progress.complete_days+" из "+progress.expected_days+
+    ", осталось "+money(ad.finance_unallocated)+". Распределение по артикулам "+(ad.allocation_complete?"завершено":"не завершено")+
+    ". Статистика кампаний "+(ad.statistics_complete?"полная":"неполная")+". Сверено дней "+progress.complete_days+" из "+progress.expected_days+
     ". Осталось заданий "+progress.campaigns_pending+" из "+progress.campaigns_total+
     (finance.missing_days?.length?". Есть пропуски в начислениях.":""));
+   setDetails(progress.task_details??[]);
   }catch{setSummary("Не удалось проверить распределение рекламы.");}
   finally{setBusy(false);}
  }
@@ -366,5 +370,10 @@ function OzonRecovery({to}:{to:string}){
   <div className="scheduler-group-head"><h3>Реклама Ozon · с начала месяца по {to}</h3>
    <button type="button" disabled={busy} onClick={refresh}>{busy?"Проверяем…":"Проверить распределение"}</button></div>
   <p role="status">{summary}</p>
+  {details.length>0&&<details><summary>Задания и архив · показано {details.length}</summary>
+   {details.map((t,i)=><p key={i}>{day(t.day)} · {t.campaign_id==="CPO_SELECTED"?"Заказы":"Клики"} {t.ids.join(", ")} · {
+    t.status==="archived"?"В архиве":t.status==="failed"?"Ошибка":t.status==="requested"?"Отчёт запрошен":"В очереди"}
+    {t.reason&&" · "+t.reason}{t.retry_at&&" · повтор не раньше "+time(t.retry_at)}</p>)}
+  </details>}
  </section>;
 }

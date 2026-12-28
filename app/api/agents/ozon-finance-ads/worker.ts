@@ -283,9 +283,13 @@ async function storeTasks(db:Db,job:Job,auth:string,scheduled=false){
    else if(!row.items.length)wanted.add(row.campaign);
  }
  if(published)trace.source="seller_unit_number";
- const campaigns=published?[...wanted]:await discoverCampaigns(auth,job,scheduled,trace);
+ // A Performance expense list mixes click and order promotions. Only
+ // published Seller types can authorize a historical campaign request.
+ // A CPO report always belongs to the single-day job, never a range.
+ if(job.date_from!==job.date_to)wanted.delete("CPO_SELECTED");
+ const campaigns=published?[...wanted]:[];
  if(published&&!campaigns.length)return 0;
- if(!campaigns.length&&scheduled&&job.date_from===job.date_to){
+ if(!campaigns.length&&!published){
   const retryAt=new Date(Date.now()+(readJobWait(job.last_error)?15:5)*60000).toISOString();
   const save=await db.from("ozon_finance_ad_sync_jobs").update({
    status:"pending",last_error:jobWait(retryAt),updated_at:new Date().toISOString()
@@ -444,7 +448,16 @@ export async function runHistoricalAdvertising(request:NextRequest){
    const candidates=await queued.order("date_to",{ascending:false}).order("date_from",{ascending:true}).limit(1000);
    if(candidates.error)throw candidates.error;
    const all=(candidates.data??[]) as Job[];
-   const ready=all.filter(x=>x.date_to<=lastHistorical&&!(Date.parse(readJobWait(x.last_error)??"")>Date.now()));
+   // A parent wait is a hint for an empty queue, not a lock on a new sibling.
+   const waiting=all.filter(x=>x.date_to<=lastHistorical&&Date.parse(readJobWait(x.last_error)??"")>Date.now());
+   const awake=new Set<number>();
+   for(let i=0;i<waiting.length;i+=100){
+    const hits=await db.from("ozon_finance_ad_campaign_tasks").select("job_id")
+     .in("job_id",waiting.slice(i,i+100).map(x=>x.id)).eq("status","pending").limit(1000);
+    if(hits.error)throw hits.error;
+    for(const row of hits.data??[])awake.add(row.job_id);
+   }
+   const ready=all.filter(x=>x.date_to<=lastHistorical&&(awake.has(x.id)||!(Date.parse(readJobWait(x.last_error)??"")>Date.now())));
    job=(scoped?ready.find(x=>x.date_from>=periodFrom!&&x.date_to<=periodTo!):null)??ready[0]??null;
    const discoverFresh=job?.date_to===lastHistorical&&(job.rediscover||job.status==='pending');
    if(scheduled&&!scoped&&!discoverFresh&&ready.length){
@@ -471,7 +484,7 @@ export async function runHistoricalAdvertising(request:NextRequest){
    if(!job){
     const due=all.map(x=>Date.parse(readJobWait(x.last_error)??"")).filter(t=>t>Date.now());
     phase=due.length?"history_cooldown":"idle";
-    return json({ok:true,phase,...(due.length?{retryAt:new Date(Math.min(...due)).toISOString(),retry_scope:"history"}:{})});
+    return json({ok:true,phase,...(due.length?{retryAt:new Date(Math.min(...due,Date.now()+5*60000)).toISOString(),retry_scope:"history"}:{})});
    }
   }
   const selected=job as Job;
@@ -480,7 +493,7 @@ export async function runHistoricalAdvertising(request:NextRequest){
    .eq("account_key","main").gte("day",selected.date_from).lte("day",selected.date_to);
   if(covered.error)throw covered.error;
   const requiredDays=(Date.parse(selected.date_to)-Date.parse(selected.date_from))/86400000+1;
-  const pendingMetrics=await db.from("ozon_finance_ad_campaign_tasks").select('id',{head:true,count:'exact'}).eq('job_id',selected.id).eq('metrics_ready',false);
+  const pendingMetrics=await db.from("ozon_finance_ad_campaign_tasks").select('id',{head:true,count:'exact'}).eq('job_id',selected.id).neq('status','archived').eq('metrics_ready',false);
   if(pendingMetrics.error)throw pendingMetrics.error;
   const taskCheck=await db.from('ozon_finance_ad_campaign_tasks').select('id',{head:true,count:'exact'}).eq('job_id',selected.id);if(taskCheck.error)throw taskCheck.error;
   // Coverage verified by a completed multi-day job also satisfies an older
@@ -553,7 +566,7 @@ export async function runHistoricalAdvertising(request:NextRequest){
      phase="job_deferred";
      return json({ok:true,phase,failed_reports:failed.data.length,report_retry_at:retryAt,report_from:selected.date_from,report_to:selected.date_to});
     }
-    const incomplete=await db.from("ozon_finance_ad_campaign_tasks").select("id",{count:"exact",head:true}).eq("job_id",selected.id).or("status.neq.complete,metrics_ready.eq.false");
+    const incomplete=await db.from("ozon_finance_ad_campaign_tasks").select("id",{count:"exact",head:true}).eq("job_id",selected.id).neq("status","archived").or("status.neq.complete,metrics_ready.eq.false");
     if(incomplete.error||Number(incomplete.count)!==0)throw Error("Ozon advertising tasks are not verified");
     phase="checking_coverage";return json({ok:true,...await finishedJob(db,selected)});
   }
@@ -574,6 +587,7 @@ export async function runHistoricalAdvertising(request:NextRequest){
       .eq("day",task.day).eq("date_to",task.date_to);
     batchQuery=forceSingle?batchQuery.eq("id",task.id):
       batchQuery.is("last_error",null);
+    if(!cpo)batchQuery=batchQuery.neq("campaign_id","CPO_SELECTED");
     if(preferred.length&&!forceSingle)batchQuery=batchQuery.in("campaign_id",preferred);
     const batchResult=await batchQuery.order("campaign_id",{ascending:true})
       .limit(forceSingle?1:10);
@@ -599,6 +613,24 @@ export async function runHistoricalAdvertising(request:NextRequest){
     }
     if(task.campaign_id!=="CPO_SELECTED")batch=batch.filter(item=>item.campaign_id!=="CPO_SELECTED");
     if(!batch.length)throw new Error("Pending batch disappeared");
+    // Previously queued numeric CPO IDs can survive a change of source.
+    // Revalidate immediately before dispatch, including manual retries.
+    if(!cpo){
+     const scope=await db.rpc("ozon_seller_campaigns",{p_from:task.day,p_to:task.date_to});
+     if(scope.error)throw scope.error;
+     const allowed=new Set<string>(scope.data.charges.filter((c:{valid:boolean;type_id:string;cents:number})=>
+       c.valid&&c.type_id==="41"&&c.cents).map((c:{campaign:string})=>c.campaign));
+     const rejected=batch.filter(item=>!allowed.has(item.campaign_id));
+     for(const item of rejected){
+      const retry=nextReportRetry(item.last_error,null,"NO_SELLER_CPC");
+      await markTask(db,item.id,{status:"failed",last_error:retry.value});
+     }
+     batch=batch.filter(item=>allowed.has(item.campaign_id));
+     if(!batch.length){
+      phase="report_terminal_error";
+      return json({ok:true,phase,failed_reports:rejected.length,parse_reason:"NO_SELLER_CPC"});
+     }
+    }
     const campaigns=batch.map(x=>x.campaign_id);
     // Recover an exact recent external report before consuming another
     // generation slot. Failed single-campaign retries must not replay

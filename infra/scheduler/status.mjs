@@ -289,6 +289,11 @@ export function advertisingRetryManaged(route,body,state,now){
 // WB's explicitly managed empty response does not touch the actual
 // stage deadline or the provider's durable rate/campaign guards.
 export function restoreAdvertisingStage(route,stage){
+ // Recheck legacy history waits after a restart. The worker enforces its
+ // own lease, provider deadlines and per-task delays before any external call.
+ if(route===advertisingRoutes[0]&&stage.retryScope==="history"&&
+    stage.warning?.kind==="OZON_ADVERTISING_PARTIAL"&&!stage.warning.report_id&&
+    Date.parse(stage.retryAt)>Date.now()+300000)stage.retryAt=new Date(Date.now()+60000).toISOString();
  if(route===yandexAds&&advertisingBackgroundStage(route,stage)&&!stage.retryAt)stage.retryAt=new Date(0).toISOString();
  if(route!==advertisingRoutes[1]||!Number.isFinite(Date.parse(stage?.retryAt)))return;
  let category;

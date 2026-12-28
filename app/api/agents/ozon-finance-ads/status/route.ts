@@ -1,3 +1,4 @@
+import {ozonAdSlot} from "@/infra/scheduler/schedule.mjs";
 import {reportRetry} from "@/lib/ozon/report-retry.mjs";
 import {NextRequest,NextResponse} from 'next/server';
 import {financeAccess} from '../../../../../lib/yandex/finance-access';
@@ -37,12 +38,21 @@ export async function GET(request:NextRequest){
   if(control.error)throw control.error;
   const ids=(jobs.data??[]).map(j=>j.id);
   const tasks:{job_id:number;status:string;metrics_ready:boolean}[]=[];
+  const details:{day:string;campaign_id:string;status:string;reason:string|null;retry_at:string|null}[]=[];
   for(let start=0;ids.length;start+=1000){
    const stats=await db.from('ozon_finance_ad_campaign_tasks')
-    .select('job_id,status,metrics_ready').in('job_id',ids).lte('day',to).gte('date_to',from)
+    .select('job_id,day,campaign_id,status,metrics_ready,last_error').in('job_id',ids).lte('day',to).gte('date_to',from)
     .order('id').range(start,start+999);
    if(stats.error)throw stats.error;
-   tasks.push(...stats.data);
+   for(const t of stats.data){
+    if(t.status!=="archived")tasks.push(t);
+    if(t.status==="complete"&&t.metrics_ready)continue;
+    const retry=reportRetry(t.last_error);
+    if(t.status==="archived"&&details.length>=100)continue;
+    details.push({day:t.day,campaign_id:t.campaign_id,status:t.status,
+      reason:typeof retry?.reason==="string"&&/^[A-Z0-9_]{1,60}$/.test(retry.reason)?retry.reason:null,
+      retry_at:t.status==="failed"?ozonAdSlot(retry?.retryAt):null});
+   }
    if(stats.data.length<1000)break;
   }
   const cpo=await db.from("ozon_finance_ad_campaign_tasks")
@@ -59,11 +69,22 @@ export async function GET(request:NextRequest){
       amount:report?.items?.reduce((s:number,r:{expense:number})=>s+Math.round(r.expense*100),0)/100||0,
       error:typeof reason==="string"&&/^[A-Z0-9_]{1,60}$/.test(reason)?reason:null};
   });
+  // The orders report is one daily task. Surface its actual Seller numbers.
+  const seller=await db.rpc("ozon_seller_campaigns",{p_from:from,p_to:to});
+  if(seller.error)throw seller.error;
+  const orderIds=new Map<string,Set<string>>();
+  for(const c of seller.data.charges){
+    if(c.type_id!=="54"||!c.cents||!c.valid||!/^\d{4,20}$/.test(c.campaign))continue;
+    if(!orderIds.has(c.day))orderIds.set(c.day,new Set());
+    orderIds.get(c.day)!.add(c.campaign);
+  }
+  const task_details=details.sort((a,b)=>Number(a.status==="archived")-Number(b.status==="archived")||b.day.localeCompare(a.day))
+   .slice(0,100).map(t=>({...t,ids:t.campaign_id==="CPO_SELECTED"?[...orderIds.get(t.day)??[]]:[t.campaign_id]}));
   const loaded=tasks.filter(t=>t.status==='complete'&&t.metrics_ready).length;
   const total=tasks.length;
   const pendingDays=(jobs.data??[]).filter(j=>j.status!=='complete'&&
    !tasks.some(t=>t.job_id===j.id)).length;
-  return NextResponse.json({ok:true,from,to,order_reports,latest_sku_update:latest.data?.synced_at??null,
+  return NextResponse.json({ok:true,from,to,order_reports,task_details,latest_sku_update:latest.data?.synced_at??null,
    campaigns_total:total,campaigns_confirmed:loaded,
    campaigns_pending:total-loaded,unstarted_job_windows:pendingDays,
    complete_days:(covered.data??[]).length,
