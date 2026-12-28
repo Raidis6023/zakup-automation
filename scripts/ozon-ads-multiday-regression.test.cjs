@@ -45,3 +45,25 @@ assert.deepEqual([item.gross,item.adjustment,item.bonus,item.expense,item.balanc
 assert.equal(single(corrected+'\n123456;100;-5;10;')[0].expense,85);
 assert.throws(()=>single(corrected+'\n123456;100;-5;10;\nИтого;125;;;'),/total mismatch/);
 assert.throws(()=>single(corrected+'\n;100;-5;10;'),/Non-SKU/);
+
+const sample='День;SKU;Название;Расход, ₽ с НДС\n03.12.2026;123456;Товар;1 516,49';
+for(const total of ['405,71','1516,49']){
+ const line=single(sample+'\n;—;Корректировка бюджета;−1 110,78\nВсего:;;;'+total)[0];
+ assert.deepEqual([line.expense,line.gross,line.adjustment,line.balanced],[405.71,1516.49,-1110.78,true]);
+}
+const apportioned=single('SKU;Расход\n123457;5\n123456;5\nКорректировка;-0,03\nИтого;9,97');
+assert.deepEqual(apportioned.map(x=>x.expense),[4.99,4.98]);
+assert.equal(single(corrected+'\n123456;100;-5;10;85\nКорректировка;-5;;;\nИтого;85;;;')[0].expense,85);
+assert.throws(()=>single(sample+'\n;;;-25'),/mismatch/);
+assert.throws(()=>single(sample+'\n;123455;Товар;abc'),/метрика/);
+assert.throws(()=>single(sample+'\n;123455;Товар'),/Incomplete/);
+assert.throws(()=>single(sample+'\n;—;Корректировка;-2000'),/Invalid CPC total/);
+const unmatched=parse(sample+'\nИтого;;;405,71','2026-12-03','2026-12-03',true)[0];
+assert.deepEqual(unmatched.control,{net:1516.49,gross:1516.49,total:405.71,unclassified:0,match:false});
+
+for(const fields of ['100;-5;10;85','100;;;']){
+ const row=single(corrected+'\n123456;'+fields+'\nИтого;100;-5;10;85')[0];
+ assert.deepEqual([row.gross,row.expense,row.adjustment,row.bonus],[100,85,-5,-10]);
+}
+assert.throws(()=>single(corrected+'\n123456;100;-5;10;85\nИтого;100;-7;10;85'),/Conflicting/);
+assert.throws(()=>single('Дата;SKU;Расход\nbad;123456;10'),/date/);

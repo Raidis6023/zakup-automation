@@ -1,4 +1,4 @@
-export type CampaignLine={gross?:number;adjustment?:number;bonus?:number;balanced?:boolean;sku:string;day:string;expense:number;views:number|null;clicks:number|null;carts:number|null;orders:number|null;revenue:number|null};
+export type CampaignLine={control?:{total:number|null;net:number;gross:number;match:boolean;unclassified:number};gross?:number;adjustment?:number;bonus?:number;balanced?:boolean;sku:string;day:string;expense:number;views:number|null;clicks:number|null;carts:number|null;orders:number|null;revenue:number|null};
 export type MetricTotals<Expense extends number|null=number>={expense:Expense;views:number|null;clicks:number|null;carts:number|null;orders:number|null;revenue:number|null};
 export function campaignMetrics(x:MetricTotals<number|null>){
  const {expense,revenue,views,clicks,orders}=x;
@@ -18,30 +18,60 @@ export function sumCampaignMetrics(rows:MetricTotals<number|null>[]):MetricTotal
 }
 const norm=(s:string)=>s.toLocaleLowerCase('ru').replace(/ё/g,'е').replace(/₽/g,' руб ').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 function csv(text:string,delimiter=';'){const out:string[][]=[];let row:string[]=[],cell='',quote=false;for(let i=0;i<text.length;i++){const c=text[i];if(c==='"'){if(quote&&text[i+1]==='"'){cell+='"';i++;}else quote=!quote;}else if(c===delimiter&&!quote){row.push(cell.trim());cell='';}else if((c==='\r'||c==='\n')&&!quote){if(c==='\r'&&text[i+1]==='\n')i++;row.push(cell.trim());if(row.some(Boolean))out.push(row);row=[];cell='';}else cell+=c;}if(quote)throw Error('Unterminated campaign CSV');row.push(cell.trim());if(row.some(Boolean))out.push(row);return out;}
-const number=(s:string):number|null=>{const v=s.trim().replace(/[₽\s\u00a0]/g,'').replace(',','.');if(!v||v==='-'||v==='—')return null;if(!/^\d+(?:\.\d+)?$/.test(v))throw Error('Некорректная метрика рекламного отчёта');return Number(v);};
+const number=(s:string):number|null=>{const v=s.trim().replace(/[₽\s\u00a0]/g,'').replace(/(?:руб\.?|RUB)$/i,'').replace(',','.');if(!v||v==='-'||v==='—')return null;if(!/^\d+(?:\.\d+)?$/.test(v))throw Error('Некорректная метрика рекламного отчёта');return Number(v);};
 export function campaignHeaders(text:string){return csv(text.replace(/^\uFEFF/,'')).slice(0,40).find(row=>{const h=row.map(norm);return h.some(x=>['sku','озон sku','код sku'].includes(x))&&h.some(x=>x.startsWith('расход')||['spend','expense'].includes(x));})??[];}
-export function parseCampaignCSV(text:string,from:string,to:string):CampaignLine[]{
+export function parseCampaignCSV(text:string,from:string,to:string,retainControl=false):CampaignLine[]{
  const lines=csv(text.replace(/^\uFEFF/,''));let head=-1,sku=-1,cost=-1;
  for(let i=0;i<Math.min(40,lines.length);i++){const a=lines[i].map(norm);sku=a.findIndex(x=>['sku','озон sku','код sku'].includes(x));cost=a.findIndex(x=>x.startsWith('расход')||['spend','expense'].includes(x));if(sku>=0&&cost>=0){head=i;break;}}
  if(head<0)throw Error('CSV does not contain SKU and advertising expense columns');
  const headers=lines[head].map(norm),find=(names:string[])=>headers.findIndex(s=>names.includes(s));
- const adjustment=headers.findIndex(x=>/^(корректировка( бюджета| расхода)?( руб| р)?|budget adjustment|adjustment)$/.test(x));
- const bonus=headers.findIndex(x=>/^(списано бонусов|оплачено бонусами|расход бонусов|бонусы списано|bonus spent|bonuses spent)( руб| р)?$/.test(x));
- const billed=headers.findIndex(x=>/^(к оплате|фактический расход|расход после корректировки|net spend)( руб| р)?$/.test(x));
+ const moneyHeaders=headers.map(h=>h.replace(/( (?:с ндс|руб|р|rub))+$/,''));
+ const adjustment=moneyHeaders.findIndex(x=>/^(корректировка( бюджета| расхода)?( руб| р)?|budget adjustment|adjustment)$/.test(x));
+ const bonus=moneyHeaders.findIndex(x=>/^(списано бонусов|оплачено бонусами|расход бонусов|бонусы списано|bonus spent|bonuses spent)( руб| р)?$/.test(x));
+ const billed=moneyHeaders.findIndex(x=>/^(к оплате|фактический расход|расход после корректировки|net spend)( руб| р)?$/.test(x));
  const base=headers.findIndex(x=>/^(расход|расход до корректировки|валовый расход|gross spend|expense|spend)( (с ндс|руб|р))*$/.test(x));
  if(base>=0)cost=base;
  else if(cost===bonus||cost===billed||adjustment>=0||bonus>=0)throw Error('Неоднозначный расход CPC');
  const signed=(s:string)=>{const v=s.trim().replace(/^−/,'-');return (v.startsWith('-')?-1:1)*(number(v.replace(/^[+-]/,''))??0);};
- let control:number|null=null;
+ const totals=new Set<number>();
+ let totalAdjustment=0,totalBonus=0;
+ let campaignDelta=0,campaignCredit=0,unclassified=0,hasPaid=false;
+ const cents=(n:number)=>Math.round(n*100);
+ const label=(s:string)=>norm(s).replace(/[ceoab]/g,c=>({'c':'с','e':'е','o':'о','a':'а','b':'в'}[c]??c));
+
  const cols={views:find(['показы','views','impressions']),clicks:find(['клики','clicks']),carts:find(['в корзину','добавления в корзину','корзина','to cart','tocart']),orders:headers.findIndex(s=>s==='orders'||/^(заказы|заказано товаров|продано товаров|покупки)( |$)/.test(s)&&!s.includes('модел')),revenue:headers.findIndex(s=>s==='revenue'||/^(выручка|сумма заказов|заказано на сумму|продажи в продвижении|продажи р|продажи руб)( |$)/.test(s)&&!s.includes('модел'))};
  const dateCol=find(['дата','день','date','дата отчета','report date']);const groups=new Map<string,CampaignLine>();
  for(const row of lines.slice(head+1)){
   const id=String(row[sku]??'').trim();
-  if(/^(всего|итого|total|bcero)$/i.test(id)||(!id&&row.some(x=>/^(итого|всего|total)$/i.test(x)))){
-   if(from===to)control=number(row[cost]??'');
+  if(!/^\d{5,25}$/.test(id)){
+   const labels=row.map(label);
+   const summary=labels.some(x=>/^(итого|всего)( по кампании| за период)?$/.test(x))||row.some(x=>/^total:?$/i.test(x));
+   const correction=labels.some(x=>/^корректировк[аи]( |$)/.test(x));
+   const bonuses=labels.some(x=>/^(списано бонусов|оплачено бонусами|расход бонусов|бонусы списано)( |$)/.test(x));
+   const raw=row[cost]??'';
+   if(!raw&&!row[adjustment]&&!row[bonus]&&!row[billed])continue;
+   if(summary&&!correction&&!bonuses){
+    const value=number(raw);
+    if(from===to){
+     if(value!==null)totals.add(cents(value));
+     const adj=signed(row[adjustment]??''),credit=-Math.abs(signed(row[bonus]??''));
+     if((totalAdjustment&&adj&&cents(totalAdjustment)!==cents(adj))||
+       (totalBonus&&credit&&cents(totalBonus)!==cents(credit)))throw Error('Conflicting CPC correction');
+     totalAdjustment ||= adj;
+     totalBonus ||= credit;
+    }
+    continue;
+   }
+   const amount=signed(raw);
+   const adj=signed(row[adjustment]??''),credit=-Math.abs(signed(row[bonus]??''));
+   if(!amount&&!adj&&!credit&&!number(row[billed]??''))continue;
+   if(from!==to)throw Error('CSV_NO_DAILY_DATE: campaign control requires day');
+   if(correction&&!bonuses&&!credit&&(!amount||!adj||amount===adj))campaignDelta+=amount||adj;
+   else if(bonuses&&!correction&&!adj&&(!amount||!credit||-Math.abs(amount)===credit))campaignCredit-=Math.abs(amount||credit);
+   else if(!label(id)&&amount<0&&!adj&&!credit)unclassified+=amount;
+   else throw Error('Non-SKU advertising row with positive expense');
    continue;
   }
-  if(!id&&!row[cost]&&!row[adjustment]&&!row[bonus]&&!row[billed])continue;
   const gross=number(row[cost]??'');
   const delta=signed(row[adjustment]??''),credit=-Math.abs(signed(row[bonus]??''));
   const paid=number(row[billed]??'');
@@ -49,10 +79,11 @@ export function parseCampaignCSV(text:string,from:string,to:string):CampaignLine
    if(/^\d{5,25}$/.test(id)&&row.length<=cost)throw Error('Incomplete CPC row');
    continue;
   }
-  if(!/^\d{5,25}$/.test(id)){if(gross||delta||credit||paid)throw Error('Non-SKU advertising row with positive expense');continue;}
+  if(paid!==null)hasPaid=true;
   const expense=paid??Math.round(((gross??0)+delta+credit)*10000)/10000;
   if(gross===null||expense<0||!Number.isFinite(expense))throw Error('Invalid CPC total');
   const raw=String(row[dateCol]??'').trim();const ru=raw.match(/^(\d{2})\.(\d{2})\.(\d{4})$/);let day=ru?`${ru[3]}-${ru[2]}-${ru[1]}`:/^\d{4}-\d{2}-\d{2}$/.test(raw)?raw:null;
+  if(raw&&!day)throw Error('Invalid CPC date');
   const values=Object.fromEntries(Object.entries(cols).map(([k,col])=>[k,col<0?null:number(row[col]??'')])) as Omit<MetricTotals,'expense'>;
   if(expense===null&&!Object.values(values).some(x=>x!==null&&x>0))continue;
   if(!day&&from!==to&&expense===0&&Object.values(values).every(x=>x===0))continue;
@@ -66,9 +97,39 @@ export function parseCampaignCSV(text:string,from:string,to:string):CampaignLine
   groups.set(key,group);
  }
  const parsed=[...groups.values()];
- if(control!==null){
-   if(Math.round(control*100)!==Math.round(parsed.reduce((n,x)=>n+(x.gross??x.expense),0)*100))throw Error('CPC total mismatch');
-   for(const line of parsed)line.balanced=true;
+ // A campaign footer can repeat the line-level credit. Never deduct it twice.
+ const gross=cents(parsed.reduce((n,x)=>n+(x.gross??x.expense),0));
+ const net=cents(parsed.reduce((n,x)=>n+x.expense,0));
+ const spread=(field:'adjustment'|'bonus',value:number)=>{
+   const change=cents(value);
+   if(!change)return;
+   const existing=cents(parsed.reduce((n,x)=>n+(x[field]??0),0));
+   if(existing===change)return;
+   if(existing||!net||!parsed.length)throw Error('Conflicting CPC correction');
+   const weights=parsed.map(x=>Math.max(0,Math.round((x.gross??x.expense)*10000)));
+   const total=weights.reduce((a,b)=>a+b,0);
+   if(!total)throw Error('Empty CPC weights');
+   const parts=weights.map((w,i)=>({i,part:Math.floor(Math.abs(change)*w/total),rem:(Math.abs(change)*w)%total}));
+   let left=Math.abs(change)-parts.reduce((n,x)=>n+x.part,0);
+   parts.sort((a,b)=>b.rem-a.rem||parsed[a.i].sku.localeCompare(parsed[b.i].sku));
+   for(const {i,part} of parts){
+     const x=parsed[i],share=Math.sign(change)*(part+(left-- > 0?1:0))/100;
+     x.gross??=x.expense;
+     x[field]=share;
+     if(!hasPaid)x.expense=Math.round((x.expense+share)*10000)/10000;
+     if(x.expense<0)throw Error('Invalid CPC total');
+   }
+ };
+ if((totalAdjustment&&campaignDelta&&cents(totalAdjustment)!==cents(campaignDelta))||
+    (totalBonus&&campaignCredit&&cents(totalBonus)!==cents(campaignCredit)))throw Error('Conflicting CPC correction');
+ spread('adjustment',campaignDelta||totalAdjustment);
+ spread('bonus',campaignCredit||totalBonus);
+ const actual=cents(parsed.reduce((n,x)=>n+x.expense,0));
+ const match=[...totals].every(t=>t===gross||t===actual)&&!unclassified;
+ if(!match&&(!retainControl||!parsed.length))throw Error('CPC total mismatch');
+ if(parsed.length&&(totals.size||campaignDelta||campaignCredit||unclassified)){
+   parsed[0].control={total:totals.size?[...totals].at(-1)!/100:null,net:actual/100,gross:gross/100,match,unclassified};
+   if(match&&totals.size)for(const line of parsed)line.balanced=true;
  }
  return parsed;
 }

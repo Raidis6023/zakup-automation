@@ -22,14 +22,14 @@ const json=(body:object,status=200)=>NextResponse.json(body,{status,
 const message=(error:unknown)=>error instanceof Error?error.message:String(error);
 const following=(day:string)=>new Date(Date.parse(day+"T00:00:00Z")+86400000).toISOString().slice(0,10);
 /** Do not silently assign a month of costs to one arbitrary date. */
-export function parseHistoricCSV(text:string,from:string,to:string):Parsed[] {return parseCampaignCSV(text,from,to);}
+export function parseHistoricCSV(text:string,from:string,to:string):Parsed[] {return parseCampaignCSV(text,from,to,true);}
 /** Ozon returns a ZIP with one campaignId.csv per campaign when
  * requesting 2-10 campaigns. Decode central directory, verify CRC and
  * require all expected CSVs before marking any campaign complete.
  * Never extract ZIP filenames to disk or trust paths from the archive. */
 export function reportCsvFiles(binary:Buffer,expectedCampaigns:string[],allowMissing=false):Map<string,string>{
-function decodeReport(data:Buffer,campaign:string){
- if(campaign!=="CPO_SELECTED")return data.toString("utf8");
+function decodeReport(data:Buffer){
+
  if(data[0]===255&&data[1]===254)return data.toString("utf16le");
  try{return new TextDecoder("utf-8",{fatal:true}).decode(data);}
  catch{return new TextDecoder("windows-1251").decode(data);}
@@ -37,7 +37,7 @@ function decodeReport(data:Buffer,campaign:string){
  if(expectedCampaigns.length<1||expectedCampaigns.length>10)
    throw new Error("Invalid Ozon campaign batch size");
  if(expectedCampaigns.length===1 && binary.subarray(0,2).toString("utf8")!=="PK")
-   return new Map([[expectedCampaigns[0],decodeReport(binary,expectedCampaigns[0])]]);
+   return new Map([[expectedCampaigns[0],decodeReport(binary)]]);
  if(binary.length<22||binary.readUInt32LE(0)!==0x04034b50)
    throw new Error("Ozon returned no ZIP for multiple campaigns");
  let end=-1;
@@ -89,7 +89,7 @@ function decodeReport(data:Buffer,campaign:string){
    const data=method===8?inflateRawSync(compressedData):compressedData;
    if(data.length!==uncompressed||crc32(data)!==checksum)
       throw new Error("ZIP CRC or uncompressed length mismatch for "+campaignId);
-   totalBytes+=data.length;out.set(campaignId,decodeReport(data,campaignId));
+   totalBytes+=data.length;out.set(campaignId,decodeReport(data));
  }
  if(out.size!==expectedCampaigns.length&&!allowMissing)
    throw new Error("ZIP_MISSING: "+(expectedCampaigns.length-out.size)+
@@ -773,12 +773,13 @@ export async function runHistoricalAdvertising(request:NextRequest){
   try{files=reportCsvFiles(archive,batch.map(x=>x.campaign_id),batch.length>1);}
   catch(error){return await terminalFailure(message(error).includes("ZIP")?"ZIP_INVALID":"ARCHIVE_INVALID");}
   stage="csv";
-  const present=batch.filter(x=>files.has(x.campaign_id));
+  const present:Task[]=[],invalid=new Map<number,string>();
   const absent=batch.filter(x=>!files.has(x.campaign_id));
   const allLines:Array<{account_key:string;day:string;sku:string;
-    campaign_id:string;expense_rub:number;gross_rub?:number;adjustment_rub?:number;bonus_rub?:number;views:number|null;clicks:number|null;carts:number|null;orders:number|null;revenue_rub:number|null;metrics_version:number}>=[];
+    campaign_id:string;expense_rub:number;control?:Parsed["control"];gross_rub?:number;adjustment_rub?:number;bonus_rub?:number;views:number|null;clicks:number|null;carts:number|null;orders:number|null;revenue_rub:number|null;metrics_version:number}>=[];
   const balanced=new Set<number>();
-  for(const item of present){
+  for(const item of batch){
+    if(!files.has(item.campaign_id))continue;
     let parsed:Parsed[];
     try{
       parsed=parseHistoricCSV(files.get(item.campaign_id)!,item.day,item.date_to);
@@ -791,29 +792,37 @@ export async function runHistoricalAdvertising(request:NextRequest){
         return json({ok:true,phase,batch_size:batch.length,
           period:item.day+".."+item.date_to});
       }
-      // No writes yet. Keep the previous register, retry each campaign separately.
-      return await terminalFailure(message(error).includes("Non-SKU")?"CSV_NO_SKU":"CSV_INVALID");
+      const msg=message(error);
+      const reason=msg.includes("Non-SKU")?"CSV_NO_SKU":msg.includes("метрик")?"CSV_NUMBER":
+        msg.includes("columns")||msg.includes("Неоднозначный")?"CSV_HEADER":
+        msg.includes("correction")||msg.includes("weights")?"CSV_CORRECTION":
+        msg.includes("date")?"CSV_DATE":msg.includes("total")?"CSV_TOTAL":"CSV_INVALID";
+      invalid.set(item.id,reason);
+      absent.push(item);
+      continue;
     }
+    present.push(item);
     if(parsed[0]?.balanced)balanced.add(item.id);
     allLines.push(...parsed.map(x=>({account_key:"main",day:x.day,sku:x.sku,
-      campaign_id:item.campaign_id,expense_rub:x.expense,gross_rub:x.gross,adjustment_rub:x.adjustment,bonus_rub:x.bonus,views:x.views,clicks:x.clicks,carts:x.carts,orders:x.orders,revenue_rub:x.revenue,metrics_version:1})));
+      campaign_id:item.campaign_id,expense_rub:x.expense,control:x.control,gross_rub:x.gross,adjustment_rub:x.adjustment,bonus_rub:x.bonus,views:x.views,clicks:x.clicks,carts:x.carts,orders:x.orders,revenue_rub:x.revenue,metrics_version:1})));
   }
   stage="save";
+  if(!present.length&&invalid.size===1&&batch.length===1)return await terminalFailure(invalid.get(batch[0].id)!);
   const published=await db.rpc("ozon_publish_cpc",{p_report:task.report_uuid,
     p_reports:present.map(item=>({id:item.id,campaign:item.campaign_id,balanced:balanced.has(item.id),
       headers:campaignHeaders(files.get(item.campaign_id)!),
       rows:allLines.filter(x=>x.campaign_id===item.campaign_id)}))});
   if(published.error)throw new Error("Advertising SKU cache error: "+published.error.message);
   for(const item of absent){
-    const retry=nextReportRetry(item.last_error,task.report_uuid,"ZIP_MISSING");
+    const retry=nextReportRetry(item.last_error,task.report_uuid,invalid.get(item.id)??"ZIP_MISSING");
     await markTask(db,item.id,{status:"failed",report_uuid:null,last_error:retry.value});
   }
   const {error:jobUpdateError}=await db.from("ozon_finance_ad_sync_jobs")
     .update({status:"running",last_error:null,updated_at:new Date().toISOString()})
     .eq("id",selected.id);
   if(jobUpdateError)throw jobUpdateError;
-  phase="report_saved";
-  return json({ok:true,phase,batch_size:present.length,
+  phase=present.length?"report_saved":"report_terminal_error";
+  return json({ok:true,phase,batch_size:present.length,failed_reports:invalid.size,
     held_versions:published.data,requested_campaigns:batch.length,missing_campaigns:absent.length,
     campaigns:present.map(x=>x.campaign_id),sku_day_rows:allLines.length,
     spend_rub:Math.round(allLines.reduce((sum,row)=>sum+row.expense_rub,0)*100)/100});
