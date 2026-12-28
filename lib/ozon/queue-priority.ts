@@ -1,11 +1,17 @@
 type WindowJob={id:number;date_from:string;date_to:string};
 type Pending={job_id:number;day:string;date_to:string;campaign_id:string};
-type Bill={day:string;campaign:string|null;valid:boolean;cents:number;type_id:string;items:unknown[]};
+type Bill={day:string;campaign:string|null;valid:boolean;cents:number;type_id:string;items:{expense?:number}[]};
 
 // Only unrequested daily CPC tasks can be combined. The caller owns the account lease.
 export function nextBatch(ready:WindowJob[],pending:Pending[],charges:Bill[],yesterday:string,lastDay?:string){
  const amounts=new Map(charges.filter(c=>c.valid&&c.type_id==="41"&&c.cents&&!c.items.length)
    .map(c=>[c.day+"/"+c.campaign,Math.abs(c.cents)]));
+ // Rank verifications by the absolute difference. Actual missing charges keep priority.
+ for(const c of charges){
+   if(!c.valid||c.type_id!=="41"||!c.items.length||!c.cents)continue;
+   const gap=Math.abs(c.cents+Math.round(c.items.reduce((s,x)=>s+Number(x.expense??0),0)*100));
+   if(gap)amounts.set(c.day+"/"+c.campaign,gap);
+ }
  const jobs=new Map(ready.map(j=>[j.id,j]));
  // CPO is a separate one-day report. Never send its numeric Seller ID
  // through the CPC endpoint. Keep the fresh/history rotation below.

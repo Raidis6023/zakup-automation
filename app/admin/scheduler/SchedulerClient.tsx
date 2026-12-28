@@ -357,11 +357,19 @@ function OzonRecovery({to}:{to:string}){
    const ad=finance.advertising;
    if(!finance.ok||!ad||![ad.finance_total,ad.finance_direct,ad.finance_unallocated].every(Number.isFinite))throw Error();
    const money=(value:number)=>(-value).toLocaleString("ru-RU",{style:"currency",currency:"RUB"});
+   const cpc=ad.cpc_comparison;
+   const amount=(value:number|null)=>value==null?"нет разбивки":money(-value);
+   const comparison=cpc?". Performance до корректировок "+amount(ad.performance_gross)+
+     ". Корректировки CPC "+amount(cpc.adjustment)+". Бонусы CPC "+amount(cpc.bonus)+
+     ". По кампаниям "+amount(ad.partial_performance_total)+". Разница с Seller "+amount(ad.performance_seller_gap)+
+     ". Неизвестных кодов "+ad.unknown_codes.length+", операций с ними "+ad.unknown_type_operations+
+     ". Составных операций "+ad.composite_operations+
+     (ad.dictionary_pending_days?". Ожидают проверки справочника дней "+ad.dictionary_pending_days:""):"";
    setSummary(from+" — "+to+". Начислено "+money(ad.finance_total)+", распределено "+money(ad.finance_direct)+
     ", осталось "+money(ad.finance_unallocated)+". Распределение по артикулам "+(ad.allocation_complete?"завершено":"не завершено")+
     ". Статистика кампаний "+(ad.statistics_complete?"полная":"неполная")+". Сверено дней "+progress.complete_days+" из "+progress.expected_days+
     ". Осталось заданий "+progress.campaigns_pending+" из "+progress.campaigns_total+
-    (finance.missing_days?.length?". Есть пропуски в начислениях.":""));
+    comparison+(finance.missing_days?.length?". Есть пропуски в начислениях.":""));
    setDetails(progress.task_details??[]);
   }catch{setSummary("Не удалось проверить распределение рекламы.");}
   finally{setBusy(false);}

@@ -118,7 +118,7 @@ assert.equal(reuse(meta).uuid,uuid);
 assert.equal(reuse({...meta,state:"IN_PROGRESS"}).state,"IN_PROGRESS");
 for(const invalid of [{...meta,kind:"ATTRIBUTION"},{...meta,state:"ERROR"},{...meta,createdAt:"2026-12-07T20:59:00Z"},{...meta,request:{...meta.request,campaigns:["1001"]}},{...meta,request:{...meta.request,groupBy:"NO_GROUP_BY"}},{...meta,request:{...meta.request,lang:"JSON"}},{...meta,request:{...meta.request,dateTo:"2026-12-06"}}])assert.equal(reuse(invalid),null);
 assert.match(src,/\/api\/client\/statistics\/externallist\?page=1&pageSize=100/);
-assert.match(src,/if\(scheduled&&!forceSingle\)/);
+assert.match(src,/if\(scheduled&&!forceSingle&&!checking\?\.data\?\.length\)/);
 console.log("PASS Ozon reuse: exact closed-period report, type, scope and freshness; no reuse of terminal or mismatched reports");
 
 
@@ -127,7 +127,9 @@ const begin=src.indexOf('    // Recover an exact recent external report before c
 const finish=src.indexOf('    if(!/^[A-Fa-f0-9-]{36}$/.test(uuid))',begin);
 assert(begin>=0&&finish>begin);
 const branch=ts.transpileModule('async function choose(api,access,task,campaigns,scheduled,forceSingle,PerformanceLimit,reusableStatisticsReport){'+src.slice(begin,finish)+'\nreturn {uuid,reused};}',{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
-const choose=new Function(branch+'\nreturn choose;')();
+let reviewPending=false;
+const checkQuery={select(){return this},eq(){return this},in(){return this},is(){return this},limit(){return {data:reviewPending?[{}]:[]}}};
+const choose=new Function('db',branch+'\nreturn choose;')({from(name){assert.equal(name,'ozon_cpc_review');return checkQuery;}});
 async function verifyReportReuse(){
  const realNow=Date.now();
  const closed=new Date(realNow-86400000).toISOString().slice(0,10);
@@ -141,6 +143,10 @@ async function verifyReportReuse(){
  const selected=await choose(api,'fixture',task,campaigns,true,false,Limit,reusableStatisticsReport);
  assert.equal(selected.uuid,uuid);assert.equal(selected.reused.state,'OK');assert.equal(calls.length,1);
  calls=[];
+ reviewPending=true;
+ const fresh=await choose(api,'fixture',task,campaigns,true,false,Limit,reusableStatisticsReport);
+ assert.equal(fresh.reused,null);assert.deepEqual(calls,['/api/client/statistics']);
+ reviewPending=false;calls=[];
  const manual=await choose(api,'fixture',task,campaigns,false,false,Limit,reusableStatisticsReport);
  assert.equal(manual.reused,null);assert.deepEqual(calls,['/api/client/statistics']);
  calls=[];
@@ -375,6 +381,7 @@ function ozRouteFixture({dailyRow=statusRow,dailyResult={ok:false,day:ozDay,stat
  }};
  const mod={exports:{}};
  const deps=name=>{
+  if(name.endsWith("/ozon-type-refresh"))return {refreshOzonTypes:async()=>{}};
   if(name.endsWith("/ozon-advertising-plan"))return {seedOzonAdvertising:async()=>{plans++;}};
   if(name.endsWith("/operation-guard"))return {exclusiveOperation:async(_key,fn)=>fn(),busyResponse:()=>assert.fail("Unexpected busy")};
   if(name.endsWith("/system-diagnostics"))return {observeRoute:async(_route,_req,fn)=>fn()};

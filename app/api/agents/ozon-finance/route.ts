@@ -1,3 +1,5 @@
+import {refreshOzonTypes} from "@/lib/server/ozon-type-refresh";
+import {accrualTypeId} from "../../../../lib/ozon/accrual-type";
 import {after} from "next/server";
 import {settleSeller,type SellerCampaigns} from "../../../../lib/ozon/seller-campaigns";
 
@@ -37,7 +39,7 @@ type Entry = {
   unit_number?: string;
   total_amount?: { amount?: string; currency?: string };
   posting?: { products?: Array<{ sku?: string | number }> };
-  item_fees?: { fees?: Array<{ sku?: string | number }> };
+  item_fees?: { fees?: Array<{ sku?: string | number;fees?:{type_id?:number|string}[] }> };
 };
 type ReportLine = {
   sku: string | null;
@@ -205,20 +207,6 @@ async function syncMappings(db: ReturnType<typeof createAdminClient>, skus: stri
     }
   }
 }
-async function syncTypes(db: ReturnType<typeof createAdminClient>) {
-  const { count, error } = await db.from("ozon_finance_types").select("type_id", { head: true, count: "exact" });
-  if (error) throw error;
-  if ((count ?? 0) > 0) return;
-  const result = await ozonPost<{ accrual_types?: Array<{ id?: string | number; name?: string; description?: string }> }>(
-    "/v1/finance/accrual/types", {});
-  const rows = (result.accrual_types ?? []).filter(t => t.id != null).map(t => ({
-    type_id: String(t.id), name: t.name ?? "", description: t.description ?? "",
-  }));
-  if (rows.length) {
-    const { error: insertError } = await db.from("ozon_finance_types").upsert(rows, { onConflict: "type_id" });
-    if (insertError) throw insertError;
-  }
-}
 async function syncOneDay(db: ReturnType<typeof createAdminClient>, day: string) {
   dateRange(day, day);
   if (day > new Date().toISOString().slice(0, 10)) throw new Error("Нельзя загрузить будущую дату");
@@ -235,7 +223,7 @@ async function syncOneDay(db: ReturnType<typeof createAdminClient>, day: string)
       const skus = uniqSkus(accrual);
       rows.push({
         run_id: runId, account_key: ACCOUNT, day, row_index: rows.length,
-        amount: amountOf(accrual.total_amount), type_id: accrual.type_id == null ? null : String(accrual.type_id),
+        amount: amountOf(accrual.total_amount), type_id: accrualTypeId(accrual),
         accrued_category: accrual.accrued_category ?? null,
         unit_number: accrual.unit_number ?? null,
         sku: skus.length === 1 ? skus[0] : null, raw: accrual,
@@ -246,7 +234,6 @@ async function syncOneDay(db: ReturnType<typeof createAdminClient>, day: string)
       // Map unique SKUs BEFORE publishing this successful generation.
       const skus = [...new Set(rows.map(r => r.sku).filter((s): s is string => !!s))];
       await syncMappings(db, skus);
-      try { await syncTypes(db); } catch (e) { console.warn("Ozon finance type dictionary:", e); }
       for (let i = 0; i < rows.length; i += 300) {
         const { error } = await db.from("ozon_finance_accruals").insert(rows.slice(i, i + 300));
         if (error) throw error;
@@ -256,6 +243,7 @@ async function syncOneDay(db: ReturnType<typeof createAdminClient>, day: string)
         record_count: rows.length, synced_at: new Date().toISOString(),
       }, { onConflict: "account_key,day" });
       if (error) throw error;
+      await refreshOzonTypes(db,day);
       return { day, rows: rows.length, pages: page + 1 };
     }
     if (seen.has(next) || next === cursor) throw new Error("Ozon вернул повторный курсор: загрузка прервана");
@@ -266,7 +254,7 @@ async function syncOneDay(db: ReturnType<typeof createAdminClient>, day: string)
 }
 async function buildReport(db: ReturnType<typeof createAdminClient>, from: string, to: string) {
   const days = dateRange(from, to);
-  const [registerRes, costsRes, mayakRes, managersRes, expenseRes, sellerRes, adJobsRes, adTasksRes, transitRes, crossdockRes, crossdockCurrentRes, stocksRes, vedOrdersRes, vedItemsRes, statusesRes, salesRunsRes, typesRes, productsRes, jobsRes, unallocatedRes, unallocatedDailyRes, incomeComponentsRes] =
+  const [registerRes, costsRes, mayakRes, managersRes, expenseRes, sellerRes, adJobsRes, adTasksRes, transitRes, crossdockRes, crossdockCurrentRes, stocksRes, vedOrdersRes, vedItemsRes, statusesRes, salesRunsRes, typesRes, productsRes, jobsRes, unallocatedRes, unallocatedDailyRes, incomeComponentsRes, auditRes] =
     await Promise.all([
       db.rpc("panda_ozon_realized_register",{p_from:from,p_to:to,p_account:ACCOUNT}),
       enotPrices(db,"ozon_finance_costs",to),
@@ -295,8 +283,9 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
       db.rpc("ozon_finance_unallocated_v3",{p_from:from,p_to:to,p_account:ACCOUNT}),
       db.rpc("ozon_finance_unallocated_daily_v1",{p_from:from,p_to:to,p_account:ACCOUNT}),
        db.rpc("ozon_finance_posting_income_components_v1",{p_from:from,p_to:to,p_account:ACCOUNT}),
+      db.rpc("ozon_reconciliation",{p_from:from,p_to:to}),
     ]);
-  for (const item of [registerRes, costsRes, mayakRes, managersRes, expenseRes, sellerRes, adJobsRes, adTasksRes, transitRes, crossdockRes, crossdockCurrentRes, stocksRes, vedOrdersRes, vedItemsRes, statusesRes, salesRunsRes, typesRes, productsRes, jobsRes, unallocatedRes, unallocatedDailyRes, incomeComponentsRes]) {
+  for (const item of [registerRes, costsRes, mayakRes, managersRes, expenseRes, sellerRes, adJobsRes, adTasksRes, transitRes, crossdockRes, crossdockCurrentRes, stocksRes, vedOrdersRes, vedItemsRes, statusesRes, salesRunsRes, typesRes, productsRes, jobsRes, unallocatedRes, unallocatedDailyRes, incomeComponentsRes, auditRes]) {
     if (item.error) throw item.error;
   }
   const register=registerRes.data as {
@@ -417,7 +406,12 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
     const arr = mayakHistory.get(m.master_code) ?? [];
     arr.push(m); mayakHistory.set(m.master_code, arr);
   }
-  const types = new Map((typesRes.data ?? []).map(r => [r.type_id, r.description || r.name || r.type_id]));
+  const types = new Map<string,string>((typesRes.data ?? []).filter(r=>r.description?.trim()||r.name?.trim())
+    .map(r => [r.type_id, r.description?.trim() || r.name.trim()]));
+  const audit=auditRes.data as {held:number;services:{code:string;n:number;amount:number|null}[];pending_days:number;refreshed:string|null;
+    cpc:{gross:number|null;net:number|null;gap:number|null;adjustment:number|null;bonus:number|null}};
+  const unknown=audit.services.filter(x=>!types.has(x.code));
+  let composite=0;
   const costHistory = new Map<string, Cost[]>();
   for (const c of costsRes.data as Cost[] ?? []) {
     const arr = costHistory.get(c.master_code) ?? [];
@@ -487,7 +481,9 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
     if (advertising.isAdvertising) {
       accounting.advertisingTotalKopecks += amountCents;
       accounting.classifiedAdvertisingOperations += Number(line.item_count);
-    } else if (!types.has(typeId)) {
+    } else if (!line.type_id && ["POSTING","ITEM"].includes(line.accrued_category??"")) {
+      composite += Number(line.item_count);
+    } else if (audit.pending_days && /^\d+$/.test(typeId) && !types.has(typeId)) {
       accounting.unknownTypeOperations += Number(line.item_count);
     }
     if (!offer) {
@@ -698,6 +694,12 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
   // Performance statistics. Throw rather than publish silently doubled amounts.
   if(allocatedPpcCents!==[...appliedDaily.values()].reduce((a,b)=>a+b,0))
     throw Error("Нарушен баланс дневных переносов рекламы Seller");
+  if(!audit.pending_days)accounting.unknownTypeOperations=unknown.reduce((sum,x)=>sum+x.n,0);
+  for(const row of byOffer.values()){
+    const details=row.details.filter(x=>!x.is_reference&&x.type_id!=="FBS_PACKING"&&x.type_id!=="PPC_ALLOCATION");
+    if(details.reduce((sum,x)=>sum+toKopecks(x.amount),0)!==toKopecks(row.ozon_amount))
+      throw Error("Расхождение детализации начислений Seller по SKU");
+  }
   const directAd=accounting.advertisingDirectKopecks+allocatedPpcCents;
   const openAd=accounting.advertisingUnallocatedKopecks-allocatedPpcCents;
   if(![directAd,openAd].every(Number.isSafeInteger)||directAd+openAd!==accounting.advertisingTotalKopecks)
@@ -724,7 +726,8 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
         const bill=(sellerRes.data as SellerCampaigns).charges.filter(c=>c.day===day);
         return bill.reduce((sum,c)=>sum+c.cents,0)===(appliedDaily.get(day)??0);
       }),
-      statistics_complete:adComplete&&stats.ready===stats.total,
+      statistics_complete:adComplete&&stats.ready===stats.total&&!audit.held,
+      held_reports:audit.held,
       performance_role: "analytics_and_allocation_only",
       expense_already_in_ledger: true,
       performance_added_to_profit: false,
@@ -732,6 +735,12 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
       finance_direct: fromKopecks(accounting.advertisingDirectKopecks+allocatedPpcCents),
       finance_unallocated: fromKopecks(accounting.advertisingUnallocatedKopecks-allocatedPpcCents),
       classified_operations: accounting.classifiedAdvertisingOperations,
+      cpc_comparison:audit.cpc,
+      performance_gross:round(performanceTotal+Number(audit.cpc.gross)-Number(audit.cpc.net)),
+      performance_seller_gap:round(performanceTotal+fromKopecks(accounting.advertisingTotalKopecks)),
+      dictionary_checked_at:audit.refreshed,unknown_codes:unknown.map(x=>x.code),
+      dictionary_pending_days:audit.pending_days,composite_operations:composite,
+      service_breakdown:audit.services.map(x=>({...x,name:types.get(x.code)??null})),
       unknown_type_operations: accounting.unknownTypeOperations,
       performance_total: adComplete
         ?round([...adByOffer.values()].reduce((a,b)=>a+b,0)):null,
@@ -739,7 +748,8 @@ async function buildReport(db: ReturnType<typeof createAdminClient>, from: strin
       performance_complete:adComplete,
       discrepancy:fromKopecks(allocatedPpcCents-accounting.advertisingUnallocatedKopecks),
       reconciliation_status: accounting.unknownTypeOperations > 0
-        ? "requires_type_review" : "not_checked_against_performance",
+        ? "requires_type_review" : audit.pending_days ? "pending_classification" :
+          !adComplete ? "pending_performance" : toKopecks(performanceTotal)+accounting.advertisingTotalKopecks ? "performance_difference" : "balanced",
     },
     ads_campaigns_total:stats.total,
     ads_campaigns_complete:stats.ready,

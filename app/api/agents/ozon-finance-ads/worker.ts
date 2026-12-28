@@ -636,7 +636,10 @@ export async function runHistoricalAdvertising(request:NextRequest){
     // generation slot. Failed single-campaign retries must not replay
     // their rejected UUID. The existing account lease stays in force.
     let reused:ReturnType<typeof reusableStatisticsReport>=null;
-    if(scheduled&&!forceSingle){
+    const checking=scheduled&&!forceSingle?await db.from("ozon_cpc_review").select("campaign")
+      .eq("day",task.day).in("campaign",campaigns).is("reviewed_at",null).limit(1):null;
+    if(checking?.error)throw checking.error;
+    if(scheduled&&!forceSingle&&!checking?.data?.length){
      try{
       const list=await api(access,"/api/client/statistics/externallist?page=1&pageSize=100");
       reused=reusableStatisticsReport(await list.json(),campaigns,task.day,task.date_to);
@@ -773,8 +776,8 @@ export async function runHistoricalAdvertising(request:NextRequest){
   const present=batch.filter(x=>files.has(x.campaign_id));
   const absent=batch.filter(x=>!files.has(x.campaign_id));
   const allLines:Array<{account_key:string;day:string;sku:string;
-    campaign_id:string;expense_rub:number;views:number|null;clicks:number|null;carts:number|null;orders:number|null;revenue_rub:number|null;metrics_version:number}>=[];
-  const perCampaign=new Map<number,number>();
+    campaign_id:string;expense_rub:number;gross_rub?:number;adjustment_rub?:number;bonus_rub?:number;views:number|null;clicks:number|null;carts:number|null;orders:number|null;revenue_rub:number|null;metrics_version:number}>=[];
+  const balanced=new Set<number>();
   for(const item of present){
     let parsed:Parsed[];
     try{
@@ -791,22 +794,16 @@ export async function runHistoricalAdvertising(request:NextRequest){
       // No writes yet. Keep the previous register, retry each campaign separately.
       return await terminalFailure(message(error).includes("Non-SKU")?"CSV_NO_SKU":"CSV_INVALID");
     }
-    perCampaign.set(item.id,parsed.length);
+    if(parsed[0]?.balanced)balanced.add(item.id);
     allLines.push(...parsed.map(x=>({account_key:"main",day:x.day,sku:x.sku,
-      campaign_id:item.campaign_id,expense_rub:x.expense,views:x.views,clicks:x.clicks,carts:x.carts,orders:x.orders,revenue_rub:x.revenue,metrics_version:1})));
+      campaign_id:item.campaign_id,expense_rub:x.expense,gross_rub:x.gross,adjustment_rub:x.adjustment,bonus_rub:x.bonus,views:x.views,clicks:x.clicks,carts:x.carts,orders:x.orders,revenue_rub:x.revenue,metrics_version:1})));
   }
   stage="save";
-  for(let i=0;i<allLines.length;i+=200){
-    const {error}=await db.from("ozon_finance_ad_sku_daily")
-      .upsert(allLines.slice(i,i+200),{onConflict:"account_key,day,sku,campaign_id"});
-    if(error)throw new Error("Advertising SKU cache error: "+error.message);
-  }
-  // Publish batch completion only after ALL ten CSVs validate and every
-  // Ozon SKU/day/campaign row has been stored in the database.
-  for(const item of present)
-    await markTask(db,item.id,{status:"complete",
-      rows_saved:perCampaign.get(item.id)??0,metrics_ready:true,
-      source_headers:campaignHeaders(files.get(item.campaign_id)!),last_error:null});
+  const published=await db.rpc("ozon_publish_cpc",{p_report:task.report_uuid,
+    p_reports:present.map(item=>({id:item.id,campaign:item.campaign_id,balanced:balanced.has(item.id),
+      headers:campaignHeaders(files.get(item.campaign_id)!),
+      rows:allLines.filter(x=>x.campaign_id===item.campaign_id)}))});
+  if(published.error)throw new Error("Advertising SKU cache error: "+published.error.message);
   for(const item of absent){
     const retry=nextReportRetry(item.last_error,task.report_uuid,"ZIP_MISSING");
     await markTask(db,item.id,{status:"failed",report_uuid:null,last_error:retry.value});
@@ -817,7 +814,7 @@ export async function runHistoricalAdvertising(request:NextRequest){
   if(jobUpdateError)throw jobUpdateError;
   phase="report_saved";
   return json({ok:true,phase,batch_size:present.length,
-    requested_campaigns:batch.length,missing_campaigns:absent.length,
+    held_versions:published.data,requested_campaigns:batch.length,missing_campaigns:absent.length,
     campaigns:present.map(x=>x.campaign_id),sku_day_rows:allLines.length,
     spend_rub:Math.round(allLines.reduce((sum,row)=>sum+row.expense_rub,0)*100)/100});
  }catch(error){

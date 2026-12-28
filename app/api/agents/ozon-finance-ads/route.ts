@@ -1,3 +1,4 @@
+import {refreshOzonTypes} from "@/lib/server/ozon-type-refresh";
 import {getIntegrationStatuses} from "@/lib/integrations/secrets";
 import {seedOzonAdvertising} from "@/lib/server/ozon-advertising-plan";
 import {exclusiveOperation,busyResponse} from "@/lib/server/operation-guard";
@@ -78,9 +79,12 @@ async function executeAdvance(request:NextRequest,manual=false){
    await seedOzonAdvertising(today);
    const db=createAdminClient();
    if(typeof db.rpc==="function"){
+     await refreshOzonTypes(db);
      const result=await db.rpc("ozon_requeue_missing_promotions",{p_today:today});
      if(result.error)throw result.error;
-     gaps=(result.data??[]).map((x:{day:string})=>x.day);
+     const review=await db.rpc("ozon_review_cpc",{p_today:today});
+     if(review.error)throw review.error;
+     gaps=[...(result.data??[]),...(review.data??[])].map((x:{day:string})=>x.day);
    }
   }
   catch{return NextResponse.json({ok:false,scheduler_v2:true,daily_sku:daily,coverage_complete:false,diagnostic_code:"DATABASE",diagnostic_step:"advertising_plan",provider_http_status:null},{status:503});}
