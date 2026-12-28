@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
 import ButtonLink from "@/app/ui/ButtonLink";
-import { extension, sizeLabel, type Item } from "@/lib/ved-documents/model";
+import { MAX_PREVIEW, extension, sizeLabel, type Item } from "@/lib/ved-documents/model";
 import type { Parsed, Sheet } from "./office.worker";
 import { PawIcon, Icon, type Glyph } from "./Icons";
 import Spreadsheet from "./Spreadsheet";
@@ -258,6 +258,8 @@ export default function Viewer({ item, path, files, open, go, close, fileUrl }: 
       };
       if (!images[ext] && !["xlsx", "xls", "docx", "csv", "txt", "pdf"].includes(ext))
         throw Error("Для этого формата доступно скачивание оригинала.");
+      if ((item.size ?? 0) > MAX_PREVIEW)
+        throw Error("Предпросмотр доступен до 25 МБ. Скачайте оригинал для просмотра.");
       const r = await fetch(url, { signal: ctl.signal, cache: "no-store" });
       if (!r.ok || !r.headers.get("content-type")?.startsWith("application/octet-stream"))
         throw Error("Не удалось получить документ. Обновите список файлов.");

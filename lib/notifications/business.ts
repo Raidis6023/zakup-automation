@@ -24,20 +24,7 @@ export async function buying(db:Db){
  }
  await publish(db,list);
 }
-const labels:Record<string,string>={sent_to_ved:"Передан в ВЭД",ved_in_work:"Принят в работу",returned_for_edit:"Возвращён на доработку",production_confirmed:"В производстве",in_transit:"В пути",arrived:"Прибыл"};
+// Order transitions publish atomically in PostgreSQL. Poll only overdue milestones.
 export async function orders(db:Db){
- const {data}=await db.from("ved_orders").select("id,order_number,workflow_status,first_sent_to_ved_at,production_handoff_date,planned_lead_days,expected_arrival_date,actual_arrival_date,transit_departure_date").is("china_archive_reason",null).in("workflow_status",Object.keys(labels)).throwOnError();
- const day=procurementDay(),list:Event[]=[];
- for(const o of data??[]){
-  const status=o.workflow_status,href="/ved/orders/"+o.id,token="order:"+o.id;
-  const title="ВЭД · "+o.order_number;
-  if(status==="arrived"&&(!o.actual_arrival_date||o.actual_arrival_date<dateAt(day,-1)))continue;
-  const due=status==="production_confirmed"&&o.production_handoff_date&&o.planned_lead_days?dateAt(o.production_handoff_date,o.planned_lead_days):
-   status==="in_transit"?o.expected_arrival_date:null;
-  const late=!!due&&due<day&&!o.actual_arrival_date;
-  const body=[labels[status],due?(late?"Срок прошёл "+due:"План "+due):null,o.actual_arrival_date].filter(Boolean).join(" · ");
-  list.push({kind:due||status==="arrived"?"delivery":"order",href,title,body,token,rev:status+":"+body,critical:late});
-  if(status==="in_transit")list.push({kind:"documents",title,body:"Заказ в пути. Проверьте комплект документов.",token:token+":docs",href:"/ved/documents"});
- }
- await publish(db,list);
+ await db.rpc("ved_deadlines").throwOnError();
 }

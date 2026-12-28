@@ -806,6 +806,12 @@ export default function WorkspaceShell({
                   <span className="home-brand-icon"><EmeraldSidebarIcon kind="analytics" /></span>
                   <span className="home-workspace-label">Статистика</span>
                 </Link>
+                <Link href="/admin/storage" prefetch={false}
+                  className={"home-workspace-link" + (pathname === "/admin/storage" ? " home-workspace-link--active" : "")}
+                  aria-current={pathname === "/admin/storage" ? "page" : undefined} aria-label="Файловое хранилище">
+                  <span className="home-brand-icon"><EmeraldSidebarIcon kind="documents" /></span>
+                  <span className="home-workspace-label">Файловое хранилище</span>
+                </Link>
                 <Link href="/admin/versions" prefetch={false}
                   className={"home-workspace-link" + (pathname === "/admin/versions" ? " home-workspace-link--active" : "")}
                   aria-current={pathname === "/admin/versions" ? "page" : undefined} aria-label="Управление версиями">

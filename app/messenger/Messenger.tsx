@@ -519,7 +519,7 @@ function Conversation({ returnToResults, chats, prefs, onQuick, detailsOpen, set
     const next=[...(savedFile??[])];
     const skipped:string[]=[];
     for(const f of values){
-      const reason=next.length>=10?"лимит 10 файлов":f.size>attachmentLimit?"больше 200 МБ":
+      const reason=next.length>=10?"лимит 10 файлов":f.size>attachmentLimit?"больше 300 МБ":
         f.name.length>255?"длинное имя":!asDocument&&attachmentKind(f.name)!=="photo"?"выберите «Как файл»":
         next.some(a=>a.file.name===f.name&&a.file.size===f.size&&a.file.lastModified===f.lastModified)?"уже добавлен":"";
       if(reason)skipped.push(f.name+" · "+reason);
@@ -533,7 +533,7 @@ function Conversation({ returnToResults, chats, prefs, onQuick, detailsOpen, set
   function attach(value: File, asDocument = false) {
     if (sending) return;
     if (value.size > attachmentLimit || value.name.length > 255) {
-      setActionError("Размер файла должен быть до 200 МБ, имя — до 255 символов.");
+      setActionError("Размер файла должен быть до 300 МБ, имя — до 255 символов.");
       return;
     }
     setActionError("");

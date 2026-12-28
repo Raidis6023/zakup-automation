@@ -251,29 +251,17 @@ export async function POST(
     // 4. ACTOR
     // ========================================================
 
-    const actorName =
-      body.actorName
-        ?.trim();
-
-
-    if (!actorName) {
-
-      return NextResponse.json(
-        {
-          ok:
-            false,
-
-          error:
-            "Не указан сотрудник ВЭД",
-        },
-        {
-          status:
-            400,
-        }
-      );
-
+    const [manager, assignment] = await Promise.all([
+      operator.db.rpc("ved_order_manager", {p_id:operator.id}),
+      operator.db.from("ved_orders").select("ved_responsible_user_id,created_by_name,ved_closed_at,china_archive_reason")
+        .eq("id",orderId).maybeSingle(),
+    ]);
+    const actorName = manager.data;
+    const assigned = assignment.data;
+    if (!actorName || !assigned || assigned.ved_closed_at || assigned.china_archive_reason ||
+        (assigned.created_by_name !== "Импорт внешних заказов" && assigned.ved_responsible_user_id !== operator.id)) {
+      return NextResponse.json({ok:false,error:"Действие доступно ответственному менеджеру ВЭД"},{status:403});
     }
-
 
     const actorRole = operator.scope.role==="ved" ? "ved" : "analytics";
 

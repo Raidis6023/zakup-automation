@@ -35,15 +35,19 @@ export async function readSkuCatalog(): Promise<CatalogArticle[]> {
   // The live catalog contains only in-stock rows. Keep flags editable by ENOT
   // for imports that have sold out, without adding zero rows to the default view.
   try {
-    const [products, flags] = await Promise.all([
+    const [products, flags, sources] = await Promise.all([
       pages<{master_code: string; offer_id: string; name: string | null; main_photo_url: string | null}>((start, end) =>
-        admin.from("products").select("master_code,offer_id,name,main_photo_url").eq("is_active", true)
-          .eq("supply_origin", "own_import").not("master_code", "is", null).order("id").range(start, end)),
+        admin.from("proc_china_products").select("master_code,offer_id,name,main_photo_url")
+          .order("id").range(start, end)),
       pages<{master_code: string; flag: GlobalFlag}>((start, end) =>
         admin.from("sku_product_flags").select("master_code,flag").order("master_code").order("flag").range(start, end)),
+      pages<{code:string;source:string;version:string|null;article:string|null}>((start,end) =>
+        admin.from("proc_assortment_catalog").select("code,source,version,article").order("code").range(start,end)),
     ]);
     const known = new Set(cards.map(c => c.enot));
-    for (const row of products) {
+    for (const row of [...products,...sources.filter(s=>s.source==="stopped").map(s=>({
+      master_code:s.code,offer_id:s.article??s.code,name:null,main_photo_url:null,
+    }))]) {
       const enot = row.master_code.trim();
       if (!enot || known.has(enot)) continue;
       known.add(enot);
@@ -51,6 +55,8 @@ export async function readSkuCatalog(): Promise<CatalogArticle[]> {
         article: row.offer_id || enot, name: row.name, photo: row.main_photo_url, sku: null, status: "Активный",
         flags: flags.filter(f => f.master_code === enot).map(f => f.flag) });
     }
+    const index=new Map(sources.map(s=>[s.code,{source:s.source,version:s.version}]));
+    for(const card of cards) if(card.enot) card.supply=index.get(card.enot);
   } catch (error) {
     console.error("[SKU PROCUREMENT SEARCH]", error);
   }
@@ -70,7 +76,7 @@ async function ozonPeriod(db: Db, from: string, to: string): Promise<MarketPerio
       db.rpc("ozon_finance_sales_revenue", args).order("sku").range(start, end)),
     db.rpc("sku_list_ozon_buyouts", args),
     db.from("ozon_finance_sync_days").select("day").eq("account_key", "main").gte("day", from).lte("day", to),
-    pages<{ sku: string; offer_id: string | null }>((start, end) => db.from("ozon_finance_sku_map")
+    pages<{ sku: string; offer_id: string | null }>((start, end) => db.from("ozon_resolved_skus")
       .select("sku,offer_id").eq("account_key", "main").order("sku").range(start, end)),
   ]);
   const buyouts: { rows: { item: string; purchases: number }[]; covered: number } = unwrap(buyoutsResult);

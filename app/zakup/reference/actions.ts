@@ -3,9 +3,33 @@
 import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { readProcurementAccess } from "@/lib/procurement/access";
+import { archivedCodes } from "@/lib/enot-archive";
 import {
   packagingFields, cartonVolume, type Packaging, type PackagingProduct,
 } from "@/lib/procurement/packaging";
+
+export async function setProcurementSource(code: string, source: string, id: string | null, version: string | null) {
+  const access = await readProcurementAccess();
+  if (!access?.canEdit) return "Менять источник снабжения может только аналитик.";
+  const uuid = (val: unknown) => typeof val === "string" && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(val);
+  if (typeof code !== "string" || !code.trim() || code.length > 64 ||
+      !["china", "russia", "partner", "kit", "stopped", "unknown"].includes(source) ||
+      (version !== null && !uuid(version)) || (source === "china" && !uuid(id))) {
+    return "Проверьте ЕНОТ, источник и выбранный товар.";
+  }
+  const db = createAdminClient();
+  if ((await archivedCodes(db)).has(code)) return "ЕНОТ перенесён в архив.";
+  const { data, error } = await db.rpc("proc_set_source", {
+    p_code: code, p_source: source, p_id: source === "china" ? id : null,
+    p_version: version, p_actor: access.user.id,
+  });
+  if (error) return "Не удалось изменить источник снабжения.";
+  if (data !== true) return "Карточка изменилась. Обновите страницу и проверьте источник.";
+  revalidatePath("/sku-list");
+  revalidatePath("/zakup/reference");
+  revalidatePath("/zakup");
+  return "";
+}
 
 function readPackaging(form: FormData): Packaging {
   const entries = packagingFields.map(field => {

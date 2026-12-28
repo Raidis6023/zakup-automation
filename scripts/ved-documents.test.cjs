@@ -97,8 +97,8 @@ test("VED file rules, paths, natural ordering and global search", () => {
   assert.ok(model.fileError("invalid/test.pdf", 100));
   assert.ok(model.fileError("abc.exe", 20));
   assert.ok(model.fileError("invoice.pdf", 0));
-  assert.ok(model.fileError("invoice.pdf", 10000001));
-  assert.equal(model.fileError("Счёт.XLSX", 10000000), "");
+  assert.ok(model.fileError("invoice.pdf", 104857601));
+  assert.equal(model.fileError("Счёт.XLSX", 104857600), "");
   const items = [
     { id: "1", parent: null, size: null, name: "AVD-11" },
     { id: "2", parent: null, size: null, name: "AVD-2" },
@@ -133,6 +133,26 @@ test("VED API + migration: access, original bytes, isolation, versioning, moves 
   assert.match(purgeSql, /^begin;\r?\n/i);
   assert.match(purgeSql, /\ncommit;(?:\r?\n)?$/i);
   await db.exec(purgeSql);
+  await db.exec("alter table storage.objects add column metadata jsonb; insert into storage.buckets(id) values ('workspace-messenger')");
+  await db.exec(readFileSync("supabase/migrations/20261228191000_attachment_limits.sql","utf8"));
+  const owner=randomUUID(),key=randomUUID();
+  await db.query("insert into ved_upload_sessions(id,actor,name,bytes) values ($1,$2,'test.pdf',104857600)",[key,owner]);
+  await assert.rejects(db.query("select ved_finish_upload($1,$2)",[owner,key]),/incomplete/);
+  await db.query("insert into storage.objects values ('ved-documents',$1,'{\"size\":104857600}')",[key]);
+  await db.exec("alter table storage.objects add column created_at timestamptz default now();grant select on storage.buckets to service_role");
+  await db.exec(readFileSync("supabase/migrations/20261228193000_storage_report.sql","utf8"));
+  await db.exec("set role authenticated");
+  await assert.rejects(db.query("select panda_storage_usage()"),/permission denied/);
+  await db.exec("reset role;set role service_role");
+  const stats=(await db.query("select panda_storage_usage() as usage")).rows[0].usage;
+  assert.equal(stats.largest[0].bytes,104857600);
+  assert.ok(!JSON.stringify(stats).includes(key));
+  await assert.rejects(db.query("select ved_finish_upload($1,$2)",[randomUUID(),key]),/missing/);
+  for(let i=0;i<2;i++)await db.query("select ved_finish_upload($1,$2)",[owner,key]);
+  await db.exec("reset role");
+  assert.equal((await db.query("select bytes from ved_drive_nodes where id=$1",[key])).rows[0].bytes,104857600);
+  assert.equal((await db.query("select file_size_limit from storage.buckets where id='workspace-messenger'")).rows[0].file_size_limit,314572800);
+  await db.query("delete from ved_drive_nodes where id=$1",[key]);
   const query = async (sql, params = []) => (await db.query(sql, params)).rows;
   assert.equal((await query("select public from storage.buckets where id='ved-documents'"))[0].public, false);
   await db.exec("set role authenticated");
@@ -160,6 +180,10 @@ test("VED API + migration: access, original bytes, isolation, versioning, moves 
       }
     },
     from(table) {
+      if(table==="ved_upload_sessions")return {insert:async row=>{
+        await query("insert into ved_upload_sessions(id,actor,folder,name,bytes) values ($1,$2,$3,$4,$5)",[row.id,row.actor,row.folder,row.name,row.bytes]);
+        return {error:null};
+      }};
       assert.equal(table, "ved_drive_nodes");
       return {
         select: () => ({
@@ -181,6 +205,10 @@ test("VED API + migration: access, original bytes, isolation, versioning, moves 
       from(bucket) {
         assert.equal(bucket, "ved-documents");
         return {
+          createSignedUploadUrl(id,opts) {
+            assert.equal(opts.upsert,false);
+            return {data:{token:"signed-"+id}};
+          },
           upload(id, bytes, opts) {
             assert.equal(opts.upsert, false);
             files.set(id, bytes);
@@ -234,6 +262,15 @@ test("VED API + migration: access, original bytes, isolation, versioning, moves 
     assert.equal(res.status, status, JSON.stringify(json));
     return json.id;
   };
+  const large={op:"beginUpload",size:104857600,name:"Big.xlsx",parent:null};
+  actor=viewer;
+  await change(large,403);
+  actor=editor;
+  await change({...large,size:104857601},400);
+  const started=await (await post(large)).json();
+  assert.equal(started.token,"signed-"+started.id);
+  await change({op:"finishUpload",id:started.id},404);
+  assert.equal((await list()).length,0);
   const root = await change({ op: "folder", name: "Supplier" });
   await change({ op: "folder", name: "supplier" }, 409);
   const child = await change({ op: "folder", name: "Заказ", parent: root });

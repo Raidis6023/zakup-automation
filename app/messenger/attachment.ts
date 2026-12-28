@@ -25,11 +25,12 @@ export function chatAttachmentKind(name: string, path: string, asDocument?: bool
 }
 
 export const bucket = "workspace-messenger";
-export const attachmentLimit = 200 * 1024 * 1024;
+export const attachmentLimit = 300 * 1024 * 1024;
 const chunkSize = 6 * 1024 * 1024;
 type Client = ReturnType<typeof createClient>;
 
 export async function uploadAttachment(client: Client, path: string, file: File, progress: (value: number) => void) {
+  if (file.size > attachmentLimit) throw new Error("Размер вложения превышает 300 МБ.");
   if (file.size <= chunkSize) {
     const { error } = await client.storage.from(bucket).upload(path, await file.arrayBuffer(), {
       contentType: "application/octet-stream", cacheControl: "0",

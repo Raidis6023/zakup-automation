@@ -3,12 +3,12 @@ import {useState} from "react";
 import {useRouter} from "next/navigation";
 import Button from "../ui/Button";
 import { workflowStatusClass } from "./workflow-status-style";
-type Status="ved_in_work"|"production_confirmed"|"in_transit"|"cancelled";
+type Status="ved_in_work"|"production_confirmed"|"in_transit";
 const labels:Record<Status,string>={
  ved_in_work:"В работе ВЭД",
  production_confirmed:"Передан в производство",
  in_transit:"В пути",
- cancelled:"Отменён",
+
 };
 export default function ExternalVedStatus({id,current,number}:{id:string;current:string;number:string}){
  const router=useRouter();
@@ -35,7 +35,7 @@ export default function ExternalVedStatus({id,current,number}:{id:string;current
    <span className="ved-status-dot" aria-hidden="true"/>
    <select className="ved-status-select" value={value} aria-label={"Статус "+number} disabled={busy}
     onChange={e=>setValue(e.target.value as Status)}>
-    {Object.entries(labels).map(([key,label])=><option value={key} key={key}>{label}</option>)}
+    {Object.entries(labels).slice(Math.max(0,Object.keys(labels).indexOf(current))).map(([key,label])=><option value={key} key={key}>{label}</option>)}
    </select>
   </span>
   {value!==current && <Button type="button" variant="secondary" disabled={busy} onClick={save}>

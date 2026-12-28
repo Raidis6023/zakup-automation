@@ -2,7 +2,7 @@ import { workActor } from "@/lib/workspace/server";
 import {NextRequest,NextResponse} from "next/server";
 import {revalidatePath} from "next/cache";
 import {createClient} from "@/lib/supabase/server";
-const allowed=["ved_in_work","production_confirmed","in_transit","cancelled"];
+const allowed=["ved_in_work","production_confirmed","in_transit"];
 export async function POST(request:NextRequest){
   const operator = await workActor();
   if (!operator?.scope.role || !["ved"].includes(operator.scope.role)) return Response.json({ok:false,error:"Недостаточно прав"},{status:403});

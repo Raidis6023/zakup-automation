@@ -1,26 +1,23 @@
+import { Reserves } from "./SupplyPanel";
+import { supplierBalances } from "./supply";
 import { displayNumber } from "@/lib/number-display";
+import { deliveryPlan } from "@/lib/procurement/ved-arrival";
 // Docker server credentials are only available at request time.
 export const dynamic = "force-dynamic";
 
 import PageHeader from "../ui/PageHeader";
 import { visibleVedOrdersQuery } from "@/lib/procurement/draft-visibility";
 import { getSupabaseServerSecretKey, getSupabaseServerUrl } from "@/lib/supabase/server-credentials";
-import Button from "../ui/Button";
+import { TakeButton } from "../VedTakeInWorkPanel";
 import ButtonLink from "../ui/ButtonLink";
 import ExternalVedStatus from "./ExternalVedStatus";
-import ArchiveOrder from "./ArchiveOrder";
+
 import { archiveAccess } from "./archive";
 import { workflowStatusClass } from "./workflow-status-style";
 import Link
 from "next/link";
 
-import {
-  redirect,
-} from "next/navigation";
 
-import {
-  revalidatePath,
-} from "next/cache";
 
 import WorkspaceCollapsiblePanel
 from "../WorkspaceCollapsiblePanel";
@@ -35,6 +32,8 @@ import "./ved-reference.css";
 type VedOrder = {
   id: string;
   order_number: string | null;
+  draft_number: string | null;
+  draft_title: string | null;
   status: string | null;
   workflow_status: string;
   created_by_name: string | null;
@@ -49,8 +48,10 @@ type VedOrder = {
   last_sent_to_ved_at: string | null;
   ved_taken_at: string | null;
   production_handoff_date: string | null;
+  ved_forecast_date?: string | null;
   expected_arrival_date: string | null;
   actual_arrival_date: string | null;
+  ved_closed_at: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -371,7 +372,7 @@ Promise<VedOrder[]> {
 
   const select = [
     "id",
-    "order_number",
+    "order_number", "draft_number", "draft_title",
     "status",
     "workflow_status",
     "created_by_name",
@@ -386,8 +387,9 @@ Promise<VedOrder[]> {
     "last_sent_to_ved_at",
     "ved_taken_at",
     "production_handoff_date",
-    "expected_arrival_date",
+    "expected_arrival_date", "ved_forecast_date",
     "actual_arrival_date",
+    "ved_closed_at","china_plan_vehicle",
     "created_at",
     "updated_at",
   ].join(
@@ -541,161 +543,6 @@ Promise<VedOrderItem[]> {
 
 
   return response.json();
-
-}
-
-
-// ============================================================
-// ВЗЯТЬ ЗАКАЗ В РАБОТУ
-// ============================================================
-
-async function takeOrderInWork(
-  formData: FormData
-) {
-
-  "use server";
-  if (!await archiveAccess()) throw new Error("Требуются права менеджера ВЭД");
-
-
-  const orderId =
-    String(
-      formData.get(
-        "orderId"
-      )
-      ??
-      ""
-    ).trim();
-
-
-  if (!orderId) {
-
-    throw new Error(
-      "Не указан ID заказа"
-    );
-
-  }
-
-
-  const {
-    supabaseUrl,
-    supabaseSecretKey,
-  } =
-    getSupabaseConfig();
-
-
-  const response =
-    await fetch(
-      `${supabaseUrl}/rest/v1/rpc/take_ved_order_in_work`,
-      {
-        method:
-          "POST",
-
-        headers: {
-          apikey:
-            supabaseSecretKey,
-
-          Authorization:
-            `Bearer ${supabaseSecretKey}`,
-
-          "Content-Type":
-            "application/json",
-
-          Accept:
-            "application/json",
-        },
-
-        body:
-          JSON.stringify(
-            {
-              p_order_id:
-                orderId,
-
-              p_actor_name:
-                "тест ВЭД",
-
-              p_actor_user_id:
-                null,
-
-              p_actor_role:
-                "ved",
-            }
-          ),
-
-        cache:
-          "no-store",
-      }
-    );
-
-
-  const responseText =
-    await response.text();
-
-
-  if (!response.ok) {
-
-    throw new Error(
-      `Не удалось взять заказ в работу: ${response.status} ${responseText}`
-    );
-
-  }
-
-
-  let result:
-    Record<
-      string,
-      unknown
-    > =
-      {};
-
-
-  if (responseText) {
-
-    try {
-
-      result =
-        JSON.parse(
-          responseText
-        );
-
-    } catch {
-
-      throw new Error(
-        `Supabase вернул неожиданный ответ: ${responseText}`
-      );
-
-    }
-
-  }
-
-
-  if (
-    result.ok === false
-  ) {
-
-    throw new Error(
-      String(
-        result.error
-        ??
-        "Не удалось взять заказ в работу"
-      )
-    );
-
-  }
-
-
-  revalidatePath(
-    "/ved/orders"
-  );
-
-
-  revalidatePath(
-    `/ved/orders/${orderId}`
-  );
-
-
-  redirect(
-    `/ved/orders/${orderId}?from=ved`
-  );
 
 }
 
@@ -921,6 +768,7 @@ Map<
       };
 
 
+    if(item.status==="cancelled"||item.status==="rejected")continue;
     current.items +=
       1;
 
@@ -982,7 +830,14 @@ Map<
 // ГЛАВНАЯ СТРАНИЦА ВЭД
 // ============================================================
 
-export default async function VedPage() {
+export default async function VedPage({searchParams}:{searchParams:Promise<{view?:string;source?:string}>}) {
+  const {view="active",source}=await searchParams;
+  const suppliers=view==="suppliers";
+  const tabs=<nav className="ved-order-table-toolbar" aria-label="Разделы заказов">
+    {([["active","Активные"],["suppliers","Остатки у поставщиков"],["closed","Завершённые"],["cancelled","Отменённые"]] as const).map(([v,label])=>
+     <ButtonLink key={v} href={"/ved/orders?view="+v} variant={view===v?"primary":"secondary"}>{label}</ButtonLink>)}
+    {!suppliers&&<ButtonLink href={"/ved/orders?view="+encodeURIComponent(view)+(source==="import"?"":"&source=import")} variant={source==="import"?"primary":"secondary"}>Импорт</ButtonLink>}
+  </nav>;
   const canArchive = !!(await archiveAccess());
 
   let orders:
@@ -998,7 +853,11 @@ export default async function VedPage() {
   try {
 
     orders =
-      await getVedOrders();
+      (await getVedOrders()).filter(o=>{
+        if(source==="import" && o.created_by_name!=="Импорт внешних заказов")return false;
+        const cancelled=["cancelled","rejected"].includes(o.workflow_status);
+        return view==="cancelled"?cancelled:view==="closed"?!!o.ved_closed_at:!cancelled&&!o.ved_closed_at;
+      });
 
 
     items =
@@ -1068,6 +927,11 @@ export default async function VedPage() {
   }
 
 
+  if(suppliers)return <main className="page ved-reference-page"><div className="container">
+    <PageHeader variant="ved" title="Остатки у поставщиков" description="Уже произведённый товар. После отправки исходного заказа его можно включить в следующую поставку."/>
+    {tabs}
+    <Reserves rows={await supplierBalances()} canEdit={canArchive} targets={orders.filter(o=>o.workflow_status==="production_confirmed").map(o=>({id:o.id,number:o.order_number||o.id}))}/>
+  </div></main>;
   const totals =
     buildTotals(
       items
@@ -1127,6 +991,7 @@ export default async function VedPage() {
           />
 
 
+        {tabs}
         {/* ===================================
             СВОДКА
             =================================== */}
@@ -1219,7 +1084,7 @@ export default async function VedPage() {
               <div
                 className="muted"
               >
-                Ответственный назначен
+                Принятые заказы
               </div>
 
             </div>
@@ -1445,9 +1310,9 @@ export default async function VedPage() {
                               };
 
 
+                            const arrival = deliveryPlan(order).label;
                             const displayNumber =
-                              order.order_number
-                              ??
+                              order.order_number || order.draft_number ||
                               `Заказ ${shortId(order.id)}`;
 
 
@@ -1475,7 +1340,8 @@ export default async function VedPage() {
                                     </strong>
 
                                   </Link>
-
+                                  {order.order_number && order.draft_number && <div className="muted">{order.draft_number}</div>}
+                                  {order.draft_title && <div className="draft-name">{order.draft_title}</div>}
 
                                   <div
                                     className="muted ved-order-created"
@@ -1489,12 +1355,14 @@ export default async function VedPage() {
                                     }
                                   </div>
 
+                                  {arrival && <div className="muted ved-order-created">Прибытие · {arrival}</div>}
                                 </td>
 
 
                                 <td className="left">
 
-                                  {order.created_by_name !== "Импорт внешних заказов" && <span
+                                  {order.created_by_name === "Импорт внешних заказов" && <small>Импорт </small>}
+                                  {(!canArchive || order.created_by_name !== "Импорт внешних заказов" || !["ved_in_work","production_confirmed","in_transit"].includes(order.workflow_status)) && <span
                                     className={
                                       `ved-status ${workflowStatusClass(
                                         order.workflow_status
@@ -1508,14 +1376,14 @@ export default async function VedPage() {
 
 
                                     {
-                                      workflowStatusName(
+                                      order.ved_closed_at?"Закрыт":workflowStatusName(
                                         order.workflow_status
                                       )
                                     }
 
                                   </span>}
 
-                                  {canArchive && order.created_by_name === "Импорт внешних заказов" && (
+                                  {canArchive && order.created_by_name === "Импорт внешних заказов" && ["ved_in_work","production_confirmed","in_transit"].includes(order.workflow_status) && (
                                     <ExternalVedStatus
                                       id={order.id}
                                       current={order.workflow_status}
@@ -1612,34 +1480,12 @@ export default async function VedPage() {
                                 >
 
                                   {
-                                    canArchive && order.workflow_status ===
+                                    canArchive && order.created_by_name !== "Импорт внешних заказов" && order.workflow_status ===
                                     "sent_to_ved"
 
                                       ? (
 
-                                        <form
-                                          action={
-                                            takeOrderInWork
-                                          }
-                                        >
-
-                                          <input
-                                            type="hidden"
-                                            name="orderId"
-                                            value={
-                                              order.id
-                                            }
-                                          />
-
-
-                                          <Button
-                                            type="submit"
-                                            className="ved-action-button"
-                                          >
-                                            Взять в работу
-                                          </Button>
-
-                                        </form>
+                                        <TakeButton id={order.id} version={order.updated_at} fromList />
 
                                       )
 
@@ -1657,11 +1503,7 @@ export default async function VedPage() {
 
                                       )
                                   }
-                                  {canArchive && order.order_number &&
-                                    (order.order_number.startsWith("TEST-") ||
-                                     (order.created_by_name === "Импорт внешних заказов" &&
-                                      ["ved_in_work", "production_confirmed", "in_transit", "arrived"].includes(order.workflow_status))) &&
-                                    <ArchiveOrder id={order.id} number={order.order_number} status={order.workflow_status} />}
+
 
                                 </td>
 

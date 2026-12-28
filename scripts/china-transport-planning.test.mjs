@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
-import { cargoWeight, forecast, planDispatch, recommendDispatch, salesRate, vehicles } from "../lib/procurement/china-plan.ts";
+import { payloadLimit, cargoWarning, cargoWeight, forecast, planDispatch, recommendDispatch, salesRate, vehicles } from "../lib/procurement/china-plan.ts";
 
+for (const v of vehicles) {
+ const limit=payloadLimit(v.id);
+ assert.equal(limit,v.id==="container"?22000:20000);
+ for(const kg of [20000,20001,20600,22000,22001])assert.equal(cargoWeight([{cartons:1,kg}],limit).overweight,kg>limit);
+}
+assert.match(cargoWarning(20600,22000),/600.*1.400/);
 const today = "2026-12-09";
 const base = {
   id: "p", enot: "A00001", article: "ABC", name: "Товар",
@@ -20,6 +26,14 @@ assert.equal(plans.current[0].volume, 68);
 assert.equal(plans.current[1].volume, 80);
 assert.equal(plans.current[2].volume, 80);
 assert.equal(plans.current[0].lines[0].need, 900);
+
+const held = planDispatch(today,[{...base,arrivals:[{kind:"supplier",day:null,units:400}]}],vehicles[0]).lines[0];
+assert.equal(held.need,500);
+assert.equal(held.firstGap.start,0);
+const arrived = planDispatch(today,[{...base,arrivals:[{kind:"bridge",day:null,units:1200}]}],vehicles[0]).lines[0];
+assert.equal(arrived.firstGap.start,120);
+assert.equal(arrived.need,600);
+assert.equal(arrived.product.stock,0);
 
 const withLateOrder = planDispatch(today, [{
   ...base, stock: 1000, arrivals: [{ day: "2027-05-08", units: 500 }],

@@ -2,8 +2,7 @@ import { level } from "@/lib/workspace/policy";
 import { workScope } from "@/lib/workspace/server";
 import { notFound } from "next/navigation";
 import { visibleVedOrdersQuery } from "@/lib/procurement/draft-visibility";
-import VedTakeInWorkPanel
-  from "../../VedTakeInWorkPanel";
+import { orderReview } from "../../ved/orderReview";
 
 import VedProductionPanel
   from "../../VedProductionPanel";
@@ -278,9 +277,10 @@ export default async function VedOrderPage({
 
   const permissions=await workScope();
   const canEdit=level(permissions,"orders")===2;
-  const [excelExportAvailable, needsOzonPhotos] = await Promise.all([
+  const [excelExportAvailable, needsOzonPhotos, review] = await Promise.all([
     isExcelExportAvailable(id),
     hasMissingVedOrderPhotos(id),
+    orderReview(id),
   ]);
   if (excelExportAvailable === null) notFound();
 
@@ -302,13 +302,12 @@ export default async function VedOrderPage({
       >
 
         {canEdit && needsOzonPhotos && <AutoVedOrderPhotos orderId={id} />}
-        <VedOrderDetailClient canEdit={canEdit} canPrepare={level(permissions,"purchase")===3}
+        <VedOrderDetailClient review={review} canEdit={canEdit} canPrepare={level(permissions,"purchase")===3}
           key={id}
           orderId={id}
           excelExportUrl={excelExportUrl}
           excelExportAvailable={excelExportAvailable}
           workflowActions={canEdit && <>
-            <VedTakeInWorkPanel orderId={id} />
             <VedProductionPanel orderId={id} />
           </>}
         />

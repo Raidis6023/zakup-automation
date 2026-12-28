@@ -18,6 +18,7 @@ import {
 // ============================================================
 
 export type OzonListingRow = {
+  ozon_sku?: string | null;
   product_id: string;
 
   offer_id:
@@ -110,10 +111,10 @@ type Props = {
 };
 
 
-type OzonSortKey = "master_code" | "ozon_product_id" | "product_name" | "offer_id" | "sales_28_days"
+type OzonSortKey = "master_code" | "ozon_sku" | "product_name" | "offer_id" | "sales_28_days"
   | "average_sales_per_day" | "cancelled_28_days" | "stock_quantity" | "stock_days";
 type SortDirection = "asc" | "desc";
-const TEXT_SORT: ReadonlySet<OzonSortKey> = new Set(["master_code", "ozon_product_id", "product_name", "offer_id"]);
+const TEXT_SORT: ReadonlySet<OzonSortKey> = new Set(["master_code", "ozon_sku", "product_name", "offer_id"]);
 
 function sortValue(product: OzonProductRow, column: OzonSortKey): string | number | null {
   if (column === "offer_id") {
@@ -122,9 +123,9 @@ function sortValue(product: OzonProductRow, column: OzonSortKey): string | numbe
       .join(", ");
   }
 
-  if (column === "ozon_product_id") {
+  if (column === "ozon_sku") {
     return (product.listings ?? [])
-      .map(listing => listing.ozon_product_id ?? "")
+      .map(listing => listing.ozon_sku ?? "")
       .join(", ");
   }
 
@@ -418,7 +419,7 @@ export default function OzonProductsTableClient({
     try{
       const productsForExport:ProductExportRow[]=sortedProducts.map(product=>{
         const rows=normalizedClusterRows[product.master_code]||[];
-        const sku=product.listings.map(x=>x.ozon_product_id).filter(x=>x!==null&&x!==undefined).join(", ");
+        const sku=product.listings.map(x=>x.ozon_sku).filter(x=>x!==null&&x!==undefined).join(", ");
         const articles=product.listings.map(x=>x.offer_id).filter((x):x is string=>Boolean(x)).join(", ");
         return{
           masterCode:product.master_code,sku,article:articles,
@@ -427,7 +428,7 @@ export default function OzonProductsTableClient({
           cancellations:product.cancelled_28_days,stock:product.stock_quantity,
           stockDays:product.stock_days,
           details:rows.map(row=>({
-            sku:row.ozon_sku||row.ozon_product_id,
+            sku:row.ozon_sku||"",
             article:row.offer_id,
             cluster:row.cluster_name||row.cluster_id,
             sales:row.sales_28_days,average:row.average_sales_per_day,
@@ -493,7 +494,7 @@ export default function OzonProductsTableClient({
         </colgroup>
         <thead><tr>
           <SortHeading column="master_code" label="ЕНОТ" />
-          <SortHeading column="ozon_product_id" label="SKU" />
+          <SortHeading column="ozon_sku" label="SKU" />
           <SortHeading column="product_name" label="Товар" />
           <SortHeading column="offer_id" label="Артикулы" />
           <SortHeading column="sales_28_days" label="Продажи 28 дн." numeric />
@@ -548,7 +549,7 @@ export default function OzonProductsTableClient({
                       )
                         .map(
                           listing =>
-                            listing.ozon_product_id
+                            listing.ozon_sku
                         )
                         .filter(
                           value =>

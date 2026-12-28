@@ -10,8 +10,8 @@ export async function readPackagingProducts() {
   let after: string | undefined;
   let hasUpdateDate = true;
   for (;;) {
-    let query = admin.from("products").select(hasUpdateDate ? packagingProductColumns + "," + packagingUpdated : packagingProductColumns)
-      .eq("is_active", true).eq("supply_origin", "own_import").not("master_code", "is", null).order("id").limit(pageSize);
+    let query = admin.from("proc_china_products").select(hasUpdateDate ? packagingProductColumns + "," + packagingUpdated : packagingProductColumns)
+      .order("id").limit(pageSize);
     if (after) query = query.gt("id", after);
     const { data, error } = await query;
     if (hasUpdateDate && (error?.code === "42703" || error?.code === "PGRST204") && error.message.includes(packagingUpdated)) {

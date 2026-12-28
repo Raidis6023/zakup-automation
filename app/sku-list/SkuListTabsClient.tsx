@@ -21,6 +21,7 @@ type DisplayRow = {
   key: string; enot: string | null; article: string; name: string | null;
   cards: CatalogArticle[]; revenue: number | null; purchases: number | null;
 };
+import { setProcurementSource } from "../zakup/reference/actions";
 type StatusChange = { flag: GlobalFlag; enabled: boolean } | { marketplace: Market; status: LocalStatus };
 type Sort = "enot" | "sku" | "article" | "name" | "revenue" | "purchases";
 
@@ -34,7 +35,8 @@ function sum(values: (number | null)[]) {
   return numeric.length ? numeric.reduce((total, value) => total + value, 0) : null;
 }
 
-export default function SkuListTabsClient({ catalog, initialFrom, initialTo, marketScope, canEditStatus }: {
+export default function SkuListTabsClient({ catalog, initialFrom, initialTo, marketScope, canEditStatus, canStop }: {
+  canStop?: boolean;
   canEditStatus: boolean;
   marketScope?:Market|null;
   catalog: CatalogArticle[] | null; initialFrom: string; initialTo: string;
@@ -50,7 +52,7 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo, mar
     const term = new URLSearchParams(location.search).get("taskProduct");
     if (term) setSearchQuery(term);
   }, []);
-  const [statusFilter, setStatusFilter] = useState<LocalStatus | GlobalFlag | "all">("all");
+  const [statusFilter, setStatusFilter] = useState<LocalStatus | GlobalFlag | "Снят с закупки" | "all">("all");
   const [sort, setSort] = useState<Sort>("revenue");
   const [descending, setDescending] = useState(true);
   const [statusError, setStatusError] = useState("");
@@ -129,7 +131,7 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo, mar
     const indexes = new Map(markets.map(market => [market.id, new Map(metrics?.[market.id].rows.map(row => [row.item, row]))]));
     for (const card of cards) {
       if (activeTab !== "all" && card.marketplace !== activeTab) continue;
-      if (card.procurementOnly && !searchQuery.trim() && statusFilter !== "Сезонный" && statusFilter !== "FBS") continue;
+      if (card.procurementOnly && !searchQuery.trim() && statusFilter !== "Сезонный" && statusFilter !== "FBS" && statusFilter !== "Снят с закупки") continue;
       const key = activeTab === "all" && card.enot ? card.enot : keyOf(card);
       const group = groups.get(key);
       if (group) group.push(card);
@@ -139,7 +141,7 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo, mar
     return [...groups].flatMap(([key, group]): DisplayRow[] => {
       const first = group[0];
       if (statusFilter !== "all" && !group.some(card =>
-        card.status === statusFilter || card.flags.some(flag => flag === statusFilter))) return [];
+        (statusFilter==="Снят с закупки" && card.supply?.source==="stopped") || card.status === statusFilter || card.flags.some(flag => flag === statusFilter))) return [];
       if (query && !group.some(card => [card.enot, card.sku, card.article, card.name].some(value =>
         value?.toLocaleLowerCase("ru").includes(query)))) return [];
       const value = (metric: "revenue" | "purchases") => sum(group.map(card => {
@@ -214,6 +216,21 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo, mar
     }
   }
 
+  async function stopPurchase() {
+    const supply=statusCards[0]?.supply;
+    if(!canStop || !statusEnot || !supply || savingRef.current ||
+      !window.confirm("Снять "+statusEnot+" с закупки на всех площадках? Продажи и история сохранятся.")) return;
+    savingRef.current=true;
+    setSaving(statusEnot);
+    setStatusError("");
+    try {
+      const problem=await setProcurementSource(statusEnot,"stopped",null,supply.version);
+      if(problem) setStatusError(problem);
+      else setCards(rows=>rows.map(c=>c.enot===statusEnot ? {...c,supply:{source:"stopped",version:null}} : c));
+    } catch { setStatusError("Не удалось снять товар с закупки."); }
+    finally { savingRef.current=false;setSaving(null); }
+  }
+
   function sortButton(label: string, key: Sort) {
     return <button type="button" className="sku-list-sort-button" onClick={() => {
         if (sort === key) setDescending(!descending);
@@ -230,7 +247,7 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo, mar
   function statusButton(row: DisplayRow) {
     return <Button variant="secondary" className="sku-list-status-button" aria-haspopup="dialog" data-usage="sku.status"
       onClick={() => { setStatusError(""); setStatusProduct(row); }}>
-      Статусы и признаки
+      {row.cards.some(card=>card.supply?.source==="stopped") ? "Снят с закупки" : "Статусы и признаки"}
     </Button>;
   }
 
@@ -274,7 +291,7 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo, mar
                 setStatusFilter(event.target.value as typeof statusFilter);
               }}>
               <option value="all">Все статусы</option>
-              {[...localStatuses, ...globalFlags].map(status => <option key={status}>{status}</option>)}
+              {[...localStatuses, ...globalFlags, "Снят с закупки"].map(status => <option key={status}>{status}</option>)}
             </select>
           </label>
         </div>
@@ -385,6 +402,10 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo, mar
               {flag}
             </label>)}
           </div>}
+          {statusCards[0]?.supply?.source==="stopped"
+            ? <p>Снят с закупки на всех площадках.{canStop && " Вернуть можно в справочнике закупа."}</p>
+            : canStop && statusCards[0]?.supply && <Button variant="secondary" disabled={saving!==null}
+                onClick={()=>void stopPurchase()}>Снять с закупки</Button>}
           {canEditStatus && !statusEnot && <p className="sku-list-status-note">Чтобы изменить статусы и признаки, привяжите товар к ЕНОТу.</p>}
           {statusError && <p className="sku-list-status-error" role="alert">{statusError}</p>}
         </article>}

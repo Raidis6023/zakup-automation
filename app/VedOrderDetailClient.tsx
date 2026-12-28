@@ -6,9 +6,13 @@ import { track } from "@/lib/usage/client";
 
 
 import Button from "./ui/Button";
+import { RoutePanel } from "./ved/RoutePanel";
+import { SupplyPanel } from "./ved/SupplyPanel";
+import VedTakeInWorkPanel, {type ReviewData} from "./VedTakeInWorkPanel";
 import VedOrderAddItemsDialog from "./VedOrderAddItemsDialog";
 import VedOrderPreparationBlocks from "./VedOrderPreparationBlocks";
-import { cargoWeight, payloadKg, vehicles } from "@/lib/procurement/china-plan";
+import { cargoWeight, payloadLimit, cargoWarning, vehicles } from "@/lib/procurement/china-plan";
+import { deliveryPlan } from "@/lib/procurement/ved-arrival";
 import "./ved-order-detail.css";
 
 import {
@@ -27,6 +31,11 @@ type VedOrder = {
   id: string;
 
   order_number: string | null;
+  draft_number: string | null;
+  draft_title: string | null;
+  ved_closed_at: string | null;
+  transit_departure_date: string | null;
+  created_by_user_id: string | null;
 
   status: string;
   workflow_status: string;
@@ -56,6 +65,7 @@ type VedOrder = {
   production_handoff_date: string | null;
   production_confirmed_at: string | null;
 
+  ved_forecast_date?: string | null;
   expected_arrival_date: string | null;
   actual_arrival_date: string | null;
 
@@ -199,29 +209,6 @@ type VedEditResponse = {
 };
 
 
-type VedMoqResponse = {
-  ok: boolean;
-  error?: string;
-
-  item_id?: string;
-  order_id?: string;
-
-  moq_quantity?: number;
-
-  cartons?: number;
-  order_quantity?: number;
-
-  coverage_after_order_days?: number | null;
-
-  moq_review_required?: boolean;
-  moq_review_status?: string;
-
-  total_price_cny?: number | null;
-  total_volume_m3?: number | null;
-  total_weight_tons?: number | null;
-};
-
-
 // ============================================================
 // HANDOFF TYPES
 // ============================================================
@@ -266,15 +253,6 @@ type HandoffSendResponse = {
 };
 
 const orderPageSize = 8;
-const orderStages = [
-  { label: "Подготовка", statuses: ["draft", "returned_for_edit"] },
-  { label: "ВЭД", statuses: ["sent_to_ved", "ved_in_work"] },
-  { label: "Производство", statuses: ["production_confirmed"] },
-  { label: "В пути", statuses: ["in_transit"] },
-  { label: "Прибыл", statuses: ["arrived"] },
-];
-
-
 // ============================================================
 // VED EDITORS
 // ============================================================
@@ -289,7 +267,6 @@ type VedEditorState = {
   cartonVolumeM3: string;
   cartonWeightKg: string;
 
-  moqQuantity: string;
 
   incoterm: string;
 
@@ -298,7 +275,6 @@ type VedEditorState = {
   vedComment: string;
 
   loading: boolean;
-  loadingMoq: boolean;
 
   error: string;
 };
@@ -873,13 +849,13 @@ export default function VedOrderDetailClient(
     orderId,
     excelExportUrl,
     excelExportAvailable,
-    workflowActions, canPrepare=false, canEdit=false,
+    review, workflowActions, canPrepare=false, canEdit=false,
   }:
   {
     orderId: string;
     excelExportUrl?: string;
     excelExportAvailable?: boolean;
-    workflowActions?: ReactNode; canPrepare?:boolean; canEdit?:boolean;
+    review?: ReviewData|null; workflowActions?: ReactNode; canPrepare?:boolean; canEdit?:boolean;
   }
 ) {
   const ask = useConfirmAction();
@@ -1150,18 +1126,6 @@ export default function VedOrderDetailClient(
                     .carton_weight_kg_snapshot
                 ),
 
-          moqQuantity:
-            item
-              .moq_quantity
-            === null
-
-              ? ""
-
-              : String(
-                  item
-                    .moq_quantity
-                ),
-
           // New/manual goods must never acquire FOB/FCA without a choice.
           incoterm: item.incoterm ?? "",
 
@@ -1178,8 +1142,6 @@ export default function VedOrderDetailClient(
           loading:
             false,
 
-          loadingMoq:
-            false,
 
           error:
             "",
@@ -1460,9 +1422,6 @@ export default function VedOrderDetailClient(
             cartonWeightKg:
               "",
 
-            moqQuantity:
-              "",
-
             incoterm:
               "",
 
@@ -1475,8 +1434,6 @@ export default function VedOrderDetailClient(
             loading:
               false,
 
-            loadingMoq:
-              false,
 
             error:
               "",
@@ -1492,33 +1449,6 @@ export default function VedOrderDetailClient(
 
   }
 
-
-  function getPreparationActor() {
-
-    const actorName =
-      data
-        ?.order
-        ?.preparation_responsible_name
-        ?.trim();
-
-
-    const actorRole =
-      data
-        ?.order
-        ?.preparation_department ===
-        "procurement"
-
-        ? "procurement"
-
-        : "analytics";
-
-
-    return {
-      actorName,
-      actorRole,
-    };
-
-  }
 
 
   // ==========================================================
@@ -1794,9 +1724,7 @@ export default function VedOrderDetailClient(
       }
 
 
-      await refreshAll();
-
-
+      window.location.reload();
       setVedSaveMessage(
         "Изменения ВЭД сохранены"
       );
@@ -1832,209 +1760,6 @@ export default function VedOrderDetailClient(
 
 
   // ==========================================================
-  // SAVE VED MOQ
-  // ==========================================================
-
-  async function saveVedMoq(
-    item:
-      VedOrderItem
-  ) {
-
-    const editor =
-      vedEditors[
-        item.id
-      ];
-
-
-    if (!editor) {
-
-      return;
-
-    }
-
-
-    if (
-      data
-        ?.order
-        ?.workflow_status !==
-        "ved_in_work"
-    ) {
-
-      updateVedEditor(
-        item.id,
-        {
-          error:
-            "MOQ можно менять только до передачи заказа в производство",
-        }
-      );
-
-      return;
-
-    }
-
-
-    const actorName =
-      data
-        ?.order
-        ?.ved_responsible_name
-        ?.trim();
-
-
-    if (!actorName) {
-
-      updateVedEditor(
-        item.id,
-        {
-          error:
-            "У заказа не назначен ответственный ВЭД",
-        }
-      );
-
-      return;
-
-    }
-
-
-    const moqQuantity =
-      parsePositiveInteger(
-        editor.moqQuantity
-      );
-
-
-    if (
-      moqQuantity ===
-      null
-    ) {
-
-      updateVedEditor(
-        item.id,
-        {
-          error:
-            "MOQ должен быть целым числом больше 0",
-        }
-      );
-
-      return;
-
-    }
-
-
-    setVedSaveMessage(
-      ""
-    );
-
-
-    updateVedEditor(
-      item.id,
-      {
-        loadingMoq:
-          true,
-
-        error:
-          "",
-      }
-    );
-
-
-    try {
-
-      const response =
-        await fetch(
-          `/api/ved-orders/items/${item.id}/ved-moq`,
-          {
-            method:
-              "POST",
-
-            headers: {
-              "Content-Type":
-                "application/json",
-            },
-
-            body:
-              JSON.stringify(
-                {
-                  moqQuantity,
-
-                  actorName,
-
-                  actorUserId:
-                    data
-                      ?.order
-                      ?.ved_responsible_user_id
-                    ??
-                    null,
-
-                  actorRole:
-                    "ved",
-                }
-              ),
-
-            cache:
-              "no-store",
-          }
-        );
-
-
-      const result:
-        VedMoqResponse =
-          await response.json();
-
-
-      if (
-        !response.ok
-        ||
-        !result.ok
-      ) {
-
-        throw new Error(
-          result.error
-          ||
-          "Не удалось изменить MOQ"
-        );
-
-      }
-
-
-      await refreshAll();
-
-
-      setVedSaveMessage(
-        `MOQ изменён на ${formatNumber(
-          result.moq_quantity
-        )}. Количество заказа пересчитано.`
-      );
-
-
-    } catch (
-      caughtError
-    ) {
-
-      updateVedEditor(
-        item.id,
-        {
-          error:
-            caughtError instanceof Error
-              ? caughtError.message
-              : "Неизвестная ошибка изменения MOQ",
-        }
-      );
-
-    } finally {
-
-      updateVedEditor(
-        item.id,
-        {
-          loadingMoq:
-            false,
-        }
-      );
-
-    }
-
-  }
-
-
-  // ==========================================================
   // SEND TO VED
   // ==========================================================
 
@@ -2048,24 +1773,6 @@ export default function VedOrderDetailClient(
 
       setHandoffError(
         "Заказ пока не готов к передаче в ВЭД"
-      );
-
-      return;
-
-    }
-
-
-    const {
-      actorName,
-      actorRole,
-    } =
-      getPreparationActor();
-
-
-    if (!actorName) {
-
-      setHandoffError(
-        "У заказа не указан ответственный сотрудник"
       );
 
       return;
@@ -2100,17 +1807,7 @@ export default function VedOrderDetailClient(
                 "application/json",
             },
 
-            body:
-              JSON.stringify(
-                {
-                  actorName,
-
-                  actorUserId:
-                    null,
-
-                  actorRole,
-                }
-              ),
+            body: "{}",
 
             cache:
               "no-store",
@@ -2160,6 +1857,7 @@ export default function VedOrderDetailClient(
       }
 
 
+      if (data?.order?.workflow_status==="returned_for_edit") { window.location.reload(); return; }
       setHandoffMessage(
         "Заказ успешно передан в ВЭД"
       );
@@ -2258,6 +1956,8 @@ export default function VedOrderDetailClient(
     ??
     [];
 
+  const lastReturn=order.workflow_status==="returned_for_edit" && review?.events[0]?.action==="return"?review.events[0]:null;
+  const returnedIds=new Set(lastReturn?.positions.map(p=>p.id));
   const problemsByItem = new Map<string, string[]>();
   const issueCounts = new Map<string, number>();
   for (const { item_id, problems = [] } of handoff?.problem_items ?? []) {
@@ -2274,6 +1974,7 @@ export default function VedOrderDetailClient(
   const activeIssue = itemFilter.startsWith("issue:") ? itemFilter.slice(6) : null;
   const filteredItems = items.filter(item => {
     const problems = problemsByItem.get(item.id);
+    if (itemFilter === "returned" && !returnedIds.has(item.id))return false;
     if (itemFilter === "problems" && !problems) return false;
     if (itemFilter === "ready" && (!handoff || problems || item.moq_review_status === "rejected")) return false;
     if (activeIssue && !problems?.includes(activeIssue)) return false;
@@ -2309,35 +2010,21 @@ export default function VedOrderDetailClient(
     Boolean(
       selectedVedEditor
         ?.loading
-      ||
-      selectedVedEditor
-        ?.loadingMoq
+
     );
 
 
-  const targetDays =
-    order.calculation_scenario ===
-      "container"
-
-      ? (order.china_plan_vehicle ? 90 : 100)
-
-      : (order.china_plan_vehicle ? 80 : 70);
+  const delivery = deliveryPlan(order);
 
 
-  const preparationEditable = canPrepare && (
-    order.workflow_status ===
-      "draft"
-    ||
-    order.workflow_status ===
-      "returned_for_edit");
-
-
+  const preparationEditable = canPrepare && ["draft", "returned_for_edit"].includes(order.workflow_status);
+  const selectedEditable = preparationEditable && (!lastReturn || (selectedItem && returnedIds.has(selectedItem.id)));
   const vedWaiting =
     order.workflow_status ===
       "sent_to_ved";
 
 
-  const vedEditable = canEdit && (
+  const vedEditable = canEdit && !!order.ved_responsible_user_id && review?.actor===order.ved_responsible_user_id && (
     order.workflow_status ===
       "ved_in_work"
     ||
@@ -2358,23 +2045,15 @@ export default function VedOrderDetailClient(
   const unknownVolume = shipmentItems.filter(item => !(Number(item.carton_volume_m3_snapshot) > 0) || !(Number(item.cartons) > 0));
   const chinaVolume = shipmentItems.reduce((sum, item) =>
     sum + Number(item.carton_volume_m3_snapshot ?? 0) * Number(item.cartons ?? 0), 0);
+  const payloadKg=payloadLimit(chinaVehicle?.id??(delivery.container?"container":"truck"));
   const payload = cargoWeight(shipmentItems.map(item => ({
     cartons: Number(item.cartons) || -1, kg: Number(item.carton_weight_kg_snapshot),
-  })));
+  })),payloadKg);
   const chinaLoadReady = !payload.missing && !payload.overweight && (!chinaVehicle || (!unknownVolume.length &&
     chinaVolume >= chinaVehicle.capacity - 10 - 1e-8 && chinaVolume <= chinaVehicle.capacity + 1e-8));
 
   const pricePartial = shipmentItems.some(item => !(Number(item.unit_price_cny) > 0));
   const weightPartial = shipmentItems.some(item => !(Number(item.carton_weight_kg_snapshot) > 0));
-  const stageIndex = orderStages.findIndex(stage => stage.statuses.includes(order.workflow_status));
-  const dates = [
-    { label: "Передан в ВЭД", value: order.first_sent_to_ved_at },
-    { label: "Взял в работу ВЭД", value: order.ved_taken_at },
-    { label: "В производство", value: order.production_handoff_date },
-    { label: "Ожидаемое прибытие", value: order.expected_arrival_date },
-    { label: "Фактическое прибытие", value: order.actual_arrival_date },
-  ].filter(date => date.value);
-
   function filterItems(value: string) {
     setItemFilter(value);
     setItemPage(1);
@@ -2423,7 +2102,7 @@ export default function VedOrderDetailClient(
                 article={selectedItem.our_article_snapshot}
                 size={120}
               />
-              {["draft", "returned_for_edit"].includes(order.workflow_status) && (
+              {selectedEditable && (
                 <label className="ved-excel-photo-upload">
                   {uploadingPhotoId === selectedItem.id ? "Загружаем фото…" :
                     selectedItem.photo_url ? "Заменить фото" : "Добавить фото"}
@@ -2516,7 +2195,7 @@ export default function VedOrderDetailClient(
 
 
           {/* Two independently confirmed blocks: the only procurement approvals. */}
-          {preparationEditable && (
+          {selectedEditable && (
             <VedOrderPreparationBlocks
               key={selectedItem.id + ":" +
                 (selectedItem.characteristics_confirmed_at || "") + ":" +
@@ -2806,64 +2485,6 @@ export default function VedOrderDetailClient(
                     MOQ
                     ================================================= */}
 
-                {vedMoqEditable ? (
-
-                  <div>
-
-                    <div
-                      className="card-label"
-
-                      style={{
-                        marginBottom:
-                          "6px",
-                      }}
-                    >
-                      MOQ
-                    </div>
-
-
-                    <input
-                      type="text"
-
-                      inputMode="numeric"
-
-                      value={
-                        selectedVedEditor
-                          .moqQuantity
-                      }
-
-                      disabled={
-                        selectedVedBusy
-                      }
-
-                      onChange={
-                        (
-                          event
-                        ) => {
-
-                          updateVedEditor(
-                            selectedItem.id,
-                            {
-                              moqQuantity:
-                                event
-                                  .target
-                                  .value,
-
-                              error:
-                                "",
-                            }
-                          );
-
-                        }
-                      }
-
-                      className="ws-editor-input"
-                    />
-
-                  </div>
-
-                ) : (
-
                   <ReadOnlyField
                     label="MOQ"
                     value={
@@ -2874,7 +2495,7 @@ export default function VedOrderDetailClient(
                     }
                   />
 
-                )}
+
 
 
                 <div>
@@ -3235,62 +2856,7 @@ export default function VedOrderDetailClient(
                 </Button>
 
 
-                {vedMoqEditable && (
-
-                  <Button variant="secondary"
-                    type="button"
-
-                    
-
-                    disabled={
-                      selectedVedBusy
-                    }
-
-                    onClick={
-                      () => {
-
-                        void saveVedMoq(
-                          selectedItem
-                        );
-
-                      }
-                    }
-                  >
-
-                    {selectedVedEditor
-                      .loadingMoq
-
-                      ? "Пересчитываем..."
-
-                      : "Пересчитать по новому MOQ"}
-
-                  </Button>
-
-                )}
-
               </div>
-
-
-              {vedMoqEditable && (
-
-                <div
-                  className="muted"
-
-                  style={{
-                    marginTop:
-                      "8px",
-
-                    fontSize:
-                      "12px",
-                  }}
-                >
-                  Если вы изменили цену или данные упаковки,
-                  сначала нажмите «Сохранить изменения ВЭД»,
-                  а затем меняйте MOQ.
-                </div>
-
-              )}
-
 
               {!vedMoqEditable && (
 
@@ -3758,8 +3324,9 @@ export default function VedOrderDetailClient(
       <header className="ved-order-heading">
         <div>
           <div className="ved-order-title">
-            <h1>Заказ в Китай{order.order_number ? " · " + order.order_number : ""}</h1>
-            <span className="ved-order-status">{getWorkflowLabel(order.workflow_status)}</span>
+            <h1>{order.draft_title || "Заказ в Китай"}{order.order_number && " · "+order.order_number}
+              {order.draft_number && " · "+order.draft_number}</h1>
+            <span className="ved-order-status">{review?.supply?.closed?"Закрыт":getWorkflowLabel(order.workflow_status)}</span>
           </div>
           <div className="ved-order-meta">
             <span>Ответственный: <strong>{order.preparation_responsible_name ?? "—"}</strong></span>
@@ -3771,7 +3338,7 @@ export default function VedOrderDetailClient(
           </div>
         </div>
         <div className="ved-order-actions">
-          {preparationEditable && (
+          {preparationEditable && !lastReturn && (
             <VedOrderAddItemsDialog
               orderId={orderId}
               existingProductIds={items.flatMap(item => item.product_id ? [item.product_id] : [])}
@@ -3790,7 +3357,12 @@ export default function VedOrderDetailClient(
         </div>
       </header>
 
-      {workflowActions}
+      {review&&<RoutePanel o={order} actor={review.actor} canEdit={canEdit} analyst={canPrepare} senior={!!review.senior}
+        items={items} history={review.history??[]} returned={review.events.find(e=>e.action==="return")?.created_at}/>}
+      {review?.supply&&<SupplyPanel state={review.supply} order={orderId} status={order.workflow_status}
+        items={items} canEdit={canEdit} owner={review.actor===order.ved_responsible_user_id}/>}
+      {review && order.created_by_name!=="Импорт внешних заказов" && <VedTakeInWorkPanel order={order} items={items} review={review} canEdit={canEdit} />}
+      {review && !order.ved_closed_at && (order.created_by_name==="Импорт внешних заказов" || order.ved_responsible_user_id===review.actor) && workflowActions}
 
       {totals && (
         <dl className="ved-order-totals" aria-label="Итоги заказа">
@@ -3818,6 +3390,7 @@ export default function VedOrderDetailClient(
               onChange={event => filterItems(event.target.value)}>
               <option value="all">Все позиции</option>
               <option value="problems" disabled={!handoff}>Нужно заполнить</option>
+              {lastReturn && <option value="returned">На доработку · {returnedIds.size}</option>}
               <option value="ready" disabled={!handoff}>Готовы к передаче</option>
               {activeIssue && <option value={itemFilter}>{activeIssue}</option>}
             </select>
@@ -3874,7 +3447,7 @@ export default function VedOrderDetailClient(
                               }}>{name}</button>
                           </div>
                         </td>
-                        <td className="ved-order-article">{item.our_article_snapshot || "—"}</td>
+                        <td className="ved-order-article">{item.our_article_snapshot || "—"}{returnedIds.has(item.id) && <div>На доработку</div>}</td>
                         <td>{item.chinese_article_snapshot || "—"}</td>
                         <td className="ved-order-numeric">{formatNumber(item.cartons)}</td>
                         <td className="ved-order-numeric"><strong>{formatNumber(item.order_quantity)}</strong></td>
@@ -3894,7 +3467,7 @@ export default function VedOrderDetailClient(
                                 {Boolean(problems?.length) && <ul aria-label="Проблемы позиции">
                                   {problems?.map(problem => <li key={problem}>{problem}</li>)}
                                 </ul>}
-                                {preparationEditable && item.added_manually && (
+                                {preparationEditable && !lastReturn && item.added_manually && (
                                   <button type="button" className="ved-add-remove" disabled={removingItemId !== null}
                                     aria-label={"Удалить из заказа: " + name} onClick={() => void removeManualItem(item.id)}>
                                     {removingItemId === item.id ? "Удаляем…" : "Удалить из заказа"}
@@ -3971,8 +3544,8 @@ export default function VedOrderDetailClient(
                 {vehicles.map(vehicle => <option key={vehicle.id} value={vehicle.id}>{vehicle.label}</option>)}
               </select>
             ) : <p className="ved-order-transport-caption">
-              {chinaVehicle?.label ?? (order.calculation_scenario === "container" ? "Контейнер" : "Фура")}
-              {" · "}{targetDays} дней
+              {chinaVehicle?.label ?? (delivery.container ? "Контейнер" : order.transport_mode || order.calculation_scenario ? "Фура" : "Транспорт не указан")}
+              {!delivery.imported && (chinaVehicle || order.transport_mode || order.calculation_scenario) && <> · {delivery.days} дней</>}
             </p>}
             {chinaVehicle ? <>
               <strong className="ved-order-volume">{displayNumber(chinaVolume, "shipmentVolume", "", { card: true })} / {chinaVehicle.capacity} м³</strong>
@@ -3991,32 +3564,16 @@ export default function VedOrderDetailClient(
                 До минимальной загрузки {displayNumber(chinaVehicle.capacity - 10 - chinaVolume, "shipmentVolume")} м³
               </p>}
               <p className="ved-order-transport-caption">
-                {preparationEditable && <>{targetDays} дней · </>}Укладка по габаритам не проверена
+                {preparationEditable && <>{delivery.days} дней · </>}Укладка по габаритам не проверена
               </p>
             </> : totals && <strong className="ved-order-volume">{formatNumber(totals.total_volume_m3, 2)} м³</strong>}
             <p className="ved-order-transport-caption">Вес {displayNumber(payload.kg, "weight", "", { card: true })} / {formatNumber(payloadKg, 0)} кг{payload.missing ? " · частично" : ""}</p>
             {payload.missing > 0 && <p className="ved-order-error">Нужно проверить вес и количество коробов у {payload.missing} поз.</p>}
-            {payload.overweight && <p className="ved-order-error" role="alert">Превышение на {exactSurplus(payload.kg, payloadKg)} кг. Лимит любого транспорта — 20 т.</p>}
+            {cargoWarning(payload.kg,payloadKg) && <p className={payload.overweight?"ved-order-error":"ved-order-transport-caption"} role="status">{cargoWarning(payload.kg,payloadKg)}</p>}
             {transportError && <p className="ved-order-error" role="alert">{transportError}</p>}
           </section>
 
-          {(stageIndex >= 0 || dates.length > 0) && (
-            <section className="ved-order-panel ved-order-stage-panel" aria-label="Этапы заказа">
-              {stageIndex >= 0 && (
-                <ol className="ved-order-stages">
-                  {orderStages.map((stage, index) => (
-                    <li key={stage.label} aria-current={index === stageIndex ? "step" : undefined}><span>{stage.label}</span></li>
-                  ))}
-                </ol>
-              )}
-              {dates.length > 0 && (
-                <dl className="ved-order-dates">
-                  {dates.map(date => <div key={date.label}><dt>{date.label}</dt><dd>{formatDate(date.value)}</dd></div>)}
-                </dl>
-              )}
-            </section>
-          )}
-        </aside>
+            </aside>
       </div>
     </div>
   );

@@ -10,6 +10,7 @@ export type LocalStatus = typeof localStatuses[number];
 export type GlobalFlag = typeof globalFlags[number];
 export type CatalogArticle = {
   procurementOnly?: boolean;
+  supply?: { source: string; version: string | null };
   marketplace: Market | "warehouse"; item: string; enot: string | null;
   sku: string | null; article: string; name: string | null; photo: string | null;
   status: LocalStatus; flags: GlobalFlag[];

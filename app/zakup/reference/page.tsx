@@ -1,10 +1,15 @@
 import { displayNumber } from "@/lib/number-display";
 import Link from "next/link";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
+import { pageAllowed } from "@/lib/workspace/policy";
+import { workScope } from "@/lib/workspace/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { archivedCodes } from "@/lib/enot-archive";
+import AssortmentCatalog, { type AssortmentRow } from "./AssortmentCatalog";
 import PageHeader from "@/app/ui/PageHeader";
 import ButtonLink from "@/app/ui/ButtonLink";
 import { readProcurementAccess } from "@/lib/procurement/access";
-import { payloadKg, reviewDays, vehicles } from "@/lib/procurement/china-plan";
+import { payloadLimit, reviewDays, vehicles } from "@/lib/procurement/china-plan";
 import {
   readPackagingProducts, readProcurementStockSources, readProcurementTransportReferences,
 } from "@/lib/procurement/reference-data";
@@ -16,15 +21,16 @@ export const dynamic = "force-dynamic";
 const tabs = [
   ["packaging", "Товары и упаковка"], ["rules", "Правила расчёта"],
   ["transport", "Транспорт и сроки"], ["stock", "Источники остатков"],
+  ["assortment", "Управление ассортиментом"],
 ] as const;
 const cases = [
   ["Продажи", "Берём четыре полные недели и рассчитываем медиану. Если она равна нулю, используем среднее."],
   ["Тренд", "Устойчивый рост повышает темп на 10%. Устойчивое падение снижает темп на 10%, если история подтверждает наличие товара в продаже."],
-  ["Отбор товаров", "Учитываем активные товары собственного импорта с ЕНОТом и включёнными в закуп размещениями. Признак «Сезонный» в списке артикулов исключает ЕНОТ из автоматической закупки."],
+  ["Отбор товаров", "Учитываем товары с источником «Китай» и включёнными в закуп размещениями. Источник задаёт аналитик во вкладке «Управление ассортиментом». Признак «Сезонный» в списке артикулов исключает ЕНОТ из автоматической закупки."],
   ["Ближайшая потребность", "Позиция попадает в ближайшую закупку, когда до крайнего срока осталось " + reviewDays + " календарных дней или меньше."],
   ["Остаток и поступления", "Запас уменьшается по расчётному темпу продаж и пополняется по будущим датам поставок. Заказы без даты остаются видны в закупе."],
   ["Коробность", "Потребность округляется вверх до целого транспортного короба. Например, 65 штук при вложимости 24 штуки — это 3 короба."],
-  ["Данные упаковки", "Для загрузки нужны вложимость, вес и объём транспортного короба. Для всех видов транспорта действует ограничение 20 000 кг на одну отправку."],
+  ["Данные упаковки", "Для загрузки нужны вложимость, вес и объём транспортного короба. Автоподбор до 20 т. Вручную контейнер можно загрузить до 22 т."],
 ] as const;
 const date = (value?: string | null) => value
   ? new Date(value).toLocaleDateString("ru-RU", { timeZone: "Asia/Krasnoyarsk" }) : "—";
@@ -57,7 +63,7 @@ async function TransportReferences() {
             <td>{displayNumber(vehicle.capacity - 1.5,"shipmentVolume")}–{displayNumber(vehicle.capacity,"shipmentVolume")}</td>
             <td>{displayNumber(vehicle.capacity - 10,"shipmentVolume")}</td>
             <td>{displayNumber(tariffs[volumeKeys[index]]?.amount,"shipmentVolume")}</td>
-            <td>{displayNumber(payloadKg,"weight")}</td>
+            <td>{displayNumber(payloadLimit(vehicle.id),"weight")}</td>
           </tr>)}</tbody>
         </table>
       </div>
@@ -103,11 +109,31 @@ async function PackagingPanel({ canEdit, edit, missing }: { canEdit: boolean; ed
   }
 }
 
+async function AssortmentPanel({ canEdit }: { canEdit: boolean }) {
+  try {
+    const db = createAdminClient();
+    const archived = await archivedCodes(db);
+    const rows: AssortmentRow[] = [];
+    for (let offset = 0; ; offset += 500) {
+      const { data, error } = await db.from("proc_assortment_catalog").select("*")
+        .order("code").range(offset, offset + 499);
+      if (error || !data) throw error;
+      rows.push(...data.filter(row => !archived.has(row.code)));
+      if (data.length < 500) break;
+    }
+    return <AssortmentCatalog rows={rows} canEdit={canEdit}/>;
+  } catch (error) {
+    console.error("[PROCUREMENT_ASSORTMENT]", error);
+    return <p role="alert">Не удалось загрузить ассортимент. Проверьте обновление базы.</p>;
+  }
+}
+
 export default async function ProcurementReferencePage({ searchParams }: {
   searchParams: Promise<{ tab?: string | string[]; edit?: string | string[]; filter?: string | string[] }>;
 }) {
   const access = await readProcurementAccess();
   if (!access) redirect("/login");
+  if (!pageAllowed(await workScope(), "/zakup/reference")) notFound();
 
   const params = await searchParams;
   const tab = tabs.find(([key]) => key === params.tab)?.[0] ?? "packaging";
@@ -122,5 +148,6 @@ export default async function ProcurementReferencePage({ searchParams }: {
     {tab === "rules" && <CalculationRules />}
     {tab === "transport" && <TransportReferences />}
     {tab === "stock" && <StockSources canEdit={access.canEdit}/>}
+    {tab === "assortment" && <AssortmentPanel canEdit={access.canEdit}/>}
   </div></main>;
 }

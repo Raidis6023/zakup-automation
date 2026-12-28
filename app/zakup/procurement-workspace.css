@@ -150,6 +150,14 @@
   color: var(--ui-feedback-error);
 }
 
+.procurement-drafts { min-width: 1030px; }
+.procurement-drafts td:first-child { min-width: 170px; max-width: 290px; overflow-wrap: anywhere; }
+.procurement-drafts .draft-warning { color: var(--ui-theme-accent); }
+.procurement-drafts progress { display: block; margin-top: 5px; width: 100%; max-width: 110px; height: 6px; accent-color: var(--ui-theme-accent); }
+.draft-name-action { display: block; background: none; border: 0; padding: 3px 0; color: var(--ui-theme-accent); cursor: pointer; font: inherit; }
+.draft-name-action:hover { text-decoration: underline; }
+.draft-name-form { display: flex; gap: var(--ui-space-2); flex-wrap: wrap; margin-top: 4px; min-width: 224px; }
+.draft-name-form input { width: 100%; }
 .procurement-draft-actions { display: flex; align-items: center; gap: 10px; }
 .procurement-draft-actions [role="alert"] { color: var(--ui-feedback-error); white-space: normal; }
 .procurement-draft-delete {

@@ -9,13 +9,19 @@ export const payloadKg = 20_000;
 // Carton weights can have four decimal places in the order editor.
 const massScale = 10_000;
 const maxMass = payloadKg * massScale;
+export function payloadLimit(vehicle?:string|null){return vehicle==="container"?22_000:payloadKg}
+export function cargoWarning(kg:number,limit:number){
+ const fmt=(n:number)=>n.toLocaleString("ru-RU",{maximumFractionDigits:4});
+ if(kg>limit)return "Превышен предел "+fmt(limit)+" кг на "+fmt(kg-limit)+" кг.";
+ return kg>payloadKg?"Выше рекомендации на "+fmt(kg-payloadKg)+" кг. До предела осталось "+fmt(limit-kg)+" кг.":"";
+}
 function boxMass(kg: number) {
   if (!Number.isFinite(kg) || kg <= 0) return 0;
   const scaled = kg * massScale;
   return Math.max(1, Math.ceil(scaled - 1e-7));
 }
 
-export function cargoWeight(rows: { cartons: number; kg: number }[]) {
+export function cargoWeight(rows: { cartons: number; kg: number }[], limit=payloadKg) {
   let mass = 0, missing = 0;
   for (const { cartons, kg } of rows) {
     if (!cartons) continue;
@@ -23,14 +29,14 @@ export function cargoWeight(rows: { cartons: number; kg: number }[]) {
     if (!perBox || !Number.isSafeInteger(cartons) || cartons < 0) missing++;
     else mass += perBox * cartons;
   }
-  return { kg: mass / massScale, missing, overweight: mass > maxMass };
+  return { kg: mass / massScale, missing, overweight: mass > limit * massScale };
 }
 const volumeScale = 1_000_000;
 const evaluationDays = reviewDays + 2 * vehicles[0].days;
 const dayMs = 86_400_000;
 
 export type Vehicle = typeof vehicles[number];
-export type Arrival = { day: string | null; units: number; orderId?: string; orderNumber?: string | null };
+export type Arrival = { kind?: "bridge" | "supplier" | "ordered"; day: string | null; units: number; orderId?: string; orderNumber?: string | null; imported?: boolean };
 export type PlanProduct = {
   id: string;
   enot: string;
@@ -126,7 +132,7 @@ export function forecast(stock: number, rate: number, arrivals: Delivery[], days
 function prepare(today: string, product: PlanProduct, additional?: Dispatch) {
   const trend = salesRate(product.weeks, product.canReduceRate);
   // Overdue orders stay visible in the order list but do not silently become stock today.
-  const arrivals = product.arrivals.map(({ day, units }) => ({ day: day === null ? -1 : dayOffset(today, day), units }))
+  const arrivals = product.arrivals.map(({ day, units, kind }) => ({ day: kind === "bridge" ? 0 : day === null ? -1 : dayOffset(today, day), units }))
     .filter(({ day }) => day >= 0);
   const extra = additional?.lines.find(({ product: line }) => line.id === product.id);
   if (extra?.cartons) arrivals.push({ day: additional!.arrivalDay, units: extra.cartons * product.cartonUnits });
@@ -146,7 +152,9 @@ function toPlanLine(input: ReturnType<typeof prepare>, vehicle: Vehicle, orderDa
     balance -= rate;
     maxShortage = Math.max(maxShortage, -balance);
   }
-  const need = Math.ceil(Math.max(0, maxShortage - 1e-8));
+  // Reserved goods can be dispatched later. They reduce new procurement, never physical stock.
+  const reserved = product.arrivals.reduce((sum, item) => sum + (item.kind==="supplier" ? item.units : 0),0);
+  const need = Math.ceil(Math.max(0, maxShortage - reserved - 1e-8));
   return { product, rate, recentRate, adjustment, dueDay, need, cartons: 0, firstGap: base.firstGap };
 }
 

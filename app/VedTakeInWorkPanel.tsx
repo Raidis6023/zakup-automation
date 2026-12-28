@@ -1,607 +1,113 @@
 "use client";
 
+import { useState } from "react";
+import { useRouter } from "next/navigation";
 import Button from "./ui/Button";
-import { track } from "@/lib/usage/client";
+import styles from "./VedOrderReview.module.css";
 
-import {
-  useEffect,
-  useState,
-} from "react";
+type Item={id:string;our_article_snapshot:string|null;product_name_snapshot:string|null;status:string;moq_review_status:string};
+type Decision={id:number;action:"take"|"assign"|"return";actor_name:string;previous_name:string|null;
+  next_name:string|null;reason:string|null;created_at:string;positions:{id:string;article:string|null;name:string|null}[]};
+export type ReviewData={history?:import("./ved/RoutePanel").RouteEntry[];senior?:boolean;supply?:import("./ved/supply").SupplyState;actor:string;people:{id:string;name:string}[];events:Decision[];error?:string};
+type Order={id:string;workflow_status:string;updated_at:string;ved_responsible_user_id:string|null;ved_responsible_name:string|null};
 
+async function submit(id:string,version:string,payload:object) {
+  const response=await fetch("/api/ved-orders/"+encodeURIComponent(id)+"/take-in-work",{
+    method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...payload,version})
+  });
+  const result=await response.json();
+  if(!response.ok || !result.ok)throw Error(result.error||"Не удалось обновить заказ");
+}
 
-// ============================================================
-// TYPES
-// ============================================================
-
-type VedOrder = {
-  id: string;
-
-  workflow_status: string;
-
-  ved_responsible_name: string | null;
-};
-
-
-type OrderResponse = {
-  ok: boolean;
-
-  error?: string;
-
-  order?: VedOrder;
-};
-
-
-type TakeInWorkResponse = {
-  ok: boolean;
-
-  error?: string;
-
-  workflow_status?: string;
-
-  ved_responsible_name?: string;
-
-  ved_taken_at?: string;
-};
-
-
-// ============================================================
-// COMPONENT
-// ============================================================
-
-export default function VedTakeInWorkPanel(
-  {
-    orderId,
-  }:
-  {
-    orderId: string;
-  }
-) {
-
-  const [
-    order,
-    setOrder,
-  ] =
-    useState<VedOrder | null>(
-      null
-    );
-
-
-  const [
-    actorName,
-    setActorName,
-  ] =
-    useState(
-      ""
-    );
-
-
-  const [
-    loading,
-    setLoading,
-  ] =
-    useState(
-      true
-    );
-
-
-  const [
-    submitting,
-    setSubmitting,
-  ] =
-    useState(
-      false
-    );
-
-
-  const [
-    error,
-    setError,
-  ] =
-    useState(
-      ""
-    );
-
-
-  // ==========================================================
-  // LOAD ORDER
-  // ==========================================================
-
-  async function loadOrder() {
-
-    setLoading(
-      true
-    );
-
-    setError(
-      ""
-    );
-
-
+export function TakeButton({id,version,fromList=false}:{id:string;version:string;fromList?:boolean}) {
+  const router=useRouter();
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  return <div><Button disabled={busy} data-usage="ved.accept" onClick={async()=>{
+    setBusy(true);setError("");
     try {
+      await submit(id,version,{action:"take"});
+      if(fromList)router.push("/ved/orders/"+id+"?from=ved");
+      else window.location.reload();
+    }catch(e){setError(e instanceof Error?e.message:"Не удалось принять заказ");setBusy(false)}
+  }}>{busy?"Принимаем…":"Взять в работу"}</Button>
+    {error&&<p role="alert">{error}</p>}</div>;
+}
 
-      const response =
-        await fetch(
-          `/api/ved-orders/${orderId}`,
-          {
-            method:
-              "GET",
+export default function VedTakeInWorkPanel({order,items,review,canEdit}:{
+  order:Order;items:Item[];review:ReviewData;canEdit:boolean
+}) {
+  const [action,open]=useState<"assign"|"return"|null>(null);
+  const [next,setNext]=useState("");
+  const [reason,setReason]=useState("");
+  const [picked,select]=useState<string[]>([]);
+  const [error,setError]=useState("");
+  const [busy,setBusy]=useState(false);
+  const {events,people,actor}=review;
+  const status=order.workflow_status;
+  const pending=canEdit && status==="sent_to_ved";
+  const active=canEdit && ["ved_in_work","production_confirmed","in_transit"].includes(status);
+  const returned=status==="returned_for_edit" && events[0]?.action==="return"?events[0]:null;
+  const eligible=items.filter(i=>i.moq_review_status!=="rejected" && !["cancelled","rejected"].includes(i.status));
+  const owner=order.ved_responsible_user_id;
+  const choices=people.filter(p=>p.id!==owner || p.name!==order.ved_responsible_name);
+  if(!active && !pending && !events.length && !review.error)return null;
 
-            cache:
-              "no-store",
-          }
-        );
-
-
-      const result:
-        OrderResponse =
-          await response.json();
-
-
-      if (
-        !response.ok
-        ||
-        !result.ok
-        ||
-        !result.order
-      ) {
-
-        throw new Error(
-          result.error
-          ||
-          "Не удалось получить заказ"
-        );
-
-      }
-
-
-      setOrder(
-        result.order
-      );
-
-
-    } catch (
-      caughtError
-    ) {
-
-      setError(
-        caughtError instanceof Error
-          ? caughtError.message
-          : "Неизвестная ошибка загрузки заказа"
-      );
-
-    } finally {
-
-      setLoading(
-        false
-      );
-
-    }
-
+  function reset(){
+    open(null);select([]);setNext("");setReason("");setError("");
   }
-
-
-  useEffect(
-    () => {
-
-      void loadOrder();
-
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    },
-    [
-      orderId,
-    ]
-  );
-
-
-  // ==========================================================
-  // TAKE IN WORK
-  // ==========================================================
-
-  async function takeInWork() {
-
-    const name =
-      actorName
-        .trim();
-
-
-    if (!name) {
-
-      setError(
-        "Укажите сотрудника ВЭД"
-      );
-
-      return;
-
-    }
-
-
-    setSubmitting(
-      true
-    );
-
-    setError(
-      ""
-    );
-
-
-    try {
-
-      const response =
-        await fetch(
-          `/api/ved-orders/${orderId}/take-in-work`,
-          {
-            method:
-              "POST",
-
-            headers: {
-              "Content-Type":
-                "application/json",
-            },
-
-            body:
-              JSON.stringify(
-                {
-                  actorName:
-                    name,
-
-                  actorUserId:
-                    null,
-
-                  actorRole:
-                    "ved",
-                }
-              ),
-
-            cache:
-              "no-store",
-          }
-        );
-
-
-      const result:
-        TakeInWorkResponse =
-          await response.json();
-
-
-      if (
-        !response.ok
-        ||
-        !result.ok
-      ) {
-
-        throw new Error(
-          result.error
-          ||
-          "Не удалось взять заказ в работу"
-        );
-
-      }
-
-
-      window.location.reload();
-
-
-    } catch (
-      caughtError
-    ) {
-
-      track("ved.accept","accept","error",{entry:"manual",reason:caughtError instanceof TypeError?"network":"validation"});
-      setError(
-        caughtError instanceof Error
-          ? caughtError.message
-          : "Неизвестная ошибка"
-      );
-
-    } finally {
-
-      setSubmitting(
-        false
-      );
-
-    }
-
-  }
-
-
-  // ==========================================================
-  // LOADING
-  // ==========================================================
-
-  if (loading) {
-
-    return (
-
-      <section
-        className="section"
-
-        style={{
-          padding:
-            "14px 20px",
-
-          marginBottom:
-            "14px",
-        }}
-      >
-
-        <div className="muted">
-          Проверяем статус ВЭД...
-        </div>
-
-      </section>
-
-    );
-
-  }
-
-
-  // ==========================================================
-  // LOAD ERROR
-  // ==========================================================
-
-  if (
-    error
-    &&
-    !order
-  ) {
-
-    return (
-
-      <section
-        className="section"
-
-        style={{
-          padding:
-            "14px 20px",
-
-          marginBottom:
-            "14px",
-        }}
-      >
-
-        <div
-          style={{
-            color:
-              "#d64545",
-
-            fontWeight:
-              700,
-          }}
-        >
-          Ошибка блока ВЭД: {error}
-        </div>
-
-      </section>
-
-    );
-
-  }
-
-
-  if (!order) {
-
-    return null;
-
-  }
-
-
-  // ==========================================================
-  // PANEL IS ONLY NEEDED AFTER HANDOFF
-  // ==========================================================
-
-  if (
-    order.workflow_status !==
-      "sent_to_ved"
-  ) {
-
-    return null;
-
-  }
-
-
-  if (
-    order
-      .ved_responsible_name
-      ?.trim()
-  ) {
-
-    return null;
-
-  }
-
-
-  // ==========================================================
-  // UI
-  // ==========================================================
-
-  return (
-
-    <section
-      className="section"
-
-      style={{
-        padding:
-          "16px 20px",
-
-        marginBottom:
-          "14px",
-      }}
-    >
-
-      <div
-        style={{
-          display:
-            "flex",
-
-          justifyContent:
-            "space-between",
-
-          alignItems:
-            "center",
-
-          gap:
-            "16px",
-
-          flexWrap:
-            "wrap",
-        }}
-      >
-
-        <div>
-
-          <div className="small-label">
-            ОТДЕЛ ВЭД
-          </div>
-
-
-          <div
-            style={{
-              fontSize:
-                "18px",
-
-              fontWeight:
-                700,
-
-              marginTop:
-                "4px",
-            }}
-          >
-            Заказ передан в ВЭД
-          </div>
-
-
-          <div
-            className="muted"
-
-            style={{
-              marginTop:
-                "3px",
-            }}
-          >
-            Укажите сотрудника, который принимает заказ в работу.
-          </div>
-
-        </div>
-
-
-        <div
-          style={{
-            display:
-              "flex",
-
-            alignItems:
-              "center",
-
-            gap:
-              "8px",
-
-            flexWrap:
-              "wrap",
-          }}
-        >
-
-          <input
-            type="text"
-
-            value={
-              actorName
-            }
-
-            disabled={
-              submitting
-            }
-
-            placeholder=
-              "Сотрудник ВЭД"
-
-            onChange={
-              (
-                event
-              ) => {
-
-                setActorName(
-                  event.target.value
-                );
-
-                setError(
-                  ""
-                );
-
-              }
-            }
-
-            onKeyDown={
-              (
-                event
-              ) => {
-
-                if (
-                  event.key ===
-                  "Enter"
-                ) {
-
-                  void takeInWork();
-
-                }
-
-              }
-            }
-
-            className="ws-editor-input"
-            style={{ width: "220px" }}
-          />
-
-
-          <Button
-            data-usage="ved.accept"
-            type="button"
-
-            
-
-            disabled={
-              submitting
-            }
-
-            onClick={
-              () => {
-
-                void takeInWork();
-
-              }
-            }
-          >
-
-            {submitting
-              ? "Принимаем..."
-              : "Взять в работу"}
-
-          </Button>
-
-        </div>
-
+  return <section className={styles.panel} aria-label="Ответственный и доработка">
+    {review.error&&<p role="alert">{review.error}</p>}
+    {returned&&<div className={styles.note}>
+      <strong>Аналитику на доработку · {returned.actor_name}</strong>
+      <p>{returned.reason}</p>
+      {returned.positions.map(p=>p.article||p.name).join(", ")} · Исправьте отмеченные позиции, подтвердите оба блока и повторно передайте заказ в ВЭД.
+    </div>}
+    {pending&&<div className={styles.row}><strong>Заказ ожидает принятия ВЭД</strong>
+      <TakeButton id={order.id} version={order.updated_at}/></div>}
+    {active&&!action&&<div className={styles.row}>
+      <Button variant="secondary" onClick={()=>open("assign")}>{owner?"Сменить ответственного":"Назначить ответственного"}</Button>
+      {status==="ved_in_work"&&actor===owner&&<Button variant="secondary" onClick={()=>open("return")}>Вернуть позиции аналитику</Button>}
+    </div>}
+    {active&&action&&<form className={styles.form} onSubmit={async e=>{
+      e.preventDefault();if(busy)return;
+      setBusy(true);setError("");
+      try {
+        await submit(order.id,order.updated_at,{action,reason,items:picked,next});
+        window.location.reload();
+      }catch(ex){setError(ex instanceof Error?ex.message:"Не удалось обновить заказ");setBusy(false)}
+    }}>
+      {action==="assign"?<label>Ответственный ВЭД
+        <select className="input" required disabled={busy} value={next} onChange={e=>setNext(e.target.value)}>
+          <option value="">{choices.length?"Выберите менеджера":"Нет других доступных менеджеров"}</option>
+          {choices.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
+        </select></label>:<>
+        <strong>На доработку аналитику · выбрано {picked.length} из {eligible.length}</strong>
+        <div className={styles.positions}>{eligible.map(item=><label key={item.id}>
+          <input type="checkbox" disabled={busy} checked={picked.includes(item.id)} onChange={e=>{
+            select(e.target.checked?[...picked,item.id]:picked.filter(id=>id!==item.id));
+          }}/><span>{item.our_article_snapshot} · {item.product_name_snapshot}</span>
+        </label>)}</div>
+        <small>Весь заказ вернётся в «Закуп». Повторное подтверждение потребуется только у выбранных позиций.</small>
+      </>}
+      <label>{action==="return"?"Что исправить в выбранных позициях *":"Комментарий к передаче"}
+        <textarea className="input" maxLength={1500} disabled={busy} value={reason} onChange={e=>setReason(e.target.value)} required={action==="return"}/>
+      </label>
+      {error&&<p role="alert">{error}</p>}
+      <div className={styles.row}>
+        <Button type="submit" disabled={busy||(action==="return"?(!picked.length||!reason.trim()):!next)}>
+          {busy?"Сохраняем…":action==="return"?"Вернуть на доработку":"Назначить"}
+        </Button>
+        <Button variant="secondary" disabled={busy} onClick={reset}>Отмена</Button>
       </div>
-
-
-      {error && (
-
-        <div
-          style={{
-            marginTop:
-              "10px",
-
-            color:
-              "#d64545",
-
-            fontWeight:
-              600,
-          }}
-        >
-          {error}
-        </div>
-
-      )}
-
-    </section>
-
-  );
-
+    </form>}
+    {events.length>0&&<details><summary>История назначений и возвратов · {events.length}</summary>
+      {events.map(d=><div key={d.id} className={styles.entry}>
+        <small>{new Date(d.created_at).toLocaleString("ru-RU",{timeZone:"Asia/Krasnoyarsk"})} · {d.actor_name}</small>
+        <div>{d.action==="return"?"Возвращено аналитику · "+d.positions.map(p=>p.article||p.name).join(", "):
+          d.action==="take"?"Принят в работу · "+d.next_name:(d.previous_name||"Без ответственного")+" → "+d.next_name}</div>
+        {d.reason&&<p>{d.reason}</p>}
+      </div>)}
+    </details>}
+  </section>;
 }

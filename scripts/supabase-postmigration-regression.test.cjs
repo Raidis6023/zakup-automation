@@ -78,7 +78,7 @@ assert.match(sku, /<SkuListTabsClient marketScope=\{market\} catalog=\{market &&
 assert.match(read("app/sku-list/SkuListTabsClient.tsx"), /Не удалось загрузить список артикулов и остатки/);
 const catalogSource = read("lib/sku-list/server.ts").split("export async function readSkuCatalog()")[1].split("\n}")[0];
 assert.match(catalogSource, /const admin = createAdminClient\(\);\s+const cards: CatalogArticle\[\] = unwrap\(await admin\.rpc\("sku_list_live_catalog"\)\);/);
-assert.match(catalogSource, /admin\.from\("products"\)[\s\S]*?\.eq\("supply_origin", "own_import"\)/);
+assert.match(catalogSource, /admin\.from\("proc_china_products"\)/);
 assert.match(catalogSource, /admin\.from\("sku_product_flags"\)\.select\("master_code,flag"\)/);
 assert.match(read("app/api/sku-list/status/route.ts"), /const db = createAdminClient\(\)/);
 assert.match(read("lib/supabase/admin.ts"), /fetch: getServerSupabaseFetch\(\)/);

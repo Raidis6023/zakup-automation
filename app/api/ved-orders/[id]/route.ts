@@ -87,6 +87,7 @@ type VedOrder = {
   transit_started_at:
     string | null;
 
+  ved_forecast_date?: string | null;
   expected_arrival_date:
     string | null;
 
@@ -451,14 +452,14 @@ export async function GET(
 
             "id",
 
-            "order_number",
+            "order_number", "draft_number", "draft_title",
 
             "status",
 
             "workflow_status",
 
 
-            "created_by_name",
+            "created_by_name","created_by_user_id","ved_route","ved_closed_at",
 
 
             "preparation_department",
@@ -524,7 +525,7 @@ export async function GET(
             // ПРИБЫТИЕ
             // ================================================
 
-            "expected_arrival_date",
+            "expected_arrival_date", "ved_forecast_date",
 
             "actual_arrival_date",
 

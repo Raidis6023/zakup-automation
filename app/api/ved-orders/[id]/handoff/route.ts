@@ -3,7 +3,7 @@ import {
   NextRequest,
   NextResponse,
 } from "next/server";
-import { verifiedActor, recordBusiness } from "@/lib/usage/server";
+import { recordBusiness } from "@/lib/usage/server";
 
 
 // ============================================================
@@ -62,14 +62,6 @@ type ReadinessResponse = {
   problem_items?: ProblemItem[];
 };
 
-
-type SendRequest = {
-  actorName?: string;
-
-  actorUserId?: string | null;
-
-  actorRole?: string;
-};
 
 
 type SendResponse = {
@@ -343,6 +335,9 @@ export async function POST(
   }
 
 ) {
+  const origin=request.headers.get("origin");
+  if(!origin || !URL.canParse(origin) || new URL(origin).host!==request.headers.get("host"))
+    return Response.json({ok:false,error:"Недопустимый источник запроса"},{status:403});
   const operator = await workActor();
   if (!operator?.scope.role || !["analyst"].includes(operator.scope.role)) return Response.json({ok:false,error:"Недостаточно прав"},{status:403});
 
@@ -382,44 +377,16 @@ export async function POST(
 
 
     // ========================================================
-    // 2. BODY
+    // 2. Сотрудник, передающий заказ
     // ========================================================
 
-    const body:
-      SendRequest =
-        await request.json();
-
-
-    // ========================================================
-    // 3. ACTOR
-    // ========================================================
-
-    const actorName =
-      body.actorName
-        ?.trim();
-
-
-    if (!actorName) {
-
-      return NextResponse.json(
-        {
-          ok:
-            false,
-
-          error:
-            "Не указан сотрудник, передающий заказ в ВЭД",
-        },
-        {
-          status:
-            400,
-        }
-      );
-
-    }
-
-
-    const actor=await verifiedActor();
-    const actorRole = operator.scope.role==="ved" ? "ved" : "analytics";
+    const actor = operator.id;
+    const { data: person, error: nameError } = await operator.db.from("app_profiles")
+      .select("first_name,last_name").eq("id",actor).maybeSingle();
+    const actorName = [person?.first_name,person?.last_name].filter(Boolean).join(" ").trim();
+    if (nameError || !actorName) return NextResponse.json(
+      {ok:false,error:"Не удалось определить имя аналитика"},{status:403});
+    const actorRole = "analytics";
 
 
     // ========================================================

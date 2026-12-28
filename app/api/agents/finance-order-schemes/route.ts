@@ -47,7 +47,7 @@ export async function GET(req:NextRequest){
    note='WB: заказы из оперативной статистики, сумма по цене покупателя finishedPrice без отмен. Это не итоговая выручка по реализации.';source='wb_orders';
   }else{
    type Accrual={day:string;unit_number:string;sku:string;amount:number;raw:{accrual_id?:number|string;posting?:{delivery_schema?:string}}};
-   const mappings=await pages<{sku:string;offer_id:string}>(async(a,c)=>{const r=await db.from('ozon_finance_sku_map').select('sku,offer_id').eq('account_key','main').order('sku').range(a,c);return r;});
+   const mappings=await pages<{sku:string;offer_id:string}>(async(a,c)=>{const r=await db.from('ozon_resolved_skus').select('sku,offer_id').eq('account_key','main').order('sku').range(a,c);return r;});
    const offerBySku=new Map(mappings.map(x=>[String(x.sku),x.offer_id]));
    const rows=await pages<Accrual>(async(a,c)=>{const r=await db.from('ozon_finance_accruals').select('day,unit_number,sku,amount,raw').eq('account_key','main').eq('accrued_category','POSTING').gte('day',from).lte('day',to).order('day').order('row_index').range(a,c);return r;});
    const postings=new Map<string,{kind:'fbo'|'fbs';article:string;amount:number;accruals:Set<string>}>();

@@ -51,7 +51,7 @@ export async function GET(req:NextRequest){try{
    .select('sku,day,run_id,unit_number,amount,type_id,raw').eq('account_key','main')
    .eq('accrued_category','POSTING').gte('day',from).lte('day',to)
    .order('day').order('row_index').range(a,b);return r;}),
-  pages<{sku:string;offer_id:string;master_code:string|null}>(async(a,b)=>{const r=await db.from('ozon_finance_sku_map')
+  pages<{sku:string;offer_id:string;master_code:string|null}>(async(a,b)=>{const r=await db.from('ozon_resolved_skus')
    .select('sku,offer_id,master_code').eq('account_key','main').order('sku').range(a,b);return r;}),
   pages<{master_code:string;valid_from:string;unit_cost_rub:number}>(async(a,b)=>{const r=await db.from('ozon_finance_costs')
    .select('master_code,valid_from,unit_cost_rub').order('master_code').range(a,b);return r;}),

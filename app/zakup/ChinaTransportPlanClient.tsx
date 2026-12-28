@@ -11,8 +11,9 @@ import ProductDetailsDialog from "../ui/ProductDetailsDialog";
 import { ChoiceField } from "../ui/WorkspaceDateFields";
 import Link from "next/link";
 import { useChinaDraft } from "./useChinaDraft";
+import { februaryEstimate, isFebruaryImport } from "@/lib/procurement/ved-arrival";
 import { track } from "@/lib/usage/client";
-import { cargoWeight, payloadKg, dateAt, evaluateDispatch, projectDispatchLine, reviewDays, vehicles, type Dispatch, type PlanLine } from "@/lib/procurement/china-plan";
+import { cargoWeight, payloadLimit, cargoWarning, dateAt, evaluateDispatch, projectDispatchLine, reviewDays, vehicles, type Dispatch, type PlanLine } from "@/lib/procurement/china-plan";
 
 const volume = (value: number) => displayNumber(value, "shipmentVolume", "", { card: true });
 const number = (value: number) => displayNumber(value, "count");
@@ -42,7 +43,8 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
   })), selected.arrivalDay), [today, selected, picked, quantities]);
   const selectedLines = selected?.lines.filter(line => getCartons(line) > 0) ?? [];
   const selectedVolume = selectedLines.reduce((sum, line) => sum + getCartons(line) * line.product.cartonM3, 0);
-  const weight = cargoWeight(selectedLines.map(line => ({ cartons: getCartons(line), kg: line.product.cartonKg })));
+  const limit = payloadLimit(picked);
+  const weight = cargoWeight(selectedLines.map(line => ({ cartons: getCartons(line), kg: line.product.cartonKg })),limit);
   const blocked = !selected || !selectedLines.length || weight.missing > 0 || weight.overweight || selectedVolume > capacity + 1e-8;
   const outsideLines = selected?.lines.filter(line => line.dueDay !== null &&
     line.dueDay <= reviewDays && line.need > getCartons(line) * line.product.cartonUnits).length ?? 0;
@@ -110,7 +112,7 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
             </div>
           {selected && <>
             <progress aria-label="Загрузка выбранного транспорта" value={Math.min(selectedVolume, capacity)} max={capacity} />
-            <small className="china-plan-load">Вес {displayNumber(weight.kg, "weight", "", { card: true })} / {number(payloadKg)} кг</small>
+            <small className="china-plan-load">Вес {displayNumber(weight.kg, "weight", "", { card: true })} / {number(limit)} кг</small>
             <small className="china-plan-load">{selectedCartons} кор. · {selectedLines.length} ЕНОТ · вне отправки {outsideLines} ЕНОТ</small>
           </>}
         </div>
@@ -127,7 +129,7 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
           {!selected && <small>Нет расчёта</small>}
         </div>
       </div>
-      {weight.overweight && <p role="alert" className="china-plan-notice">Превышен лимит в 20 т. Уменьшите груз на {exactSurplus(weight.kg, payloadKg)} кг.</p>}
+      {cargoWarning(weight.kg,limit) && <p role={weight.overweight?"alert":"status"} className="china-plan-notice">{cargoWarning(weight.kg,limit)}</p>}
     </section>
     <section className="china-plan-panel china-plan-demand-panel">
       <div className="china-plan-heading">
@@ -182,6 +184,9 @@ export default function ChinaTransportPlanClient({ today, runId, plans, calculat
                 <td>{notes.length>0&&<small title={notes.join(" · ")}>ⓘ По доступным данным</small>}{number(product.stock)} / {number(product.arrivals.reduce((sum, entry) => sum + entry.units, 0))}
                   {product.arrivals.map((entry, index) => <small key={index}>
                     {number(entry.units)} шт.{entry.orderId && <> (<Link className="china-plan-arrival-link" href={"/ved/orders/" + entry.orderId}>{entry.orderNumber?.trim() || "Заказ"}</Link>)</>}
+                    {entry.kind==="supplier"?" · У поставщика":entry.kind==="bridge"?" · Ожидается обновление 1С":null}
+                    {entry.day && <> · {entry.imported && isFebruaryImport(entry.orderNumber, entry.day)
+                      ? februaryEstimate : entry.day.slice(0, 10).split("-").reverse().join(".")}</>}
                   </small>)}
                 </td>
                 <td>{dueDay === null ? "—" : dateLabel(today, dueDay)}

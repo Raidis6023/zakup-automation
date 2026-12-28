@@ -962,6 +962,24 @@ function buildClusterRowsByMasterCode(
 // СТРАНИЦА OZON
 // ============================================================
 
+async function listingSkus(){
+  const url=new URL(getSupabaseConfig().supabaseUrl+"/rest/v1/ozon_resolved_skus");
+  url.search=new URLSearchParams({select:"sku,offer_id,master_code",account_key:"eq.main",order:"sku.asc",limit:"1000"}).toString();
+  const byOffer=new Map<string,Set<string>>();
+  for(let offset=0;;offset+=1000){
+    url.searchParams.set("offset",String(offset));
+    const page=await supabaseGet<{sku:string;offer_id:string|null;master_code:string|null}[]>(url);
+    for(const row of page){
+      if(!row.offer_id||!row.master_code)continue;
+      const key=JSON.stringify([row.master_code,row.offer_id]);
+      const skus=byOffer.get(key)??new Set<string>();
+      skus.add(row.sku);
+      byOffer.set(key,skus);
+    }
+    if(page.length<1000)return byOffer;
+  }
+}
+
 export default async function OzonPage() {
 
   let dashboard:
@@ -1012,11 +1030,13 @@ export default async function OzonPage() {
     dashboardResult,
     replenishmentResult,
     unlinkedProductsResult,
+    skuResult,
   ] =
     await Promise.allSettled([
       getOzonDashboard(),
       getLatestReplenishment(),
       getOzonUnlinkedProducts(),
+      listingSkus(),
     ]);
 
 
@@ -1108,11 +1128,19 @@ export default async function OzonPage() {
 
 
 
-  const products =
-    dashboard
-      ?.products
-    ??
-    [];
+  const skuByProduct = new Map<string, Set<string>>();
+  for (const row of replenishment.items) {
+    if (!row.product_id || !row.ozon_sku) continue;
+    const values=skuByProduct.get(row.product_id) ?? new Set<string>();
+    values.add(String(row.ozon_sku));
+    skuByProduct.set(row.product_id, values);
+  }
+  const products = (dashboard?.products ?? []).map(product=>({
+    ...product, listings:(product.listings??[]).map(listing=>({
+      ...listing, ozon_sku: [...(skuByProduct.get(listing.product_id) ??
+        (skuResult.status==="fulfilled"?skuResult.value.get(JSON.stringify([product.master_code,listing.offer_id])):null) ?? [])].sort().join(", ") || null,
+    })),
+  }));
 
 
   const clusterRowsByMasterCode =

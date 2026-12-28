@@ -293,37 +293,6 @@ export async function POST(
 
 
     // ========================================================
-    // 3. ACTOR
-    // ========================================================
-
-    const actorName =
-      body.actorName
-        ?.trim();
-
-
-    if (!actorName) {
-
-      return NextResponse.json(
-        {
-          ok:
-            false,
-
-          error:
-            "Не указан сотрудник ВЭД",
-        },
-        {
-          status:
-            400,
-        }
-      );
-
-    }
-
-
-    const actorRole = operator.scope.role==="ved" ? "ved" : "analytics";
-
-
-    // ========================================================
     // 4. PRICE
     // ========================================================
 
@@ -520,7 +489,7 @@ export async function POST(
 
     const response =
       await fetch(
-        `${supabaseUrl}/rest/v1/rpc/update_ved_order_item_by_ved`,
+        `${supabaseUrl}/rest/v1/rpc/ved_save_audited`,
         {
           method:
             "POST",
@@ -544,40 +513,9 @@ export async function POST(
           body:
             JSON.stringify(
               {
-                p_item_id:
-                  itemId,
-
-                p_our_article:
-                  ourArticle,
-
-                p_unit_price_cny:
-                  unitPriceCny,
-
-                p_units_per_carton:
-                  unitsPerCarton,
-
-                p_carton_volume_m3:
-                  cartonVolumeM3,
-
-                p_carton_weight_kg:
-                  cartonWeightKg,
-
-                p_incoterm:
-                  incoterm,
-
-                p_port:
-                  port,
-
-                p_ved_comment:
-                  vedComment,
-
-                p_actor_name:
-                  actorName,
-
-                p_actor_user_id: operator.id,
-
-                p_actor_role:
-                  actorRole,
+                p_actor: operator.id, p_item: itemId,
+                p_values: { article: ourArticle, price: unitPriceCny, units: unitsPerCarton,
+                  volume: cartonVolumeM3, weight: cartonWeightKg, incoterm, port, note: vedComment },
               }
             ),
 

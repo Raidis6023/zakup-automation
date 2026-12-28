@@ -256,8 +256,199 @@ const { PGlite } = require("@electric-sql/pglite");
     ready=true;
     assert.equal(await refreshFbyDemand(),true);
     assert.equal(calls.length,1);
+    const planning = loadModule("lib/procurement/china-plan.ts", {});
+    const { deliveryPlan } = loadModule("lib/procurement/ved-arrival.ts", {"./china-plan":planning});
+    const firstSent = { first_sent_to_ved_at:"2026-12-27T18:00:00Z", expected_arrival_date:"2026-12-31" };
+    assert.equal(deliveryPlan({...firstSent, transport_mode:"container"}).label, "28.03.2027");
+    assert.equal(deliveryPlan({...firstSent, transport_mode:"truck"}).label, "18.03.2027");
+    for(const day of ["2027-03-01","2027-04-04"])assert.equal(deliveryPlan({...firstSent,transport_mode:"container",ved_forecast_date:day}).day,day);
+    const importedOrder = {created_by_name:"Импорт внешних заказов",order_number:"AVD-746",expected_arrival_date:"2027-02-28"};
+    assert.equal(deliveryPlan(importedOrder).label, "Февраль 2027 · ориентировочно");
+    assert.equal(deliveryPlan({...importedOrder,actual_arrival_date:"2027-02-11"}).label,null);
+    assert.equal(deliveryPlan({...importedOrder,ved_forecast_date:"2027-02-28"}).label,"28.02.2027");
+    const repair = require("./ved-test-seed.cjs")(migration("20261228170200_ved_imported_arrivals.sql"),
+      ["AVD-743|M-22B|50", "B00222|M-22", "AVD-746|M-11C|160", "A00111|M-11", "AVD-742", "AVD-743", "AVD-744", "AVD-745", "AVD-746", "AVD-747", "AVD-748"]);
+    await db.exec(`
+      alter table ved_orders add column created_at timestamptz, add column order_number text, add column actual_arrival_date date;
+      insert into products(id,master_code,offer_id,is_active,supply_origin,name)
+        select gen_random_uuid(),code,article,true,'own_import',article from
+        (values('A00111','M-11'),('B00222','M-22')) as t(code,article);
+      insert into china_calculation_items select gen_random_uuid(),r.id,p.id from china_calculation_runs r
+        cross join products p where p.master_code in ('A00111','B00222');
+      insert into ved_orders(id,order_number,created_by_name,created_at,workflow_status,actual_arrival_date)
+        select gen_random_uuid(),'AVD-'||n,'Импорт внешних заказов','2026-10-21 01:00+00','ved_in_work',
+          case when n=741 then date '2026-12-12' end from generate_series(741,749) n;
+      insert into ved_order_items(ved_order_id,our_article_snapshot,status,quantity)
+        select o.id,a,'active',q from ved_orders o join
+        (values('AVD-746','M-11C',160),('AVD-743','M-22B',50),('AVD-746','M-11opt',20),
+         ('AVD-749','M-22B',50),('AVD-746','SAMPLE-6',12)) t(n,a,q) on t.n=o.order_number;
+    `);
+    const readImports = async()=> (await db.query(`
+      select p.master_code as code,proc_available_plan_inputs(i.calculation_run_id)->i.id::text as live,
+        get_china_transport_plan_inputs(i.calculation_run_id)->i.id::text as confirmed
+      from products p join china_calculation_items i on p.id=i.product_id
+      where p.master_code in ('A00111','B00222') order by code`)).rows;
+    const priorPlans = await readImports();
+    assert.equal(priorPlans.length,2);
+    await db.exec(repair);
+    await db.exec(repair);
+    assert.equal((await db.query("select count(*)::int as n from ved_orders where expected_arrival_date='2027-02-28'")).rows[0].n,7);
+    assert.equal((await db.query("select count(*)::int as n from ved_order_items where our_article_snapshot in ('M-22B','M-11C','M-11opt','SAMPLE-6') and product_id is not null")).rows[0].n,2);
+    for (const [i,row] of (await readImports()).entries()) {
+      for (const kind of ["confirmed","live"]) {
+        assert.deepEqual(priorPlans[i][kind].arrivals,[]);
+        assert.deepEqual(row[kind].arrivals.map(a=>[a.units,a.day]),[[i===0?160:50,"2027-02-28"]]);
+        assert.deepEqual({...row[kind],arrivals:[]},priorPlans[i][kind]);
+      }
+    }
+    console.log("PASS imported deliveries, repeated migration, unchanged stock and sales, transport dates");
     await db.exec("update wb_finance_daily_snapshots set line_count=2 where snapshot_day=(select min(snapshot_day) from wb_finance_daily_snapshots)");
     assert.equal((await plan()).live.wb_sales_28_days,1);
     console.log("PASS renamed FBY, conflicts, blocked offers, returns, FBW coverage, model isolation, both plans");
+    const assortment = require("./ved-test-seed.cjs")(migration("20261228180000_procurement_assortment.sql"),
+      ["T00001", "SAMPLE-0", "aux-2", "T00007", "SAMPLE-1", "aux-5", "T00006", "SAMPLE-2", "aux-8", "T00005", "SAMPLE-3", "aux-11", "T00000", "SAMPLE-4", "aux-14", "aux-15", "T00004", "SAMPLE-5", "aux-18", "T00013", "SAMPLE-6", "aux-21", "T00016", "SAMPLE-7", "aux-24", "T00015", "SAMPLE-8", "aux-27", "T00014", "SAMPLE-9", "aux-30", "T00003", "SAMPLE-10", "aux-33", "T00002", "T00002", "T00011", "T00012", "T00010", "T00009", "T00008", "AVD-744", "AVD-746", "AVD-746|T00004|12", "AVD-746|T00013|12", "AVD-746|T00015|12", "AVD-746|T00014|12", "AVD-744|T00003|40"]);
+    await db.exec(`
+      insert into enot_finance_links(market,item,master_code,hidden)
+        select 'wb',code,code,false from unnest(array['T00001','T00007','T00006','T00005','T00000',
+           'T00004','T00013','T00016','T00015','T00014','T00003']) code;
+      insert into products(id,master_code,offer_id,is_active,name) values
+        (gen_random_uuid(),'T00001','Зубная щетка 1001',true,'Щётки'),
+        (gen_random_uuid(),null,'Зубная щетка 5шт SAMPLE-0',true,'Щётки FBO'),
+        (gen_random_uuid(),'T00005','Зубные щетки 5шт SAMPLE-3',true,'Уголь');
+      insert into marketplace_listings values(true,false,'main','ozon','Зубные щетки 5шт SAMPLE-3','T00005',null);
+      insert into ozon_sales_daily(product_id,sale_date,sales_quantity)
+        select id,(now() at time zone 'Asia/Krasnoyarsk')::date-2,19 from products
+        where offer_id in ('Зубная щетка 1001','Зубные щетки 5шт SAMPLE-3');
+      insert into ved_order_items(ved_order_id,our_article_snapshot,status,quantity)
+        select o.id,a,'active',q from ved_orders o join
+        (values('AVD-746','SAMPLE-9',12),('AVD-746','SAMPLE-5',12),
+         ('AVD-746','SAMPLE-8',12),('AVD-744','SAMPLE-10',40)) t(n,a,q) on t.n=o.order_number;
+    `);
+    const firstValue=async(sql,args=[])=>Object.values((await db.query(sql,args)).rows[0])[0];
+    const countChina=()=>firstValue("select count(*)::int from proc_china_products");
+    const original=await firstValue("select count(*)::int from products where is_active and supply_origin='own_import'");
+    await db.exec("insert into enot_finance_links values ('ozon','box','T00002',false),('ozon','caps','T00011',false)");
+    await db.exec(assortment);
+    assert.equal(await firstValue("select source from proc_assortment where master_code='T00002'"),"stopped");
+    assert.equal(await firstValue("select source from proc_assortment where master_code='T00011'"),"partner");
+    await db.exec(assortment);
+    assert.equal(await countChina(),original+11);
+    const fresh=async()=>Object.values(await firstValue("select proc_available_plan_inputs(id) from china_calculation_runs limit 1"));
+    const added=(await fresh()).filter(row=>row.master_code==='T00001');
+    assert.equal(added.length,1);
+    assert.equal(added[0].ozon_sales_28_days,19);
+    assert.equal((await fresh()).find(row=>row.master_code==='T00005').ozon_sales_28_days,null);
+    assert.equal((await fresh()).flatMap(row=>row.arrivals).filter(a=>a.day==='2027-02-28').reduce((n,a)=>n+a.units,0),88+210);
+    assert.equal(await firstValue("select has_table_privilege('authenticated','proc_assortment_catalog','SELECT')"),false);
+    assert.equal(await firstValue("select has_function_privilege('authenticated','proc_set_source(text,text,uuid,uuid,uuid)','EXECUTE')"),false);
+    await db.exec("insert into products(id,master_code,offer_id,is_active,supply_origin) values(gen_random_uuid(),'NEW123','N',true,'own_import')");
+    await db.exec(assortment);
+    const catalog=async()=> (await db.query("select * from proc_assortment_catalog where code='NEW123'")).rows[0];
+    const pending=await catalog();
+    assert.equal(pending.source,'unknown');
+    const applySource=(source,version,product=null)=>firstValue("select proc_set_source('NEW123',$1,$2,$3,$4)",[source,product,version,actor]);
+    assert.equal(await applySource("china",null,id),false);
+    assert.equal(await applySource("china",null,pending.options[0].id),true);
+    assert.equal(await applySource("kit",null),false);
+    assert.equal(await countChina(),original+12);
+    const v=(await catalog()).version;
+    for (const source of ["stopped","russia","kit","unknown"]) {
+      assert.equal(await applySource(source,(await catalog()).version),true);
+      assert.equal((await catalog()).source,source);
+      assert.equal((await fresh()).some(r=>r.master_code==="NEW123"),false);
+    }
+    assert.equal(await applySource("china",v,pending.options[0].id),false);
+    assert.equal(await countChina(),original+11);
+    await db.exec(`
+      insert into products(id,master_code,offer_id,is_active) values(gen_random_uuid(),'NEW123','N-alt',true);
+      insert into china_calculation_items select gen_random_uuid(),r.id,p.id from china_calculation_runs r
+        cross join proc_china_products p join proc_approved_imports a on a.code=p.master_code;
+      alter table ozon_sales_daily add column cancelled_quantity integer default 0;
+    `);
+    const changed=await catalog();
+    assert.equal(changed.options.length,2);
+    let writes=0;
+    const sourceAction=loadModule("app/zakup/reference/actions.ts",{
+      "next/cache":{revalidatePath:()=>{}},
+      "@/lib/procurement/packaging":{},
+      "@/lib/procurement/access":{readProcurementAccess:async()=>access},
+      "@/lib/enot-archive":{archivedCodes:async()=>new Set(["OLD123"])},
+      "@/lib/supabase/admin":{createAdminClient:()=>({rpc:async(name,params)=>{
+        assert.equal(name,"proc_set_source");
+        assert.equal(params.p_actor,actor);
+        writes++;
+        return {data:await applySource(params.p_source,params.p_version,params.p_id)};
+      }})},
+    }).setProcurementSource;
+    const assign=(code="NEW123")=>sourceAction(code,"china",changed.options[1].id,changed.version);
+    access={canEdit:false,user:{id:actor}};
+    assert.match(await assign(),/аналитик/);
+    access.canEdit=true;
+    assert.match(await assign("OLD123"),/архив/);
+    assert.equal(writes,0);
+    assert.equal(await assign(),"");
+    assert.equal((await fresh()).filter(r=>r.master_code==="NEW123").length,1);
+    assert.equal((await catalog()).product_id,changed.options[1].id);
+    assert.match(await assign(),/изменилась/);
+    def=await firstValue("select pg_get_functiondef('run_china_calculation_v9_preview()'::regprocedure)");
+    const savedOzon=await firstValue((`with ${cte("procurement_products","ozon_sales")}
+      ${cte("ozon_sales","wb_finance_fallback")} final as (select * from ozon_sales)
+      select sales_quantity from final where master_code='T00001'`)
+      .replaceAll("v_date_from","current_date-28").replaceAll("v_date_to","current_date"));
+    assert.equal(savedOzon,19);
+    const confirmedAdd=await db.query(`select p.master_code code,get_china_transport_plan_inputs(i.calculation_run_id)->i.id::text input
+      from products p join china_calculation_items i on p.id=i.product_id join proc_approved_imports a on a.code=p.master_code`);
+    assert.equal(confirmedAdd.rows.length,11);
+    assert.equal(confirmedAdd.rows.flatMap(r=>r.input.arrivals).reduce((n,a)=>n+a.units,0),88);
+    assert.equal(confirmedAdd.rows.find(r=>r.code==='T00001').input.weeks.reduce((n,x)=>n+x,0),19);
+    assert.equal((await fresh()).find(r=>r.master_code==="T00013").physical_stock,7);
+    await db.exec(`
+      alter table ved_orders add column arrival_confirmed_at timestamptz, add column ved_responsible_user_id uuid;
+      create table if not exists own_stock_snapshots(imported_at timestamptz,snapshot_date date);
+      alter table ved_order_items add column if not exists moq_review_status text,add column if not exists moq_excess_review_required boolean,
+        add column if not exists order_terms_confirmed_at timestamptz,add column if not exists order_terms_confirmed_by_user_id uuid,
+        add column if not exists moq_confirmed_at timestamptz,add column if not exists moq_confirmed_by_user_id uuid,
+        add column if not exists updated_at timestamptz,add column if not exists coverage_after_order_days numeric;
+      create function ved_order_manager(uuid) returns text language sql as $$select 'Менеджер' where $1='${actor}'$$;
+      create function update_ved_order_item_by_ved(p_item_id uuid,p_our_article text,p_unit_price_cny numeric,
+       p_units_per_carton int,p_carton_volume_m3 numeric,p_carton_weight_kg numeric,p_incoterm text,p_port text,
+       p_ved_comment text,p_actor_name text,p_actor_user_id uuid,p_actor_role text) returns jsonb language plpgsql as $$
+       begin update ved_order_items set unit_price_cny=p_unit_price_cny where id=p_item_id; return '{"ok":true}';end $$;
+    `);
+    const supply=fs.readFileSync("supabase/migrations/20261228192000_ved_supply.sql","utf8");
+    await db.exec(supply);await db.exec(supply);
+    const order=await firstValue("insert into ved_orders(id,workflow_status,ved_responsible_user_id) values(gen_random_uuid(),'draft',$1) returning id",[actor]);
+    const target=await firstValue("insert into ved_orders(id,workflow_status,selected_capacity_m3) values(gen_random_uuid(),'production_confirmed',0.5) returning id");
+    const line=await firstValue("insert into ved_order_items(id,ved_order_id,product_id,status,order_quantity,moq_quantity,unit_price_cny,units_per_carton_snapshot,cartons,carton_weight_kg_snapshot,carton_volume_m3_snapshot) select gen_random_uuid(),$1,id,'active',3000,5000,3.5,100,30,5,0.2 from proc_china_products where master_code='T00001' returning id",[order]);
+    const change=(kind,qty,note=null,dest=null,person=actor)=>db.query("select ved_supply_change($1,$2,$3,$4,$5,5000,$6,$7,$8)",[person,order,kind,line,qty,dest,note,JSON.stringify({qty:3000,moq:5000,price:3.5})]);
+    const stage=status=>db.query("update ved_orders set workflow_status=$1 where id=$2",[status,order]);
+    await stage("sent_to_ved");await stage("ved_in_work");
+    await assert.rejects(stage("production_confirmed"),/MOQ/);
+    await assert.rejects(change("terms",4000),/договорённость/);
+    await assert.rejects(change("terms",4000,"Да",null,target),/прав/);
+    await change("terms",4000,"Согласовано");
+    await assert.rejects(change("terms",4500,"Да"),/изменились/);
+    await db.query("select ved_save_audited($1,$2,$3)",[actor,line,JSON.stringify({price:3.3,note:"Скидка"})]);
+    assert.equal(await firstValue("select count(*)::int from ved_supply_events where item_id=$1",[line]),2);
+    assert.equal(await firstValue("select analyst_units from ved_order_items where id=$1",[line]),3000);
+    await stage("production_confirmed");
+    await change("hold",1500,"Завод");
+    await assert.rejects(change("hold",1500,"Завод"));
+    const cargo=async()=> (await fresh()).find(r=>r.master_code==="T00001").arrivals;
+    assert.equal((await cargo()).reduce((s,r)=>s+r.units,0),4000);
+    await stage("in_transit");
+    await assert.rejects(change("dispatch",500,"",target),/превышены/);
+    await db.query("update ved_orders set selected_capacity_m3=68 where id=$1",[target]);
+    await change("dispatch",500,"",target);
+    await assert.rejects(change("dispatch",1001,"",target));
+    await db.query("update ved_orders set workflow_status='arrived',arrival_confirmed_at=now() where id=$1",[order]);
+    await change("close",null);
+    await assert.rejects(change("close",null));
+    assert.deepEqual((await cargo()).map(x=>[x.kind,x.units]).sort(),[["bridge",2500],["ordered",500],["supplier",1000]]);
+    await db.exec("insert into own_stock_snapshots(imported_at,snapshot_date) values(now()+interval '1 minute',current_date)");
+    assert.deepEqual((await cargo()).map(x=>[x.kind,x.units]).sort(),[["ordered",500],["supplier",1000]]);
+    await require("./ved-lifecycle.integration.cjs")(db,actor);
+    console.log("PASS VED quantities, MOQ, history, cargo transfer, closure, stock bridge");
+    console.log("PASS assortment, 11 approvals, FBO alias, listing exclusions, inbound units, review, concurrency");
   } finally { await db.close(); }
 })().catch(err => { console.error(err.message, err.code, err.where, err.position); process.exitCode = 1; });

@@ -1,5 +1,6 @@
 "use client";
 
+import { deliveryPlan } from "@/lib/procurement/ved-arrival";
 import { DateField } from "@/app/ui/WorkspaceDateFields";
 import Button from "./ui/Button";
 
@@ -13,7 +14,7 @@ import {
 // TYPES
 // ============================================================
 
-type VedOrder = {
+type VedOrder = Parameters<typeof deliveryPlan>[0]&{
   id: string;
 
   order_number: string | null;
@@ -559,23 +560,6 @@ export default function VedProductionPanel(
     }
 
 
-    const actorName =
-      order
-        .ved_responsible_name
-        ?.trim();
-
-
-    if (!actorName) {
-
-      setError(
-        "У заказа не назначен ответственный ВЭД"
-      );
-
-      return;
-
-    }
-
-
     setSubmitting(
       true
     );
@@ -614,16 +598,7 @@ export default function VedProductionPanel(
                   productionHandoffDate:
                     productionDate,
 
-                  actorName,
 
-                  actorUserId:
-                    order
-                      .ved_responsible_user_id
-                    ??
-                    null,
-
-                  actorRole:
-                    "ved",
                 }
               ),
 
@@ -705,23 +680,6 @@ export default function VedProductionPanel(
     }
 
 
-    const actorName =
-      order
-        .ved_responsible_name
-        ?.trim();
-
-
-    if (!actorName) {
-
-      setError(
-        "У заказа не назначен ответственный ВЭД"
-      );
-
-      return;
-
-    }
-
-
     setSubmitting(
       true
     );
@@ -757,16 +715,7 @@ export default function VedProductionPanel(
                   transitDepartureDate:
                     transitDate,
 
-                  actorName,
 
-                  actorUserId:
-                    order
-                      .ved_responsible_user_id
-                    ??
-                    null,
-
-                  actorRole:
-                    "ved",
                 }
               ),
 
@@ -848,23 +797,6 @@ export default function VedProductionPanel(
     }
 
 
-    const actorName =
-      order
-        .ved_responsible_name
-        ?.trim();
-
-
-    if (!actorName) {
-
-      setError(
-        "У заказа не назначен ответственный ВЭД"
-      );
-
-      return;
-
-    }
-
-
     setSubmitting(
       true
     );
@@ -900,16 +832,7 @@ export default function VedProductionPanel(
                   actualArrivalDate:
                     arrivalDate,
 
-                  actorName,
 
-                  actorUserId:
-                    order
-                      .ved_responsible_user_id
-                    ??
-                    null,
-
-                  actorRole:
-                    "ved",
                 }
               ),
 
@@ -982,6 +905,7 @@ export default function VedProductionPanel(
 
 
   // ==========================================================
+  const eta=deliveryPlan(order);
   // BEFORE VED TAKES ORDER
   // ==========================================================
 
@@ -1151,7 +1075,7 @@ export default function VedProductionPanel(
 
               <strong>
                 {formatDate(
-                  order.expected_arrival_date
+                  eta.day
                 )}
               </strong>
 
@@ -1516,7 +1440,7 @@ export default function VedProductionPanel(
 
               <strong>
                 {formatDate(
-                  order.expected_arrival_date
+                  eta.day
                 )}
               </strong>
 
@@ -1850,8 +1774,8 @@ export default function VedProductionPanel(
               </div>
 
               <strong>
-                {order.planned_lead_days
-                  ? `${order.planned_lead_days} дней`
+                {eta.days
+                  ? `${eta.days} дней`
                   : "—"}
               </strong>
 
@@ -1866,7 +1790,7 @@ export default function VedProductionPanel(
 
               <strong>
                 {formatDate(
-                  order.expected_arrival_date
+                  eta.day
                 )}
               </strong>
 

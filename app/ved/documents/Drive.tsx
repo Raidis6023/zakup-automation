@@ -198,7 +198,7 @@ export default function Drive({ client = workingDrive, favoriteMenu = false }: {
       try {
         const err = fileError(file.name.trim(), file.size);
         if (err) throw Error(err);
-        await upload(file, parent);
+        await upload(file, parent, percent=>setBusy("Загрузка "+(i+1)+" из "+batch.length+" · "+percent+"% · "+file.name));
         success++;
       } catch (e) {
         problems.push(file.name + " — " + message(e));
@@ -252,7 +252,7 @@ export default function Drive({ client = workingDrive, favoriteMenu = false }: {
               <Icon kind="folder" />
               Новая папка
             </Button>
-            <Button title="До 10 МБ на файл" disabled={!!busy} onClick={() => picker.current?.click()}>
+            <Button title="До 100 МБ на файл" disabled={!!busy} onClick={() => picker.current?.click()}>
               <Icon kind="upload" />
               Загрузить
             </Button>

@@ -1,5 +1,6 @@
-// Stay below Next's default proxy buffer. Keep the bucket limit in sync.
-export const MAX_FILE = 10_000_000;
+export const MAX_FILE = 100 * 1024 * 1024;
+export const DIRECT_UPLOAD = 6 * 1024 * 1024;
+export const MAX_PREVIEW = 25 * 1024 * 1024;
 export const formats = [
   "pdf",
   "docx",
@@ -37,7 +38,7 @@ export function fileError(name: string, size: number) {
   if (!validName(name)) return "Проверьте название файла. Допустимо до 220 знаков.";
   if (!formats.includes(extension(name))) return "Формат файла не поддерживается.";
   if (size <= 0) return "Нельзя загрузить пустой файл.";
-  if (size > MAX_FILE) return "Размер одного файла не должен превышать 10 МБ.";
+  if (size > MAX_FILE) return "Размер одного файла не должен превышать 100 МБ.";
   return "";
 }
 export type Item = {

@@ -1,5 +1,5 @@
 import { requireVedAccess, VedAccessError } from "@/lib/ved-calculation/server-access";
-import { MAX_FILE, fileError, validName, type Item } from "@/lib/ved-documents/model";
+import { DIRECT_UPLOAD, fileError, validName, type Item } from "@/lib/ved-documents/model";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -135,7 +135,7 @@ export async function POST(req: Request) {
     if (!upload && type !== "application/json") return fail("Неверный тип запроса.", 415);
     const session = await requireVedAccess(upload,"documents");
     const { admin, user } = session;
-    const bytes = await body(req, upload ? MAX_FILE : 4096);
+    const bytes = await body(req, upload ? DIRECT_UPLOAD : 4096);
     if (!bytes) return fail("Превышен допустимый размер запроса.", 413);
     let data;
     try {
@@ -150,6 +150,26 @@ export async function POST(req: Request) {
       return fail("Неверное имя или параметры запроса.");
     }
     const op = data?.op;
+    if (!upload && (op==="beginUpload" || op==="finishUpload")) {
+      if (!session.canEdit) return fail("Изменения доступны только сотрудникам ВЭД.",403);
+      if (op==="finishUpload") {
+        if(typeof data.id!=="string"||!uuid.test(data.id))return notFound();
+        const completed=await admin.rpc("ved_finish_upload",{p_user:user.id,p_id:data.id});
+        if(completed.error)return databaseError(completed.error);
+        return Response.json({id:data.id},{headers});
+      }
+      const filename=typeof data.name==="string" ? data.name.normalize("NFC").trim() : "";
+      if(!validName(filename)||!Number.isSafeInteger(data.size)||data.size<=DIRECT_UPLOAD||
+         (data.parent!==null && (typeof data.parent!=="string"||!uuid.test(data.parent))))return fail("Проверьте параметры файла.");
+      const problem=fileError(filename,data.size);
+      if(problem)return fail(problem);
+      const key=newDriveId();
+      const signed=await admin.storage.from(bucket).createSignedUploadUrl(key,{upsert:false});
+      if(signed.error)return fail("Не удалось начать загрузку.",502);
+      const saved=await admin.from("ved_upload_sessions").insert({id:key,actor:user.id,folder:data.parent,name:filename,bytes:data.size});
+      if(saved.error)return databaseError(saved.error);
+      return Response.json({id:key,token:signed.data.token},{headers});
+    }
     if (!upload && !["folder", "rename", "move", "trash", "restore", "star", "unstar", "purge"].includes(op))
       return fail("Неизвестное действие.");
     if (!session.canEdit && op !== "star" && op !== "unstar")

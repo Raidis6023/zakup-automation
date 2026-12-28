@@ -25,7 +25,7 @@ export default async function SkuListPage() {
     <main className="page sku-list-page">
       <div className="container sku-list-container">
         <PageHeader variant="sku-list" title="Список артикулов" />
-        <SkuListTabsClient marketScope={market} catalog={market && catalog ? catalog.filter(c=>c.marketplace===market) : catalog} canEditStatus={canEditSkuStatus(scope)} initialFrom={skuDay(yesterday, -29)} initialTo={yesterday} />
+        <SkuListTabsClient marketScope={market} catalog={market && catalog ? catalog.filter(c=>c.marketplace===market) : catalog} canEditStatus={canEditSkuStatus(scope)} canStop={role==="analyst"} initialFrom={skuDay(yesterday, -29)} initialTo={yesterday} />
         {!market && <VedNewProductsClient />}
       </div>
     </main>
