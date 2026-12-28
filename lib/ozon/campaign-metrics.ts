@@ -1,4 +1,4 @@
-export type CampaignLine={control?:{total:number|null;net:number;gross:number;match:boolean;unclassified:number};gross?:number;adjustment?:number;bonus?:number;balanced?:boolean;sku:string;day:string;expense:number;views:number|null;clicks:number|null;carts:number|null;orders:number|null;revenue:number|null};
+export type CampaignLine={control?:{multiple?:boolean;total:number|null;net:number;gross:number;match:boolean;unclassified:number};gross?:number;adjustment?:number;bonus?:number;balanced?:boolean;sku:string;day:string;expense:number;views:number|null;clicks:number|null;carts:number|null;orders:number|null;revenue:number|null};
 export type MetricTotals<Expense extends number|null=number>={expense:Expense;views:number|null;clicks:number|null;carts:number|null;orders:number|null;revenue:number|null};
 export function campaignMetrics(x:MetricTotals<number|null>){
  const {expense,revenue,views,clicks,orders}=x;
@@ -128,7 +128,7 @@ export function parseCampaignCSV(text:string,from:string,to:string,retainControl
  const match=[...totals].every(t=>t===gross||t===actual)&&!unclassified;
  if(!match&&(!retainControl||!parsed.length))throw Error('CPC total mismatch');
  if(parsed.length&&(totals.size||campaignDelta||campaignCredit||unclassified)){
-   parsed[0].control={total:totals.size?[...totals].at(-1)!/100:null,net:actual/100,gross:gross/100,match,unclassified};
+   parsed[0].control={...(totals.size>1?{multiple:true}:{}),total:totals.size?[...totals].at(-1)!/100:null,net:actual/100,gross:gross/100,match,unclassified};
    if(match&&totals.size)for(const line of parsed)line.balanced=true;
  }
  return parsed;
