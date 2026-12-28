@@ -1,3 +1,4 @@
+import {reportRetry} from "@/lib/ozon/report-retry.mjs";
 import {NextRequest,NextResponse} from 'next/server';
 import {financeAccess} from '../../../../../lib/yandex/finance-access';
 
@@ -44,11 +45,25 @@ export async function GET(request:NextRequest){
    tasks.push(...stats.data);
    if(stats.data.length<1000)break;
   }
+  const cpo=await db.from("ozon_finance_ad_campaign_tasks")
+    .select("day,status,rows_saved,last_error").eq("campaign_id","CPO_SELECTED")
+    .in("job_id",ids.length?ids:[-1]).gte("day",from).lte("day",to).order("day");
+  if(cpo.error)throw cpo.error;
+  const snapshots=await db.from("ozon_cpo_snapshots").select("day,items,received_at")
+    .eq("account_key","main").gte("day",from).lte("day",to).order("received_at",{ascending:false});
+  if(snapshots.error)throw snapshots.error;
+  const order_reports=(cpo.data??[]).map(task=>{
+    const report=snapshots.data?.find(s=>s.day===task.day);
+    const reason=reportRetry(task.last_error)?.reason;
+    return {day:task.day,status:task.status,rows:report?.items?.length??0,
+      amount:report?.items?.reduce((s:number,r:{expense:number})=>s+Math.round(r.expense*100),0)/100||0,
+      error:typeof reason==="string"&&/^[A-Z0-9_]{1,60}$/.test(reason)?reason:null};
+  });
   const loaded=tasks.filter(t=>t.status==='complete'&&t.metrics_ready).length;
   const total=tasks.length;
   const pendingDays=(jobs.data??[]).filter(j=>j.status!=='complete'&&
    !tasks.some(t=>t.job_id===j.id)).length;
-  return NextResponse.json({ok:true,from,to,latest_sku_update:latest.data?.synced_at??null,
+  return NextResponse.json({ok:true,from,to,order_reports,latest_sku_update:latest.data?.synced_at??null,
    campaigns_total:total,campaigns_confirmed:loaded,
    campaigns_pending:total-loaded,unstarted_job_windows:pendingDays,
    complete_days:(covered.data??[]).length,

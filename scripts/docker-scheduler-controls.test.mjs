@@ -81,7 +81,7 @@ async function setClock(value) {
 const readReport = async () => JSON.parse(await readFile(reportFile, "utf8"));
 const readLedger = async () => JSON.parse(await readFile(ledgerFile, "utf8"));
 function sendCommand(id, action) {
-  command = {id,action,requestedAt:"2026-11-27T01:00:00Z",acknowledged:false};
+  command = {id,action,requestedAt:"2026-11-27T04:00:00Z",acknowledged:false};
 }
 function reply(status, body, headers = {}) {
   assert.ok(held);
@@ -133,7 +133,7 @@ try {
     globalThis.setInterval = (fn, ms) => interval(fn, ms === 10000 ? 30 : ms);
   `);
   await writeFile(join(state,"secret"), secret, {mode:0o600});
-  await setClock("2026-11-27T01:00:00Z");
+  await setClock("2026-11-27T04:00:00Z");
   await writeFile(reportFile, JSON.stringify(pendingReport([plan,finance])));
   requests = [{id:"101",route:finance,targetDay}];
   sendCommand("9007199254740993", "pause");
@@ -149,10 +149,10 @@ try {
   await until(() => dispatched.length === 1);
   assert.equal(dispatched[0], plan, "finance priority cannot bypass its planning dependency");
   sendCommand("9007199254740995", "pause");
-  await setClock("2026-11-27T01:02:00Z");
+  await setClock("2026-11-27T04:02:00Z");
   await until(async () => {
     const r = await readReport();
-    return r.control.lastCommandId === command.id && r.checkedAt === "2026-11-27T01:02:00.000Z";
+    return r.control.lastCommandId === command.id && r.checkedAt === "2026-11-27T04:02:00.000Z";
   });
   assert.equal((await readReport()).stages[plan].state, "running");
   assert.ok(held, "pause does not abort an active HTTP request");
@@ -163,9 +163,9 @@ try {
   await stop();
 
   command = null;
-  await setClock("2026-11-27T01:03:00Z");
+  await setClock("2026-11-27T04:03:00Z");
   await start();
-  await until(async () => (await readReport()).control?.available && (await readReport()).checkedAt === "2026-11-27T01:03:00.000Z");
+  await until(async () => (await readReport()).control?.available && (await readReport()).checkedAt === "2026-11-27T04:03:00.000Z");
   assert.equal((await readReport()).control.paused, true, "restart and an empty command response retain the durable pause");
   sendCommand("9007199254740994", "resume");
   await sleep(120);
@@ -187,16 +187,16 @@ try {
   await until(async () => (await readReport()).stages[finance].state === "waiting");
   requests = [{id:"102",route:finance,targetDay}];
   sendCommand("9007199254740997", "start_all");
-  await setClock("2026-11-27T01:23:00Z");
+  await setClock("2026-11-27T04:23:00Z");
   await until(async () => (await readReport()).control.lastCommandId === command.id);
   await sleep(120);
   assert.equal(dispatched.length, 2, "start must honor the provider cooldown even after the 15-minute recovery interval");
-  await setClock("2026-11-27T02:04:00Z");
+  await setClock("2026-11-27T05:04:00Z");
   await until(() => dispatched.length === 3);
   reply(200, {ok:true,coverage_complete:true,phase:"import",remaining_days:0});
   await until(async () => (await readReport()).stages[finance].state === "complete");
   requests = [{id:"103",route:finance,targetDay}];
-  await setClock("2026-11-27T02:24:00Z");
+  await setClock("2026-11-27T05:24:00Z");
   await sleep(120);
   assert.equal(dispatched.length, 3, "a repeated request cannot replay a completed stage");
   await stop();
@@ -220,7 +220,7 @@ try {
   await stop();
 
   await writeFile(reportFile, JSON.stringify(pendingReport([wb])));
-  const unknown = {"2026-11-27T02:24":[wb,UNCONFIRMED_ATTEMPT]};
+  const unknown = {"2026-11-27T05:24":[wb,UNCONFIRMED_ATTEMPT]};
   await writeFile(ledgerFile, JSON.stringify(unknown));
   sendCommand("9007199254740998", "start_all");
   await start();

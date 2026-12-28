@@ -1,7 +1,7 @@
 import { diagnosticFacts } from "./diagnostics.mjs";
 import { readFile, writeFile, rename, mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { validateJobs, validateMorningJobs, parallelEligibleJobs, workerKey, UNCONFIRMED_ATTEMPT, parallelSafety, workerLane, laneConflict, MAX_ACTIVE_LANES, reserveLedgerAttempt, finishLedgerAttempt, cancelLedgerAttempt, localMinute, SCHEDULER_REQUEST_TIMEOUT_MS } from "./schedule.mjs";
+import { sellerSlotOpen, validateJobs, validateMorningJobs, parallelEligibleJobs, workerKey, UNCONFIRMED_ATTEMPT, parallelSafety, workerLane, laneConflict, MAX_ACTIVE_LANES, reserveLedgerAttempt, finishLedgerAttempt, cancelLedgerAttempt, localMinute, SCHEDULER_REQUEST_TIMEOUT_MS } from "./schedule.mjs";
 
 import { reportDay, createStatus, classifyResult, parallelRecoveryCandidates, promotionWarning, retryPolicy, maxRetryAt, supportNext, supportCompleted, supportUpdate, supportRetryAt, componentNames, componentSummary, componentResult, applyComponentResult, recoveryInterval, restoreAdvertisingStage, restoreYandexFinanceStage, advertisingBackgroundRoute, advertisingBackgroundStage, advertisingBackgroundDue, advertisingBackgroundDeadline, advertisingDailyInvalidated } from "./status.mjs";
 import { initialControl, parseSavedControl, parseControlReply, applyControlCommand, controlSnapshot } from "./control.mjs";
@@ -182,7 +182,8 @@ function refreshSafety(){
   return safety;
 }
 function matchesAt(now,state=report){
-  return [...parallelEligibleJobs(jobs,now),...parallelRecoveryCandidates(jobs,state,now)];
+  return [...parallelEligibleJobs(jobs,now),...parallelRecoveryCandidates(jobs,state,now)]
+    .filter(({job})=>sellerSlotOpen(job.path,now));
 }
 function canDispatch(worker){
   const safety=parallelSafety(ledger,running);
@@ -417,6 +418,7 @@ async function tick() {
       if(Date.parse(report.stages[worker]?.retryPolicy?.nextAt)>now.getTime()&&!retryRequests.some(r=>r.targetDay===targetDay&&r.route===worker))continue;
       if(componentNames(worker).length&&!supportNext(report.stages[worker],now.getTime(),worker))continue;
       if(worker==="/api/agents/ozon-finance-cron"&&report.stages["/api/agents/ozon-finance-plan"].state!=="complete")continue;
+      if(worker==="/api/agents/ozon-finance-ads"&&report.stages["/api/agents/ozon-finance-cron"].state!=="complete")continue;
       if(running.has(worker) || ledger[key]?.some(path => workerKey(path) === worker))continue;
       const requested=retryRequests.find(r=>r.targetDay===targetDay&&r.route===worker);
       if(requested&&!await claimRetry(requested,worker,targetDay))continue;

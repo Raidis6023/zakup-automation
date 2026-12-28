@@ -13,7 +13,7 @@ import {randomBytes} from "node:crypto";
 import {createStatus,STAGES} from "../infra/scheduler/status.mjs";
 import {LANES,workerLane,laneConflict,parallelSafety,reserveLedgerAttempt,finishLedgerAttempt,cancelLedgerAttempt,UNCONFIRMED_ATTEMPT} from "../infra/scheduler/schedule.mjs";
 const plan="/api/agents/ozon-finance-plan",ozonAds="/api/agents/ozon-finance-ads",wb="/api/wb/daily-sync",wbAds="/api/agents/wb-finance-ads-cron",ym="/api/yandex/daily-sync",ymAds="/api/agents/yandex-finance-campaigns-cron",ymFinance="/api/agents/yandex-finance-cron";
-const routes=[plan,ozonAds,wb,wbAds,ym,ymAds],key="2026-11-27T02:00",day="2026-11-27";
+const routes=[plan,ozonAds,wb,wbAds,ym,ymAds],key="2026-11-27T05:00",day="2026-11-27";
 assert.equal(LANES.length,6);
 assert.equal(new Set(routes.map(workerLane)).size,6);
 assert.ok(STAGES.every(([,route])=>workerLane(route)));
@@ -44,7 +44,7 @@ const server=createServer((req,res)=>{
    const p=JSON.parse(raw);
    if(p.action==="reconcile_lane"){
     assert.equal(p.route,wbAds);assert.equal(p.attemptKey,key);assert.equal(p.targetDay,"2026-11-26");
-    send(res,allowReceipt?{ok:true,verified:true,state:"waiting",retryAt:"2026-11-27T03:30:00Z"}:{ok:true,verified:false});return;
+    send(res,allowReceipt?{ok:true,verified:true,state:"waiting",retryAt:"2026-11-27T06:30:00Z"}:{ok:true,verified:false});return;
    }
    send(res,{ok:true});
   });return;
@@ -86,19 +86,19 @@ try{
  // Lost advertising response: the exact marker persists, but even the same
  // marketplace's core lane is allowed to run after restart.
  const next=await readReport();next.stages[wb].state="pending";next.stages[wb].updatedAt=null;
- await writeFile(reportFile,JSON.stringify(next));await setClock("2026-11-27T02:20:00Z");start();
+ await writeFile(reportFile,JSON.stringify(next));await setClock("2026-11-27T05:20:00Z");start();
  await until(()=>held.has(wb));
  const isolated=await readReport();assert.equal(isolated.blocked,false);assert.deepEqual(isolated.quarantinedLanes,["wildberries_ads"]);
  assert.ok(!isolated.isolatedRoutes.includes(wb));assert.equal(calls.filter(r=>r===wbAds).length,1);assert.equal(calls.filter(r=>r===ozonAds).length,1);
  reply(wb,{ok:true,dataSync:{ok:true}});
  await until(async()=>(await readReport()).stages[wb].state==="complete");
- allowReceipt=true;await setClock("2026-11-27T02:22:00Z");
+ allowReceipt=true;await setClock("2026-11-27T05:22:00Z");
  await until(async()=>{const r=await readReport(),l=await readLedger();return r.quarantinedLanes.length===0&&r.stages[wbAds].state==="waiting"&&!Object.values(l).flat().includes(UNCONFIRMED_ATTEMPT);});
  assert.equal(calls.filter(r=>r===wbAds).length,1,"receipt cooldown remains binding");
  // Verify the live runner, not just classification helpers. The daily
  // result is accepted while actual coverage is still false. A background
  // request stays complete, and an actual 429 controls its next deadline.
- await setClock("2026-11-27T03:30:00Z");
+ await setClock("2026-11-27T06:30:00Z");
  await until(()=>held.has(wbAds)&&held.has(ozonAds));
  const ozPartial={kind:"OZON_ADVERTISING_PARTIAL",report_day:"2026-11-26",daily_coverage:"cpc_verified",cpc_rows:83,campaigns_total:50,campaigns_confirmed:17,campaigns_pending:33,campaigns_failed:4,progress_day:"2026-11-26"};
  const ozBody={ok:true,scheduler_v2:true,daily_sku:{ok:true},coverage_complete:false,history_missing_days:1,ozon_daily_accepted:true,ozon_daily_confirmation:{state:"verified",day:"2026-11-26",rows_saved:83},warning_reports:1,report_warning:ozPartial,retry_scope:"history"};
@@ -107,28 +107,28 @@ try{
  reply(wbAds,{ok:true,coverage_complete:false,wb_daily_accepted:true,wb_daily_confirmation:{state:"billing_verified",day:"2026-11-26"},warning_reports:28,report_warning:partial,advertising:{ok:true,status:"waiting"}});
  await until(async()=>{const r=await readReport(),l=await readLedger();return r.stages[wbAds].state==="complete"&&r.stages[wbAds].warning?.kind==="WB_ADVERTISING_PARTIAL"&&!Object.values(l).flat().includes(UNCONFIRMED_ATTEMPT);});
  const accepted=(await readReport()).stages[wbAds];
- assert.equal(accepted.retryAt,"2026-11-27T03:45:00.000Z");
+ assert.equal(accepted.retryAt,"2026-11-27T06:45:00.000Z");
  assert.deepEqual(backgroundHeaders,[null,null]);
- const ozAccepted=(await readReport()).stages[ozonAds];assert.equal(ozAccepted.state,"complete");assert.equal(ozAccepted.warning.kind,"OZON_ADVERTISING_PARTIAL");assert.equal(ozAccepted.retryAt,"2026-11-27T03:35:00.000Z");
+ const ozAccepted=(await readReport()).stages[ozonAds];assert.equal(ozAccepted.state,"complete");assert.equal(ozAccepted.warning.kind,"OZON_ADVERTISING_PARTIAL");assert.equal(ozAccepted.retryAt,"2026-11-27T06:35:00.000Z");
  assert.deepEqual(ozonBackgroundHeaders,[null,null]);
- await setClock("2026-11-27T03:35:00Z");await until(()=>held.has(ozonAds));
+ await setClock("2026-11-27T06:35:00Z");await until(()=>held.has(ozonAds));
  assert.equal(ozonBackgroundHeaders.at(-1),"1");
  assert.equal((await readReport()).stages[ozonAds].state,"complete");assert.equal((await readReport()).stages[ozonAds].attempts,ozAccepted.attempts);
- reply(ozonAds,{...ozBody,report_warning:{...ozPartial,campaigns_confirmed:20,campaigns_pending:30},retryAt:"2026-11-27T04:35:00Z"});
- await until(async()=>{const r=await readReport(),l=await readLedger();return r.stages[ozonAds].state==="complete"&&r.stages[ozonAds].retryAt==="2026-11-27T04:35:00.000Z"&&r.stages[ozonAds].warning.campaigns_confirmed===20&&!Object.values(l).flat().includes(UNCONFIRMED_ATTEMPT);});
- await setClock("2026-11-27T03:44:00Z");await sleep(100);
+ reply(ozonAds,{...ozBody,report_warning:{...ozPartial,campaigns_confirmed:20,campaigns_pending:30},retryAt:"2026-11-27T07:35:00Z"});
+ await until(async()=>{const r=await readReport(),l=await readLedger();return r.stages[ozonAds].state==="complete"&&r.stages[ozonAds].retryAt==="2026-11-27T07:35:00.000Z"&&r.stages[ozonAds].warning.campaigns_confirmed===20&&!Object.values(l).flat().includes(UNCONFIRMED_ATTEMPT);});
+ await setClock("2026-11-27T06:44:00Z");await sleep(100);
  assert.ok(!held.has(wbAds));
- await setClock("2026-11-27T03:45:00Z");await until(()=>held.has(wbAds));
+ await setClock("2026-11-27T06:45:00Z");await until(()=>held.has(wbAds));
  assert.equal(backgroundHeaders.at(-1),"1");
  const during=(await readReport()).stages[wbAds];
  assert.equal(during.state,"complete");assert.equal(during.attempts,accepted.attempts);
- reply(wbAds,{ok:false,diagnostic_code:"RATE_LIMIT",retryAt:"2026-11-27T04:45:00Z"},429);
- await until(async()=>{const r=await readReport(),l=await readLedger();return r.stages[wbAds].state==="complete"&&r.stages[wbAds].retryAt==="2026-11-27T04:45:00.000Z"&&!Object.values(l).flat().includes(UNCONFIRMED_ATTEMPT);});
+ reply(wbAds,{ok:false,diagnostic_code:"RATE_LIMIT",retryAt:"2026-11-27T07:45:00Z"},429);
+ await until(async()=>{const r=await readReport(),l=await readLedger();return r.stages[wbAds].state==="complete"&&r.stages[wbAds].retryAt==="2026-11-27T07:45:00.000Z"&&!Object.values(l).flat().includes(UNCONFIRMED_ATTEMPT);});
  assert.equal((await readReport()).stages[wbAds].warning.kind,"WB_ADVERTISING_PARTIAL");
- await setClock("2026-11-27T04:35:00Z");await until(()=>held.has(ozonAds));
+ await setClock("2026-11-27T07:35:00Z");await until(()=>held.has(ozonAds));
  reply(ozonAds,{...ozBody,coverage_complete:true,history_missing_days:0,warning_reports:0,report_warning:null});
  await until(async()=>{const r=await readReport(),l=await readLedger();return r.stages[ozonAds].state==="complete"&&r.stages[ozonAds].warning===null&&r.stages[ozonAds].retryAt===null&&!Object.values(l).flat().includes(UNCONFIRMED_ATTEMPT);});
- await setClock("2026-11-27T04:45:00Z");await until(()=>held.has(wbAds));
+ await setClock("2026-11-27T07:45:00Z");await until(()=>held.has(wbAds));
  reply(wbAds,{ok:true,coverage_complete:true,advertising:{ok:true,status:"complete"}});
  await until(async()=>{const r=await readReport(),l=await readLedger();return r.stages[wbAds].state==="complete"&&r.stages[wbAds].warning===null&&r.stages[wbAds].retryAt===null&&!Object.values(l).flat().includes(UNCONFIRMED_ATTEMPT);});
  // Windows terminates Node immediately on kill. Exercise the same drain handler via IPC there.

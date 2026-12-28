@@ -242,18 +242,28 @@ export async function dailyMoneySelection(day:string,request:(path:string)=>Prom
 // The order report also contains a separate CPC column. Never count it as CPO.
 export function orderSpend(text:string){
  const lines=csv(text.replace(/^\uFEFF/,''));
- const head=lines.findIndex(row=>row.some(x=>norm(x)==='sku')&&row.some(x=>['расход','расход руб','расход р','expense'].includes(norm(x))));
- if(head<0)throw Error('CPO: отсутствуют SKU или расход');
- const keys=lines[head].map(norm),sku=keys.indexOf('sku');
- const cost=keys.findIndex(x=>['расход','расход руб','расход р','expense'].includes(x));
- const items=new Map<string,number>();
- for(const row of lines.slice(head+1)){
-   const id=row[sku]??'';
-   if(/^(итого|всего|total)$/i.test(id))continue;
-   const expense=number(row[cost]??'');
-   if(!expense)continue;
-   if(!/^\d{5,25}$/.test(id)||!Number.isFinite(expense))throw Error('CPO: расход без SKU');
-   items.set(id,(items.get(id)??0)+expense);
+ const skuKeys=['sku','озон sku','ozon sku','код sku','sku товара','sku ozon'];
+ const orderKeys=['расход за заказ','расход с оплатой за заказ','расходы на продвижение с оплатой за заказ','расход на продвижение с оплатой за заказ','расход cpo','cpo расход','затраты на продвижение с оплатой за заказ'];
+ const generic=['расход','расходы','expense','расход на продвижение'];
+ const clean=(v:string)=>norm(v).replace(/ (?:руб|р|рублей|rub)$/u,'');
+ for(const [index,line] of lines.entries()){
+   const keys=line.map(clean);
+   const sku=keys.findIndex(k=>skuKeys.includes(k));
+   if(sku<0)continue;
+   const targets=keys.some(k=>orderKeys.includes(k))?orderKeys:generic;
+   const cost=keys.findIndex(k=>targets.includes(k));
+   if(cost<0)continue;
+   if(keys.filter(k=>targets.includes(k)).length!==1)throw Error('CPO: неоднозначная сумма');
+   const items=new Map<string,number>();
+   for(const row of lines.slice(index+1)){
+     const id=row[sku]??'';
+     if(/^(итого|всего|total)[: ]*$/i.test(id)||(!id&&row.some(x=>/^(итого|всего|total)[: ]*$/i.test(x))))continue;
+     const expense=number(row[cost]??'');
+     if(!expense)continue;
+     if(!/^\d{5,25}$/.test(id)||!Number.isFinite(expense))throw Error('CPO: расход без SKU');
+     items.set(id,(items.get(id)??0)+expense);
+   }
+   return [...items].map(([sku,expense])=>({sku,expense}));
  }
- return [...items].map(([sku,expense])=>({sku,expense}));
+ throw Error('CPO: отсутствуют SKU или расход');
 }
