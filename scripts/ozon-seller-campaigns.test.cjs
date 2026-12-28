@@ -179,11 +179,21 @@ async function main(){
  await db.exec(review);
  assert.equal(await one("select count(*)::int from ozon_cpc_review where campaign='23018681'"),1);
  const id=await one("select id::int from ozon_finance_ad_campaign_tasks where campaign_id='23018681' and day='2026-12-08'");
+ const controls=sql("20261228230000_ozon_cpc_controls");
+ const failedReport='PANDA_OZON_REPORT_RETRY_V1:'+JSON.stringify({count:1,uuid:"original-csv",reason:"CSV_INVALID",retryAt:"2026-12-08T05:30:00Z"});
+ await db.query("update ozon_finance_ad_campaign_tasks set status='failed',report_uuid=null,last_error=$1 where id=$2",[failedReport,id]);
+ await db.exec(controls);
+ await db.exec(controls);
+ assert.equal(await one("select report_uuid from ozon_finance_ad_campaign_tasks where status='requested' and id="+id),"original-csv");
+ assert.equal(await one("select count(*)::int from ozon_ad_replay_history where snapshot->>'last_error' like '%original-csv%'"),1);
  const submit=async (uuid,rows)=>{
    await db.exec("update ozon_finance_ad_campaign_tasks set status='requested',report_uuid='"+uuid+"',updated_at=clock_timestamp() where id="+id);
    return (await db.query("select ozon_publish_cpc($1,$2) n",[uuid,JSON.stringify([{id,campaign:'23018681',headers:['SKU','Расход'],rows}])])).rows[0].n;
  };
  const beforeMoney=await one("select sum(amount) from ozon_finance_accruals");
+ assert.equal(await submit("original-csv",[{day,sku:"3",expense_rub:80,control:{total:81,match:false}}]),1);
+ assert.equal(await one("select reason from ozon_cpc_versions where report_id='original-csv'"),"CSV_TOTAL");
+ assert.equal(await one("select net::int from ozon_cpc_comparison where campaign='23018681'"),79);
  assert.equal(await submit("partial",[{day,sku:"3",expense_rub:25}]),1);
  assert.equal(await one("select net::int from ozon_cpc_comparison where campaign='23018681'"),79);
  const replaced=[{day,sku:"3",expense_rub:80,gross_rub:95,adjustment_rub:-10,bonus_rub:-5}];
