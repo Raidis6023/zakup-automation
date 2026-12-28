@@ -660,7 +660,7 @@ export async function runHistoricalAdvertising(request:NextRequest){
       campaigns,period:task.day+".."+task.date_to,
       ...(scheduled?{report_id:uuid,report_from:task.day,report_to:task.date_to,
        reused_report:!!reused,report_wait_minutes:age.waitMinutes,report_requested_at:age.requestedAt,retryAt:new Date(Date.now()+delay).toISOString(),
-       diagnostic_code:"REPORT_NOT_READY",provider_http_status:200,provider_path:reused?"/api/client/statistics/externallist":"/api/client/statistics"}:{})});
+       diagnostic_code:"REPORT_NOT_READY",provider_http_status:200,provider_path:reused?"/api/client/statistics/externallist":cpo?"/api/client/statistic/products/generate":"/api/client/statistics"}:{})});
   }
   if(!task.report_uuid)throw new Error("Missing UUID for pending report");
   const terminalFailure=async(reason:string)=>{
@@ -709,12 +709,18 @@ export async function runHistoricalAdvertising(request:NextRequest){
     if(batch.length!==1||task.day!==task.date_to)throw Error("Invalid CPO window");
     let items:ReturnType<typeof orderSpend>;
     try{items=orderSpend(reportCsvFiles(archive,[task.campaign_id]).get(task.campaign_id)!);}
-    catch{return terminalFailure("CPO_INVALID_CSV");}
+    catch(error){return await terminalFailure(message(error).includes("отсутствуют SKU")?"CPO_HEADER":message(error).includes("без SKU")?"CPO_SKU":"CPO_INVALID_CSV");}
+    if(!items.length)return await terminalFailure("CPO_EMPTY");
+    const billed=await db.rpc("ozon_cpo_days",{p_from:task.day,p_to:task.day});
+    if(billed.error)throw billed.error;
+    if(!billed.data?.length||Math.round(Number(billed.data[0].billed)*100)!==
+       items.reduce((sum,r)=>sum+Math.round(r.expense*100),0))
+      return await terminalFailure("CPO_TOTAL_MISMATCH");
     const saved=await db.from("ozon_cpo_snapshots").upsert({
       account_key:"main",day:task.day,report_id:task.report_uuid,items
     },{onConflict:"account_key,day,report_id",ignoreDuplicates:true});
     if(saved.error)throw saved.error;
-    if(!items.length)return terminalFailure("CPO_EMPTY");
+
     await markTask(db,task.id,{status:"complete",rows_saved:items.length,metrics_ready:true,last_error:null});
     phase="report_saved";
     return json({ok:true,phase,batch_size:1,sku_day_rows:items.length,report_from:task.day,report_to:task.day});

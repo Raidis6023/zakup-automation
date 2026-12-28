@@ -194,7 +194,7 @@ export default function FinancierClient() {
   async function queueFinance(){
     setBusy(true);setError('');try{
       if(!from||!to||from>to)throw Error('Проверь даты периода');
-      await post({action:'queuePeriod',from,to});
+
       // Do not merely queue the missing days. A single daily cron may run
       // long after the user clicks. Import the missing pages immediately.
       const response=await fetch(API+'?'+new URLSearchParams({from,to}),{cache:'no-store'});
@@ -203,9 +203,10 @@ export default function FinancierClient() {
       rememberCoverage(report as FinanceReport);
       const missing=(report.missing_days??[]) as string[];
       if(missing.length===0){
-        await formReport();
+        if(await syncPeriod())await formReport();
         return;
       }
+      await post({action:'queuePeriod',from,to});
       setProgress('Загружаем недостающие дни Ozon: '+missing.join(', ')+'. Прогресс сохраняется.');
       const complete=await syncPeriod(missing);
       if(complete)await formReport();
@@ -277,10 +278,9 @@ export default function FinancierClient() {
     throw new Error("Не завершено сопоставление SKU: больше 100 пакетов.");
   }
   async function syncPeriod(missingOverride?:string[]):Promise<boolean> {
-    if (!data && !missingOverride) return false;
-    const forceRefresh = !missingOverride && data?.missing_days.length === 0;
-    if (forceRefresh && !await ask("Перезапустить", "Все дни загружены. Перезапустить финансовую синхронизацию за выбранный период?")) return false;
-    const days = missingOverride ?? (forceRefresh ? listDays(from, to) : (data?.missing_days ?? []));
+    const forceRefresh = !missingOverride;
+    if (forceRefresh && !await ask("Перезапустить", "Повторно запросить начисления Ozon за "+from+" — "+to+"? До проверки новых данных сохранится прежний расчёт.")) return false;
+    const days = missingOverride ?? listDays(from, to);
     setBusy(true); setError("");
     let completed = 0;
     let totalPages = 0;

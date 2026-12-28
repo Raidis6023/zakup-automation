@@ -65,6 +65,39 @@ async function main(){
  links.delete("2");
  assert.equal(report(await get(),orders).coverage.size,0);
  assert.deepEqual([...report(await get(),orders).split],[['A',-80]]);
+ const {orderSpend}=require("../lib/ozon/campaign-metrics");
+ assert.deepEqual(orderSpend("SKU;Расход за клик;Расход за заказ, ₽\n123456;100;156,00"),[{sku:"123456",expense:156}]);
+ assert.throws(()=>orderSpend("SKU;Расход за клик\n123456;200"));
+ const {sellerSlotOpen}=await import("../infra/scheduler/schedule.mjs");
+ for(const [path,start] of [["cron",640],["retry",640],["ads",670],["ads-retry-morning",670]]){
+   const when=m=>new Date(Date.UTC(2026,11,28,0,m-420));
+   assert.equal(sellerSlotOpen("/api/agents/ozon-finance-"+path,when(start-1)),false);
+   assert.equal(sellerSlotOpen("/api/agents/ozon-finance-"+path,when(start)),true);
+ }
+ await db.exec(`create table ozon_finance_page_jobs(day date,account_key text,run_id uuid,status text,lease_until timestamptz);
+ create table ozon_finance_ad_sku_sync_status(day date,account_key text,source text,expense_rub numeric);
+ insert into ozon_finance_page_jobs values ('2026-12-08','main',gen_random_uuid(),'running',now()+interval '1 minute');`);
+ await db.exec(sql("20261228110000_ozon_late_seller"));
+ await db.exec(`insert into ozon_finance_accruals(run_id,day,row_index,amount,type_id,unit_number,raw)
+ select j.run_id,j.day,a.row_index,a.amount,a.type_id,a.unit_number,a.raw from ozon_finance_page_jobs j
+ join ozon_finance_sync_days d using(day) join ozon_finance_accruals a on a.run_id=d.active_run_id where a.row_index<>1;`);
+ const publish="update ozon_finance_sync_days set active_run_id=(select run_id from ozon_finance_page_jobs),record_count=4 where day='2026-12-08'";
+ await assert.rejects(db.exec(publish),/previously confirmed/);
+ const add=id=>db.exec("insert into ozon_finance_accruals(run_id,day,row_index,amount,type_id,unit_number,raw) select run_id,day,1,-100.01,'41','41047414',jsonb_build_object('accrual_id',"+id+") from ozon_finance_page_jobs");
+ await add(2);
+ await assert.rejects(db.exec(publish),/duplicate/);
+ await db.exec("update ozon_finance_accruals set raw=jsonb_build_object('accrual_id',1) where row_index=1 and run_id=(select run_id from ozon_finance_page_jobs)");
+ const before=await get();
+ await db.exec(publish);
+ assert.deepEqual(await get(),before);
+ assert.equal(Number(await one("select billed from ozon_cpo_days('2026-12-08','2026-12-08')")),5);
+ await db.exec(`insert into ozon_finance_page_jobs select (now() at time zone 'Asia/Krasnoyarsk')::date-i,'main',gen_random_uuid(),'running',now()+interval '1 minute' from generate_series(1,6) i where (now() at time zone 'Asia/Krasnoyarsk')::date-i<>date '2026-12-08';
+ insert into ozon_finance_sync_days(day,active_run_id,record_count,synced_at)
+ select day,run_id,0,now()-interval '2 days' from ozon_finance_page_jobs where day<>'2026-12-08';
+ insert into ozon_finance_ad_sku_sync_status values ((now() at time zone 'Asia/Krasnoyarsk')::date-1,'main','cpc_sku_current',25);`);
+ assert.equal(await one("select count(*)::int from ozon_late_seller_days() where day<>date '2026-12-08'"),await one("select count(*)::int from ozon_finance_sync_days where day<>date '2026-12-08' and day>=(now() at time zone 'Asia/Krasnoyarsk')::date-4"));
+ await db.exec("update ozon_finance_sync_days set synced_at=now()");
+ assert.equal(await one("select count(*)::int from ozon_late_seller_days()"),0);
  console.log("PASS Seller campaign replay, old snapshot, credit, CPC/CPO, cent conservation and unknown SKU");
  }finally{await db.close()}
 }

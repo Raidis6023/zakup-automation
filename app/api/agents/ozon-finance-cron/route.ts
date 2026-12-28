@@ -87,13 +87,19 @@ async function executeSchedulerGet(request: NextRequest) {
       pending.push(...missing.map(day => ({day, restart: completed.has(day)})));
     }
   }
+  // Once per local day also revisit published days with delayed charges.
+  const due=await db.rpc("ozon_late_seller_days");
+  if(due.error)return reply({ok:false,phase:"seller_recheck",error:due.error.message},503);
+  for(const {day} of due.data??[]){
+    if(!pending.some(j=>j.day===day))pending.push({day,restart:true});
+  }
   async function coverageComplete(){
     const {data,error}=await db.from("ozon_finance_sync_days").select("day").eq("account_key","main").gte("day",windowFrom).lt("day",localToday);
     if(error)throw error;
     return new Set((data??[]).map(x=>x.day)).size===28;
   }
   if(!pending.length)return reply({ok:true,phase:"ledger_cache_idle",coverage_complete:await coverageComplete(),
-    note:"28-day window is planned at 05:00 KRAS; supporting APIs run independently."});
+    note:"Seller import starts at 10:40 KRAS; supporting APIs run independently."});
   const {data:published,error:publishedError}=await db.from("ozon_finance_sync_days")
     .select("day").eq("account_key","main").gte("day",windowFrom).lt("day",localToday);
   if(publishedError)return reply({ok:false,error:publishedError.message},503);

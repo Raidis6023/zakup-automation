@@ -84,6 +84,13 @@ export function marketWindow(path) {
   if (/^\/api\/(?:agents\/)?yandex(?:[-/])/.test(path)) return WINDOWS.yandex;
   throw new Error("No marketplace window for " + path);
 }
+// Includes retry aliases and v8 background recovery.
+export function sellerSlotOpen(path,date){
+  const route=workerKey(path);
+  const start=route==="/api/agents/ozon-finance-cron"?640:
+    route==="/api/agents/ozon-finance-ads"?670:0;
+  return localMinute(date)>=start;
+}
 export function localMinute(date) {
   return (date.getUTCHours()*60 + date.getUTCMinutes() + 420) % 1440;
 }

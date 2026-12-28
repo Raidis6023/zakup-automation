@@ -154,31 +154,32 @@ async function executeSchedulerGet(request:NextRequest){
   (process.env.CRON_SECRET&&supplied==='Bearer '+process.env.CRON_SECRET)||
   (process.env.OZON_AD_CRON_SECRET&&supplied==='Bearer '+process.env.OZON_AD_CRON_SECRET)));
  if(!authorized)return NextResponse.json({ok:false,error:'Unauthorized'},{status:401});
- // Seller can close CPC after the daily ledger lane has stopped. Resume only
- // already queued refreshes of published days, never start one on a report read.
+ // The ads lane also runs after the main finance stage has finished.
  if(process.env.CRON_SECRET && supplied==='Bearer '+process.env.CRON_SECRET &&
     request.headers.get("X-Panda-Scheduler-Engine")==="8"){
    try {
      const db=createAdminClient();
-     const {data:jobs,error}=await db.from('ozon_finance_page_jobs')
-       .select('day,run_id').eq('account_key','main').eq('status','running')
-       .in('day',['2026-12-22','2026-12-23']).is('lease_token',null).order('day');
-     if(error)throw error;
-     if(jobs?.length){
-       const {data:days,error:missing}=await db.from('ozon_finance_sync_days')
-         .select('day,active_run_id').eq('account_key','main').in('day',jobs.map(j=>j.day));
-       if(missing)throw missing;
+     const due=await db.rpc("ozon_late_seller_days");
+     if(due.error)throw due.error;
+     const dates=(due.data??[]).map((row:{day:string})=>row.day);
+     if(dates.length){
        const {POST}=await import('../ozon-finance-sync/route');
-       const started=Date.now();
-       for(const job of jobs){
-         if(!days?.some(d=>d.day===job.day&&d.active_run_id&&d.active_run_id!==job.run_id))continue;
-         for(let i=0;i<8&&Date.now()-started<18000;i++){
+       const start=Date.now();
+       for(const day of dates){
+         const job=await db.from("ozon_finance_page_jobs").select("status,updated_at")
+            .eq("account_key","main").eq("day",day).maybeSingle();
+         if(job.error)throw job.error;
+         if(job.data?.status==="failed"&&Date.parse(job.data.updated_at)>Date.now()-3600000)continue;
+         for(let i=0;i<10&&Date.now()-start<36000;i++){
            const response=await POST(new NextRequest(new URL('/api/agents/ozon-finance-sync',request.url),{
              method:'POST',headers:{authorization:supplied,'Content-Type':'application/json'},
-             body:JSON.stringify({day:job.day,restart:false})}));
-           if(!response.ok)break;
+             body:JSON.stringify({day,restart:i===0&&job.data?.status==="complete"})}));
            const progress=await response.json();
-           if(!progress.ok||progress.done||progress.reset_cursor||progress.busy)break;
+           if(!response.ok||!progress.ok){
+             console.warn("Ozon Seller reconciliation deferred",day,response.status);
+             break;
+           }
+           if(progress.done||progress.reset_cursor||progress.busy)break;
          }
        }
      }
