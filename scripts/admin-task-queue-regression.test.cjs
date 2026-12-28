@@ -40,7 +40,12 @@ const snapshot = {
 };
 const all = buildAdminWorkspaceTasks(snapshot);
 assert.equal(all.length, 2, "badge should count accepted and pending admin tasks");
-assert.deepEqual(all.map(x => x.action), ["finish", "take"]);
+assert.deepEqual(all.map(x => x.action), ["open", "take"]);
+assert.equal(buildMyWorkspaceTasks(snapshot)[0].action,"open");
+const personal = {...snapshot.tasks[0],created_by:snapshot.user_id};
+assert.equal(buildMyWorkspaceTasks({...snapshot,tasks:[personal]})[0].action,"finish");
+assert.equal(buildMyWorkspaceTasks({...snapshot,tasks:[{...personal,phase:"paused"}]})[0].action,"open");
+assert.equal(buildAdminActiveWorkspaceTasks(snapshot)[0].action,"open");
 assert.ok(all.every(x => x.assignee === "Администраторы"));
 assert.deepEqual(all.map(x => x.status), ["in_progress", "not_started"]);
 assert.equal(buildAdminActiveWorkspaceTasks(snapshot).length, 1);

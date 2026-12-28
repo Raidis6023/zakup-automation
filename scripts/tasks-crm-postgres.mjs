@@ -34,11 +34,13 @@ ${ids.map((x, i) => "insert into app_profiles values('" + x + "','Test','" + i +
 ${read("20261102_workspace_tasks_and_private_notes.sql").split("-- Explicitly")[0]}
 ${read("20261103024207_workspace_task_cancellation_realtime_notifications.sql").split("create index")[0]}
 ${read("20261110_workspace_admin_task_modes.sql").split("CREATE OR REPLACE FUNCTION public.workspace_tasks_snapshot_v2")[1].split("revoke all")[0].replace(/^/, "CREATE OR REPLACE FUNCTION public.workspace_tasks_snapshot_v2")};
-${read("20261110_workspace_admin_task_modes.sql").split("CREATE OR REPLACE FUNCTION public.workspace_task_action_v2")[0]};
+${read("20261110_workspace_admin_task_modes.sql").split("CREATE OR REPLACE FUNCTION public.workspace_tasks_snapshot_v2")[0].replace(/^\$function\$$/gm,"$function$;")}
+${read("20261111_shared_category_manager_task_access.sql")}
 insert into workspace_tasks(title,created_by,urgency,created_department,target_department,comment)values('old','${a}','urgent','analyst','ved',E'Срок · 21.12.2026\\nПример');
 `);
 await exec(read("20261217044305_panda_tasks_crm.sql"));
 await exec(read("20261228132000_completed_task_delete.sql"));
+await exec(read("20261228143000_task_author_review.sql"));
 let uid = a;
 const rpc = async (op, data = {}, mode = "work") => {
   await db.exec("set role authenticated;set test.actor='" + uid + "'");
@@ -86,6 +88,8 @@ try {
   await assert.rejects(rpc("due", { id, version: (await current()).updated_at }));
   await assert.rejects(rpc("take", { id, version: "2020-01-01" }));
   await change("take");
+  await assert.rejects(change("finish"),/на проверку/);
+  await assert.rejects(db.query("select public.workspace_task_action_v2('work','finish',$1)",[{id}]),/на проверку/);
   await change("pause");
   assert.equal((await rpc("home")).tasks.find((x) => x.id === id).phase, "paused");
   await assert.rejects(change("finish"));
@@ -96,6 +100,7 @@ try {
   await assert.rejects(change("return"));
   await change("return", { body: "redo" });
   uid = b;
+  await assert.rejects(change("finish"),/на проверку/);
   await change("comment", { body: "@Test 2", mentions: [c] });
   await change("checklist", { checklist: [{ title: "test", done: true }] });
   await change("review");
@@ -107,9 +112,27 @@ try {
   await rpc("reminders");
   await rpc("reminders");
   assert.ok((await rpc("activity", { id })).length > 7);
-  await rpc("create", { ...draft, target_department: "analyst", assignee_id: a, helpers: [] });
-  await rpc("create", { ...draft, target_department: "admin", assignee_id: null, helpers: [] });
+  const self = await rpc("create", { ...draft, target_department: "analyst", assignee_id: a, helpers: [],repeat_days:0 });
+  const selfTask = async () => (await rpc("snapshot")).tasks.find(x=>x.id===self.id);
+  await rpc("take",{id:self.id,version:(await selfTask()).updated_at});
+  await rpc("finish",{id:self.id,version:(await selfTask()).updated_at});
+  assert.equal((await selfTask()).status,"completed");
+  const shared = await rpc("create", { ...draft, target_department: "admin", assignee_id: null, helpers: [],repeat_days:0 });
   assert.ok((await rpc("snapshot", {}, "admin")).tasks.length);
+  await db.exec(`reset role; update app_user_access set admin_level='admin' where user_id='${b}'`);
+  const adminStep = async op => {
+    const task = (await rpc("snapshot", {}, "admin")).tasks.find(x=>x.id===shared.id);
+    return rpc(op, {id:shared.id,version:task.updated_at}, "admin");
+  };
+  uid=b;
+  await adminStep("take");
+  await assert.rejects(adminStep("finish"),/на проверку/);
+  uid=a;
+  await assert.rejects(adminStep("finish"),/на проверку/);
+  uid=b;
+  await adminStep("review");
+  uid=a;
+  await adminStep("accept");
   await rpc("cancel", { id: next.id, version: next.updated_at });
   const cancelled=(await rpc("snapshot")).tasks.find(x=>x.id===next.id);
   await assert.rejects(rpc("delete_completed",{id:next.id,version:cancelled.updated_at}),/постановщик/);

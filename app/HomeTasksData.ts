@@ -55,6 +55,12 @@ export function getUrgencyDotColor(urgency: TaskUrgency): TaskDotColor {
   return "yellow";
 }
 
+// Open the card for review or acceptance. Only a task the author personally
+// took can use the one-click finish operation, including in the shared inbox.
+function progressAction(task: WorkspaceTaskRecord, userId: string): TaskAction {
+  return task.created_by === userId && task.taken_by === userId && !task.phase ? "finish" : "open";
+}
+
 function toTaskItem(
   task: WorkspaceTaskRecord,
   accepted: boolean,
@@ -68,7 +74,7 @@ function toTaskItem(
       ? "Администраторы"
       : task.assignee_name || (accepted ? "Исполнитель" : "Ожидает исполнителя"),
     dotColor: accepted ? getUrgencyDotColor(task.urgency) : "gray",
-    action: action === "finish" && task.phase ? "open" : action,
+    action,
     status: task.status,
     isAdminTask: task.target_department === "admin",
   };
@@ -98,7 +104,7 @@ export function buildMyWorkspaceTasks(
         || task.assignee_id === snapshot.user_id
       )
     )
-    .map(task => toTaskItem(task, true, "finish"));
+    .map(task => toTaskItem(task, true, progressAction(task, snapshot.user_id)));
 }
 
 export function buildUnacceptedWorkspaceTasks(
@@ -157,7 +163,7 @@ export function buildAdminActiveWorkspaceTasks(snapshot: WorkspaceTaskSnapshot |
   if (!snapshot?.is_admin) return [];
   return (snapshot.admin_tasks ?? [])
     .filter(task => task.target_department === "admin" && task.status === "in_progress")
-    .map(task => toTaskItem(task, true, "finish"));
+    .map(task => toTaskItem(task, true, progressAction(task, snapshot.user_id)));
 }
 
 
@@ -172,6 +178,6 @@ export function buildAdminWorkspaceTasks(
     .map(task => toTaskItem(
       task,
       task.status === "in_progress",
-      task.status === "in_progress" ? "finish" : "take"
+      task.status === "in_progress" ? progressAction(task, snapshot.user_id) : "take"
     ));
 }

@@ -126,9 +126,9 @@ export function moves(t: Task, c: Context): Partial<Record<Stage, Op>> {
     m.in_progress = "take";
   if (performer(t, c)) {
     if (stage(t) === "in_progress") {
-      m.review = "review";
+      if (t.created_by === c.user_id && t.taken_by === c.user_id) m.completed = "finish";
+      else m.review = "review";
       m.paused = "pause";
-      m.completed = "finish";
     }
     if (t.phase === "paused") m.in_progress = "resume";
   }
