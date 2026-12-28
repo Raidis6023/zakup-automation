@@ -19,7 +19,7 @@ async function readHistoryProgress(db:ReturnType<typeof createAdminClient>,day:s
  const job=await db.from('ozon_finance_ad_sync_jobs').select('id').eq('account_key','main').eq('date_from',day).eq('date_to',day).maybeSingle();
  if(job.error)throw job.error;
  if(job.data){
-  const count=()=>db.from('ozon_finance_ad_campaign_tasks').select('id',{count:'exact',head:true}).eq('job_id',job.data!.id);
+  const count=()=>db.from('ozon_finance_ad_campaign_tasks').select('id',{count:'exact',head:true}).eq('job_id',job.data!.id).neq('status','archived');
   const [total,confirmed,failed,latest]=await Promise.all([
    count(),count().eq('status','complete').eq('metrics_ready',true),count().eq('status','failed'),
    db.from('ozon_finance_ad_campaign_tasks').select('updated_at').eq('job_id',job.data.id)

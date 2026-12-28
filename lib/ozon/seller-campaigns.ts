@@ -38,6 +38,10 @@ export function settleSeller(data:SellerCampaigns,daily:Daily[],links:ReadonlyMa
    const order=c.type_id==="54";
    // The CPO export contains SKU totals for the day, not per-campaign weights.
    const rows=order?orders.find(o=>o.day===c.day)?.rows:c.items;
+   // Do not scale a partial or out-of-date CPO report to the invoice.
+   if(order&&rows&&rows.reduce((n,x)=>n+Math.round(x.expense*100),0)!==-c.cents){
+     coverage.delete(c.day);continue;
+   }
    if(!data.days.includes(c.day)||!c.valid||!/^\d{4,20}$/.test(c.campaign??"")||
      balances.get(c.day+":"+c.type_id)!==0||!rows?.length||
      (order&&data.charges.some(x=>x!==c&&x.day===c.day&&x.type_id==="54"&&x.cents!==0))){

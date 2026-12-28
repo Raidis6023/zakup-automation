@@ -276,19 +276,22 @@ async function verifyExpenseRetry(){
  };
  const run=()=>build(api,Error,productCampaignReportIds,readJobWait,jobWait)(db,job,"fixture",true);
  const first=await run();
- assert.equal(readJobWait(job.last_error),first);assert.equal(paths.length,1);
+ assert.equal(readJobWait(job.last_error),first);assert.equal(paths.length,0);
  assert.equal(queued.length,0);
  const second=await run();
  assert(Date.parse(second)>Date.parse(first));assert.equal(queued.length,0);
  ready=true;
- assert.equal(await run(),36);assert.equal(queued.length,36);assert.equal(queued[35].campaign_id,"10999");
- assert.equal(paths.filter(x=>x.includes("expense/json")).length,3);
+ assert.equal(typeof await run(),"string");assert.equal(queued.length,0);
+ assert.equal(paths.length,0,"mixed Performance IDs cannot create historical CPC jobs");
  seller.days=[scopedDay];
  seller.charges=["41047414","23018681"].map((campaign,i)=>({campaign,valid:true,cents:-100,type_id:"41",items:i?[{sku:"123"}]:[]}));
  const before=paths.length;
  assert.equal(await run(),1);
  assert.equal(queued.at(-1).campaign_id,"41047414");
  assert.equal(paths.length,before,"published Seller IDs bypass catalog discovery");
+ seller.charges.push({campaign:"8814954",type_id:"54",valid:true,cents:-46000,items:[]});
+ assert.equal(await run(),2);
+ assert.deepEqual(queued.slice(-2).map(x=>x.campaign_id),["41047414","CPO_SELECTED"]);
 }
 verifyExpenseRetry().catch(error=>{console.error(error);process.exitCode=1;});
 async function verifyDiscovery(){
@@ -351,7 +354,7 @@ function ozRouteFixture({dailyRow=statusRow,dailyResult={ok:false,day:ozDay,stat
  let dailyCalls=0,historicalCalls=0,plans=0;
  const queries=[];
  const db={from(table){
-  let filters={},fields="",count=false;const q={select(v,opts){fields=v;count=opts?.count==="exact";return q;},eq(k,v){filters[k]=v;return q;},gte(){return q;},lte(){return q;},order(){return q;},limit(){return q;},
+  let filters={},fields="",count=false;const q={select(v,opts){fields=v;count=opts?.count==="exact";return q;},eq(k,v){filters[k]=v;return q;},neq(k,v){assert.equal(v,"archived");return q;},gte(){return q;},lte(){return q;},order(){return q;},limit(){return q;},
    maybeSingle:async()=>{
     queries.push({table,fields,filters:{...filters}});
     if(table==="ozon_finance_ad_sku_sync_status"){assert.equal(filters.day,ozDay);assert.equal(filters.source,"cpc_sku_current");return {data:dailyRow,error:null};}
@@ -431,7 +434,7 @@ async function verifyLiveOzonPolling(){
   const job={id:5,date_from:ozDay,date_to:ozDay,status:"running",last_error:null};
   const db={from(table){
    let fields="",action="read",patch=null,filters={},count=false,single=false;
-   const q={select(v,opts){fields=v;count=opts?.count==="exact";return q;},eq(k,v){filters[k]=v;return q;},gte(){return q;},lte(){return q;},in(){return q;},order(){return q;},limit(){return q;},or(){return q;},
+   const q={select(v,opts){fields=v;count=opts?.count==="exact";return q;},eq(k,v){filters[k]=v;return q;},neq(k,v){assert.equal(v,"archived");return q;},gte(){return q;},lte(){return q;},in(){return q;},order(){return q;},limit(){return q;},or(){return q;},
     update(v){action="update";patch=v;return q;},maybeSingle(){single=true;return q;},
     then(resolve,reject){
      const result=(()=>{
