@@ -1,3 +1,4 @@
+import {refreshOzonTypes} from "@/lib/server/ozon-type-refresh";
 import { finance,scopeFor } from "@/lib/workspace/policy";
 import { reserveSellerSlot,noteSellerLimit,OzonRateLimited } from "@/lib/server/ozon-seller-limits";
 import { getOzonCredentials } from "../../../../lib/integrations/secrets";
@@ -254,6 +255,7 @@ async function syncPage(db: AdminDB, day: string, restart: boolean) {
       .eq("run_id", job.run_id).eq("lease_token", leaseToken)
       .eq("pages_completed", job.pages_completed).select("*").maybeSingle();
     if (updateError) throw updateError;
+    if(completed&&updated)await refreshOzonTypes(db,day);
     if (!updated) throw new Error("Страница сохранена, но контрольная запись устарела. Повторите запрос.");
     // Retain prior generations for reconciliation. Only active_run_id is booked.
     return result({

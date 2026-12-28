@@ -289,6 +289,12 @@ export function advertisingRetryManaged(route,body,state,now){
 // WB's explicitly managed empty response does not touch the actual
 // stage deadline or the provider's durable rate/campaign guards.
 export function restoreAdvertisingStage(route,stage){
+ // Resume once for journals completed before the independent CPC review existed.
+ if(route===advertisingRoutes[0]&&stage.state==="complete"&&!stage.warning&&!stage.cpcReviewVersion&&
+    stage.attempts>0&&Number.isFinite(Date.parse(stage.updatedAt))){
+   stage.state="pending";
+   stage.cpcReviewVersion=1;
+ }
  // Recheck legacy history waits after a restart. The worker enforces its
  // own lease, provider deadlines and per-task delays before any external call.
  if(route===advertisingRoutes[0]&&stage.retryScope==="history"&&

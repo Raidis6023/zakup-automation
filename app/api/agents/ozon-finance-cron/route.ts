@@ -1,3 +1,4 @@
+import {refreshOzonTypes} from "@/lib/server/ozon-type-refresh";
 import { financeDayShift, recoveryStart, earlierRecoveryEnd, financeDays } from "@/lib/server/november-finance-recovery";
 import { getOzonCredentials } from "../../../../lib/integrations/secrets";
 import { NextRequest, NextResponse } from "next/server";
@@ -33,32 +34,7 @@ async function executeSchedulerGet(request: NextRequest) {
     return reply({ok:false,phase:"planning",error:reason,http_status:plan.status},503);
   }
   const db=createAdminClient();
-  // Keep the descriptions of ALL Ozon charge types in the local dictionary.
-  // Refresh at most when empty; the report itself never calls Ozon.
-  const { count:typesCount }=await db.from("ozon_finance_types")
-    .select("type_id",{head:true,count:"exact"});
-  if(!typesCount) {
-    try {
-      const tr=await fetch("https://api-seller.ozon.ru/v1/finance/accrual/types",{
-        method:"POST",cache:"no-store",headers:{
-          "Client-Id":client,"Api-Key":key,"Content-Type":"application/json"
-        },body:"{}",signal:AbortSignal.timeout(17000)
-      });
-      if(tr.ok) {
-        const parsed=await tr.json() as {accrual_types?:Array<{
-          id:number|string;name?:string;description?:string
-        }>};
-        const values=(parsed.accrual_types??[]).filter(x=>x.id!=null)
-          .map(x=>({type_id:String(x.id),name:x.name||"",
-            description:x.description||x.name||""}));
-        if(values.length)await db.from("ozon_finance_types")
-          .upsert(values,{onConflict:"type_id"});
-      } else {
-        console.warn("Ozon finance type dictionary: HTTP",tr.status);
-      }
-    }catch(error){console.warn("Ozon finance type dictionary unavailable",
-      error instanceof Error?error.message:"Unknown error")}
-  }
+  await refreshOzonTypes(db);
   // The daily 05:00 KRAS plan includes local YESTERDAY even when UTC
   // is still on that same calendar date. Do not postpone that day until 07:00.
   const localToday=new Date(Date.now()+7*3600000).toISOString().slice(0,10);

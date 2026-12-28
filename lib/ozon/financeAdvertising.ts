@@ -10,7 +10,7 @@
  * and are intentionally reported as a classification rather than a financial
  * source. Unknown expense types remain inside total ledger.
  */
-const OZON_ADVERTISING_TYPES = new Set<string>(); // Type IDs require reconciliation with Ozon's live dictionary.
+const OZON_ADVERTISING_TYPES = new Set<string>(["41","54"]);
 
 export type AdvertisingClassification = {
   isAdvertising: boolean;

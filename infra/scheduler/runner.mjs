@@ -246,6 +246,7 @@ async function callJob(job, key, attemptKey, background=false) {
     else if(background&&outcome.state==="complete")Object.assign(before,{state:"complete",detail:outcome.detail});
     else updateStage(job,outcome.state,outcome.detail);
     const stage = report.stages[workerKey(job.path)];
+    if(route==="/api/agents/ozon-finance-ads"&&outcome.state==="complete")stage.cpcReviewVersion=1;
     const facts=diagnosticFacts(body);
     // Use saved campaign completion time, never heartbeat time or UUID age.
     const progress=body?.history_progress??body?.advertising;

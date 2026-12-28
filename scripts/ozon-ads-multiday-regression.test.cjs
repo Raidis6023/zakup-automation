@@ -37,3 +37,11 @@ assert.equal(point([known,unknown]).partialProfit,true);
 assert.equal(point([unknown]).v.profit,null);
 assert.equal(point([known,unknown],[day]).v.profit,null);
 assert.equal(point([known]).v.profit,90);
+
+const corrected='SKU;Расход, ₽;Корректировка бюджета;Списано бонусов;К оплате';
+const single=text=>parse(text,'2026-12-03','2026-12-03');
+const item=single(corrected+'\n123456;100;−5;10;85\nИтого;100;;;')[0];
+assert.deepEqual([item.gross,item.adjustment,item.bonus,item.expense,item.balanced],[100,-5,-10,85,true]);
+assert.equal(single(corrected+'\n123456;100;-5;10;')[0].expense,85);
+assert.throws(()=>single(corrected+'\n123456;100;-5;10;\nИтого;125;;;'),/total mismatch/);
+assert.throws(()=>single(corrected+'\n;100;-5;10;'),/Non-SKU/);
