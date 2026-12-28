@@ -293,3 +293,101 @@ test("earlier missing SKU is repaired without resetting other campaigns or bypas
  assert.deepEqual((await pick()).repair,[]);
  assert.deepEqual(cp.progress.deferred,[2]);
 });
+
+// Exactly the rolling 28-day path, with paid controls and background probes.
+function sparseFixture(day,patch={}){
+ const ids=Array.from({length:15},(_,i)=>101+i);
+ const f=harness([1,2,...ids],[day]);
+ const e=stalled(day,ids);
+ Object.assign(e.progress,{ids:[1,2,...ids],next:17,stats:{1:15,2:15},rows_saved:2,priority_ids:[1,2],
+  ledger_check:{at:stamp,accepted:2,rejected:0,reason:"OK"},
+  ledger:{charges:{1:{events:1,amount:15},2:{events:1,amount:15}},events:2,total:30},
+  period_probes:Object.fromEntries(ids.map(id=>[id,{at:stamp,solo:true,version:"v4",reason:"empty",http:200}])),...patch});
+ f.state.set(e.key,asState(e));
+ const stored=[1,2].map(campaign_id=>({campaign_id,snapshot_day:day,nm_id:77,spend:15,views:12,clicks:2}));
+ const from=f.db.from.bind(f.db);
+ f.db.from=table=>table!=="wb_finance_ad_daily"?from(table):{
+   select(){return this},gte(){return this},lte(){return this},in(){return this},order(){return this},
+   range(){return {data:stored}}
+ };
+ const stats=()=>[row(day,1),row(day,2)];
+ return {...f,e,stored,stats,progress:()=>JSON.parse(f.state.get(e.key).last_message)};
+}
+
+test("28 WB days: recheck sparse fullstats against persisted paid controls without fabricating SKU rows",async()=>{
+ let published=0;
+ for(const day of days){
+   const f=sparseFixture(day),calls=[];
+   const otherDay=day===first?last:first;
+   const reply=await f.run(async plan=>{
+     calls.push([plan.from,plan.to,plan.ids.length]);
+     const rows=f.stats();
+     if(plan.from!==plan.to)rows.push(row(otherDay,104));
+     return {httpStatus:200,body:{rows}};
+   });
+   assert.deepEqual(calls,[[first,last,17],[day,day,17]]);
+   const p=f.progress();
+   assert.equal(reply.rows_saved,0);
+   assert.equal(reply.history_confirmed,15);
+   assert.equal(Object.keys(p.sparse_reports).length,15);
+   assert.deepEqual(p.stats,{1:15,2:15});
+   assert.deepEqual(p.deferred,[]);
+   assert.equal(nextHistoryDay([{progress:p}],now+60000),day);
+   const totals=new Map([[1,15],[2,15]]);
+   const bad=unverifiedCampaigns(p.ids,p.excluded,p.ledger,p.stats,totals);
+   if(!bad.length&&!p.deferred.length)published++;
+   assert.deepEqual(unverifiedCampaigns(p.ids,p.excluded,p.ledger,p.stats,new Map([...totals,[104,0]])),[104]);
+   p.ledger.charges[105]={events:1,amount:1};
+   assert.deepEqual(unverifiedCampaigns(p.ids,p.excluded,p.ledger,p.stats,totals),[105]);
+ }
+ assert.equal(published,28);
+});
+
+test("WB: no coverage on blank, duplicate, truncated, disputed, throttled or contradictory control export",async()=>{
+ for(const failure of ["blank","duplicate","truncated","cost","stored","window","http","orders","control","malformed","missingDay","storedSku","storedSpend","unsupportedDay"]){
+   const f=sparseFixture(last);
+   if(failure==="stored")f.stored.push({campaign_id:101,snapshot_day:last,nm_id:55,spend:0});
+   if(failure==="missingDay")f.stored.push({campaign_id:101,snapshot_day:first,nm_id:55,spend:0});
+   if(failure==="control")f.stored[0].views++;
+   if(failure==="storedSku"||failure==="storedSpend")f.stored.push({
+     campaign_id:101,snapshot_day:first,nm_id:failure==="storedSku"?55:77,spend:failure==="storedSku"?15:16
+   });
+   await f.run(async plan=>{
+     let rows=f.stats();
+     if(plan.from===plan.to&&failure==="unsupportedDay")throw Object.assign(Error("unsupported"),{httpStatus:422});
+     if(plan.from!==plan.to){
+       if(failure==="storedSku"||failure==="storedSpend")rows.push(row(first,101));
+       if(failure==="blank")rows=[];
+       if(failure==="duplicate")rows.push(row(last,2));
+       if(failure==="truncated")rows.pop();
+       if(failure==="cost")rows[1].sum++;
+       if(failure==="window")rows.push(row(last,101));
+       if(failure==="orders")rows.push({...row(last,101,0),conversionType:"associated"});
+       if(failure==="http")return {httpStatus:204};
+       if(failure==="malformed")return {httpStatus:200,body:{rows},invalid:true};
+     }
+     return {httpStatus:200,body:{rows}};
+   });
+   assert.ok(f.progress().deferred.includes(101),failure);
+   assert.equal(f.progress().stats[101],undefined);
+ }
+ const f=sparseFixture(last);
+ f.setGuard({next_allowed_at:new Date(now+3600000).toISOString(),last_http_status:429});
+ assert.equal((await f.run()).provider_http_status,429);
+ assert.equal(f.calls(),0);
+ assert.equal(f.progress().deferred.length,15);
+});
+
+test("WB: retain a real attributed order without spend and block stale or disputed billing",async()=>{
+ const f=sparseFixture(last);
+ const r=await f.run(async()=>({httpStatus:200,body:{rows:[...f.stats(),{...row(last,101,0),conversionType:"associated"}]}}));
+ assert.equal(r.rows_saved,1);
+ assert.equal(f.progress().stats[101],0);
+ assert.ok(!f.progress().excluded.includes(101));
+ for(const patch of [{ledger_at:new Date(now-3600001).toISOString()},{ledger_hints:[101]},
+    {ledger_check:{reason:"DAY_MISMATCH",rejected:1}},{priority_ids:[101]}]){
+   const broken=sparseFixture(last,patch);
+   await broken.run(async()=>({httpStatus:200,body:{rows:broken.stats()}}));
+   assert.ok(broken.progress().deferred.includes(101));
+ }
+});

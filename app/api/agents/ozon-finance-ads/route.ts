@@ -109,11 +109,12 @@ async function executeAdvance(request:NextRequest,manual=false){
  let coverageComplete=false,historyMissing=28,yesterdayHistory=false,missingDates:string[]=[];
  if(!manual){
   const from=new Date(Date.parse(yesterday+'T00:00:00Z')-27*86400000).toISOString().slice(0,10);
-  const {data,error}=await createAdminClient().from('ozon_seller_ad_coverage').select('day').eq('account_key','main').gte('day',from).lte('day',yesterday);
+  const {data,error}=await createAdminClient().from('ozon_verified_ad_days').select('day').eq('account_key','main').gte('day',from).lte('day',yesterday);
   if(error)throw error;
   const days=new Set((data??[]).map(x=>x.day));
   missingDates=Array.from({length:28},(_,i)=>new Date(Date.parse(from+'T00:00:00Z')+i*86400000).toISOString().slice(0,10)).filter(day=>!days.has(day));
-  for(const day of gaps)if(!missingDates.includes(day))missingDates.push(day);
+  // An older backfill must not inflate the rolling 28-day counter.
+  for(const day of gaps)if(day>=from&&day<=yesterday&&!missingDates.includes(day))missingDates.push(day);
   missingDates.sort();
   historyMissing=missingDates.length;coverageComplete=historyMissing===0;yesterdayHistory=days.has(yesterday)&&!gaps.includes(yesterday);
  }
@@ -139,7 +140,7 @@ async function executeAdvance(request:NextRequest,manual=false){
  const warning=accepted&&historyMissing>0?{kind:"OZON_ADVERTISING_PARTIAL",report_day:yesterday,daily_coverage:"cpc_verified",
   cpc_rows:dailyEvidence!.rows_saved,...(historyProgress??{})}:null;
  // The warning is about operational completion, not the Seller P&L or
- // ozon_finance_ad_coverage. Keep the historical worker and its lease alive.
+ // ozon_verified_ad_days. Keep the historical worker and its lease alive.
  return NextResponse.json({...last,reports_processed:processed,coverage_complete:coverageComplete,
   ...(v8?{ozon_daily_confirmation:dailyConfirmed?dailyEvidence:{day:yesterday,state:"incomplete"},ozon_daily_accepted:accepted,
     warning_reports:warning?historyMissing:0,report_warning:warning,history_progress:historyProgress}:{}),

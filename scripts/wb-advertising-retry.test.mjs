@@ -66,7 +66,7 @@ function workerFixture(ids, replies, accountType=3, listingReply, metadataReply,
     assert.ok(['/adv/v3/fullstats','/api/advert/v4/fullstats'].includes(url.pathname));
     const requested=url.searchParams.get(url.pathname.includes('/v4/')?'advertIds':'ids').split(',').map(Number);
     calls.push({ids:requested,at:now,path:url.pathname});
-    return replies(requested,calls.length);
+    return replies(requested,calls.length,url);
   };
   class Clock extends Date{
     constructor(...args){super(...(args.length?args:[now]))}
@@ -705,4 +705,46 @@ test('scheduler verifies 28 stalled dates with a sparse campaign report and pres
  assert.equal(f.sku.filter(r=>r.spend===18).length,28);
  assert.equal(f.sku.filter(r=>r.orders===1&&r.snapshot_day===from).length,15);
  assert.equal(f.sku.length,43);
+});
+
+test('scheduler publishes 28 independent WB days after controlled reports for 15 missing campaigns',async()=>{
+ const dates=Array.from({length:28},(_,i)=>new Date(Date.parse(from)+86400000*i).toISOString().slice(0,10));
+ const key=d=>recovery.advertisingWindowKey(d,d);
+ const stamp=new Date(start).toISOString(),cool=start+6*3600000;
+ const pending=Array.from({length:15},(_,i)=>200+i),ids=[123,124,...pending];
+ const f=workerFixture(ids,(batch,call,url)=>{
+   const a=url.searchParams.get('beginDate'),b=url.searchParams.get('endDate');
+   assert.equal(url.pathname,'/api/advert/v4/fullstats');
+   return Response.json({rows:dates.filter(d=>d>=a&&d<=b).flatMap(date=>
+     [123,124].map(advertId=>({advertId,date,nmId:77,placement:'search',conversionType:'direct',currency:'RUB',
+       views:12,clicks:2,sum:15,orders:1,atbs:1,shks:1,sumPrice:90})))});
+ },3,undefined,undefined,url=>Response.json([123,124].map(advertId=>({
+    updNum:advertId,advertId,updTime:url.searchParams.get('to')+'T13:00:00+03:00',updSum:15
+ }))));
+ for(const d of dates){
+  const ledger={events:2,total:30,charges:{123:{events:1,amount:15},124:{events:1,amount:15}}};
+  const stats={123:15,124:15};
+  f.records.set(key(d),{stage:'partial',updated_at:stamp,last_message:JSON.stringify({
+   from:d,to:d,ids,stats,next:ids.length,deferred:pending,excluded:[],ledger_at:stamp,ledger,
+   lifecycle_checked_at:stamp,priority_ids:[123,124],attempts:Object.fromEntries(pending.map(id=>[id,6])),
+   period_probes:Object.fromEntries(pending.map(id=>[id,{at:stamp,solo:true,version:'v4',reason:'empty',http:200}])),
+   ledger_check:{at:stamp,reason:"OK",accepted:2,rejected:0},rows_saved:2,
+   billing_scope:recovery.advertisingBillingScope(ledger,stats,ids,pending,[],ids.length),
+   retry_after_by_campaign:Object.fromEntries(pending.map(id=>[id,cool])),retryAt:new Date(cool).toISOString()
+  })});
+  for(const campaign_id of [123,124])f.sku.push({snapshot_day:d,campaign_id,nm_id:77,views:12,clicks:2,spend:15});
+ }
+ for(let i=0;i<64&&f.snapshots.length<28;i++){
+  f.advanceTo(start+i*60000);
+  await f.schedule();
+ }
+ assert.equal(f.calls.length,56);
+ assert.equal(new Set(f.snapshots.map(s=>s.snapshot_day)).size,28);
+ assert.equal(f.sku.length,56);
+ for(const d of dates){
+   const state=JSON.parse(f.records.get(key(d)).last_message);
+   assert.equal(Object.keys(state.sparse_reports).length,15);
+   assert.deepEqual(state.stats,{123:15,124:15});
+   assert.deepEqual(state.scope,{requested:17,confirmed:2,excluded:15,pending:0});
+ }
 });

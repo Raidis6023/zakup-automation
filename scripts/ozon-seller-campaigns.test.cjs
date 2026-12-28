@@ -190,14 +190,53 @@ async function main(){
    await db.exec("update ozon_finance_ad_campaign_tasks set status='requested',report_uuid='"+uuid+"',updated_at=clock_timestamp() where id="+id);
    return (await db.query("select ozon_publish_cpc($1,$2) n",[uuid,JSON.stringify([{id,campaign:'23018681',headers:['SKU','Расход'],rows}])])).rows[0].n;
  };
+ const verified=sql("20261228234000_ozon_verified_ad_days");
+ await db.exec(verified);
+ await db.exec(verified);
+ const checkStatus=()=>one("select status from ozon_finance_ad_campaign_tasks where id="+id);
+ // A ready Seller allocation and a historical refresh are separate facts.
+ await db.exec(`insert into ozon_finance_page_jobs
+   select d,'main',gen_random_uuid(),'running',now()+interval '1 minute' from generate_series(date '2027-01-01',date '2027-01-28',interval '1 day') d;
+   insert into ozon_finance_accruals(run_id,day,row_index,amount,type_id,unit_number,raw)
+   select run_id,day,1,-50,'41','100011','{}' from ozon_finance_page_jobs where day>='2027-01-01';
+   insert into ozon_finance_sync_days(day,active_run_id,record_count)
+   select day,run_id,1 from ozon_finance_page_jobs where day>='2027-01-01';
+   insert into ozon_finance_ad_sku_daily(day,campaign_id,sku,expense_rub)
+   select day,'100011','100012',50 from ozon_finance_page_jobs where day>='2027-01-01';
+   insert into ozon_finance_ad_sync_jobs(account_key,date_from,date_to,status)
+     values ('main','2027-01-22','2027-01-27','running');
+   insert into ozon_finance_ad_campaign_tasks(job_id,campaign_id,day,date_to,status,metrics_ready)
+     select id,'100011','2027-01-22','2027-01-27','failed',false from ozon_finance_ad_sync_jobs where date_from='2027-01-22';`);
+ const counted=()=>one("select count(*)::int from ozon_verified_ad_days where day between '2027-01-01' and '2027-01-28'");
+ assert.equal(await counted(),22);
+ await db.exec("update ozon_finance_ad_campaign_tasks set status='complete' where campaign_id='100011'");
+ assert.equal(await counted(),22);
+ await db.exec("update ozon_finance_ad_campaign_tasks set metrics_ready=true where campaign_id='100011'");
+ assert.equal(await counted(),28);
+ await db.exec("update ozon_finance_ad_campaign_tasks set status='requested' where campaign_id='100011'");
+ assert.equal(await counted(),22);
+ await db.exec("update ozon_finance_ad_sync_jobs set status='complete' where date_from='2027-01-22'");
+ await db.exec(verified);
+ assert.equal(await one("select status from ozon_finance_ad_sync_jobs where date_from='2027-01-22'"),"running");
+ assert.equal(await one("select status from ozon_finance_ad_campaign_tasks where campaign_id='100011'"),"requested");
  const beforeMoney=await one("select sum(amount) from ozon_finance_accruals");
  assert.equal(await submit("original-csv",[{day,sku:"3",expense_rub:80,control:{total:81,match:false}}]),1);
  assert.equal(await one("select reason from ozon_cpc_versions where report_id='original-csv'"),"CSV_TOTAL");
  assert.equal(await one("select net::int from ozon_cpc_comparison where campaign='23018681'"),79);
+ assert.equal(await checkStatus(),"failed","held CSV must not confirm an outstanding review");
+ assert.ok((await one("select last_error from ozon_finance_ad_campaign_tasks where id="+id)).includes("CSV_TOTAL"));
+ // Emulate the legacy publisher marking a withheld version as reviewed.
+ await db.exec("update ozon_cpc_review set reviewed_at=now(),report_id='original-csv' where campaign='23018681';"+
+   "update ozon_finance_ad_campaign_tasks set status='complete',metrics_ready=true,report_uuid='original-csv' where id="+id);
+ await db.exec(verified);
+ assert.equal(await checkStatus(),"pending");
+ assert.equal(await one("select reviewed_at from ozon_cpc_review where campaign='23018681'"),null);
  assert.equal(await submit("partial",[{day,sku:"3",expense_rub:25}]),1);
  assert.equal(await one("select net::int from ozon_cpc_comparison where campaign='23018681'"),79);
  const replaced=[{day,sku:"3",expense_rub:80,gross_rub:95,adjustment_rub:-10,bonus_rub:-5}];
  assert.equal(await submit("balanced",replaced),0);
+ assert.equal(await checkStatus(),"complete");
+ assert.equal(await one("select report_id from ozon_cpc_review where campaign='23018681'"),"balanced");
  await db.exec("insert into ozon_finance_ad_sku_daily(day,sku,campaign_id,expense_rub,metrics_version) values ('2026-12-08','4','23018681',38,2)");
  assert.equal(await one("select net::int from ozon_cpc_comparison where campaign='23018681'"),80);
  assert.equal(await one("select missing_skus[1] from ozon_cpc_versions where report_id='balanced'"),"1");

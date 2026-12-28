@@ -71,7 +71,8 @@ export async function advertisingHealth(day:string){
      return [{id,version:probe.version==="v4"?"v4":"v3",reason:probeLabels[probe.reason],http:size(probe.http),solo:probe.solo===true,
       days:size(probe.days),from:String(probe.from),to:String(probe.to)}];
     });
-    return [{day:String(p.from),batch,outstanding,probes,excluded:skip.size,complete:row.stage==="complete",
+    const sparse=ids.filter(id=>skip.has(id)&&p.sparse_reports?.[id]?.day===p.from);
+    return [{day:String(p.from),batch,outstanding,probes,sparse,excluded:skip.size-sparse.length,complete:row.stage==="complete",
      conflict:p.missing_reason==="SKU_RECONCILIATION",confirmed:size(p.scope?.confirmed),total:size(p.ids?.length),
      pending:size(p.priority_scope?.priority_pending),background:size(p.priority_scope?.background_pending),
      ledger:ledgerDescription(d,!!verified),http:size(d?.http),rejected:size(d?.rejected),

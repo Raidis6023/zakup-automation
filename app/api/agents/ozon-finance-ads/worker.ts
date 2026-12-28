@@ -493,7 +493,7 @@ export async function runHistoricalAdvertising(request:NextRequest){
    .eq("account_key","main").gte("day",selected.date_from).lte("day",selected.date_to);
   if(covered.error)throw covered.error;
   const requiredDays=(Date.parse(selected.date_to)-Date.parse(selected.date_from))/86400000+1;
-  const pendingMetrics=await db.from("ozon_finance_ad_campaign_tasks").select('id',{head:true,count:'exact'}).eq('job_id',selected.id).neq('status','archived').eq('metrics_ready',false);
+  const pendingMetrics=await db.from("ozon_finance_ad_campaign_tasks").select('id',{head:true,count:'exact'}).eq('job_id',selected.id).neq('status','archived').or('status.neq.complete,metrics_ready.eq.false');
   if(pendingMetrics.error)throw pendingMetrics.error;
   const taskCheck=await db.from('ozon_finance_ad_campaign_tasks').select('id',{head:true,count:'exact'}).eq('job_id',selected.id);if(taskCheck.error)throw taskCheck.error;
   // Coverage verified by a completed multi-day job also satisfies an older

@@ -7,7 +7,7 @@ import {shiftDay} from "@/app/admin/scheduler/model.mjs";
 type Spec={route:string;label:string;table:string;column:string;days:number;account?:boolean;from?:string;to?:string;kind?:boolean;sku?:boolean};
 const specs:Spec[]=[
   {route:"/api/agents/ozon-finance-cron",label:"Финансовые дни",table:"ozon_finance_sync_days",column:"day",days:28,account:true},
-  {route:"/api/agents/ozon-finance-ads",label:"Реклама: покрытие отчётов",table:"ozon_finance_ad_coverage",column:"day",days:28,account:true},
+  {route:"/api/agents/ozon-finance-ads",label:"Реклама: покрытие отчётов",table:"ozon_verified_ad_days",column:"day",days:28,account:true},
   {route:"/api/agents/ozon-finance-ads",label:"CPC по SKU за сутки",table:"ozon_finance_ad_sku_sync_status",column:"day",days:1,account:true,sku:true},
   {route:"/api/agents/wb-finance-cron",label:"Финансовые отчёты",table:"wb_finance_daily_snapshots",column:"snapshot_day",days:31},
   {route:"/api/agents/wb-finance-cron",label:"Хранение",table:"wb_finance_storage_snapshots",column:"snapshot_day",days:28},

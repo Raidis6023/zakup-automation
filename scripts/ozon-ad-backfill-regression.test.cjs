@@ -370,7 +370,7 @@ function ozRouteFixture({dailyRow=statusRow,dailyResult={ok:false,day:ozDay,stat
    },
    then(resolve,reject){
     queries.push({table,fields,filters:{...filters}});
-    if(table==="ozon_seller_ad_coverage"){
+    if(table==="ozon_verified_ad_days"){
      const rows=Array.from({length:28},(_,i)=>({day:new Date(Date.parse(ozDay)-i*86400000).toISOString().slice(0,10)}));
      return Promise.resolve({data:full?rows:rows.slice(1),error:null}).then(resolve,reject);
     }

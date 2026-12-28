@@ -164,7 +164,10 @@ function AdvertisingHealth({value}:{value:AdHealth}){
        <small>{day(p.from)} – {day(p.to)}</small>
       </p>)}</div>
      </details>}
-    </details>:"Сверка дня"}{w.excluded>0&&<small>Вне периода — {w.excluded}</small>}{w.conflict&&<small>Расход по артикулам требует сверки</small>}</td>
+    </details>:"Сверка дня"}{w.excluded>0&&<small>Вне периода — {w.excluded}</small>}
+    {!!w.sparse?.length&&<details><summary>Без строк в двух отчётах WB · {w.sparse.length}</summary>
+     <small>Сверены день, период и контрольные кампании. Списаний за день нет.</small>
+     <small>{w.sparse.join(", ")}</small></details>}{w.conflict&&<small>Расход по артикулам требует сверки</small>}</td>
    </tr>)}</tbody></table></div>:<p>Нет доступных дневных записей</p>}
    <p>Здесь показаны отдельные дневные проверки. Полное покрытие статистики проверяется ниже.</p>
   </details>
