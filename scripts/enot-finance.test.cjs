@@ -11,7 +11,8 @@ function loadTS(source) {
 }
 function testLedger() {
  const wb=readFileSync('app/api/agents/wb-finance/route.ts','utf8');
- const {groupFinancial}=loadTS(wb.slice(wb.indexOf('type FinanceLine'),wb.indexOf('async function access'))+
+ const {groupFinancial}=loadTS(readFileSync('lib/wb/logistics.mjs','utf8')+'\n'+
+   wb.slice(wb.indexOf('type FinanceLine'),wb.indexOf('async function access'))+
    wb.slice(wb.indexOf('type Rate='),wb.indexOf('const FINANCE_KEY')).replace('function groupFinancial','export function groupFinancial'));
  const {mergeEnotPrices}=loadTS(readFileSync('lib/enot-finance.ts','utf8'));
  const start='2026-09-01', code='EX0001';
@@ -23,6 +24,9 @@ function testLedger() {
  const run=rows=>groupFinancial(rows,[{nm_id:'42',valid_from:start,cost_cents:0,mayak_cents:0}],new Map([['42',rates]]))[0];
  const r=run([line(start,2),line(start,1,true),line('2026-09-12',1),line('2026-09-13',1)]);
  assert.equal(r.cogs,13);assert.equal(r.mayak_expense,3);assert.equal(r.preliminary_result,14);
+ const shipment=run([{...line(start,1),deliveryAmount:1,deliveryService:'4.25'}]);
+ assert.equal(shipment.delivery,4.25);
+ assert.equal(shipment.preliminary_result,1.75);
  assert.equal(run([line(start,1,false,true)]).mayak_expense,0);
  assert.equal(run([line('2026-08-10',1)]).preliminary_result,null);
 }
