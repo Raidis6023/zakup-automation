@@ -3,6 +3,7 @@ import { useState, useEffect, useRef } from "react";
 import { createClient } from "../../lib/supabase/client";
 import { Sheet, TaskComposer } from "./TaskComposer";
 import { taskContext } from "./taskContext";
+import { useConfirmAction } from "../ui/ConfirmAction";
 import {
   type Context,
   type Task,
@@ -38,6 +39,7 @@ export function TaskDetails({
   refresh: () => void;
   initialReturn?: boolean;
 }) {
+  const confirmAction = useConfirmAction();
   const [editing, setEditing] = useState(false),
     [section, select] = useState("Комментарии");
   const [busy, setBusy] = useState(false),
@@ -92,7 +94,8 @@ export function TaskDetails({
         setReason("");
       }
       if (action === "checklist") setStep("");
-      update((n) => n + 1);
+      if (action === "delete_completed") onClose();
+      else update((n) => n + 1);
       refresh();
     } catch (e) {
       setErr(errorText(e));
@@ -315,6 +318,15 @@ export function TaskDetails({
           </label>
         )}
         <footer>
+          {owner && stage(t) === "completed" && (
+            <button type="button" className="danger" disabled={busy} onClick={async () => {
+              if (await confirmAction("Удалить задачу", `Завершённая задача №${t.task_number} «${t.title}» исчезнет у всех участников. Восстановить её через интерфейс нельзя.`)) {
+                await run("delete_completed");
+              }
+            }}>
+              Удалить задачу
+            </button>
+          )}
           {returning ? (
             <>
               <button onClick={() => setReturning(false)}>Назад</button>

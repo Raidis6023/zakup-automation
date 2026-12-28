@@ -38,6 +38,7 @@ ${read("20261110_workspace_admin_task_modes.sql").split("CREATE OR REPLACE FUNCT
 insert into workspace_tasks(title,created_by,urgency,created_department,target_department,comment)values('old','${a}','urgent','analyst','ved',E'Срок · 21.12.2026\\nПример');
 `);
 await exec(read("20261217044305_panda_tasks_crm.sql"));
+await exec(read("20261228132000_completed_task_delete.sql"));
 let uid = a;
 const rpc = async (op, data = {}, mode = "work") => {
   await db.exec("set role authenticated;set test.actor='" + uid + "'");
@@ -59,6 +60,7 @@ try {
   const { id } = await rpc("create", draft);
   let current = async () => (await rpc("snapshot")).tasks.find((x) => x.id === id);
   const change = async (op, p = {}) => rpc(op, { id, version: (await current()).updated_at, ...p });
+  await assert.rejects(change("delete_completed"),/постановщик/);
   await change("edit", { ...draft, description: "edit", remind_minutes: 60 });
   const file = id + "/" + a + "/test";
   await db.exec(
@@ -109,6 +111,20 @@ try {
   await rpc("create", { ...draft, target_department: "admin", assignee_id: null, helpers: [] });
   assert.ok((await rpc("snapshot", {}, "admin")).tasks.length);
   await rpc("cancel", { id: next.id, version: next.updated_at });
+  const cancelled=(await rpc("snapshot")).tasks.find(x=>x.id===next.id);
+  await assert.rejects(rpc("delete_completed",{id:next.id,version:cancelled.updated_at}),/постановщик/);
+  uid=b;
+  await assert.rejects(change("delete_completed"),/постановщик/);
+  uid=a;
+  await assert.rejects(change("delete_completed",{version:null}),/изменилась/);
+  await change("delete_completed");
+  assert.equal(await current(),undefined);
+  assert.ok((await rpc("snapshot")).tasks.some(x=>x.id===next.id));
+  await assert.rejects(rpc("activity",{id}),/недоступна/);
+  assert.equal(await canFile(false),false);
+  uid=b;
+  assert.equal(await current(),undefined);
+  uid=a;
   // Exercise real task + discussion migrations together, including both directions of access.
   await exec(`reset role;
     alter table app_profiles add column avatar_path text;
