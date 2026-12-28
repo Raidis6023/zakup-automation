@@ -1,3 +1,4 @@
+import {wbLogisticsRub} from "@/lib/wb/logistics.mjs";
 import {NextRequest,NextResponse} from 'next/server';
 import {financeAccess} from '../../../../lib/yandex/finance-access';
 import {createAdminClient} from '../../../../lib/supabase/admin';
@@ -62,7 +63,7 @@ export async function GET(req:NextRequest){try{
    if((r.data?.length??0)<1000)break;
   }
   rows=raw.map(x=>x.payload).filter(p=>Number(p.nmId??0)===0&&String(p.sellerOperName??p.docTypeName??'Неизвестная операция')===name)
-   .map(p=>({id:String(p.rrdId??p.reportId??''),orderId:p.srid?String(p.srid):null,article:null,amount:money(p.forPay)-money(p.deliveryAmount)-money(p.paidStorage)-money(p.paidAcceptance)-money(p.penalty)-money(p.deduction),type:String(p.sellerOperName??'')}));
+   .map(p=>({id:String(p.rrdId??p.reportId??''),orderId:p.srid?String(p.srid):null,article:null,amount:money(p.forPay)-wbLogisticsRub(p)-money(p.paidStorage)-money(p.paidAcceptance)-money(p.penalty)-money(p.deduction),type:String(p.sellerOperName??'')}));
  }
  return NextResponse.json({ok:true,items:market==='ozon'?rows:rows.slice(page*limit,(page+1)*limit),more:market==='ozon'?rows.length===limit:rows.length>(page+1)*limit},{headers:{'Cache-Control':'private,no-store'}});
  }catch(e){const msg=e instanceof Error?e.message:'Ошибка начислений';return NextResponse.json({error:msg},{status:msg==='Требуется авторизация'?401:msg.startsWith('Недостаточно прав')?403:500});}}

@@ -1,3 +1,4 @@
+import {wbLogisticsRub} from "@/lib/wb/logistics.mjs";
 import {after} from "next/server";
 import { finance,scopeFor } from "@/lib/workspace/policy";
 import {enotLinks,enotPrices,mergeEnotPrices} from "../../../../lib/enot-finance";
@@ -52,7 +53,7 @@ function groupFinancial(lines:FinanceLine[],rates:Rate[]=[],sharedRates:Map<stri
     if(!x){x={nm_id:key,article,name,realization:0,gross_retail:0,to_transfer:0,delivery:0,storage_in_report:null,acceptance:0,penalty:0,deduction:0,rows:0,sales_units:0,return_units:0,net_transfer:0,cogs_estimate:0,mayak_estimate:0,cost_missing:false,mayak_missing:false,cost_rub:null,mayak_rub:null,operations:{}};byId.set(key,x);}
     x.rows++;
     const op=String(l.sellerOperName ?? l.docTypeName ?? "Неизвестная операция");
-    const transfer=num(l.forPay),sale=num(l.retailAmount),delivery=num(l.deliveryAmount);
+    const transfer=num(l.forPay),sale=num(l.retailAmount),delivery=wbLogisticsRub(l);
     const doc=String(l.docTypeName??'').toLowerCase(),opName=op.toLowerCase();
     const sold=doc==='продажа'&&opName==='продажа',returned=doc==='возврат'&&opName==='возврат';
     // WB realization is the final buyer price. Return operations are negative,
@@ -366,7 +367,7 @@ export async function GET(request:NextRequest){
   for(const l of financialLines){
    if(num(l.nmId)!==0||promotionLine(l)||storageLine(l))continue;
    const name=String(l.sellerOperName??l.docTypeName??'Прочие операции'),day=String(l.rrDate??l.rrdDt??l.rrdDate??l.saleDt??'').slice(0,10);
-   const amount=num(l.forPay)-num(l.deliveryAmount)-num(l.paidStorage)-num(l.paidAcceptance)-num(l.penalty)-num(l.deduction);
+   const amount=num(l.forPay)-wbLogisticsRub(l)-num(l.paidStorage)-num(l.paidAcceptance)-num(l.penalty)-num(l.deduction);
    if(Math.abs(amount)<.005)continue;
    const entry=commonMap.get(name)??{name,amount:0,days:new Map<string,{date:string;amount:number;count:number}>()};
    entry.amount+=amount;const item=entry.days.get(day)??{date:day,amount:0,count:0};item.amount+=amount;item.count++;entry.days.set(day,item);commonMap.set(name,entry);
