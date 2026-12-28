@@ -68,6 +68,14 @@ async function main(){
  const {orderSpend}=require("../lib/ozon/campaign-metrics");
  assert.deepEqual(orderSpend("SKU;Расход за клик;Расход за заказ, ₽\n123456;100;156,00"),[{sku:"123456",expense:156}]);
  assert.throws(()=>orderSpend("SKU;Расход за клик\n123456;200"));
+ const hdr="SKU;SKU продвигаемого товара;Ставка, ₽;Расход (Оплата за заказ), ₽;Расход (Оплата за клик), ₽";
+ for(const sep of [";","\t"]){
+  const example=(hdr+"\n111111;222222;50;2,25;80\n111111;222222;50;2,75;20\nИтого;;;5;100").replaceAll(";",sep);
+  assert.deepEqual(orderSpend(example),[{sku:"222222",expense:5}]);
+ }
+ assert.deepEqual(orderSpend('SKU,SKU продвигаемого товара,"Расход, ₽"\n111111,222222,5'),[{sku:"222222",expense:5}]);
+ assert.throws(()=>orderSpend(hdr+"\n111111;;5;5;0"));
+ assert.throws(()=>orderSpend("SKU;Расход;Расход\n123456;100;100"));
  const {sellerSlotOpen}=await import("../infra/scheduler/schedule.mjs");
  for(const [path,start] of [["cron",640],["retry",640],["ads",670],["ads-retry-morning",670]]){
    const when=m=>new Date(Date.UTC(2026,11,28,0,m-420));
@@ -98,6 +106,18 @@ async function main(){
  assert.equal(await one("select count(*)::int from ozon_late_seller_days() where day<>date '2026-12-08'"),await one("select count(*)::int from ozon_finance_sync_days where day<>date '2026-12-08' and day>=(now() at time zone 'Asia/Krasnoyarsk')::date-4"));
  await db.exec("update ozon_finance_sync_days set synced_at=now()");
  assert.equal(await one("select count(*)::int from ozon_late_seller_days()"),0);
+ const replay=sql("20261228140000_ozon_order_recovery");
+ await db.exec(`update ozon_finance_ad_campaign_tasks set status='failed',report_uuid=null,
+ last_error='PANDA_OZON_REPORT_RETRY_V1:{"reason":"CPO_HEADER"}' where campaign_id='CPO_SELECTED';`);
+ await db.exec(replay);
+ const query="select status from ozon_finance_ad_campaign_tasks where campaign_id='CPO_SELECTED'";
+ assert.equal(await one(query),"failed","preserve covered day");
+ await db.exec("update ozon_cpo_snapshots set items='[]'");
+ await db.exec(replay);
+ assert.equal(await one(query),"pending");
+ await db.exec(replay);
+ assert.equal(await one("select count(*)::int from ozon_finance_ad_campaign_tasks where report_uuid='active'"),1);
+ assert.deepEqual(await get(),before);
  console.log("PASS Seller campaign replay, old snapshot, credit, CPC/CPO, cent conservation and unknown SKU");
  }finally{await db.close()}
 }
