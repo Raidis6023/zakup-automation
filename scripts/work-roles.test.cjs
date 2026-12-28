@@ -262,3 +262,10 @@ test("role history is private, senior only and rejects stale saves or excessive 
     await assert.rejects(save(senior,2,{orders:0}),/forbidden/);
   }finally{await db.close()}
 });
+test("SKU status writes are restricted by working role even for administrators",()=>{
+  for (const role of ["manager","procurement","ved","marketing","category_manager"])
+    assert.equal(api(scope(role,undefined,"senior_admin"),"sku-list/status","POST"),false);
+  assert.equal(api(scope("analyst"),"sku-list/status","POST"),true);
+  for(const market of ["ozon","wildberries","yandex_market"])
+    assert.equal(api(scope("category_manager",market),"sku-list/status","POST"),true);
+});

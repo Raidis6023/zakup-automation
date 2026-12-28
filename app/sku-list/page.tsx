@@ -1,3 +1,4 @@
+import { canEditSkuStatus } from "@/lib/workspace/policy";
 import { workScope } from "@/lib/workspace/server";
 import { redirect } from "next/navigation";
 import PageHeader from "../ui/PageHeader";
@@ -11,7 +12,8 @@ export const dynamic = "force-dynamic";
 
 export default async function SkuListPage() {
   if (!await skuListUser()) redirect("/login");
-  const {market,role}=await workScope();
+  const scope = await workScope();
+  const {market,role}=scope;
   if (!role || (role==="category_manager"&&!market)) redirect("/");
   const yesterday = skuDay(krasnoyarskToday(), -1);
   const catalog = await readSkuCatalog().catch(error => {
@@ -23,7 +25,7 @@ export default async function SkuListPage() {
     <main className="page sku-list-page">
       <div className="container sku-list-container">
         <PageHeader variant="sku-list" title="Список артикулов" />
-        <SkuListTabsClient marketScope={market} catalog={market && catalog ? catalog.filter(c=>c.marketplace===market) : catalog} initialFrom={skuDay(yesterday, -29)} initialTo={yesterday} />
+        <SkuListTabsClient canEditStatus={canEditSkuStatus(scope)} marketScope={market} catalog={market && catalog ? catalog.filter(c=>c.marketplace===market) : catalog} initialFrom={skuDay(yesterday, -29)} initialTo={yesterday} />
         {!market && <VedNewProductsClient />}
       </div>
     </main>

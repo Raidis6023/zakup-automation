@@ -1,3 +1,4 @@
+import { canEditSkuStatus } from "@/lib/workspace/policy";
 import { workScope } from "@/lib/workspace/server";
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -16,7 +17,9 @@ export async function POST(request: NextRequest) {
   const master = typeof body?.masterCode === "string" ? body.masterCode.trim() : "";
   if (!master || master.length > 80) return NextResponse.json({ error: "Укажите ЕНОТ" }, { status: 400 });
 
-  const {market}=await workScope();
+  const scope = await workScope();
+  if (!canEditSkuStatus(scope)) return NextResponse.json({error:"Недостаточно прав"},{status:403});
+  const {market} = scope;
   if (market && (body?.marketplace!==market || body.flag!==undefined || !(await readSkuCatalog()).some(c=>c.marketplace===market && c.enot===master))) return NextResponse.json({error:"Недостаточно прав"},{status:403});
   const db = createAdminClient();
   let error;

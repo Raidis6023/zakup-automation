@@ -34,7 +34,8 @@ function sum(values: (number | null)[]) {
   return numeric.length ? numeric.reduce((total, value) => total + value, 0) : null;
 }
 
-export default function SkuListTabsClient({ catalog, initialFrom, initialTo, marketScope }: {
+export default function SkuListTabsClient({ catalog, initialFrom, initialTo, marketScope, canEditStatus }: {
+  canEditStatus: boolean;
   marketScope?:Market|null;
   catalog: CatalogArticle[] | null; initialFrom: string; initialTo: string;
 }) {
@@ -185,6 +186,7 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo, mar
   }, [preview, activeTab]);
 
   async function save(enot: string, change: StatusChange) {
+    if (!canEditStatus) return;
     if (savingRef.current) return;
     savingRef.current = true;
     setSaving(enot);
@@ -363,7 +365,7 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo, mar
                       {localStatuses.map(status => <span key={status}>{status}</span>)}
                     </span>
                     <select className="sku-list-status-select" value={card.status}
-                      disabled={!statusEnot || saving !== null}
+                      disabled={!canEditStatus || !statusEnot || saving !== null}
                       onChange={event => {
                         if (statusEnot) void save(statusEnot, {
                           marketplace: market.id, status: event.target.value as LocalStatus,
@@ -378,12 +380,12 @@ export default function SkuListTabsClient({ catalog, initialFrom, initialTo, mar
           </div>
           {!marketScope && <div className="sku-list-flags" role="group" aria-label="FBS и сезонность">
             {globalFlags.map(flag => <label key={flag}>
-              <input type="checkbox" checked={statusFlags.includes(flag)} disabled={!statusEnot || saving !== null}
+              <input type="checkbox" checked={statusFlags.includes(flag)} disabled={!canEditStatus || !statusEnot || saving !== null}
                 onChange={event => { if (statusEnot) void save(statusEnot, { flag, enabled: event.target.checked }); }} />
               {flag}
             </label>)}
           </div>}
-          {!statusEnot && <p className="sku-list-status-note">Чтобы изменить статусы и признаки, привяжите товар к ЕНОТу.</p>}
+          {canEditStatus && !statusEnot && <p className="sku-list-status-note">Чтобы изменить статусы и признаки, привяжите товар к ЕНОТу.</p>}
           {statusError && <p className="sku-list-status-error" role="alert">{statusError}</p>}
         </article>}
       </dialog>

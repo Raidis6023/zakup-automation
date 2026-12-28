@@ -117,6 +117,10 @@ export function pageAllowed(s:Scope, path:string, query?:URLSearchParams):boolea
   return !!marketLevel(s,market,(!section?"sales":section==="ab-test"?"heatmap":section) as MarketKey);
 }
 // Only browser traffic reaches this policy. Machine endpoints still authenticate their own credentials.
+export function canEditSkuStatus(s: Scope) {
+  return pageAllowed(s, "/sku-list") && (s.role === "analyst" || (s.role === "category_manager" && !!s.market));
+}
+
 export function apiAllowed(s:Scope,path:string,method:string,query:URLSearchParams):boolean {
   const read=method==="GET" || method==="HEAD";
   const {role:r, market:m}=s;
@@ -124,6 +128,7 @@ export function apiAllowed(s:Scope,path:string,method:string,query:URLSearchPara
   const p=path.slice(5);
   if (p.startsWith("admin/")) return s.admin;
   if (/^(home\/|registration\/|usage$|cbr-rates$)/.test(p)) return true;
+  if (p === "sku-list/status" && !read) return canEditSkuStatus(s);
   if (p.startsWith("sku-list/")) return pageAllowed(s,"/sku-list") && (!m || !p.endsWith("new-products"));
   if (p==="manager/catalog") return !!level(s,"management") && read;
   if (p.startsWith("ved-orders/")) {
