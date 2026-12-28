@@ -19,6 +19,7 @@ import {
 
 const CRON_API_ROUTES =
   new Set<string>([
+    "/api/internal/notification-tick",
     "/api/internal/scheduler-diagnostics",
     "/api/ozon/daily-sync",
     "/api/wb/sync-sales",

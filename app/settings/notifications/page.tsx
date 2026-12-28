@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import PageHeader from "../../ui/PageHeader";
 import SettingsNavigation from "../SettingsNavigation";
-import { MessengerDesktopToggle } from "../../messenger/notifications";
+import NoticeSettings from "./NoticeSettings";
 
 export default async function NotificationsPage() {
   const client = await createClient();
@@ -13,7 +13,7 @@ export default async function NotificationsPage() {
     <main className="page">
       <PageHeader title="Уведомления" />
       <SettingsNavigation current="notifications" />
-      <MessengerDesktopToggle userId={userId} />
+      <NoticeSettings userId={userId} />
     </main>
   );
 }

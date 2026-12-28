@@ -3,7 +3,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
-import setting from "../settings/settings.module.css";
+import {announce,settings} from "../notice-client";
+import {allowed} from "@/lib/notifications/model";
 import styles from "./messenger.module.css";
 
 export const messengerChanged = "panda:messenger-changed";
@@ -17,106 +18,11 @@ type UnreadChat = {
   preview?: string;
   muted: boolean;
   notify_id?: number|null;
+  group?:boolean;
+  showText?:boolean;
   batch?:number;
 };
 type Unread = { user_id: string; chats: UnreadChat[] };
-
-const desktopKey = (userId: string) => "panda-messenger-desktop:" + userId;
-
-function desktopEnabled(userId: string) {
-  try {
-    return (
-      "Notification" in window &&
-      Notification.permission === "granted" &&
-      localStorage.getItem(desktopKey(userId)) === "on"
-    );
-  } catch {
-    return false;
-  }
-}
-
-export function MessengerDesktopToggle({ userId }: { userId: string }) {
-  const [enabled, setEnabled] = useState(false);
-  const [supported, setSupported] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [denied, setDenied] = useState(false);
-  useEffect(() => {
-    const sync = () => {
-      setSupported("Notification" in window);
-      setEnabled(desktopEnabled(userId));
-      setDenied("Notification" in window && Notification.permission === "denied");
-    };
-    void Promise.resolve().then(sync);
-    window.addEventListener("focus", sync);
-    window.addEventListener("storage", sync);
-    return () => {
-      window.removeEventListener("focus", sync);
-      window.removeEventListener("storage", sync);
-    };
-  }, [userId]);
-
-  async function toggle() {
-    setBusy(true);
-    try {
-      if (enabled) {
-        localStorage.removeItem(desktopKey(userId));
-        setEnabled(false);
-        return;
-      }
-      const permission = await Notification.requestPermission();
-      setDenied(permission === "denied");
-      if (permission !== "granted") return;
-      localStorage.setItem(desktopKey(userId), "on");
-      setEnabled(true);
-    } catch {
-      setDenied(true);
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <div className={setting.settings}>
-      <section>
-        <h2>Мессенджер</h2>
-        <button
-          className={setting.notificationRow}
-          type="button"
-          role="switch"
-          aria-checked={enabled}
-          disabled={!supported || busy}
-          onClick={() => void toggle()}
-          aria-describedby="notify-description"
-        >
-          Все уведомления <span aria-hidden="true" />
-        </button>
-        <p id="notify-description" className={setting.notificationHint} role="status">
-          {!supported
-            ? "В этом браузере уведомления недоступны."
-            : denied
-              ? "Разрешите уведомления для ПАНДЫ в настройках браузера."
-              : "Показывать новые сообщения на рабочем столе, когда вкладка ПАНДЫ открыта в фоне. Настройки отдельных чатов сохранятся."}
-        </p>
-      </section>
-    </div>
-  );
-}
-
-function notifyDesktop(userId: string, chat: UnreadChat) {
-  if ((!document.hidden && document.hasFocus()) || !desktopEnabled(userId)) return;
-  try {
-    const notice = new Notification(chat.batch?"Новые сообщения · "+chat.batch+" чатов":chat.preview ? chat.title : "Новое сообщение в ПАНДЕ", {
-      body: chat.preview,
-      tag: "panda-messenger:" + chat.id,
-    });
-    notice.onclick = () => {
-      window.focus();
-      window.location.assign(chat.batch?"/messenger?filter=unread":"/messenger?chat="+chat.id);
-      notice.close();
-    };
-  } catch {
-    /* The in-app card is still available in browsers without desktop notifications. */
-  }
-}
 
 export function useMessengerNotifications(pathname: string, disabled = false) {
   const [unread, setUnread] = useState(0);
@@ -189,14 +95,17 @@ export function useMessengerNotifications(pathname: string, disabled = false) {
           (chat.notify_id??chat.latest)>(seen.get(chat.id)??0) &&
           (document.hidden || !document.hasFocus() || currentPath.current!=="/messenger" || active.current!==chat.id)
         ) : [];
+        const p=settings(user_id);
+        const permitted=(item:UnreadChat)=>allowed(p,item.group?"group":"direct","toast");
         setQueue(previous => {
           const remaining = previous.filter(item => chats.some(chat => chat.id === item.id && !chat.muted
             && (chat.notify_id ?? chat.latest) === (item.notify_id ?? item.latest)));
-          return [...fresh, ...remaining].sort((a, b) => (b.notify_id ?? b.latest) - (a.notify_id ?? a.latest));
+          return [...fresh, ...remaining].filter(permitted).map(x=>({...x,showText:p.preview})).sort((a, b) => (b.notify_id ?? b.latest) - (a.notify_id ?? a.latest));
         });
-        if (fresh.length) notifyDesktop(user_id, {
-          ...fresh[0], preview: undefined, batch: fresh.length > 1 ? fresh.length : undefined,
-        });
+        if(fresh.length){
+          const n=fresh[0];
+          announce(user_id,n.group?"group":"direct","msg"+n.id+":"+(n.notify_id??n.latest),n.title,n.preview||"Новое сообщение","/messenger?chat="+n.id);
+        }
         for(const chat of chats)seen.set(chat.id,Math.max(seen.get(chat.id)??0,chat.latest));
         setUnread(chats.reduce((total, chat) => total + chat.count, 0));
       } finally {
@@ -306,7 +215,7 @@ function MessageCard({ toast, sidebarRef, dismiss }: ToastProps & { toast: Unrea
           <strong>{message?.sender_name || toast.title}</strong>
           {message?.created_at && <time dateTime={message.created_at}>{messageTime.format(new Date(message.created_at))}</time>}
         </div>
-        <span>{failed ? "Не удалось отметить как прочитанное" : text}</span>
+        <span>{failed ? "Не удалось отметить как прочитанное" : toast.showText?text:"Новое сообщение"}</span>
       </Link>
       <button type="button" onClick={markRead} disabled={closing}>Прочитать</button>
     </section>

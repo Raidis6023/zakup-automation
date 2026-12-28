@@ -1,3 +1,4 @@
+import {after} from "next/server";
 import { finance,scopeFor } from "@/lib/workspace/policy";
 import {enotLinks,enotPrices,mergeEnotPrices} from "../../../../lib/enot-finance";
 import { invoiceVersion } from "../../../../lib/wb/invoice-versions";
@@ -384,6 +385,10 @@ export async function GET(request:NextRequest){
   const selectedAdJob=useScheduled?scheduled:legacy;
   const adProgress:Record<string,unknown>=useScheduled?{}:relevantAdJobs[0]?.progress??{};
   const stage=adsComplete?'complete':useScheduled||adItems.length?'partial':selectedAdJob?.stage??'not_started';
+ if(process.env.PANDA_SCHEDULER_STATUS_FILE&&!scheme&&!financeMissingDays.length)after(async()=>{
+  try{await (await import("@/lib/notifications/publish")).reportEvents("wildberries",from,to,allocatedRows,auditFinanceIdentities(lines).duplicates)}
+  catch{console.error("Notification observer unavailable: wildberries")}
+ });
    return NextResponse.json({ok:true,from,to,ad_allocation:promotion.state,allocation_version_saved:versionSaved,finance_missing_days:financeMissingDays,finance_covered_days:coveredDays.size,scheme:scheme??null,unallocated,unallocated_financial:round((unallocatedFinancial?.preliminary_result??0)+attributedAd+attributedStorage),pending_allocation:{advertising:pendingAd,storage:pendingStorage},attributed:{advertising:round(attributedAd),storage:round(attributedStorage),storage_method:'invoice_weighted_by_paid_storage_nm_id'},ad_sync:{stage,last_error:adProgress.last_error??null,processed:adProgress.next??0,total:Array.isArray(adProgress.ids)?adProgress.ids.length:0,updated_at:selectedAdJob?.updated_at??null,from:adProgress.from??null,to:adProgress.to??null,unconfirmed:Array.isArray(adProgress.deferred)?adProgress.deferred.length:0,reconciliation:adProgress.reconciliation??null},promotion_actual:round(bookedPromo),advertising_booked:!scheme&&!financeMissingDays.length?round(bookedPromo):null,other_deductions:round(otherDeductions),financial_rows:financialLines.length,finance_identity_audit:auditFinanceIdentities(lines),daily,rows:allocatedRows,
     ads:{items:adItems,campaigns:new Set(ads.map(x=>x.campaign_id)).size,coverage:scheme?'not_attributed':adsComplete?'cached_complete':adItems.length?'cached_partial':'not_loaded',warning:scheme?'Не связанные с SRID рекламные списания исключены.':adsComplete?null:'Кампании со списаниями сверены по артикулам за '+billedDays.size+' из '+daily.length+' дн. Статистика всех кампаний неполная.'},
     orders:{rows:orders.length,coverage:ordersComplete?'cached_partial':'not_loaded'},storage:{rows:storage.length,coverage:storageComplete?'cached_complete':storage.length?'cached_partial':'not_loaded'},

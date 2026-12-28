@@ -463,7 +463,19 @@ console.log(JSON.stringify({
 }));
 let stopping = false;
 const timer = setInterval(() => { void tick(); }, 10_000);
+// Do not queue time-sensitive reminders behind marketplace imports.
+async function reminders(){
+  if(stopping)return;
+  try {
+    const r=await fetch(origin.origin+"/api/internal/notification-tick",{
+      method:"POST",headers:{Authorization:"Bearer "+secret},redirect:"error",signal:AbortSignal.timeout(45000)
+    });
+    if(!r.ok)console.error("Notification worker HTTP",r.status);
+  }catch{ console.error("Notification worker unavailable"); }
+}
+const notificationTimer=setInterval(()=>void reminders(),60000);
 function drain() {
+  clearInterval(notificationTimer);
   stopping = true;
   clearInterval(timer);
 }

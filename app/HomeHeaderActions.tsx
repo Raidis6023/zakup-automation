@@ -53,15 +53,8 @@ import {
 import useWorkspaceTasks from "./useWorkspaceTasks";
 import HomeQuickNoteModal from "./HomeQuickNoteModal";
 
-import {
-  dismissSyncNotification,
-  clearNotifications,
-  getDismissedSyncNotificationIds,
-  markSyncNotificationRead,
-  loadVisibleSyncNotifications,
-  SYNC_NOTIFICATION_DISMISSED_EVENT,
-  type SyncNotification,
-} from "./SyncNotificationsClient";
+import HomeRightPanel from "./HomeRightPanel";
+import {useInbox,NoticeCenter,NoticeToast} from "./NoticeCenter";
 
 import styles
   from "./HomeHeaderActions.module.css";
@@ -864,25 +857,6 @@ export default function HomeHeaderActions() {
     );
 
 
-  const [
-    syncNotifications,
-    setSyncNotifications,
-  ] =
-    useState<
-      SyncNotification[]
-    >(
-      []
-    );
-
-
-  const [
-    exitingSyncNotificationIds,
-    setExitingSyncNotificationIds,
-  ] =
-    useState<Set<string>>(
-      () =>
-        new Set<string>()
-    );
 
 
   const [
@@ -984,11 +958,12 @@ export default function HomeHeaderActions() {
     );
 
 
+  const taskFeed=useWorkspaceTasks(adminMode ? "admin" : "work");
   const {
     snapshot: workspaceTaskSnapshot,
     loading: workspaceTasksLoading,
     error: workspaceTasksError,
-  } = useWorkspaceTasks(adminMode ? "admin" : "work");
+  } = taskFeed;
 
   // Existing author-only notes already refresh on save and realtime events.
   const daysWithNotes = useMemo(() => {
@@ -1090,63 +1065,10 @@ export default function HomeHeaderActions() {
   // NOTIFICATIONS
   // ==========================================================
 
-  const syncNotificationRequest = useRef(0);
-  const [clearing, setClearing] = useState(false);
-  const [clearError, setClearError] = useState(false);
-  async function handleClearNotifications() {
-    if (!currentProfile?.user_id || clearing) return;
-    const accessIds = notifications.map(item => item.id);
-    setClearing(true);
-    setClearError(false);
-    try {
-      await clearNotifications(currentProfile.user_id, syncNotifications, accessIds);
-      ++syncNotificationRequest.current;
-      setNotifications(current => current.filter(item => !accessIds.includes(item.id)));
-    } catch {
-      setClearError(true);
-    } finally {
-      setClearing(false);
-    }
-  }
-  const loadSyncNotifications =
-    useCallback(
-      async () => {
-        const requestId = ++syncNotificationRequest.current;
-
-        try {
-
-          const nextNotifications =
-            await loadVisibleSyncNotifications(
-              currentProfile
-                ?.user_id
-              ??
-              null
-            );
-
-
-          if (requestId === syncNotificationRequest.current) {
-            setSyncNotifications(nextNotifications);
-          }
-
-        } catch (
-          error
-        ) {
-
-          console.error(
-            "Не удалось загрузить уведомления синхронизации:",
-            error
-          );
-
-        }
-
-      },
-      [
-        currentProfile
-          ?.user_id,
-      ]
-    );
-
-
+  const [host,setHost]=useState<HTMLElement|null>(null);
+  useEffect(()=>{setHost(document.querySelector<HTMLElement>(".home-shell"))},[]);
+  const [drawer,setDrawer]=useState<"tasks"|"notifications"|null>(null);
+  const inbox=useInbox(currentProfile?.user_id??null,drawer==="notifications");
   const loadNotifications =
     useCallback(
       async () => {
@@ -1294,8 +1216,7 @@ export default function HomeHeaderActions() {
               );
 
 
-          const hidden = getDismissedSyncNotificationIds(currentProfile?.user_id);
-          setNotifications(nextNotifications.filter(item => !hidden.has("access:" + item.id)));
+          setNotifications(nextNotifications);
 
 
           return "success";
@@ -1394,111 +1315,7 @@ export default function HomeHeaderActions() {
   );
 
 
-  useEffect(
-    () => {
 
-      void loadSyncNotifications();
-
-
-      const intervalId =
-        window.setInterval(
-          () => {
-
-            void loadSyncNotifications();
-
-          },
-          60 * 1000
-        );
-
-      const supabase = createClient();
-      const taskNotificationChannel = currentProfile?.user_id
-        ? supabase
-            .channel(`workspace-task-notifications-header-${currentProfile.user_id}`)
-            .on(
-              "postgres_changes",
-              {
-                event: "INSERT",
-                schema: "public",
-                table: "workspace_task_notifications",
-                filter: `recipient_id=eq.${currentProfile.user_id}`,
-              },
-              () => {
-                void loadSyncNotifications();
-              }
-            )
-            .subscribe()
-        : null;
-
-
-      function handleDismissedNotification(
-        event:
-          Event
-      ) {
-
-        const customEvent =
-          event as
-            CustomEvent<{
-              notificationId?:
-                string;
-            }>;
-
-
-        const notificationId =
-          customEvent
-            .detail
-            ?.notificationId;
-
-
-        if (
-          !notificationId
-        ) {
-
-          return;
-
-        }
-
-
-        setSyncNotifications(
-          current =>
-            current.filter(
-              notification =>
-                notification.id !==
-                notificationId
-            )
-        );
-
-      }
-
-
-      window.addEventListener(
-        SYNC_NOTIFICATION_DISMISSED_EVENT,
-        handleDismissedNotification
-      );
-
-
-      return () => {
-
-        window.clearInterval(
-          intervalId
-        );
-
-
-        window.removeEventListener(
-          SYNC_NOTIFICATION_DISMISSED_EVENT,
-          handleDismissedNotification
-        );
-
-        if (taskNotificationChannel) {
-          void supabase.removeChannel(taskNotificationChannel);
-        }
-
-      };
-
-    },
-    [
-      loadSyncNotifications,
-    ]
-  );
 
 
   // ==========================================================
@@ -2086,97 +1903,11 @@ export default function HomeHeaderActions() {
   // ACCESS REQUEST
   // ==========================================================
 
-  function toggleNotifications() {
-
-    const willOpen =
-      openPanel !==
-        "notifications";
-
-
-    setOpenPanel(
-      willOpen
-
-        ? "notifications"
-
-        : null
-    );
-
-
-    if (
-      willOpen
-    ) {
-
-      void loadNotifications();
-      void loadSyncNotifications();
-
-    }
-
+  function toggleNotifications(){
+    setOpenPanel(null);
+    setDrawer(drawer==="notifications"?null:"notifications");
+    if(drawer!=="notifications")void loadNotifications();
   }
-
-
-  function handleDismissHeaderSyncNotification(
-    notificationId:
-      string
-  ) {
-
-    setExitingSyncNotificationIds(
-      current => {
-
-        const next =
-          new Set(
-            current
-          );
-
-
-        next.add(
-          notificationId
-        );
-
-
-        return next;
-
-      }
-    );
-
-
-    window.setTimeout(
-      () => {
-
-        dismissSyncNotification(
-          notificationId,
-          currentProfile
-            ?.user_id
-          ??
-          null
-        );
-
-
-        setExitingSyncNotificationIds(
-          current => {
-
-            const next =
-              new Set(
-                current
-              );
-
-
-            next.delete(
-              notificationId
-            );
-
-
-            return next;
-
-          }
-        );
-
-      },
-      280
-    );
-
-  }
-
-
   function openAccessRequest(
     notification:
       NotificationItem
@@ -2636,9 +2367,8 @@ export default function HomeHeaderActions() {
   }
 
 
-  const unreadCount =
-    notifications.length
-    + syncNotifications.filter(notification => notification.unread !== false).length;
+  const unreadCount = inbox.data?.prefs.badges===false ? 0 : (inbox.data?.count??0) +
+    (inbox.data?0:notifications.length);
 
 
   const currentUserTasks =
@@ -3568,8 +3298,7 @@ export default function HomeHeaderActions() {
             type="button"
 
             className={
-              openPanel ===
-                "notifications"
+              drawer === "notifications"
 
                 ? "home-icon-button active"
 
@@ -3580,8 +3309,7 @@ export default function HomeHeaderActions() {
               "Уведомления"
 
             aria-expanded={
-              openPanel ===
-                "notifications"
+              drawer === "notifications"
             }
 
             onClick={
@@ -3614,420 +3342,17 @@ export default function HomeHeaderActions() {
           </button>
 
 
-          {
-            openPanel ===
-              "notifications"
-            &&
-            (
-
-              <div
-                className="
-                  home-popup
-                  home-notifications-popup
-                  home-bell-popup
-                "
-              >
-
-                <div
-                  className=
-                    "home-popup-header"
-                >
-                  <strong>
-                    Уведомления
-                  </strong>
-                  <button type="button" className={styles.clearNotifications}
-                    disabled={clearing || !currentProfile?.user_id || !(notifications.length || syncNotifications.length)}
-                    onClick={handleClearNotifications}>
-                    Очистить
-                  </button>
-                </div>
-                {clearError && <div className="home-notifications-empty" role="alert">
-                  Не удалось очистить уведомления. Попробуйте ещё раз.
-                </div>}
-
-
-                {
-                  notificationsLoading
-                  &&
-                  notifications.length ===
-                    0
-                  &&
-                  syncNotifications.length ===
-                    0
-
-                    ? (
-
-                      <div
-                        className="
-                          home-notifications-empty
-                        "
-                      >
-
-                        <div
-                          className="
-                            home-notifications-empty-icon
-                          "
-                        >
-                          <HomeBellIcon />
-                        </div>
-
-
-                        <strong>
-                          Загружаем
-                        </strong>
-
-
-                        <span>
-                          Проверяем новые
-                          уведомления.
-                        </span>
-
-                      </div>
-
-                    )
-
-                    : notificationsError
-                      &&
-                      notifications.length ===
-                        0
-                      &&
-                      syncNotifications.length ===
-                        0
-
-                      ? (
-
-                        <div
-                          className="
-                            home-notifications-empty
-                          "
-                        >
-
-                          <div
-                            className="
-                              home-notifications-empty-icon
-                            "
-                          >
-                            <HomeBellIcon />
-                          </div>
-
-
-                          <strong>
-                            Не удалось загрузить
-                          </strong>
-
-
-                          <span>
-                            {
-                              notificationsError
-                            }
-                          </span>
-
-                        </div>
-
-                      )
-
-                      : notifications.length ===
-                          0
-                        &&
-                        syncNotifications.length ===
-                          0
-
-                        ? (
-
-                          <div
-                            className="
-                              home-notifications-empty
-                            "
-                          >
-
-                            <div
-                              className="
-                                home-notifications-empty-icon
-                              "
-                            >
-                              <HomeBellIcon />
-                            </div>
-
-
-                            <strong>
-                              Уведомлений нет
-                            </strong>
-
-
-                            <span>
-                              Здесь появятся новые
-                              системные уведомления.
-                            </span>
-
-                          </div>
-
-                        )
-
-                        : (
-
-                          <div
-                            className="
-                              home-notifications-list
-                            "
-                          >
-
-                            {
-                              syncNotifications.map(
-                                notification => (
-
-                                  <div
-                                    key={
-                                      notification.id
-                                    }
-
-                                    className={
-                                      `home-header-sync-notification ${notification.id.startsWith("marketplace-status:") ? "home-header-sync-notification--marketplace" : ""} ${
-                                        notification.kind === "sync_progress"
-                                        ? "home-header-sync-notification--progress"
-                                        : notification.kind === "stock_zero"
-                                        || notification.kind === "task_cancelled"
-                                        || notification.severity === "warning"
-                                        || notification.severity === "critical"
-
-                                        ? "home-header-sync-notification--alert"
-
-                                        : ""
-                                      } ${
-                                        exitingSyncNotificationIds.has(
-                                          notification.id
-                                        )
-
-                                          ? "home-header-sync-notification--exiting"
-
-                                          : ""
-                                      }`
-                                    }
-
-                                    role="button"
-                                    tabIndex={0}
-
-                                    onClick={
-                                      () => {
-
-                                        setOpenPanel(
-                                          null
-                                        );
-
-                                        markSyncNotificationRead(notification.id);
-                                        router.push(
-                                          notification.href
-                                        );
-
-                                      }
-                                    }
-
-                                    onKeyDown={
-                                      event => {
-
-                                        if (
-                                          event.key ===
-                                            "Enter"
-                                          ||
-                                          event.key ===
-                                            " "
-                                        ) {
-
-                                          event.preventDefault();
-
-                                          setOpenPanel(
-                                            null
-                                          );
-
-                                          markSyncNotificationRead(notification.id);
-                                        router.push(
-                                            notification.href
-                                          );
-
-                                        }
-
-                                      }
-                                    }
-                                  >
-
-                                    <span
-                                      className={
-                                        notification.kind === "task_cancelled"
-                                          ? "home-header-sync-notification-icon home-header-sync-notification-icon--task-cancelled"
-                                          : notification.kind === "sync_progress"
-                                            ? "home-header-sync-notification-icon home-header-sync-notification-icon--progress"
-                                          : notification.kind === "stock_zero" || notification.severity === "warning" || notification.severity === "critical"
-                                            ? "home-header-sync-notification-icon home-header-sync-notification-icon--alert"
-                                            : "home-header-sync-notification-icon"
-                                      }
-                                    >
-                                      {
-                                        notification.kind === "task_cancelled"
-                                          ? <TaskCancelledIcon />
-                                          : notification.kind === "sync_progress"
-                                            ? <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
-                                          : notification.kind === "stock_zero" || notification.severity === "warning" || notification.severity === "critical"
-                                            ? <StockAlertIcon />
-                                            : <SyncSuccessIcon />
-                                      }
-                                    </span>
-
-
-                                    <div
-                                      className=
-                                        "home-header-sync-notification-copy"
-                                    >
-
-                                      <strong>
-                                        {
-                                          notification.title
-                                        }
-                                      </strong>
-
-
-                                      <span>
-                                        {
-                                          notification.description
-                                        }
-                                      </span>
-
-                                    </div>
-
-
-                                    <div
-                                      className=
-                                        "home-header-sync-notification-meta"
-                                    >
-
-                                      <button
-                                        type="button"
-
-                                        className=
-                                          "home-header-sync-notification-dismiss"
-
-                                        onClick={
-                                          event => {
-
-                                            event.stopPropagation();
-
-                                            handleDismissHeaderSyncNotification(
-                                              notification.id
-                                            );
-
-                                          }
-                                        }
-
-                                        onKeyDown={
-                                          event => {
-
-                                            event.stopPropagation();
-
-                                          }
-                                        }
-
-                                        aria-label=
-                                          "Убрать уведомление"
-                                      >
-                                        <CloseIcon />
-                                      </button>
-
-
-                                      <time
-                                        className=
-                                          "home-header-sync-notification-time"
-
-                                        dateTime={
-                                          notification.notificationAt
-                                        }
-                                      >
-                                        {
-                                          notification.notificationDisplay
-                                        }
-                                      </time>
-
-                                    </div>
-
-                                  </div>
-
-                                )
-                              )
-                            }
-
-
-                            {
-                              notifications.map(
-                                notification => (
-
-                                  <button
-                                    key={
-                                      notification.id
-                                    }
-
-                                    type="button"
-
-                                    className={`
-                                      home-notification-item
-                                      ${styles.notificationButton}
-                                    `}
-
-                                    onClick={
-                                      () =>
-                                        openAccessRequest(
-                                          notification
-                                        )
-                                    }
-                                  >
-
-                                    <strong>
-                                      {
-                                        notification.title
-                                      }
-                                    </strong>
-
-
-                                    <span>
-                                      {
-                                        notification.text
-                                      }
-                                    </span>
-
-
-                                    <span>
-                                      {
-                                        notification
-                                          .request
-                                          .email
-                                      }
-
-                                      {
-                                        notification
-                                          .createdAt
-
-                                          ? ` · ${
-                                              formatNotificationTime(
-                                                notification
-                                                  .createdAt
-                                              )
-                                            }`
-
-                                          : ""
-                                      }
-                                    </span>
-
-                                  </button>
-
-                                )
-                              )
-                            }
-
-                          </div>
-
-                        )
-                }
-
-              </div>
-
-            )
-          }
+        {currentProfile?.user_id && host && createPortal(<>
+          <HomeRightPanel tab={drawer} feed={taskFeed} change={setDrawer}>
+            <NoticeCenter inbox={inbox} requests={notifications} loading={notificationsLoading} error={notificationsError}
+              close={()=>setDrawer(null)} openRequest={id=>{
+                const item=notifications.find(r=>r.id===id);
+                if(item){setDrawer(null);openAccessRequest(item)}
+                else void loadNotifications();
+              }}/>
+          </HomeRightPanel>
+          {drawer===null&&<NoticeToast inbox={inbox} open={()=>setDrawer("notifications")}/>}
+        </>,host)}
 
         </div>
 

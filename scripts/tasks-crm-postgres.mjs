@@ -22,14 +22,15 @@ const exec = async (s) => {
     process.exit(1);
   }
 };
+const audit=read("20261112_audit_notifications_v1.sql");
 await exec(`create role anon;create role authenticated; create role service_role;
 create schema auth;create schema storage;
 create function auth.uid() returns uuid language sql as $$ select current_setting('test.actor')::uuid $$;
-create table public.app_profiles(id uuid primary key,first_name text,last_name text);
+create table public.app_profiles(id uuid primary key,first_name text,last_name text,avatar_path text);
 create table public.app_user_access(user_id uuid primary key,system_role text,category_marketplace text,admin_level text,is_blocked boolean default false);
 create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint);
 create table storage.objects(name text,bucket_id text);
-create table public.app_notifications(recipient_id uuid,kind text,category text,title text,body text,href text,dedupe_key text,unique(recipient_id,dedupe_key));
+${audit.split("-- One read-only")[0]}
 ${ids.map((x, i) => "insert into app_profiles values('" + x + "','Test','" + i + "');insert into app_user_access(user_id,system_role,admin_level) values('" + x + "','" + ["analyst", "procurement", "procurement", "ved"][i] + "','" + (i === 0 ? "admin" : "none") + "');").join("")}
 ${read("20261102_workspace_tasks_and_private_notes.sql").split("-- Explicitly")[0]}
 ${read("20261103024207_workspace_task_cancellation_realtime_notifications.sql").split("create index")[0]}
@@ -41,6 +42,54 @@ insert into workspace_tasks(title,created_by,urgency,created_department,target_d
 await exec(read("20261217044305_panda_tasks_crm.sql"));
 await exec(read("20261228132000_completed_task_delete.sql"));
 await exec(read("20261228143000_task_author_review.sql"));
+await exec(`
+
+create table app_access_requests(id uuid,status text);
+${audit.slice(audit.indexOf('create or replace function public.app_notifications_snapshot'),audit.indexOf('create or replace function public.app_track_access_request'))}
+${audit.slice(audit.indexOf('create or replace function public.app_track_task'),audit.indexOf('create or replace function public.app_track_sync'))}
+${audit.slice(audit.indexOf('create or replace function public.app_emit_due_reminders'),audit.indexOf('do $schedule$'))}
+`);
+  await exec(`reset role;
+
+    alter table storage.buckets add column allowed_mime_types text[];
+    alter table storage.objects add column metadata jsonb;`);
+  for (const file of fs.readdirSync("supabase/migrations").filter(x=>x.includes("messenger") && x.endsWith(".sql")).sort()) {
+    await exec(read(file));
+  }
+  await exec(read("20261217100600_discussion_task_links.sql"));
+await exec(read("20261228160000_notification_center.sql"));
+await exec(`set test.actor='${a}';
+update app_user_access set system_role='manager' where user_id='${a}';
+update app_user_access set system_role='analyst' where user_id='${a}';
+update app_user_access set system_role='analyst' where user_id='${d}';
+update app_user_access set system_role='ved' where user_id='${d}';
+`);
+assert.deepEqual((await db.query("select recipient_id from personal_notice_feed")).rows.map(x=>x.recipient_id),[d,d]);
+const checkNotices=async(query)=>{
+ await db.exec("reset role");
+ return (await db.query("select * from personal_notice_feed where "+query)).rows;
+};
+const publish=async(kind,body)=>db.query("select public.panda_publish_notices($1::jsonb)",[JSON.stringify([{
+ uid:a,kind,category:"sync",title:"test",severity:"info",body,token:"sync:test",market:"ozon",href:"/admin/scheduler",rev:kind,action:false
+}])]);
+await publish("progress","1/3");
+await publish("progress","2/3");
+assert.equal((await checkNotices("category='sync' and read_at is null")).length,0);
+await publish("partial","3/3");
+assert.equal((await checkNotices("category='sync' and read_at is null")).length,1);
+await exec("update app_notifications set read_at=now(),dismissed_at=now() where category='sync'");
+await publish("partial","pending");
+assert.equal((await checkNotices("category='sync' and dismissed_at is null")).length,0);
+await publish("failure","failed");
+assert.equal((await checkNotices("category='sync' and read_at is null and dismissed_at is null")).length,1);
+await publish("success","ok");
+assert.equal((await checkNotices("category='sync'")).length,1);
+await exec(`insert into app_access_requests values('${d}','pending');select panda_notice_tick();`);
+assert.equal((await checkNotices("kind='access_request' and requires_action")).length,1);
+await exec("update app_access_requests set status='approved';select panda_notice_tick()");
+assert.equal((await checkNotices("kind='access_request' and requires_action")).length,0);
+await exec("update app_notifications set wake_at=now()-interval '1 minute',read_at=now() where kind='access_changed';select panda_notice_tick()");
+assert.equal((await checkNotices("kind='access_changed' and wake_at is null and read_at is null")).length,2);
 let uid = a;
 const rpc = async (op, data = {}, mode = "work") => {
   await db.exec("set role authenticated;set test.actor='" + uid + "'");
@@ -56,10 +105,14 @@ try {
     assignee_id: b,
     helpers: [c],
     checklist: [{ title: "test", done: false }],
-    due_at: "2026-12-17T10:00:00Z",
+    due_at: new Date(Date.now()-3600000).toISOString(),
     repeat_days: 7,
   };
   const { id } = await rpc("create", draft);
+  assert.equal((await checkNotices(`recipient_id='${b}' and category='tasks'`)).length,1);
+  assert.equal((await checkNotices("kind='department'")).length,0);
+  await exec("select panda_notice_tick();select panda_notice_tick()");
+  assert.equal((await checkNotices(`recipient_id='${b}' and kind='late'`)).length,1);
   let current = async () => (await rpc("snapshot")).tasks.find((x) => x.id === id);
   const change = async (op, p = {}) => rpc(op, { id, version: (await current()).updated_at, ...p });
   await assert.rejects(change("delete_completed"),/постановщик/);
@@ -88,6 +141,8 @@ try {
   await assert.rejects(rpc("due", { id, version: (await current()).updated_at }));
   await assert.rejects(rpc("take", { id, version: "2020-01-01" }));
   await change("take");
+  assert.equal((await checkNotices(`recipient_id='${a}' and kind='take'`)).length,1);
+  assert.equal((await checkNotices("kind='assign' and requires_action")).length,0);
   await assert.rejects(change("finish"),/на проверку/);
   await assert.rejects(db.query("select public.workspace_task_action_v2('work','finish',$1)",[{id}]),/на проверку/);
   await change("pause");
@@ -106,6 +161,7 @@ try {
   await change("review");
   uid = a;
   await change("accept");
+  assert.equal((await checkNotices("kind='review' and requires_action")).length,0);
   assert.equal((await current()).status, "completed");
   const next = (await rpc("snapshot")).tasks.find((x) => x.previous_task === id);
   assert.equal(next.checklist[0].done, false);
@@ -149,14 +205,6 @@ try {
   assert.equal(await current(),undefined);
   uid=a;
   // Exercise real task + discussion migrations together, including both directions of access.
-  await exec(`reset role;
-    alter table app_profiles add column avatar_path text;
-    alter table storage.buckets add column allowed_mime_types text[];
-    alter table storage.objects add column metadata jsonb;`);
-  for (const file of fs.readdirSync("supabase/migrations").filter(x=>x.includes("messenger") && x.endsWith(".sql")).sort()) {
-    await exec(read(file));
-  }
-  await exec(read("20261217100600_discussion_task_links.sql"));
   await rpc("snapshot");
   const groupId = "30000000-1111-1111-1111-111111111111";
   await db.query("select public.workspace_chat_create_everyday($1,'Team',$2)", [[b,c],groupId]);

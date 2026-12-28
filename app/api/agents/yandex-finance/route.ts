@@ -1,3 +1,4 @@
+import {after} from "next/server";
 import {NextRequest,NextResponse} from 'next/server';
 import {financeAccess} from '../../../../lib/yandex/finance-access';
 import {readFinance} from '../../../../lib/yandex/finance-cache';
@@ -10,6 +11,10 @@ export async function GET(req:NextRequest){try{
  const scheme=req.nextUrl.searchParams.get('scheme');if(scheme!==null&&!['fbo','fbs'].includes(scheme))return NextResponse.json({error:'Неверная схема'},{status:400});
  const adBasis=req.nextUrl.searchParams.get('adBasis')==='order'?'order':'service';
  const data=await readFinance(from,to,scheme as 'fbo'|'fbs'|undefined,adBasis,includeSchemes);
+ if(process.env.PANDA_SCHEDULER_STATUS_FILE&&data&&!scheme&&adBasis==="service")after(async()=>{
+  try{await (await import("@/lib/notifications/publish")).reportEvents("yandex_market",from,to,data.rows)}
+  catch{console.error("Notification observer unavailable: yandex_market")}
+ });
  if(!data){
   const {createAdminClient}=await import('../../../../lib/supabase/admin');
   const db=createAdminClient();

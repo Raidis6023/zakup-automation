@@ -31,8 +31,7 @@ import {
 import { MessengerToast, useMessengerNotifications } from "./messenger/notifications";
 import messengerStyles from "./messenger/messenger.module.css";
 
-import HomeRightPanel
-  from "./HomeRightPanel";
+
 
 import Breadcrumbs from "./ui/Breadcrumbs";
 import { canonicalWorkspacePath, procurementSection, workspaceBreadcrumbs, workspaceTabTitle } from "./ui/workspace-breadcrumb-routes";
@@ -288,12 +287,7 @@ export default function WorkspaceShell({
     if (sidebar) return bindSidebarScroll(sidebar);
   }, [adminMode]);
 
-  const showHomeRightPanel =
-    pathname ===
-      "/"
-    ||
-    pathname ===
-      "/admin";
+
 
 
   const isVedOrderDetail =
@@ -1289,15 +1283,7 @@ export default function WorkspaceShell({
         </div>
 
 
-        {
-          !sandbox && showHomeRightPanel
 
-            ? (
-              <HomeRightPanel />
-            )
-
-            : null
-        }
 
       </div>
 
