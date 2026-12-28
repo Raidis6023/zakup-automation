@@ -435,16 +435,38 @@ verifyOzonOperationalCompletion().catch(error=>{console.error(error);process.exi
 
 const compiledWorker=ts.transpileModule(src,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
 async function verifyLiveOzonPolling(){
- for(const scheduled of [true,false]){
+ for(const [scheduled,rediscover] of [[true,false],[false,false],[true,true]]){
   const started=new Date(ozTime-200*60000).toISOString(),task={id:1,job_id:5,campaign_id:"12345",day:ozDay,date_to:ozDay,status:"requested",report_uuid:uuid,last_error:null,updated_at:started};
   const calls=[],writes=[];
   const job={id:5,date_from:ozDay,date_to:ozDay,status:"running",last_error:null};
-  const db={from(table){
+  if(rediscover){
+    Object.assign(job,{rediscover:true,status:"pending"});
+    Object.assign(task,{status:"pending",report_uuid:null});
+  }
+  const db={rpc(name){
+    assert.equal(name,"ozon_seller_campaigns");
+    return {data:{days:[ozDay],charges:[{type_id:"41",campaign:"12345",valid:true,cents:-100,items:[{sku:"30001",expense:2}]}]}};
+  },from(table){
    let fields="",action="read",patch=null,filters={},count=false,single=false;
-   const q={select(v,opts){fields=v;count=opts?.count==="exact";return q;},eq(k,v){filters[k]=v;return q;},neq(k,v){assert.equal(v,"archived");return q;},gte(){return q;},lte(){return q;},in(){return q;},order(){return q;},limit(){return q;},or(){return q;},
+   const q={select(v,opts){fields=v;count=opts?.count==="exact";return q;},eq(k,v){filters[k]=v;return q;},neq(k,v){assert.equal(v,k==="campaign_id"?"CPO_SELECTED":"archived");return q;},gte(){return q;},lte(){return q;},in(){return q;},order(){return q;},limit(){return q;},or(){return q;},is(){return q;},
     update(v){action="update";patch=v;return q;},maybeSingle(){single=true;return q;},
     then(resolve,reject){
      const result=(()=>{
+      if(rediscover){
+       if(table==="ozon_finance_ad_sync_jobs"){
+         if(action==="update"){assert.equal(patch.status,"running");assert.equal(patch.rediscover,false);}
+         return {data:[job],error:null};
+       }
+       if(table==="ozon_seller_ad_coverage")return {data:[{day:ozDay}],error:null};
+       if(table==="ozon_cpc_review")return {data:[{campaign:"12345"}],error:null};
+       if(table==="ozon_finance_ad_campaign_tasks"){
+        if(action==="update"){assert.equal(patch.status,"requested");assert.equal(patch.report_uuid,uuid);return {data:[{id:1}],error:null};}
+        if(count)return {count:1,error:null};
+        if(single)return {data:null,error:null};
+        if(["failed","complete"].includes(filters.status))return {data:[],error:null};
+        return {data:[task],error:null};
+       }
+      }
       if(action==="update"){writes.push({table,patch});assert.equal(table,"ozon_finance_ad_worker_control","a live UUID must not be reset or replaced");return {data:single?{account_key:"main"}:null,error:null};}
       if(table==="ozon_finance_ad_sync_jobs")return {data:job,error:null};
       if(table==="ozon_seller_ad_coverage")return {data:[],error:null};
@@ -472,7 +494,13 @@ async function verifyLiveOzonPolling(){
   const fetcher=async(url,init)=>{calls.push({path:new URL(url).pathname,method:init.method??"GET"});return Response.json({UUID:uuid,state:"NOT_STARTED",createdAt:started});};
   new Function("require","module","exports","Date","process","fetch",compiledWorker)(deps,mod,mod.exports,OzClock,{env:{CRON_SECRET:"fixture"}},fetcher);
   const r=await mod.exports.runHistoricalAdvertising(new NextRequest("http://panda-web:3000"+ozRoute,{headers:{authorization:"Bearer fixture",...(scheduled?{"X-Panda-Scheduler-Attempt":"test"}:{})}}));
-  const result=await r.json();assert.equal(r.status,200);assert.equal(result.phase,"report_processing");assert.equal(result.report_id,uuid);
+  const result=await r.json();assert.equal(r.status,200);if(rediscover){
+    assert.equal(result.phase,"report_requested");
+    assert.deepEqual(calls,[{path:"/api/client/statistics",method:"POST"}]);
+    console.log("PASS Ozon rediscovery with Seller coverage still dispatches pending reviews");
+    continue;
+  }
+  assert.equal(result.phase,"report_processing");assert.equal(result.report_id,uuid);
   assert.deepEqual(calls,[{path:"/api/client/statistics/"+uuid,method:"GET"}]);
   const delay=scheduled?3600000:180000;assert.equal(result.retryAt,new Date(ozTime+delay).toISOString());
   assert.equal(writes.at(-1).patch.retry_after,new Date(ozTime+delay).toISOString());

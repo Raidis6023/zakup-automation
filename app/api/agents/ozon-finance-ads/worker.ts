@@ -511,9 +511,9 @@ export async function runHistoricalAdvertising(request:NextRequest){
   if(countError)throw countError;
   if(!inflight.data&&(!count||selected.rediscover)){
     const countCampaigns=await storeTasks(db,selected,await token(),scheduled);
-    if(countCampaigns===0){
-      phase="checking_coverage";return json({ok:true,...await finishedJob(db,selected)});
-    }
+    // Discovery only lists missing Seller weights. An empty list says nothing
+    // about outstanding rechecks of existing weights. Continue with the same
+    // per-task lookup and completion gate as an ordinary queue iteration.
     if(typeof countCampaigns==="string"){
       phase="history_cooldown";
       return json({ok:true,phase,retryAt:countCampaigns,retry_scope:"history",
@@ -523,9 +523,11 @@ export async function runHistoricalAdvertising(request:NextRequest){
     await db.from("ozon_finance_ad_sync_jobs")
       .update({status:"running",rediscover:false,last_error:null,updated_at:new Date().toISOString()})
       .eq("id",selected.id);
-    phase="campaigns_queued";
-    return json({ok:true,phase,campaigns:countCampaigns,
-      reports:countCampaigns,period:selected.date_from+".."+selected.date_to});
+    if(countCampaigns>0){
+      phase="campaigns_queued";
+      return json({ok:true,phase,campaigns:countCampaigns,
+        reports:countCampaigns,period:selected.date_from+".."+selected.date_to});
+    }
   }
   // Re-read existing completed reports to backfill metrics without charging another import.
   const legacy=await db.from('ozon_finance_ad_campaign_tasks').select('id,report_uuid').eq('job_id',selected.id).eq('status','complete').eq('metrics_ready',false).limit(10);
