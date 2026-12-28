@@ -448,6 +448,49 @@ const { PGlite } = require("@electric-sql/pglite");
     await db.exec("insert into own_stock_snapshots(imported_at,snapshot_date) values(now()+interval '1 minute',current_date)");
     assert.deepEqual((await cargo()).map(x=>[x.kind,x.units]).sort(),[["ordered",500],["supplier",1000]]);
     await require("./ved-lifecycle.integration.cjs")(db,actor);
+    const reviewedOffer = require("./ved-test-seed.cjs")(migration("20261228213000_ved_reviewed_offer.sql"),
+      ["AVD-744|SAMPLE-10|40|T00003","T00003|aux-33"]);
+    await db.exec(`
+      create table enot_archive(master_code text, restored_at timestamptz);
+      create table ozon_finance_costs(master_code text);
+      create table ozon_finance_sku_map(master_code text, account_key text);
+    `);
+    const productCount=()=>firstValue("select count(*)::int from proc_china_products where master_code='T00003'");
+    const linked=()=>firstValue("select max(p.offer_id) from ved_order_items i join proc_china_products p on p.id=i.product_id where i.our_article_snapshot='SAMPLE-10'");
+    await db.exec(reviewedOffer);
+    assert.equal(await productCount(),1);
+    await db.exec(`
+      delete from proc_assortment where master_code='T00003';
+      update products set offer_id='aux-33' where master_code='T00003';
+      insert into products(id,master_code,offer_id,is_active,name) values(gen_random_uuid(),'T00003','alt',true,'alias');
+      update ved_order_items set product_id=null where our_article_snapshot='SAMPLE-10';
+      insert into enot_archive values ('T00003',null);
+    `);
+    await db.exec(reviewedOffer);
+    assert.equal(await productCount(),0);
+    await db.exec("update enot_archive set restored_at=now()");
+    await db.exec(reviewedOffer);
+    await db.exec(reviewedOffer);
+    assert.equal(await productCount(),1);
+    assert.equal(await linked(),'aux-33');
+    assert.deepEqual((await fresh()).find(r=>r.master_code==='T00003').arrivals.map(a=>a.units),[40]);
+    await db.exec("update proc_assortment set source='partner', product_id=null where master_code='T00003'");
+    await db.exec(reviewedOffer);
+    assert.equal(await productCount(),0);
+    await db.exec(`
+      delete from proc_assortment where master_code='T00003';
+      update products set is_active=false where master_code='T00003';
+      update ved_order_items set product_id=(select id from products where master_code='T00007' limit 1)
+        where our_article_snapshot='SAMPLE-10';
+    `);
+    await db.exec(reviewedOffer);
+    assert.equal(await productCount(),0);
+    await db.exec("update ved_order_items set product_id=null where our_article_snapshot='SAMPLE-10'");
+    await db.exec(reviewedOffer);
+    assert.equal(await linked(),'SAMPLE-10');
+    assert.equal(await productCount(),1);
+    assert.equal(await firstValue("select count(*)::int from products where master_code='T00003' and not is_active"),2);
+    console.log("PASS reviewed import, duplicate offers, archive and analyst override");
     console.log("PASS VED quantities, MOQ, history, cargo transfer, closure, stock bridge");
     console.log("PASS assortment, 11 approvals, FBO alias, listing exclusions, inbound units, review, concurrency");
   } finally { await db.close(); }
