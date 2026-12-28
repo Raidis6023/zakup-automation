@@ -46,10 +46,6 @@ import {
   HomeTasksIcon,
 } from "./HomeHeaderIcons";
 
-import {
-  buildMyWorkspaceTasks,
-} from "./HomeTasksData";
-
 import useWorkspaceTasks from "./useWorkspaceTasks";
 import HomeQuickNoteModal from "./HomeQuickNoteModal";
 
@@ -833,10 +829,6 @@ export default function HomeHeaderActions() {
     useState<
       "calendar"
       |
-      "tasks"
-      |
-      "notifications"
-      |
       "profile"
       |
       null
@@ -959,11 +951,7 @@ export default function HomeHeaderActions() {
 
 
   const taskFeed=useWorkspaceTasks(adminMode ? "admin" : "work");
-  const {
-    snapshot: workspaceTaskSnapshot,
-    loading: workspaceTasksLoading,
-    error: workspaceTasksError,
-  } = taskFeed;
+  const { snapshot: workspaceTaskSnapshot } = taskFeed;
 
   // Existing author-only notes already refresh on save and realtime events.
   const daysWithNotes = useMemo(() => {
@@ -1885,19 +1873,9 @@ export default function HomeHeaderActions() {
   // ==========================================================
 
   function toggleTasks() {
-
-    setOpenPanel(
-      current =>
-        current ===
-          "tasks"
-
-          ? null
-
-          : "tasks"
-    );
-
+    setOpenPanel(null);
+    setDrawer(current => current === "tasks" ? null : "tasks");
   }
-
 
   // ==========================================================
   // ACCESS REQUEST
@@ -2270,7 +2248,7 @@ export default function HomeHeaderActions() {
   // ==========================================================
 
   function toggleProfileMenu() {
-
+    setDrawer(null);
     setOpenPanel(
       current =>
         current ===
@@ -2369,13 +2347,6 @@ export default function HomeHeaderActions() {
 
   const unreadCount = inbox.data?.prefs.badges===false ? 0 : (inbox.data?.count??0) +
     (inbox.data?0:notifications.length);
-
-
-  const currentUserTasks =
-    useMemo(
-      () => buildMyWorkspaceTasks(workspaceTaskSnapshot),
-      [workspaceTaskSnapshot]
-    );
 
 
   const canApprove =
@@ -3087,203 +3058,20 @@ export default function HomeHeaderActions() {
             TASKS
         ==================================================== */}
 
-        <div
-          className=
-            "home-action-wrapper"
-        >
-
+        <div className="home-action-wrapper">
           <button
             type="button"
-
-            className={
-              openPanel ===
-                "tasks"
-
-                ? "home-icon-button active"
-
-                : "home-icon-button"
-            }
-
-            aria-label=
-              "Задачи"
-
-            aria-expanded={
-              openPanel ===
-                "tasks"
-            }
-
-            onClick={
-              toggleTasks
-            }
+            className={drawer === "tasks" ? "home-icon-button active" : "home-icon-button"}
+            aria-label="Задачи"
+            aria-controls="workspace-right-panel"
+            aria-expanded={drawer === "tasks"}
+            onClick={toggleTasks}
           >
-
             <span className="home-utility-icon-visual">
               <HomeTasksIcon />
             </span>
-
           </button>
-
-
-          {
-            openPanel ===
-              "tasks"
-            &&
-            (
-
-              <div
-                className="
-                  home-popup
-                  home-notifications-popup
-                "
-              >
-
-                <div
-                  className=
-                    "home-popup-header"
-                >
-                  <strong>
-                    {adminMode ? "Активные задачи администрирования" : "Мои задачи"}
-                  </strong>
-                </div>
-
-
-                {
-                  workspaceTasksLoading && !workspaceTaskSnapshot
-                    ? (
-                      <div className="home-notifications-empty">
-                        <strong>Загружаем задачи…</strong>
-                      </div>
-                    )
-                    : workspaceTasksError && !workspaceTaskSnapshot
-                      ? (
-                        <div className="home-notifications-empty">
-                          <strong>Не удалось загрузить задачи.</strong>
-                        </div>
-                      )
-                      : currentUserTasks.length === 0
-                        ? (
-
-                      <div
-                        className="
-                          home-notifications-empty
-                        "
-                      >
-
-                        <div
-                          className="
-                            home-notifications-empty-icon
-                          "
-                        >
-                          <HomeTasksIcon />
-                        </div>
-
-
-                        <strong>
-                          Задач нет
-                        </strong>
-
-
-                        <span>
-                          Здесь будут задачи,
-                          которые вы взяли в работу.
-                        </span>
-
-                      </div>
-
-                    )
-
-                    : (
-
-                      <div
-                        className={
-                          styles.taskPopupList
-                        }
-                      >
-
-                        {
-                          currentUserTasks.map(
-                            task => (
-
-                              <div
-                                key={
-                                  task.id
-                                }
-
-                                className=
-                                  {
-                                    styles.taskPopupItem
-                                  }
-                              >
-
-                                <span
-                                  className={
-                                    `${styles.taskUrgencyDot} ${
-                                      task.dotColor ===
-                                        "red"
-
-                                        ? styles.taskUrgencyRed
-
-                                        : task.dotColor ===
-                                            "orange"
-
-                                          ? styles.taskUrgencyOrange
-
-                                          : task.dotColor ===
-                                              "yellow"
-
-                                            ? styles.taskUrgencyYellow
-
-                                            : styles.taskUrgencyGray
-                                    }`
-                                  }
-                                />
-
-
-                                <div
-                                  className={
-                                    styles.taskPopupCopy
-                                  }
-                                >
-
-                                  <strong>
-                                    {
-                                      task.title
-                                    }
-                                  </strong>
-
-
-                                  <span>
-                                    {
-                                      task.creator
-                                    }
-
-                                    {" → "}
-
-                                    {
-                                      task.assignee
-                                    }
-                                  </span>
-
-                                </div>
-
-                              </div>
-
-                            )
-                          )
-                        }
-
-                      </div>
-
-                    )
-                }
-
-              </div>
-
-            )
-          }
-
         </div>
-
 
         {/* ====================================================
             NOTIFICATIONS
@@ -3308,6 +3096,7 @@ export default function HomeHeaderActions() {
             aria-label=
               "Уведомления"
 
+            aria-controls="workspace-right-panel"
             aria-expanded={
               drawer === "notifications"
             }
@@ -3385,6 +3174,7 @@ export default function HomeHeaderActions() {
 
             onClick={() => {
               setQuickNoteDate(null);
+              setDrawer(null);
               setOpenPanel(current => current === "calendar" ? null : "calendar");
             }}
           >

@@ -83,6 +83,9 @@ export default function HomeRightPanel({tab,change,children,feed}:{feed:ReturnTy
   const [activeTab, setActiveTab] =
     useState<TabId>(adminHomeMode ? "active" : "my");
 
+  const taskListHref = adminHomeMode || activeTab === "admin" ? "/admin/tasks" : "/tasks";
+  const taskHref = (id: string) => taskListHref + "?task=" + encodeURIComponent(id);
+
   const [busyTaskIds, setBusyTaskIds] =
     useState<Set<string>>(() => new Set());
 
@@ -110,7 +113,7 @@ export default function HomeRightPanel({tab,change,children,feed}:{feed:ReturnTy
   async function handleTaskAction(task: TaskItem) {
     if (!task.action || busyTaskIds.has(task.id)) return;
     if (task.action === "open") {
-      window.location.assign((adminHomeMode || activeTab === "admin" ? "/admin/tasks" : "/tasks") + "?task=" + task.id);
+      window.location.assign(taskHref(task.id));
       return;
     }
 
@@ -217,6 +220,7 @@ export default function HomeRightPanel({tab,change,children,feed}:{feed:ReturnTy
 
   return (
     <aside
+      id="workspace-right-panel"
       className={
         [
           "home-right-panel",
@@ -270,7 +274,10 @@ export default function HomeRightPanel({tab,change,children,feed}:{feed:ReturnTy
           <span className="home-right-panel-heading-icon">
             <HomeTasksIcon />
           </span>
-          <strong>Задачи</strong>
+          <strong>Центр задач</strong>
+          <a className="home-right-panel-all-tasks" href={taskListHref}>
+            Все задачи
+          </a>
         </div>
 
         <div className="home-right-panel-tabs">
@@ -279,6 +286,7 @@ export default function HomeRightPanel({tab,change,children,feed}:{feed:ReturnTy
               tab => (
                 <button
                   key={tab.id}
+                  aria-pressed={activeTab === tab.id}
                   type="button"
                   className={
                     activeTab === tab.id
@@ -354,7 +362,9 @@ export default function HomeRightPanel({tab,change,children,feed}:{feed:ReturnTy
                             }
                           />
                           <div className="home-right-panel-task-copy">
-                            <strong>{task.title}</strong>
+                            <strong>
+                              <a href={taskHref(task.id)} title={task.title}>{task.title}</a>
+                            </strong>
                             <span>
                               {task.creator}
                               {" → "}
