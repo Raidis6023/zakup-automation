@@ -234,24 +234,24 @@ export default function FinancierClient() {
         project_ref?: string; server_latency_ms?: number;
         credentials?: { seller_id_present?:boolean; seller_api_key_present?:boolean } };
       try { json = JSON.parse(raw); }
-      catch { throw new Error("Vercel вернул не JSON, HTTP " + response.status +
-        ". Проверьте Preview URL и авторизацию сайта."); }
+      catch { throw new Error("Сервер вернул неверный формат ответа, HTTP " + response.status +
+        ". Проверьте авторизацию в ПАНДЕ."); }
       if (!response.ok || !json.ok) throw new Error(
         "Ошибка проверки API (" + (json.stage ?? "unknown") +
         "), HTTP " + response.status + ": " + (json.error ?? "неизвестная ошибка")
       );
-      if (json.project_ref !== "zlkluzcjppefelgwihyz") throw new Error(
-        "Preview подключён к другой Supabase (" + (json.project_ref ?? "?") +
-        "), а финансовая база проекта имеет ID zlkluzcjppefelgwihyz. Импорт остановлен."
+      const expectedProject = window.location.origin === "https://mpvm.gctitan.net" ? "mpvm" : "zlkluzcjppefelgwihyz";
+      if (json.stage !== "ready" || json.project_ref !== expectedProject) throw new Error(
+        "ПАНДА не подтвердила подключение к финансовой базе. Импорт остановлен."
       );
       if (!json.credentials?.seller_id_present || !json.credentials?.seller_api_key_present) {
-        throw new Error("В этом окружении Vercel отсутствуют Seller API-ключи OZON_CLIENT_ID / OZON_API_KEY. Рекламные ключи Performance их не заменяют.");
+        throw new Error("Проверьте идентификатор продавца и ключ Ozon Seller API в настройках ПАНДЫ.");
       }
-      setConnectionStatus("Соединение исправно: Vercel → Supabase (" +
+      setConnectionStatus("Соединение исправно: ПАНДА → Supabase (" +
         json.project_ref + "), " + json.server_latency_ms + " мс.");
     } catch (error) {
       if (error instanceof Error && error.name === "AbortError") {
-        throw new Error("API не ответил за 15 секунд ещё до обращения к Ozon. Проверьте авторизацию, Supabase и Preview.");
+        throw new Error("Сервер ПАНДЫ не ответил за 15 секунд. Запрос в Ozon не отправлен.");
       }
       throw error;
     } finally {
