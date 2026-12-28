@@ -28,10 +28,16 @@ export function parseHistoricCSV(text:string,from:string,to:string):Parsed[] {re
  * require all expected CSVs before marking any campaign complete.
  * Never extract ZIP filenames to disk or trust paths from the archive. */
 export function reportCsvFiles(binary:Buffer,expectedCampaigns:string[],allowMissing=false):Map<string,string>{
+function decodeReport(data:Buffer,campaign:string){
+ if(campaign!=="CPO_SELECTED")return data.toString("utf8");
+ if(data[0]===255&&data[1]===254)return data.toString("utf16le");
+ try{return new TextDecoder("utf-8",{fatal:true}).decode(data);}
+ catch{return new TextDecoder("windows-1251").decode(data);}
+}
  if(expectedCampaigns.length<1||expectedCampaigns.length>10)
    throw new Error("Invalid Ozon campaign batch size");
  if(expectedCampaigns.length===1 && binary.subarray(0,2).toString("utf8")!=="PK")
-   return new Map([[expectedCampaigns[0],binary.toString("utf8")]]);
+   return new Map([[expectedCampaigns[0],decodeReport(binary,expectedCampaigns[0])]]);
  if(binary.length<22||binary.readUInt32LE(0)!==0x04034b50)
    throw new Error("Ozon returned no ZIP for multiple campaigns");
  let end=-1;
@@ -83,7 +89,7 @@ export function reportCsvFiles(binary:Buffer,expectedCampaigns:string[],allowMis
    const data=method===8?inflateRawSync(compressedData):compressedData;
    if(data.length!==uncompressed||crc32(data)!==checksum)
       throw new Error("ZIP CRC or uncompressed length mismatch for "+campaignId);
-   totalBytes+=data.length;out.set(campaignId,data.toString("utf8"));
+   totalBytes+=data.length;out.set(campaignId,decodeReport(data,campaignId));
  }
  if(out.size!==expectedCampaigns.length&&!allowMissing)
    throw new Error("ZIP_MISSING: "+(expectedCampaigns.length-out.size)+
@@ -613,7 +619,7 @@ export async function runHistoricalAdvertising(request:NextRequest){
     else{
      let created:Response;
      try{
-      created=task.campaign_id==="CPO_SELECTED"?await api(access,"/api/client/statistic/products/generate",{
+      created=task.campaign_id==="CPO_SELECTED"?await api(access,"/api/client/statistic/orders/generate",{
       method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify({from:task.day+"T00:00:00+03:00",to:task.day+"T23:59:59+03:00"})
      }):await api(access,"/api/client/statistics",{
@@ -637,7 +643,7 @@ export async function runHistoricalAdvertising(request:NextRequest){
       if(parked.data?.length!==batch.length)throw Error("Rejected report task set changed");
       phase="report_terminal_error";
       return json({ok:true,phase,diagnostic_code:"REPORT_GENERATION_FAILED",
-       provider_path:task.campaign_id==="CPO_SELECTED"?"/api/client/statistic/products/generate":"/api/client/statistics",
+       provider_path:task.campaign_id==="CPO_SELECTED"?"/api/client/statistic/orders/generate":"/api/client/statistics",
        provider_http_status:400,diagnostic_step:"create",report_from:task.day,report_to:task.date_to,
        failed_reports:split?0:1,campaigns,...(split?{}:{report_retry_at:retry.retryAt})});
      }
@@ -660,7 +666,7 @@ export async function runHistoricalAdvertising(request:NextRequest){
       campaigns,period:task.day+".."+task.date_to,
       ...(scheduled?{report_id:uuid,report_from:task.day,report_to:task.date_to,
        reused_report:!!reused,report_wait_minutes:age.waitMinutes,report_requested_at:age.requestedAt,retryAt:new Date(Date.now()+delay).toISOString(),
-       diagnostic_code:"REPORT_NOT_READY",provider_http_status:200,provider_path:reused?"/api/client/statistics/externallist":cpo?"/api/client/statistic/products/generate":"/api/client/statistics"}:{})});
+       diagnostic_code:"REPORT_NOT_READY",provider_http_status:200,provider_path:reused?"/api/client/statistics/externallist":cpo?"/api/client/statistic/orders/generate":"/api/client/statistics"}:{})});
   }
   if(!task.report_uuid)throw new Error("Missing UUID for pending report");
   const terminalFailure=async(reason:string)=>{

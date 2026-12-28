@@ -17,7 +17,7 @@ export function sumCampaignMetrics(rows:MetricTotals<number|null>[]):MetricTotal
  return {expense:total('expense'),views:total('views'),clicks:total('clicks'),carts:total('carts'),orders:total('orders'),revenue:total('revenue')};
 }
 const norm=(s:string)=>s.toLocaleLowerCase('ru').replace(/ё/g,'е').replace(/₽/g,' руб ').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
-function csv(text:string){const out:string[][]=[];let row:string[]=[],cell='',quote=false;for(let i=0;i<text.length;i++){const c=text[i];if(c==='"'){if(quote&&text[i+1]==='"'){cell+='"';i++;}else quote=!quote;}else if(c===';'&&!quote){row.push(cell.trim());cell='';}else if((c==='\r'||c==='\n')&&!quote){if(c==='\r'&&text[i+1]==='\n')i++;row.push(cell.trim());if(row.some(Boolean))out.push(row);row=[];cell='';}else cell+=c;}if(quote)throw Error('Unterminated campaign CSV');row.push(cell.trim());if(row.some(Boolean))out.push(row);return out;}
+function csv(text:string,delimiter=';'){const out:string[][]=[];let row:string[]=[],cell='',quote=false;for(let i=0;i<text.length;i++){const c=text[i];if(c==='"'){if(quote&&text[i+1]==='"'){cell+='"';i++;}else quote=!quote;}else if(c===delimiter&&!quote){row.push(cell.trim());cell='';}else if((c==='\r'||c==='\n')&&!quote){if(c==='\r'&&text[i+1]==='\n')i++;row.push(cell.trim());if(row.some(Boolean))out.push(row);row=[];cell='';}else cell+=c;}if(quote)throw Error('Unterminated campaign CSV');row.push(cell.trim());if(row.some(Boolean))out.push(row);return out;}
 const number=(s:string):number|null=>{const v=s.trim().replace(/[₽\s\u00a0]/g,'').replace(',','.');if(!v||v==='-'||v==='—')return null;if(!/^\d+(?:\.\d+)?$/.test(v))throw Error('Некорректная метрика рекламного отчёта');return Number(v);};
 export function campaignHeaders(text:string){return csv(text.replace(/^\uFEFF/,'')).slice(0,40).find(row=>{const h=row.map(norm);return h.some(x=>['sku','озон sku','код sku'].includes(x))&&h.some(x=>x.startsWith('расход')||['spend','expense'].includes(x));})??[];}
 export function parseCampaignCSV(text:string,from:string,to:string):CampaignLine[]{
@@ -239,31 +239,37 @@ export async function dailyMoneySelection(day:string,request:(path:string)=>Prom
  return null;
 }
 
-// The order report also contains a separate CPC column. Never count it as CPO.
+// Ozon exports either product rows or order rows. A model sale can have
+// a different purchased SKU. Attribute the fee to the advertised product.
 export function orderSpend(text:string){
- const lines=csv(text.replace(/^\uFEFF/,''));
- const skuKeys=['sku','озон sku','ozon sku','код sku','sku товара','sku ozon'];
- const orderKeys=['расход за заказ','расход с оплатой за заказ','расходы на продвижение с оплатой за заказ','расход на продвижение с оплатой за заказ','расход cpo','cpo расход','затраты на продвижение с оплатой за заказ'];
- const generic=['расход','расходы','expense','расход на продвижение'];
- const clean=(v:string)=>norm(v).replace(/ (?:руб|р|рублей|rub)$/u,'');
- for(const [index,line] of lines.entries()){
-   const keys=line.map(clean);
-   const sku=keys.findIndex(k=>skuKeys.includes(k));
-   if(sku<0)continue;
-   const targets=keys.some(k=>orderKeys.includes(k))?orderKeys:generic;
-   const cost=keys.findIndex(k=>targets.includes(k));
-   if(cost<0)continue;
-   if(keys.filter(k=>targets.includes(k)).length!==1)throw Error('CPO: неоднозначная сумма');
-   const items=new Map<string,number>();
-   for(const row of lines.slice(index+1)){
-     const id=row[sku]??'';
-     if(/^(итого|всего|total)[: ]*$/i.test(id)||(!id&&row.some(x=>/^(итого|всего|total)[: ]*$/i.test(x))))continue;
-     const expense=number(row[cost]??'');
-     if(!expense)continue;
-     if(!/^\d{5,25}$/.test(id)||!Number.isFinite(expense))throw Error('CPO: расход без SKU');
-     items.set(id,(items.get(id)??0)+expense);
+ const source=text.replace(/^\uFEFF/,'');
+ const skuKeys=['sku','озон sku','ozon sku','код sku','sku товара','sku ozon','sku заказанного товара','sku купленного товара','артикул ozon sku'];
+ const promoted=['sku продвигаемого товара','sku рекламируемого товара','продвигаемый sku','promoted sku','advertised sku','promotedsku'];
+ const clean=(v:string)=>norm(v).replace(/ (?:руб|р|рублей|rub|rur|российский рубль)$/u,'');
+ for(const delimiter of [';','\t',',']){
+   const lines=csv(source,delimiter);
+   for(const [index,line] of lines.entries()){
+     const keys=line.map(clean);
+     const preferred=keys.some(k=>promoted.includes(k))?promoted:skuKeys;
+     const sku=keys.findIndex(k=>preferred.includes(k));
+     if(sku<0)continue;
+     const explicit=(k:string)=>/^(?:расходы?|затраты|стоимость)(?: на)?(?: продвижени[ея])?(?: с)?(?: оплатой| оплата)? за заказ(?: выбранные товары)?$/.test(k)||['расход cpo','cpo расход','оплата за заказ','cpo expense'].includes(k);
+     const target=keys.some(explicit)?explicit:(k:string)=>['расход','расходы','expense','расход на продвижение','сумма расхода','spend'].includes(k);
+     const cost=keys.findIndex(target);
+     if(cost<0)continue;
+     if(keys.filter(target).length!==1||keys.filter(k=>preferred.includes(k)).length!==1)throw Error('CPO: неоднозначная сумма или SKU');
+     const items=new Map<string,number>();
+     for(const row of lines.slice(index+1)){
+       const id=row[sku]??'';
+       if(/^(итого|всего|total)[: ]*$/i.test(row[0])||/^(итого|всего|total)[: ]*$/i.test(id))continue;
+       if(row.length<=cost)throw Error('CPO: неполная строка');
+       const expense=number(row[cost]);
+       if(!expense)continue;
+       if(!/^\d{5,25}$/.test(id)||!Number.isFinite(expense))throw Error('CPO: расход без SKU');
+       items.set(id,(items.get(id)??0)+expense);
+     }
+     return [...items].map(([sku,expense])=>({sku,expense}));
    }
-   return [...items].map(([sku,expense])=>({sku,expense}));
  }
  throw Error('CPO: отсутствуют SKU или расход');
 }
