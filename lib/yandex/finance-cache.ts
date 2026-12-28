@@ -10,7 +10,9 @@ import {isAd,attributeAdvertising,advertisingReview,campaignAmounts,type AdBasis
 import {createAdminClient} from '../supabase/admin';
 import {rules,yandexAdsMayBeMissing,type Line,type ConfirmedReturn} from './finance';
 import {financialReport,dailyProfitLedger,type Rate,type OrderQuantity} from './finance-profit';
-export async function readFinance(from:string,to:string,scheme?:'fbo'|'fbs',adBasis:AdBasis='service',includeSchemes=false){
+export type FbyDemandEntry = {day:string; article:string; enot:string; units:number};
+export async function readFinance(from:string,to:string,scheme?:'fbo'|'fbs',adBasis:AdBasis='service',includeSchemes=false,
+ collectFby?:(row:FbyDemandEntry)=>void){
  const db=createAdminClient();
  const {data:latestReport,error}=await db.from('yandex_finance_reports').select('id,date_from,date_to,status,line_count,completed_at,order_units_complete,error')
   .eq('status','ready').lte('date_from',from).gte('date_to',to).order('created_at',{ascending:false}).limit(1).maybeSingle();
@@ -233,6 +235,11 @@ export async function readFinance(from:string,to:string,scheme?:'fbo'|'fbs',adBa
     return (l.orderId?l.orderDate:l.serviceDate)===day;
   }).map(l=>l.source==='expense'?{...l,serviceDate:day}:l);
   const item=financialReport(dayLines,day,day,rates,listings,orders,report.order_units_complete,verifiedReturns);
+  if(collectFby && scheme==='fbo'){
+   for(const p of item.rows)if(p.master_code && p.buyouts>0){
+    collectFby({day,article:p.article,enot:p.master_code,units:p.buyouts});
+   }
+  }
   ledger.add(item.rows,item.totals.common);
   // A full-day report includes common marketplace charges. If some SKUs lack
   // cost/transport, construct a separately labeled provisional structure

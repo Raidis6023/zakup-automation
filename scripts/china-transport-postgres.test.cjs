@@ -193,9 +193,9 @@ const { PGlite } = require("@electric-sql/pglite");
     assert.deepEqual(confirmed.weeks,live.weeks);
     // Execute the actual saved-run CTEs too, without needing inventory or VED orders.
     await db.exec("alter table yandex_sales_daily add column cancelled_quantity integer default 0");
-    const def = (await db.query("select pg_get_functiondef('run_china_calculation_v9_preview()'::regprocedure) as body")).rows[0].body;
+    let def = (await db.query("select pg_get_functiondef('run_china_calculation_v9_preview()'::regprocedure) as body")).rows[0].body;
     const cte = (from,to) => def.slice(def.indexOf(from+" AS ("),def.indexOf(to+" AS ("));
-    const saved = await db.query(`with procurement_products as (select master_code from products),
+    const savedQuery = () => db.query(`with procurement_products as (select master_code from products),
       ${cte("eligible_listings","ozon_sales")}
       ${cte("wb_finance_fallback","wb_cancelled")}
       ${cte("yandex_sales","own_stock")}
@@ -206,7 +206,56 @@ const { PGlite } = require("@electric-sql/pglite");
         .replaceAll("v_date_to","(select sales_date_to from china_calculation_runs)")
         .replaceAll("v_wb_finance_run_day","null::date").replaceAll("v_wb_finance_days","'{}'::date[]")
         .replaceAll("v_yandex_run_id","(select id from yandex_stock_sync_runs)"));
-    assert.deepEqual(saved.rows,[{ym:10,stock:14,wb:11,refunds:1}]);
+    assert.deepEqual((await savedQuery()).rows,[{ym:10,stock:14,wb:11,refunds:1}]);
+    await db.exec(`create table yandex_finance_daily_snapshots(snapshot_day date primary key, source_report_id uuid,
+      captured_at timestamptz,line_count int,order_count int);
+      insert into yandex_finance_daily_snapshots select sales_date_from+n,gen_random_uuid(),now(),1,1
+        from china_calculation_runs cross join generate_series(0,27) n;`);
+    const deliveries = migration("20261228144000_fby_confirmed_buyouts.sql");
+    await db.exec(deliveries);
+    await db.exec(deliveries);
+    assert.equal((await plan()).live.yandex_sales_28_days,10);
+    const state = async () => (await db.query("select proc_fby_state(sales_date_from,sales_date_to) s from china_calculation_runs")).rows[0].s;
+    const revision = (await state()).revision;
+    const publish = async () => (await db.query(`select proc_store_fby(sales_date_from,sales_date_to,$1,
+      jsonb_build_array(jsonb_build_object('day',sales_date_to,'article','current','enot','ABCDEF','units',15),
+       jsonb_build_object('day',sales_date_to,'article','blocked','enot','ABCDEF','units',100))) ok
+      from china_calculation_runs`,[JSON.stringify(revision)])).rows[0].ok;
+    assert.equal(await publish(),true);
+    assert.equal((await state()).ready,true);
+    assert.equal((await plan()).live.yandex_sales_28_days,15);
+    assert.deepEqual((await plan()).confirmed.weeks,[81,70,70,85]);
+    assert.deepEqual((await plan()).live.weeks,[81,70,70,85]);
+    def = (await db.query("select pg_get_functiondef('run_china_calculation_v9_preview()'::regprocedure) as body")).rows[0].body;
+    assert.deepEqual((await savedQuery()).rows,[{ym:15,stock:14,wb:11,refunds:1}]);
+    await db.exec("delete from yandex_finance_daily_snapshots where snapshot_day=(select min(snapshot_day) from yandex_finance_daily_snapshots)");
+    assert.equal(await state(),null);
+    assert.equal(await publish(),false);
+    assert.equal((await plan()).live.yandex_sales_28_days,10);
+    const calls = [];
+    let buyouts = 15, ready = false;
+    const {refreshFbyDemand} = loadModule("lib/procurement/fby.ts",{
+      "./china-data": {procurementDay: () => "2026-12-28"},
+      "@/lib/supabase/admin": {createAdminClient: () => ({rpc:async (name,args)=>{
+        assert.deepEqual([args.p_start,args.p_end],["2026-11-30","2026-12-27"]);
+        if(name==="proc_fby_state")return {data:{revision,ready}};
+        assert.equal(name,"proc_store_fby");
+        calls.push(args.p_entries);
+        return {data:true};
+      }})},
+      "@/lib/yandex/finance-cache": {readFinance:async (from,to,scheme,basis,include,collect)=>{
+        assert.deepEqual([scheme,include],["fbo",false]);
+        collect({day:to,article:"current",enot:"ABCDEF",units:15});
+        return {scheme,rows:[{article:"current",master_code:"ABCDEF",buyouts}],daily:Array(28)};
+      }},
+    });
+    assert.equal(await refreshFbyDemand(),true);
+    assert.equal(calls[0][0].day,"2026-12-27");
+    buyouts=16;
+    await assert.rejects(refreshFbyDemand(),/расходятся/);
+    ready=true;
+    assert.equal(await refreshFbyDemand(),true);
+    assert.equal(calls.length,1);
     await db.exec("update wb_finance_daily_snapshots set line_count=2 where snapshot_day=(select min(snapshot_day) from wb_finance_daily_snapshots)");
     assert.equal((await plan()).live.wb_sales_28_days,1);
     console.log("PASS renamed FBY, conflicts, blocked offers, returns, FBW coverage, model isolation, both plans");

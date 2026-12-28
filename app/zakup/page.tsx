@@ -36,7 +36,7 @@ function stamp(value?: string) {
 export default async function ZakupPage() {
   const purchase=level(await workScope(),"purchase");
   if(!purchase)notFound();
-  const refresh=await refreshDemand();
+  const {refresh,fby}=await refreshDemand();
   const {sources}=await readProcurementStockSources();
   const { data, error } = await createAdminClient().rpc("get_china_dashboard");
   const dashboard = data as { run: Run | null; items: ZakupTableItem[] } | null;
@@ -77,6 +77,7 @@ export default async function ZakupPage() {
 
   if(!live&&(!run?.sales_date_to||run.sales_date_to<yesterday))notes.push("Продажи доступны по "+stamp(run?.sales_date_to));
   if(problem)notes.push(problem);
+  if(!fby)notes.push("Яндекс Маркет · не удалось подтвердить выкупы FBY за все 28 дней. Возможен расчёт по дате заказа.");
   const productsById = new Map(products.map(product => [product.id, product]));
   const stockItems = items.map(item => {
     const current = productsById.get(item.calculation_item_id);
